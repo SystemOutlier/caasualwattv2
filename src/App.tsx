@@ -5,24 +5,33 @@ import { ModelComparator } from './components/ModelComparator';
 import { HardwareProfiler } from './components/HardwareProfiler';
 import { BatchSuite } from './components/BatchSuite';
 import { RunHistory } from './components/RunHistory';
+import { ResultsViewer } from './components/ResultsViewer';
 import { OllamaSetupGuide } from './components/OllamaSetupGuide';
-import { Language, OllamaServerConfig, HardwareProfile, OllamaModelInfo, QuantizationLevel, CarbonGridRegion, BenchmarkResult } from './types';
+import {
+  AppTab,
+  Language,
+  OllamaServerConfig,
+  HardwareProfile,
+  OllamaModelInfo,
+  QuantizationLevel,
+  CarbonGridRegion,
+  BenchmarkResult,
+  TestSchemaSuite
+} from './types';
 import { HARDWARE_PROFILES } from './data/hardware';
-import { OLLAMA_MODELS } from './data/models';
+import { OLLAMA_MODELS, DEFAULT_TEST_SUITES } from './data/models';
 import { QUANTIZATION_LEVELS } from './data/quantization';
 import { CARBON_GRID_REGIONS } from './data/carbonIntensity';
 import { OllamaService } from './services/ollamaService';
-import { TRANSLATIONS } from './data/translations';
-import { Zap, Heart, Shield, RefreshCw, X } from 'lucide-react';
+import { Zap, X } from 'lucide-react';
 
 export function App() {
-  const [currentTab, setCurrentTab] = useState<'bench' | 'comparator' | 'hardware' | 'batch' | 'history' | 'guide'>('bench');
+  const [currentTab, setCurrentTab] = useState<AppTab>('bench');
   const [lang, setLang] = useState<Language>(() => {
     const saved = localStorage.getItem('casualwatt_lang');
-    return (saved === 'it' || saved === 'en') ? saved : 'en';
+    return saved === 'it' || saved === 'en' ? saved : 'it';
   });
 
-  // Global selections
   const [selectedHardware, setSelectedHardware] = useState<HardwareProfile>(() => {
     const savedId = localStorage.getItem('casualwatt_hw');
     return HARDWARE_PROFILES.find(h => h.id === savedId) || HARDWARE_PROFILES[0];
@@ -30,13 +39,12 @@ export function App() {
 
   const [selectedModel, setSelectedModel] = useState<OllamaModelInfo>(() => {
     const savedId = localStorage.getItem('casualwatt_model');
-    return OLLAMA_MODELS.find(m => m.id === savedId) || OLLAMA_MODELS[4]; // DeepSeek-R1 8B default
+    return OLLAMA_MODELS.find(m => m.id === savedId) || OLLAMA_MODELS[4];
   });
 
-  const [selectedQuant, setSelectedQuant] = useState<QuantizationLevel>(QUANTIZATION_LEVELS[1]); // Q4_K_M
-  const [selectedRegion, setSelectedRegion] = useState<CarbonGridRegion>(CARBON_GRID_REGIONS[0]); // Italy default
+  const [selectedQuant, setSelectedQuant] = useState<QuantizationLevel>(QUANTIZATION_LEVELS[1]);
+  const [selectedRegion, setSelectedRegion] = useState<CarbonGridRegion>(CARBON_GRID_REGIONS[0]);
 
-  // Custom hardware profiles
   const [customProfiles, setCustomProfiles] = useState<HardwareProfile[]>(() => {
     try {
       const saved = localStorage.getItem('casualwatt_custom_hw');
@@ -46,7 +54,17 @@ export function App() {
     }
   });
 
-  // Benchmark history
+  const [testSuites, setTestSuites] = useState<TestSchemaSuite[]>(() => {
+    try {
+      const saved = localStorage.getItem('casualwatt_test_suites');
+      const parsed = saved ? JSON.parse(saved) : null;
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_TEST_SUITES;
+    } catch {
+      return DEFAULT_TEST_SUITES;
+    }
+  });
+  const [activeSuiteId, setActiveSuiteId] = useState<string>(DEFAULT_TEST_SUITES[0].id);
+
   const [history, setHistory] = useState<BenchmarkResult[]>(() => {
     try {
       const saved = localStorage.getItem('casualwatt_history');
@@ -56,28 +74,30 @@ export function App() {
     }
   });
 
-  // Ollama Server Config
   const [serverConfig, setServerConfig] = useState<OllamaServerConfig>(() => {
     const savedHost = localStorage.getItem('casualwatt_ollama_host') || 'http://localhost:11434';
+    const savedBridge = localStorage.getItem('casualwatt_bridge_host') || 'http://127.0.0.1:8765';
     return {
       host: savedHost,
       isConnected: false,
       availableModels: [],
+      modelDetails: [],
       mode: 'simulation',
-      isChecking: true
+      isChecking: true,
+      sensorBridgeHost: savedBridge,
+      sensorBridgeConnected: false,
+      bridgeCapabilities: undefined,
+      bridgeQuiescence: null
     };
   });
 
-  // Quick host settings modal
   const [showHostModal, setShowHostModal] = useState(false);
   const [tempHost, setTempHost] = useState(serverConfig.host);
 
-  // Check connection on mount
   useEffect(() => {
-    checkOllamaConnection(serverConfig.host);
+    checkConnections(serverConfig.host, serverConfig.sensorBridgeHost);
   }, []);
 
-  // Save changes
   useEffect(() => {
     localStorage.setItem('casualwatt_lang', lang);
   }, [lang]);
@@ -95,25 +115,38 @@ export function App() {
   }, [customProfiles]);
 
   useEffect(() => {
+    localStorage.setItem('casualwatt_test_suites', JSON.stringify(testSuites));
+  }, [testSuites]);
+
+  useEffect(() => {
     localStorage.setItem('casualwatt_history', JSON.stringify(history));
   }, [history]);
 
-  const checkOllamaConnection = async (host: string) => {
+  const checkConnections = async (host: string, bridgeHost: string) => {
     setServerConfig(prev => ({ ...prev, isChecking: true }));
-    const res = await OllamaService.checkConnection(host);
+    const [res, bridge] = await Promise.all([
+      OllamaService.checkConnection(host),
+      OllamaService.checkSensorBridge(bridgeHost)
+    ]);
     setServerConfig({
       host,
       isConnected: res.ok,
       version: res.version,
       availableModels: res.models,
+      modelDetails: res.modelDetails,
       mode: res.ok ? 'live' : 'simulation',
       isChecking: false,
-      lastChecked: Date.now()
+      lastChecked: Date.now(),
+      sensorBridgeHost: bridgeHost,
+      sensorBridgeConnected: bridge.ok,
+      sensorBridgeProvider: bridge.provider,
+      bridgeCapabilities: bridge.capabilities,
+      bridgeQuiescence: bridge.quiescence ?? null
     });
   };
 
   const handleSaveResult = (res: BenchmarkResult) => {
-    setHistory(prev => [res, ...prev.slice(0, 99)]); // keep latest 100
+    setHistory(prev => [res, ...prev.slice(0, 99)]);
   };
 
   const handleClearHistory = () => {
@@ -134,36 +167,36 @@ export function App() {
 
   const handleUpdateHost = (newHost: string) => {
     localStorage.setItem('casualwatt_ollama_host', newHost);
-    checkOllamaConnection(newHost);
+    checkConnections(newHost, serverConfig.sensorBridgeHost);
   };
 
-  const t = TRANSLATIONS[lang];
+  const handleUpdateBridgeHost = (newBridgeHost: string) => {
+    localStorage.setItem('casualwatt_bridge_host', newBridgeHost);
+    checkConnections(serverConfig.host, newBridgeHost);
+  };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950">
-      
-      {/* Navigation */}
       <Navbar
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
         lang={lang}
         setLang={setLang}
         serverConfig={serverConfig}
-        onRefreshConnection={() => checkOllamaConnection(serverConfig.host)}
+        onRefreshConnection={() => checkConnections(serverConfig.host, serverConfig.sensorBridgeHost)}
         onOpenHostSettings={() => {
           setTempHost(serverConfig.host);
           setShowHostModal(true);
         }}
       />
 
-      {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        
         {currentTab === 'bench' && (
           <LiveTestBench
             lang={lang}
             serverConfig={serverConfig}
             onSaveResult={handleSaveResult}
+            onOpenResultsViewer={() => setCurrentTab('results')}
             selectedHardware={selectedHardware}
             setSelectedHardware={setSelectedHardware}
             selectedModel={selectedModel}
@@ -178,8 +211,12 @@ export function App() {
         {currentTab === 'comparator' && (
           <ModelComparator
             lang={lang}
+            serverConfig={serverConfig}
             selectedHardware={selectedHardware}
             selectedRegion={selectedRegion}
+            testSuites={testSuites}
+            onSaveResult={handleSaveResult}
+            onOpenResultsViewer={() => setCurrentTab('results')}
           />
         )}
 
@@ -202,7 +239,12 @@ export function App() {
             selectedHardware={selectedHardware}
             selectedQuant={selectedQuant}
             selectedRegion={selectedRegion}
+            testSuites={testSuites}
+            setTestSuites={setTestSuites}
+            activeSuiteId={activeSuiteId}
+            setActiveSuiteId={setActiveSuiteId}
             onSaveResult={handleSaveResult}
+            onOpenResultsViewer={() => setCurrentTab('results')}
           />
         )}
 
@@ -210,7 +252,16 @@ export function App() {
           <RunHistory
             lang={lang}
             history={history}
+            serverConfig={serverConfig}
             onClearHistory={handleClearHistory}
+            onOpenResultsViewer={() => setCurrentTab('results')}
+          />
+        )}
+
+        {currentTab === 'results' && (
+          <ResultsViewer
+            lang={lang}
+            serverConfig={serverConfig}
           />
         )}
 
@@ -219,40 +270,43 @@ export function App() {
             lang={lang}
             serverConfig={serverConfig}
             onUpdateHost={handleUpdateHost}
-            onRefreshConnection={() => checkOllamaConnection(serverConfig.host)}
+            onUpdateBridgeHost={handleUpdateBridgeHost}
+            onRefreshConnection={() => checkConnections(serverConfig.host, serverConfig.sensorBridgeHost)}
           />
         )}
-
       </main>
 
-      {/* Footer */}
       <footer className="border-t border-slate-900 bg-slate-950/90 py-6 mt-12 text-xs text-slate-500">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <div className="w-5 h-5 rounded-md bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
               <Zap className="w-3 h-3 fill-emerald-400" />
             </div>
-            <span className="font-bold text-slate-300">CasualWatt</span>
+            <span className="font-bold text-slate-300">CasualWatt v2</span>
             <span>—</span>
-            <span>{lang === 'it' ? 'Framework Consumo Energia Ollama' : 'Ollama Energy & Power Profiler'}</span>
+            <span>{lang === 'it' ? 'Core Metrologico + Proxy Cloud + Bridge Locale' : 'Metrology Core + Cloud Proxy + Local Bridge'}</span>
           </div>
 
           <div className="flex items-center gap-4 text-[11px]">
             <span>SystemOutlier / Massimo Danilo Giuliana</span>
             <span>•</span>
             <button
+              onClick={() => setCurrentTab('results')}
+              className="text-slate-400 hover:text-emerald-400 transition-colors"
+            >
+              Results Viewer
+            </button>
+            <span>•</span>
+            <button
               onClick={() => setCurrentTab('guide')}
               className="text-slate-400 hover:text-emerald-400 transition-colors"
             >
-              Ollama Connection Guide
+              Ollama &amp; Sensor Bridge
             </button>
-            <span>•</span>
-            <span>License: Academic &amp; Research</span>
           </div>
         </div>
       </footer>
 
-      {/* Quick Host Modal */}
       {showHostModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
@@ -269,8 +323,8 @@ export function App() {
             </h3>
             <p className="text-xs text-slate-400 mb-4">
               {lang === 'it'
-                ? 'Inserisci l\'URL del demone Ollama (default: http://localhost:11434). Se non è raggiungibile, CasualWatt userà il simulatore fisico.'
-                : 'Enter your Ollama daemon URL (default: http://localhost:11434). If unavailable, CasualWatt runs on high-precision physics simulation.'}
+                ? 'Inserisci l\'URL del demone Ollama (default: http://localhost:11434). Se non raggiungibile, CasualWatt usa il simulatore fisico.'
+                : 'Enter your Ollama daemon URL (default: http://localhost:11434). If unavailable, CasualWatt runs on physics simulation.'}
             </p>
 
             <div className="space-y-3">
@@ -296,7 +350,7 @@ export function App() {
                   }}
                   className="text-xs text-emerald-400 hover:underline"
                 >
-                  {lang === 'it' ? 'Come abilitare CORS?' : 'How to enable CORS?'}
+                  {lang === 'it' ? 'Configura CORS & Sensor Bridge' : 'Configure CORS & Sensor Bridge'}
                 </button>
 
                 <div className="flex gap-2">
@@ -323,8 +377,8 @@ export function App() {
           </div>
         </div>
       )}
-
     </div>
   );
 }
+
 export default App;

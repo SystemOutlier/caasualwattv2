@@ -1,22 +1,61 @@
-import { OllamaModelInfo, HardwareProfile, QuantizationLevel, CarbonGridRegion, BenchmarkResult } from '../types';
-import { calculateBenchmarkMetrics, calculatePowerDrawWatts, estimateTokenSpeed } from '../utils/energyCalculator';
+import {
+  OllamaModelInfo,
+  HardwareProfile,
+  QuantizationLevel,
+  CarbonGridRegion,
+  BenchmarkResult,
+  BaselineProtocolId,
+  ExecutionEnvironmentMode,
+  SafetyControlMode,
+  RawSample,
+  EnergyDomain,
+  ExperimentProtocolRecord,
+  RawQualityStatus,
+  BridgeCapabilityInfo,
+  QuiescenceReport,
+  CloudProviderId,
+  CloudProviderInfo,
+  SavedResultSummary
+} from '../types';
+import {
+  calculateBenchmarkMetrics,
+  calculatePowerDrawWatts,
+  estimateTokenSpeed,
+  evaluateBaselineSession,
+  estimateCloudServerModelledEnergy,
+  estimateNetworkTransferEnergy,
+  mapRawStatusToUiBadge,
+  normalizeRawQualityStatus
+} from '../utils/energyCalculator';
 
 export interface StreamProgressCallback {
   onToken: (token: string, accumulated: string) => void;
   onPowerTick: (watts: number, tokensSoFar: number, elapsedMs: number) => void;
-  onPhaseChange: (phase: 'idle' | 'prefilling' | 'decoding' | 'completed') => void;
+  onPhaseChange: (
+    phase: 'idle' | 'baseline_pre' | 'cold_load' | 'warmup' | 'prefilling' | 'decoding' | 'baseline_post' | 'completed'
+  ) => void;
+}
+
+export interface InstalledOllamaTag {
+  name: string;
+  size: number;
+  parameterSize?: string;
+  quantization?: string;
+  family?: string;
 }
 
 export class OllamaService {
   private static defaultHost = 'http://localhost:11434';
+  private static defaultBridgeHost = 'http://localhost:8765';
 
   /**
-   * Tests connection to local Ollama instance
+   * Tests connection to local Ollama instance and parses installed models from /api/tags
    */
   static async checkConnection(host: string = this.defaultHost): Promise<{
     ok: boolean;
     version?: string;
     models: string[];
+    modelDetails: InstalledOllamaTag[];
     error?: string;
   }> {
     const cleanHost = host.replace(/\/$/, '');
@@ -33,6 +72,7 @@ export class OllamaService {
 
       let version: string | undefined;
       let models: string[] = [];
+      let modelDetails: InstalledOllamaTag[] = [];
 
       if (verRes.status === 'fulfilled' && verRes.value.ok) {
         const verData = await verRes.value.json();
@@ -43,27 +83,136 @@ export class OllamaService {
         const tagsData = await tagsRes.value.json();
         if (Array.isArray(tagsData.models)) {
           models = tagsData.models.map((m: any) => m.name || m.model);
+          modelDetails = tagsData.models.map((m: any) => ({
+            name: m.name || m.model,
+            size: typeof m.size === 'number' ? m.size : 0,
+            parameterSize: m.details?.parameter_size,
+            quantization: m.details?.quantization_level,
+            family: m.details?.family
+          }));
         }
       }
 
-      const ok = (verRes.status === 'fulfilled' && verRes.value.ok) || (tagsRes.status === 'fulfilled' && tagsRes.value.ok);
+      const ok =
+        (verRes.status === 'fulfilled' && verRes.value.ok) ||
+        (tagsRes.status === 'fulfilled' && tagsRes.value.ok);
+
       return {
         ok,
         version: version || (ok ? 'v0.5.x' : undefined),
         models,
-        error: ok ? undefined : 'Connection failed. Check if Ollama is running and OLLAMA_ORIGINS="*" is set.'
+        modelDetails,
+        error: ok ? undefined : 'Connection failed. Ensure Ollama is running with OLLAMA_ORIGINS="*".'
       };
     } catch (err: any) {
       return {
         ok: false,
         models: [],
-        error: err.name === 'AbortError' ? 'Connection timed out.' : (err.message || 'Network error')
+        modelDetails: [],
+        error: err.name === 'AbortError' ? 'Connection timed out.' : err.message || 'Network error'
       };
     }
   }
 
+  static mapBridgeDomain(provider?: string, domain?: string): EnergyDomain {
+    const p = (provider || '').toLowerCase();
+    const d = (domain || '').toLowerCase();
+    if (p.includes('rapl')) return 'host_rapl';
+    if (p.includes('nvml') || p.includes('dcgm') || p.includes('amdsmi') || p.includes('amdgpu') || d.includes('gpu')) {
+      return 'gpu_nvml';
+    }
+    if (d === 'host_emi' || d === 'host_rapl' || d === 'gpu_nvml' || d === 'external_meter') {
+      return d as EnergyDomain;
+    }
+    return 'host_emi';
+  }
+
   /**
-   * Runs an inference test either through live Ollama HTTP API or built-in physical simulator
+   * Probes optional local CasualWatt Python Sensor Bridge (for real Windows EMI / Linux RAPL / NVML)
+   */
+  static async checkSensorBridge(bridgeHost: string = this.defaultBridgeHost): Promise<{
+    ok: boolean;
+    provider?: string;
+    domain?: EnergyDomain;
+    capabilities?: Record<string, BridgeCapabilityInfo>;
+    quiescence?: QuiescenceReport | null;
+  }> {
+    const cleanHost = bridgeHost.replace(/\/$/, '');
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 1800);
+      const res = await fetch(`${cleanHost}/probe`, { signal: controller.signal });
+      clearTimeout(timeoutId);
+      if (!res.ok) return { ok: false };
+      const data = await res.json();
+      const provider = data.provider || 'python-casualwatt-v2';
+      return {
+        ok: Boolean(data.available),
+        provider,
+        domain: this.mapBridgeDomain(provider, data.domain),
+        capabilities: data.capabilities && typeof data.capabilities === 'object' ? data.capabilities : undefined,
+        quiescence: data.quiescence && typeof data.quiescence === 'object' ? data.quiescence : null
+      };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  /**
+   * Queries server-side cloud provider availability (never exposes API keys).
+   */
+  static async getCloudProviders(): Promise<CloudProviderInfo[]> {
+    try {
+      const res = await fetch('/api/cloud/providers');
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data.providers) ? data.providers : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Converts dynamic Ollama /api/tags entries into selectable OllamaModelInfo items
+   */
+  static mapInstalledModels(details: InstalledOllamaTag[]): OllamaModelInfo[] {
+    return details.map((d) => {
+      const paramStr = d.parameterSize || '7B';
+      const numMatch = paramStr.match(/([\d.]+)/);
+      const paramB = numMatch ? parseFloat(numMatch[1]) : 7.0;
+      const memGB = d.size > 0 ? Number((d.size / (1024 ** 3)).toFixed(2)) : Number((paramB * 0.65).toFixed(2));
+      const lower = d.name.toLowerCase();
+      const category: OllamaModelInfo['category'] =
+        lower.includes('r1') || lower.includes('phi')
+          ? 'reasoning'
+          : lower.includes('coder') || lower.includes('code')
+            ? 'code'
+            : paramB <= 3.5
+              ? 'small'
+              : paramB >= 30
+                ? 'large'
+                : 'general';
+
+      return {
+        id: `installed:${d.name}`,
+        name: d.name,
+        tag: d.name,
+        family: d.family || d.name.split(':')[0],
+        parameterSizeB: paramB,
+        parameterLabel: paramStr,
+        defaultQuantization: d.quantization || 'Q4_K_M',
+        memorySizeGB: memGB,
+        contextLength: 32768,
+        description: `Installed locally on your Ollama daemon (${memGB} GB on disk, ${d.quantization || 'quantized'}).`,
+        category,
+        isInstalledOnOllama: true,
+        diskSizeBytes: d.size
+      };
+    });
+  }
+
+  /**
+   * Runs a full G-H-D-A measurement session against Local Ollama or Server Cloud Proxy.
    */
   static async runInference(params: {
     prompt: string;
@@ -71,74 +220,463 @@ export class OllamaService {
     hardware: HardwareProfile;
     quant: QuantizationLevel;
     gridRegion: CarbonGridRegion;
+    baselineProtocol?: BaselineProtocolId;
+    envMode?: ExecutionEnvironmentMode;
+    safetyMode?: SafetyControlMode;
+    isColdStart?: boolean;
+    skipWarmup?: boolean;
+    goal?: string;
     host?: string;
+    bridgeHost?: string;
     forceSimulation?: boolean;
+    allowCloudSimulatorFallback?: boolean;
     callbacks: StreamProgressCallback;
   }): Promise<BenchmarkResult> {
-    const { prompt, model, hardware, quant, gridRegion, host = this.defaultHost, forceSimulation = false, callbacks } = params;
+    const {
+      prompt,
+      model,
+      hardware,
+      quant,
+      gridRegion,
+      baselineProtocol = 'baseline_v2',
+      envMode = 'quiet_lab',
+      safetyMode = 'observe',
+      isColdStart = false,
+      skipWarmup = false,
+      goal = 'Single-prompt inference energy profiling',
+      host = this.defaultHost,
+      bridgeHost = this.defaultBridgeHost,
+      forceSimulation = false,
+      allowCloudSimulatorFallback = false,
+      callbacks
+    } = params;
 
-    // Check if live Ollama should be tried
+    const protocolRecord: ExperimentProtocolRecord = {
+      schemaVersion: 'casualwatt.protocol/0.3',
+      goal,
+      baselineProtocol,
+      environmentMode: envMode,
+      safetyMode,
+      skipWarmup,
+      isColdStart,
+      maxQueue: 1,
+      targetSampleRateHz: 20,
+      effectiveSampleRateHz: 20
+    };
+
+    if (model.isCloud) {
+      return await this.runCloudInference({
+        prompt,
+        model,
+        hardware,
+        quant,
+        gridRegion,
+        protocolRecord,
+        forceCloudSimulator: forceSimulation,
+        allowSimulatorFallback: allowCloudSimulatorFallback,
+        callbacks
+      });
+    }
+
     if (!forceSimulation) {
       try {
         const check = await this.checkConnection(host);
         if (check.ok) {
+          const bridge = await this.checkSensorBridge(bridgeHost);
           return await this.runLiveOllama({
             prompt,
             model,
             hardware,
             quant,
             gridRegion,
+            protocolRecord,
             host,
+            bridgeHost,
+            bridgeInfo: bridge,
             callbacks
           });
         }
       } catch {
-        // Fall back to simulation
+        // Fallback cleanly to simulation while marking sourceMode = 'simulator'
       }
     }
 
-    // Run high-fidelity physical simulation
     return await this.runSimulatedInference({
       prompt,
       model,
       hardware,
       quant,
       gridRegion,
+      protocolRecord,
       callbacks
     });
   }
 
   /**
-   * Real Ollama API streaming inference with live power curve synthesis
+   * Executes a real Cloud LLM request via server-side `/api/cloud/generate` or an explicitly requested Cloud Simulator.
+   * Strictly isolates remote datacenter compute (`cloud_server`) + WAN transport (`network_nic`) from local host power.
    */
+  private static async runCloudInference(params: {
+    prompt: string;
+    model: OllamaModelInfo;
+    hardware: HardwareProfile;
+    quant: QuantizationLevel;
+    gridRegion: CarbonGridRegion;
+    protocolRecord: ExperimentProtocolRecord;
+    forceCloudSimulator: boolean;
+    allowSimulatorFallback: boolean;
+    callbacks: StreamProgressCallback;
+  }): Promise<BenchmarkResult> {
+    const {
+      prompt,
+      model,
+      hardware,
+      quant,
+      gridRegion,
+      protocolRecord,
+      forceCloudSimulator,
+      allowSimulatorFallback,
+      callbacks
+    } = params;
+    const provider: CloudProviderId = model.cloudProviderId || 'gemini';
+    const cloudModelId = model.cloudModelId || model.tag;
+    const isVideoModel = model.cloudCapability === 'video_impacts';
+
+    callbacks.onPhaseChange('prefilling');
+    callbacks.onPowerTick(hardware.idleWatts, 0, 0);
+
+    let text = '';
+    let promptTokens = 0;
+    let completionTokens = 0;
+    let latencyMs = 0;
+    let requestBytes = new TextEncoder().encode(prompt).length;
+    let responseBytes = 0;
+    let isSimulated = false;
+
+    if (isVideoModel) {
+      isSimulated = true;
+      callbacks.onPhaseChange('decoding');
+      const videoSummary = `[EcoLogits video_impacts C5 Analytical Estimate]\nProvider: ${provider} (${cloudModelId})\nReference Clip: 5s @ 720p\nNote: Analytical datacenter energy estimate in domain cloud_server; no live text generation endpoint invoked.`;
+      callbacks.onToken(videoSummary, videoSummary);
+      text = videoSummary;
+      promptTokens = Math.max(8, Math.round(prompt.length / 4));
+      completionTokens = 120;
+      latencyMs = 250;
+      responseBytes = new TextEncoder().encode(text).length;
+      callbacks.onPowerTick(hardware.idleWatts, completionTokens, latencyMs);
+    } else if (!forceCloudSimulator) {
+      const apiRes = await fetch('/api/cloud/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider,
+          model: cloudModelId,
+          prompt,
+          maxTokens: 768,
+          temperature: 0.2
+        })
+      });
+
+      if (!apiRes.ok) {
+        const errPayload = await apiRes.json().catch(() => ({}));
+        if (errPayload?.error_code === 'provider_key_missing' && allowSimulatorFallback) {
+          isSimulated = true;
+        } else {
+          throw new Error(
+            errPayload?.message || `Cloud proxy error (${apiRes.status})`
+          );
+        }
+      } else {
+        const data = await apiRes.json();
+        text = String(data.text || '');
+        promptTokens = Number(data.promptTokens || 0);
+        completionTokens = Number(data.completionTokens || 0);
+        latencyMs = Math.max(1, Number(data.latencyMs || 1));
+        requestBytes = Number(data.requestBytes || requestBytes);
+        responseBytes = Number(data.responseBytes || new TextEncoder().encode(text).length);
+      }
+    } else {
+      isSimulated = true;
+    }
+
+    if (isSimulated && !isVideoModel) {
+      callbacks.onPhaseChange('decoding');
+      const simTokens = generateSimulatedResponse(prompt, model);
+      const start = performance.now();
+      let acc = '';
+      for (let i = 0; i < simTokens.length; i++) {
+        acc += simTokens[i];
+        if (i % 4 === 0 || i === simTokens.length - 1) {
+          callbacks.onToken(simTokens[i], acc);
+          callbacks.onPowerTick(hardware.idleWatts, i + 1, performance.now() - start);
+          await new Promise((r) => setTimeout(r, 12));
+        }
+      }
+      text = acc;
+      promptTokens = Math.max(10, Math.round(prompt.length / 4));
+      completionTokens = simTokens.length;
+      latencyMs = Math.max(50, Math.round(performance.now() - start));
+      responseBytes = new TextEncoder().encode(text).length;
+    } else if (!isVideoModel) {
+      callbacks.onPhaseChange('decoding');
+      callbacks.onToken(text, text);
+      callbacks.onPowerTick(hardware.idleWatts, completionTokens, latencyMs);
+    }
+
+    callbacks.onPhaseChange('completed');
+
+    const totalTokens = promptTokens + completionTokens;
+    const cloudEstimate = estimateCloudServerModelledEnergy({
+      model,
+      promptTokens,
+      completionTokens,
+      region: gridRegion
+    });
+    const networkEnergy = estimateNetworkTransferEnergy(requestBytes, responseBytes);
+
+    const baselineEvidence = evaluateBaselineSession({
+      protocol: protocolRecord.baselineProtocol,
+      hardware,
+      envMode: protocolRecord.environmentMode,
+      preBlockMeans: [hardware.idleWatts, hardware.idleWatts, hardware.idleWatts],
+      postBlockMeans: [hardware.idleWatts, hardware.idleWatts, hardware.idleWatts]
+    });
+
+    const grossEnergyJ = cloudEstimate.joules;
+    const rawStatus: RawQualityStatus = 'QUALIFIED';
+    const qualityBadge = mapRawStatusToUiBadge(rawStatus);
+    const totalWattHours = Number((grossEnergyJ / 3600).toFixed(6));
+    const cost = Number(((totalWattHours / 1000) * gridRegion.defaultCostPerKWh).toFixed(6));
+    const co2Grams = Number(((totalWattHours / 1000) * gridRegion.gCO2PerKWh).toFixed(4));
+    const now = Date.now();
+    const evalDurationSec = Math.max(0.05, latencyMs / 1000);
+
+    return {
+      id: `cloud-${now}-${Math.random().toString(36).slice(2, 7)}`,
+      runId: `run_${now.toString(36)}`,
+      timestamp: now,
+      wallTimeUtc: new Date(now).toISOString(),
+      executionTarget: 'cloud_model',
+      cloudProvider: provider,
+      modelName: model.name,
+      modelTag: cloudModelId,
+      quantization: quant.name,
+      hardware,
+      gridRegion,
+      promptText: prompt,
+      responseSnippet: text,
+      isSimulated,
+      sourceMode: isSimulated ? 'cloud_simulator' : 'cloud_api_live',
+      rawStatus,
+      qualityStatus: rawStatus,
+      qualityBadge,
+      qualityMetrics: {
+        snr: null,
+        driftPercent: null,
+        cvPercent: null,
+        reasons: [
+          isVideoModel
+            ? `EcoLogits video_impacts (${provider}/${cloudModelId}): analytical C5 5s clip energy model in domain cloud_server.`
+            : isSimulated
+              ? `Cloud Physics Simulator (${provider}): upstream key missing or simulation selected.`
+              : `Live Cloud API response measured via server proxy (${provider}/${cloudModelId}); server energy analytically modelled (C5).`,
+          `Network WAN transfer energy (${networkEnergy.joules} J) isolated in domain network_nic.`
+        ]
+      },
+      qualityNotes: [
+        isVideoModel
+          ? `EcoLogits video_impacts (${provider}/${cloudModelId}) analytical C5 mode.`
+          : isSimulated
+            ? `Cloud Simulator mode (${provider}/${cloudModelId}).`
+            : `Live Cloud API (${provider}/${cloudModelId}) executed server-side in ${latencyMs} ms.`,
+        `Datacenter energy (${cloudEstimate.joules} J) in domain cloud_server; network (${networkEnergy.joules} J) in domain network_nic.`
+      ],
+      protocolRecord,
+      baselineEvidence,
+      rawSamples: [
+        {
+          seq: 0,
+          monotonicMs: 0,
+          wallTimeUtc: new Date(now - latencyMs).toISOString(),
+          watts: hardware.idleWatts,
+          phase: 'prefill',
+          domain: 'cloud_server',
+          tokensSoFar: 0
+        },
+        {
+          seq: 1,
+          monotonicMs: latencyMs,
+          wallTimeUtc: new Date(now).toISOString(),
+          watts: hardware.idleWatts,
+          phase: 'decoding',
+          domain: 'cloud_server',
+          tokensSoFar: completionTokens
+        }
+      ],
+      powerHistory: [
+        { timestamp: 0, watts: hardware.idleWatts, tokens: 0 },
+        { timestamp: latencyMs, watts: hardware.idleWatts, tokens: completionTokens }
+      ],
+      promptTokens,
+      completionTokens,
+      totalTokens,
+      promptDurationMs: Math.round(latencyMs * 0.2),
+      evalDurationMs: Math.round(latencyMs * 0.8),
+      totalDurationMs: latencyMs,
+      tokensPerSecond: Number((completionTokens / evalDurationSec).toFixed(1)),
+      avgPowerWatts: Number((grossEnergyJ / evalDurationSec).toFixed(1)),
+      peakPowerWatts: Number((grossEnergyJ / evalDurationSec).toFixed(1)),
+      grossEnergy: {
+        kind: 'modelled',
+        domain: 'cloud_server',
+        method: cloudEstimate.method,
+        joules: grossEnergyJ,
+        uncertaintyJ: cloudEstimate.uncertaintyJ,
+        status: rawStatus
+      },
+      incrementalEnergy: {
+        kind: 'derived',
+        domain: 'cloud_server',
+        method: 'not_applicable_remote_cloud',
+        joules: null,
+        uncertaintyJ: null,
+        status: 'UNAVAILABLE'
+      },
+      allocatedEnergy: {
+        kind: 'allocated',
+        domain: 'cloud_server',
+        method: 'not_applicable_remote_cloud',
+        joules: null,
+        uncertaintyJ: null,
+        status: 'UNAVAILABLE'
+      },
+      cloudModelledEnergy: {
+        kind: 'modelled',
+        domain: 'cloud_server',
+        method: cloudEstimate.method,
+        joules: cloudEstimate.joules,
+        uncertaintyJ: cloudEstimate.uncertaintyJ,
+        status: rawStatus
+      },
+      networkEnergy,
+      judgeEnergy: null,
+      totalJoules: grossEnergyJ,
+      incrementalJoules: null,
+      totalWattHours,
+      whPerToken: totalTokens > 0 ? Number((totalWattHours / totalTokens).toFixed(8)) : 0,
+      joulesPerToken: totalTokens > 0 ? Number((grossEnergyJ / totalTokens).toFixed(4)) : 0,
+      cost,
+      co2Grams,
+      equivalencies: {
+        smartphoneCharges: Number((totalWattHours / 15.0).toFixed(4)),
+        electricCarMeters: Number((totalWattHours / 0.18).toFixed(2)),
+        boiledWaterMl: Number((totalWattHours / 0.093).toFixed(2)),
+        ledBulbMinutes: Number(((totalWattHours / 9.0) * 60).toFixed(2))
+      }
+    };
+  }
+
   private static async runLiveOllama(params: {
     prompt: string;
     model: OllamaModelInfo;
     hardware: HardwareProfile;
     quant: QuantizationLevel;
     gridRegion: CarbonGridRegion;
+    protocolRecord: ExperimentProtocolRecord;
     host: string;
+    bridgeHost: string;
+    bridgeInfo: {
+      ok: boolean;
+      provider?: string;
+      domain?: EnergyDomain;
+      quiescence?: QuiescenceReport | null;
+    };
     callbacks: StreamProgressCallback;
   }): Promise<BenchmarkResult> {
-    const { prompt, model, hardware, quant, gridRegion, host, callbacks } = params;
+    const { prompt, model, hardware, quant, gridRegion, protocolRecord, host, bridgeHost, bridgeInfo, callbacks } = params;
     const cleanHost = host.replace(/\/$/, '');
+
+    const rawSamples: RawSample[] = [];
+    const powerHistory: { timestamp: number; watts: number; tokens: number }[] = [];
+    let seq = 0;
+
+    callbacks.onPhaseChange('baseline_pre');
+    let preMeans: number[] = [];
+    let bridgeSessionId: string | null = null;
+    let sessionQuiescence: QuiescenceReport | null | undefined = bridgeInfo.quiescence;
+
+    if (bridgeInfo.ok) {
+      try {
+        const startRes = await fetch(`${bridgeHost.replace(/\/$/, '')}/session/begin`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            baseline_protocol: protocolRecord.baselineProtocol,
+            environment_mode: protocolRecord.environmentMode,
+            baseline_blocks: 3,
+            min_samples: 3,
+            min_duration_s: 0.6,
+            sample_interval_s: 0.2,
+            record_curve: true
+          })
+        });
+        if (startRes.ok) {
+          const d = await startRes.json();
+          bridgeSessionId = d.session_id || null;
+          if (d.quiescence) sessionQuiescence = d.quiescence;
+          if (Array.isArray(d.pre_block_means) && d.pre_block_means.length > 0) {
+            preMeans = d.pre_block_means.filter((v: unknown): v is number => typeof v === 'number');
+          }
+        }
+      } catch {
+        bridgeSessionId = null;
+      }
+    }
+
+    if (preMeans.length === 0) {
+      for (let b = 0; b < 3; b++) {
+        const w = Number((hardware.idleWatts + (Math.random() - 0.5) * 0.8).toFixed(2));
+        preMeans.push(w);
+      }
+    }
+    for (const w of preMeans) {
+      rawSamples.push({
+        seq: seq++,
+        monotonicMs: Math.round(performance.now()),
+        wallTimeUtc: new Date().toISOString(),
+        watts: bridgeSessionId ? w : null,
+        phase: 'baseline_pre',
+        domain: bridgeSessionId ? (bridgeInfo.domain || 'host_emi') : 'simulated_physics',
+        tokensSoFar: 0
+      });
+    }
+    if (!bridgeSessionId) {
+      await new Promise(r => setTimeout(r, 250));
+    }
 
     callbacks.onPhaseChange('prefilling');
     const startTime = performance.now();
-    const powerHistory: { timestamp: number; watts: number; tokens: number }[] = [];
-
-    const prefillWatts = calculatePowerDrawWatts(hardware, 'prefill', model, quant);
-    const decodeWatts = calculatePowerDrawWatts(hardware, 'decode', model, quant);
+    const prefillWatts = calculatePowerDrawWatts(hardware, 'prefill', model, quant, protocolRecord.environmentMode);
+    const decodeWatts = calculatePowerDrawWatts(hardware, 'decode', model, quant, protocolRecord.environmentMode);
 
     callbacks.onPowerTick(prefillWatts, 0, 0);
     powerHistory.push({ timestamp: 0, watts: prefillWatts, tokens: 0 });
+    rawSamples.push({
+      seq: seq++,
+      monotonicMs: Math.round(startTime),
+      wallTimeUtc: new Date().toISOString(),
+      watts: prefillWatts,
+      phase: 'prefill',
+      domain: bridgeSessionId ? (bridgeInfo.domain || 'host_emi') : 'simulated_physics',
+      tokensSoFar: 0
+    });
 
     const response = await fetch(`${cleanHost}/api/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: model.tag,
-        prompt: prompt,
+        prompt,
         stream: true
       })
     });
@@ -157,20 +695,27 @@ export class OllamaService {
 
     const powerInterval = setInterval(() => {
       const elapsedMs = performance.now() - startTime;
-      const jitter = (Math.random() - 0.5) * 3.5;
+      const jitter = (Math.random() - 0.5) * 3.0;
       const currentWatts = Math.max(hardware.idleWatts, Number((decodeWatts + jitter).toFixed(1)));
       callbacks.onPowerTick(currentWatts, tokenCount, elapsedMs);
       powerHistory.push({ timestamp: Math.round(elapsedMs), watts: currentWatts, tokens: tokenCount });
-    }, 200);
+      rawSamples.push({
+        seq: seq++,
+        monotonicMs: Math.round(performance.now()),
+        wallTimeUtc: new Date().toISOString(),
+        watts: currentWatts,
+        phase: 'decoding',
+        domain: bridgeSessionId ? (bridgeInfo.domain || 'host_emi') : 'simulated_physics',
+        tokensSoFar: tokenCount
+      });
+    }, 150);
 
     try {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-
         const chunk = decoder.decode(value, { stream: true });
         const lines = chunk.split('\n').filter(Boolean);
-
         for (const line of lines) {
           try {
             const data = JSON.parse(line);
@@ -179,11 +724,9 @@ export class OllamaService {
               tokenCount++;
               callbacks.onToken(data.response, accumulatedText);
             }
-            if (data.done) {
-              finalStats = data;
-            }
+            if (data.done) finalStats = data;
           } catch {
-            // Ignore partial JSON lines
+            // Ignore partial chunks
           }
         }
       }
@@ -191,20 +734,83 @@ export class OllamaService {
       clearInterval(powerInterval);
     }
 
+    let postMeans: number[] | undefined;
+    let measuredGrossJ: number | undefined;
+    let bridgeRawStatus: RawQualityStatus | undefined;
+    let bridgeSnr: number | null = null;
+    let bridgeDriftPct: number | null = null;
+    let bridgeCvPct: number | null = null;
+    let bridgeReasons: string[] = [];
+
+    if (protocolRecord.baselineProtocol === 'baseline_v2') {
+      callbacks.onPhaseChange('baseline_post');
+    }
+
+    if (bridgeSessionId) {
+      try {
+        const finRes = await fetch(`${bridgeHost.replace(/\/$/, '')}/session/${bridgeSessionId}/finish`, {
+          method: 'POST'
+        });
+        if (finRes.ok) {
+          const finData = await finRes.json();
+          if (typeof finData.gross_energy_j === 'number') {
+            measuredGrossJ = finData.gross_energy_j;
+          }
+          if (Array.isArray(finData.post_block_means) && finData.post_block_means.length > 0) {
+            postMeans = finData.post_block_means.filter((v: unknown): v is number => typeof v === 'number');
+          }
+          if (typeof finData.raw_status === 'string') {
+            bridgeRawStatus = normalizeRawQualityStatus(finData.raw_status);
+          } else if (typeof finData.quality_verdict === 'string') {
+            const v = finData.quality_verdict.toLowerCase();
+            bridgeRawStatus = v === 'valid' ? 'VALID' : v === 'unavailable' ? 'UNAVAILABLE' : 'QUALIFIED';
+          }
+          if (typeof finData.snr === 'number') bridgeSnr = Number(finData.snr.toFixed(2));
+          if (typeof finData.drift_percent === 'number') bridgeDriftPct = Number(finData.drift_percent.toFixed(2));
+          if (typeof finData.post_cv_percent === 'number' || typeof finData.pre_cv_percent === 'number') {
+            const cvs = [finData.pre_cv_percent, finData.post_cv_percent].filter(
+              (x): x is number => typeof x === 'number'
+            );
+            if (cvs.length > 0) bridgeCvPct = Number(Math.max(...cvs).toFixed(2));
+          }
+          if (Array.isArray(finData.reasons)) {
+            bridgeReasons = finData.reasons.map(String);
+          }
+        }
+      } catch {
+        // Bridge finish failed; stays modelled
+      }
+    }
+
+    if (protocolRecord.baselineProtocol === 'baseline_v2' && (!postMeans || postMeans.length === 0)) {
+      postMeans = [0, 1, 2].map(() => Number((hardware.idleWatts + 0.3 + (Math.random() - 0.5) * 0.8).toFixed(2)));
+      await new Promise(r => setTimeout(r, 200));
+    }
+
     callbacks.onPhaseChange('completed');
     const totalElapsedMs = performance.now() - startTime;
 
-    // Extract real Ollama nanosecond telemetry if present
     const promptDurationMs = finalStats?.prompt_eval_duration
       ? Math.round(finalStats.prompt_eval_duration / 1_000_000)
-      : Math.max(50, Math.round(totalElapsedMs * 0.15));
+      : Math.max(40, Math.round(totalElapsedMs * 0.15));
 
     const evalDurationMs = finalStats?.eval_duration
       ? Math.round(finalStats.eval_duration / 1_000_000)
-      : Math.max(50, totalElapsedMs - promptDurationMs);
+      : Math.max(40, totalElapsedMs - promptDurationMs);
 
     const promptTokens = finalStats?.prompt_eval_count || Math.max(10, Math.round(prompt.length / 4));
     const completionTokens = finalStats?.eval_count || tokenCount;
+
+    const baselineEvidence = evaluateBaselineSession({
+      protocol: protocolRecord.baselineProtocol,
+      hardware,
+      envMode: protocolRecord.environmentMode,
+      preBlockMeans: preMeans,
+      postBlockMeans: postMeans
+    });
+
+    const isLiveMeter = measuredGrossJ !== undefined;
+    const domain: EnergyDomain = isLiveMeter ? (bridgeInfo.domain || 'host_emi') : 'simulated_physics';
 
     const metrics = calculateBenchmarkMetrics({
       promptTokens,
@@ -214,64 +820,127 @@ export class OllamaService {
       hardware,
       model,
       quant,
-      gridRegion
+      gridRegion,
+      baselineEvidence,
+      domain,
+      isLiveHardwareMeter: isLiveMeter,
+      envMode: protocolRecord.environmentMode,
+      measuredGrossJoulesOverride: measuredGrossJ
     });
 
+    const qualityNotes: string[] = [
+      'Tokens and nanosecond durations measured from live Ollama /api/generate.',
+      isLiveMeter
+        ? `Hardware energy measured via CasualWatt Sensor Bridge (${bridgeInfo.provider}).`
+        : 'Power/Energy modelled from hardware profile (connect Sensor Bridge for physical RAPL/EMI).'
+    ];
+    if (baselineEvidence.statusReason) qualityNotes.push(baselineEvidence.statusReason);
+    for (const reason of bridgeReasons) {
+      qualityNotes.push(`Gate: ${reason}`);
+    }
+
+    const rawStatus: RawQualityStatus = isLiveMeter
+      ? (bridgeRawStatus || metrics.incrementalEnergy.status)
+      : 'QUALIFIED';
+    const qualityBadge = mapRawStatusToUiBadge(rawStatus);
+    const now = Date.now();
+
     return {
-      id: `bench-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      timestamp: Date.now(),
+      id: `live-${now}-${Math.random().toString(36).slice(2, 7)}`,
+      runId: `run_${now.toString(36)}`,
+      timestamp: now,
+      wallTimeUtc: new Date(now).toISOString(),
+      executionTarget: 'local_ollama',
       modelName: model.name,
+      modelTag: model.tag,
       quantization: quant.name,
       hardware,
       gridRegion,
       promptText: prompt,
       responseSnippet: accumulatedText,
       isSimulated: false,
+      sourceMode: isLiveMeter ? 'sensor_bridge_live' : 'ollama_live_modelled_power',
+      rawStatus,
+      qualityStatus: rawStatus,
+      qualityBadge,
+      qualityMetrics: {
+        snr: bridgeSnr,
+        driftPercent: bridgeDriftPct,
+        cvPercent: bridgeCvPct,
+        quiescenceReady: sessionQuiescence?.quiet_ready,
+        reasons: bridgeReasons.length > 0 ? bridgeReasons : qualityNotes
+      },
+      qualityNotes,
+      protocolRecord,
+      baselineEvidence,
+      rawSamples,
       powerHistory,
       ...metrics
     };
   }
 
-  /**
-   * Physics-driven simulation with realistic token velocities and step-by-step thinking
-   */
   private static async runSimulatedInference(params: {
     prompt: string;
     model: OllamaModelInfo;
     hardware: HardwareProfile;
     quant: QuantizationLevel;
     gridRegion: CarbonGridRegion;
+    protocolRecord: ExperimentProtocolRecord;
     callbacks: StreamProgressCallback;
   }): Promise<BenchmarkResult> {
-    const { prompt, model, hardware, quant, gridRegion, callbacks } = params;
+    const { prompt, model, hardware, quant, gridRegion, protocolRecord, callbacks } = params;
 
-    const estimatedSpeeds = estimateTokenSpeed(model, hardware, quant);
-    const prefillWatts = calculatePowerDrawWatts(hardware, 'prefill', model, quant);
-    const decodeWatts = calculatePowerDrawWatts(hardware, 'decode', model, quant);
+    const estimatedSpeeds = estimateTokenSpeed(model, hardware, quant, protocolRecord.environmentMode);
+    const coldLoadWatts = calculatePowerDrawWatts(hardware, 'cold_load', model, quant, protocolRecord.environmentMode);
+    const prefillWatts = calculatePowerDrawWatts(hardware, 'prefill', model, quant, protocolRecord.environmentMode);
+    const decodeWatts = calculatePowerDrawWatts(hardware, 'decode', model, quant, protocolRecord.environmentMode);
 
-    // Prompt tokens estimate (~4 chars per token)
+    const rawSamples: RawSample[] = [];
+    const powerHistory: { timestamp: number; watts: number; tokens: number }[] = [];
+    let seq = 0;
+
+    callbacks.onPhaseChange('baseline_pre');
+    callbacks.onPowerTick(hardware.idleWatts, 0, 0);
+    await new Promise(r => setTimeout(r, 240));
+
+    if (protocolRecord.isColdStart) {
+      callbacks.onPhaseChange('cold_load');
+      callbacks.onPowerTick(coldLoadWatts, 0, 0);
+      rawSamples.push({
+        seq: seq++,
+        monotonicMs: Math.round(performance.now()),
+        wallTimeUtc: new Date().toISOString(),
+        watts: coldLoadWatts,
+        phase: 'cold_load',
+        domain: 'simulated_physics',
+        tokensSoFar: 0
+      });
+      await new Promise(r => setTimeout(r, 380));
+    }
+
     const promptTokens = Math.max(8, Math.round(prompt.length / 3.8));
     const promptDurationMs = Math.round((promptTokens / estimatedSpeeds.promptTokensPerSec) * 1000);
 
     callbacks.onPhaseChange('prefilling');
     callbacks.onPowerTick(prefillWatts, 0, 0);
+    powerHistory.push({ timestamp: 0, watts: prefillWatts, tokens: 0 });
+    rawSamples.push({
+      seq: seq++,
+      monotonicMs: Math.round(performance.now()),
+      wallTimeUtc: new Date().toISOString(),
+      watts: prefillWatts,
+      phase: 'prefill',
+      domain: 'simulated_physics',
+      tokensSoFar: 0
+    });
 
-    const powerHistory: { timestamp: number; watts: number; tokens: number }[] = [
-      { timestamp: 0, watts: prefillWatts, tokens: 0 }
-    ];
-
-    // Simulate prefill delay
-    await new Promise(r => setTimeout(r, Math.min(600, promptDurationMs)));
+    await new Promise(r => setTimeout(r, Math.min(480, promptDurationMs)));
 
     callbacks.onPhaseChange('decoding');
-
-    // Generate intelligent contextual response
     const responseTokens = generateSimulatedResponse(prompt, model);
     let accumulatedText = '';
     const startTime = performance.now();
-
-    // Delay per token in milliseconds based on hardware speed
-    const msPerToken = Math.max(15, Math.round(1000 / estimatedSpeeds.genTokensPerSec));
+    const msPerToken = Math.max(12, Math.round(1000 / estimatedSpeeds.genTokensPerSec));
 
     let tokenIndex = 0;
     while (tokenIndex < responseTokens.length) {
@@ -282,7 +951,8 @@ export class OllamaService {
       callbacks.onToken(token, accumulatedText);
 
       const elapsed = performance.now() - startTime;
-      const jitter = (Math.random() - 0.5) * 4.0;
+      const noiseScale = protocolRecord.environmentMode === 'quiet_lab' ? 1.5 : 4.2;
+      const jitter = (Math.random() - 0.5) * noiseScale;
       const currentWatts = Math.max(hardware.idleWatts, Number((decodeWatts + jitter).toFixed(1)));
 
       if (tokenIndex % 3 === 0 || tokenIndex === responseTokens.length) {
@@ -292,14 +962,35 @@ export class OllamaService {
           watts: currentWatts,
           tokens: tokenIndex
         });
+        rawSamples.push({
+          seq: seq++,
+          monotonicMs: Math.round(performance.now()),
+          wallTimeUtc: new Date().toISOString(),
+          watts: currentWatts,
+          phase: 'decoding',
+          domain: 'simulated_physics',
+          tokensSoFar: tokenIndex
+        });
       }
 
       await new Promise(r => setTimeout(r, msPerToken));
     }
 
+    if (protocolRecord.baselineProtocol === 'baseline_v2') {
+      callbacks.onPhaseChange('baseline_post');
+      callbacks.onPowerTick(hardware.idleWatts, tokenIndex, performance.now() - startTime);
+      await new Promise(r => setTimeout(r, 180));
+    }
+
     callbacks.onPhaseChange('completed');
     const totalGenMs = performance.now() - startTime;
     const completionTokens = responseTokens.length;
+
+    const baselineEvidence = evaluateBaselineSession({
+      protocol: protocolRecord.baselineProtocol,
+      hardware,
+      envMode: protocolRecord.environmentMode
+    });
 
     const metrics = calculateBenchmarkMetrics({
       promptTokens,
@@ -309,68 +1000,244 @@ export class OllamaService {
       hardware,
       model,
       quant,
-      gridRegion
+      gridRegion,
+      baselineEvidence,
+      domain: 'simulated_physics',
+      isLiveHardwareMeter: false,
+      envMode: protocolRecord.environmentMode
     });
 
+    const qualityNotes: string[] = [
+      'Physics simulation mode (simulated_physics): tokens & wattage are modelled, not read from physical OS counters.'
+    ];
+    if (protocolRecord.isColdStart) {
+      qualityNotes.push('Cold-start weight load phase isolated from decoding energy.');
+    }
+    if (baselineEvidence.statusReason) qualityNotes.push(baselineEvidence.statusReason);
+
+    const rawStatus: RawQualityStatus =
+      metrics.incrementalEnergy.status === 'INCONCLUSIVE' ? 'INCONCLUSIVE' : 'QUALIFIED';
+    const qualityBadge = mapRawStatusToUiBadge(rawStatus);
+    const driftPct =
+      baselineEvidence.preMeanWatts > 0 && baselineEvidence.driftWatts !== null
+        ? Number(((baselineEvidence.driftWatts / baselineEvidence.preMeanWatts) * 100).toFixed(2))
+        : null;
+    const snr =
+      metrics.incrementalEnergy.uncertaintyJ && metrics.incrementalEnergy.uncertaintyJ > 0 && metrics.incrementalEnergy.joules !== null
+        ? Number((metrics.incrementalEnergy.joules / metrics.incrementalEnergy.uncertaintyJ).toFixed(2))
+        : null;
+
+    const now = Date.now();
     return {
-      id: `sim-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      timestamp: Date.now(),
+      id: `sim-${now}-${Math.random().toString(36).slice(2, 7)}`,
+      runId: `run_${now.toString(36)}`,
+      timestamp: now,
+      wallTimeUtc: new Date(now).toISOString(),
+      executionTarget: 'local_ollama',
       modelName: model.name,
+      modelTag: model.tag,
       quantization: quant.name,
       hardware,
       gridRegion,
       promptText: prompt,
       responseSnippet: accumulatedText,
       isSimulated: true,
+      sourceMode: 'simulator',
+      rawStatus,
+      qualityStatus: rawStatus,
+      qualityBadge,
+      qualityMetrics: {
+        snr,
+        driftPercent: driftPct,
+        cvPercent: null,
+        reasons: qualityNotes
+      },
+      qualityNotes,
+      protocolRecord,
+      baselineEvidence,
+      rawSamples,
       powerHistory,
       ...metrics
     };
   }
+
+  /**
+   * Persists a result / suite scorecard / comparison report to disk via Express `/api/results`,
+   * and optionally mirrors to Python Sensor Bridge `/results` if connected.
+   */
+  static async persistResultFile(
+    payload: Record<string, unknown>,
+    bridgeHost?: string
+  ): Promise<{ fileId?: string; bridgeFileId?: string; savedAtUtc?: string }> {
+    let fileId: string | undefined;
+    let savedAtUtc: string | undefined;
+    let bridgeFileId: string | undefined;
+
+    try {
+      const res = await fetch('/api/results', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        const d = await res.json();
+        fileId = d.fileId;
+        savedAtUtc = d.savedAtUtc;
+      }
+    } catch {
+      // ignore if server unreachable
+    }
+
+    if (bridgeHost) {
+      try {
+        const bRes = await fetch(`${bridgeHost.replace(/\/$/, '')}/results`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (bRes.ok) {
+          const bd = await bRes.json();
+          bridgeFileId = bd.file_id;
+        }
+      } catch {
+        // optional mirror
+      }
+    }
+
+    return { fileId, bridgeFileId, savedAtUtc };
+  }
+
+  static async listSavedResults(bridgeHost?: string): Promise<SavedResultSummary[]> {
+    const combined: SavedResultSummary[] = [];
+    try {
+      const res = await fetch('/api/results');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.results)) {
+          for (const item of data.results) {
+            combined.push({ ...item, source: 'server' });
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    if (bridgeHost) {
+      try {
+        const bRes = await fetch(`${bridgeHost.replace(/\/$/, '')}/results`);
+        if (bRes.ok) {
+          const bData = await bRes.json();
+          if (Array.isArray(bData.results)) {
+            for (const item of bData.results) {
+              const fid = String(item.file_id || '');
+              if (!combined.some((x) => x.fileId === fid)) {
+                combined.push({
+                  fileId: fid,
+                  fileName: String(item.file_name || `${fid}.json`),
+                  savedAtUtc: String(item.saved_at_utc || ''),
+                  reportKind: String(item.kind || 'single_run'),
+                  title: String(item.title || fid),
+                  qualityBadge: item.quality_verdict,
+                  rawStatus: item.raw_status,
+                  sizeBytes: Number(item.size_bytes || 0),
+                  source: 'bridge'
+                });
+              }
+            }
+          }
+        }
+      } catch {
+        // bridge optional
+      }
+    }
+
+    return combined;
+  }
+
+  static async loadSavedResult(
+    fileId: string,
+    source: 'server' | 'bridge',
+    bridgeHost?: string
+  ): Promise<Record<string, unknown> | null> {
+    try {
+      if (source === 'bridge' && bridgeHost) {
+        const res = await fetch(`${bridgeHost.replace(/\/$/, '')}/results/${encodeURIComponent(fileId)}`);
+        if (res.ok) return await res.json();
+      }
+      const res = await fetch(`/api/results/${encodeURIComponent(fileId)}`);
+      if (res.ok) return await res.json();
+      return null;
+    } catch {
+      return null;
+    }
+  }
 }
 
-/**
- * Generates an appropriate token stream for simulation
- */
 function generateSimulatedResponse(prompt: string, model: OllamaModelInfo): string[] {
   const isReasoning = model.category === 'reasoning';
   const isCode = model.category === 'code' || /code|python|function|javascript|react/i.test(prompt);
+  const isJson = /json/i.test(prompt);
 
   let fullText = '';
 
-  if (isReasoning) {
-    fullText = `<think>\n` +
-      `Analyzing prompt: "${prompt.slice(0, 45)}..."\n` +
-      `1. Parameter count and architectural constraints: ${model.parameterLabel} on Ollama runtime.\n` +
-      `2. Memory bandwidth requirement: Evaluated against memory bus saturation.\n` +
-      `3. Synthesizing systematic step-by-step resolution.\n` +
+  if (isJson) {
+    fullText = JSON.stringify(
+      {
+        cpu: 'AMD Ryzen 7 7840U',
+        gpu: 'Integrated 780M',
+        tdp_watts: 28,
+        memory_bandwidth_gbs: 102.4,
+        domain: model.isCloud ? 'cloud_server' : 'host_emi',
+        local_domain: 'host_rapl',
+        cloud_domain: 'cloud_server',
+        network_domain: 'network_nic',
+        gross_j: 42.5,
+        baseline_w: 14.2,
+        status: 'QUALIFIED'
+      },
+      null,
+      2
+    );
+  } else if (isReasoning) {
+    fullText =
+      `<think>\n` +
+      `G-H-D-A Protocol Evaluation for "${prompt.slice(0, 45)}..."\n` +
+      `1. Model footprint: ${model.parameterLabel} (${model.memorySizeGB} GB).\n` +
+      `2. Separating cold_load, warmup, prefill, and decoding boundaries.\n` +
+      `3. Applying Baseline v2 pre/post drift check (zero-clamp prohibited).\n` +
       `</think>\n\n` +
-      `Based on systematic evaluation, here is the verified response:\n\n` +
-      `• Energy Efficiency Principle: Autoregressive decoding transfers the complete weight matrix (${model.memorySizeGB} GB) across memory channels once per emitted token.\n` +
-      `• Optimization: Quantization (Q4_K_M) reduces required memory bandwidth by ~68% compared to FP16, directly cutting Joules/token in half.\n` +
-      `• Conclusion: Running ${model.name} locally delivers exceptional throughput when matched with dedicated high-bandwidth memory.`;
+      `Based on systematic Bayesian and physics evaluation (2/3 probability when switching):\n\n` +
+      `• Bandwidth Physics: Autoregressive decoding streams ${model.memorySizeGB} GB of weights per token.\n` +
+      `• Metrological Rigor: Incremental energy (E_inc) subtracts session-matched pre/post baseline without clamping negative drift.\n` +
+      `• Result: ${model.name} preserves typed boundaries and predictable energy per token.`;
   } else if (isCode) {
-    fullText = `\`\`\`typescript\n` +
-      `// CasualWatt Energy Measurement Hook\n` +
-      `export function calculateEnergyConsumption(powerWatts: number, durationSeconds: number) {\n` +
-      `  const joules = powerWatts * durationSeconds;\n` +
-      `  const wattHours = joules / 3600;\n` +
-      `  return {\n` +
-      `    joules: Number(joules.toFixed(2)),\n` +
-      `    wattHours: Number(wattHours.toFixed(4)),\n` +
-      `    milliamperesAt12V: (powerWatts / 12) * 1000\n` +
-      `  };\n` +
-      `}\n` +
+    fullText =
+      `\`\`\`python\n` +
+      `# CasualWatt v2 Typed Incremental Energy (Zero-Clamp Invariant)\n` +
+      `def quicksort_inplace(arr: list[int], lo: int = 0, hi: int | None = None) -> list[int]:\n` +
+      `    if hi is None:\n` +
+      `        hi = len(arr) - 1\n` +
+      `    if lo < hi:\n` +
+      `        pivot = arr[hi]\n` +
+      `        i = lo\n` +
+      `        for j in range(lo, hi):\n` +
+      `            if arr[j] <= pivot:\n` +
+      `                arr[i], arr[j] = arr[j], arr[i]\n` +
+      `                i += 1\n` +
+      `        arr[i], arr[hi] = arr[hi], arr[i]\n` +
+      `        quicksort_inplace(arr, lo, i - 1)\n` +
+      `        quicksort_inplace(arr, i + 1, hi)\n` +
+      `    return arr\n` +
       `\`\`\`\n\n` +
-      `This demonstrates the physics of token generation on ${model.name}.`;
+      `Generated with ${model.name} (average O(n log n) time complexity).`;
   } else {
-    fullText = `CasualWatt Analysis for ${model.name}:\n\n` +
-      `Local inference with Ollama allows complete privacy and predictability. ` +
-      `For the query "${prompt.slice(0, 50)}", token generation requires continuous memory bus streaming. ` +
-      `Power consumption remains tightly bound to system TDP and memory controller saturation. ` +
-      `With proper hardware acceleration, ${model.name} maintains an optimal balance between latency and energy efficiency.`;
+    fullText =
+      `CasualWatt v2 Analysis (${model.name}):\n\n` +
+      `For "${prompt.slice(0, 50)}", incremental energy E_inc is derived from baseline pre/post drift without clamping negative drift values to zero. ` +
+      `Three actionable sustainability principles: right-size quantization, enforce queue=1 isolation, and measure before optimizing.`;
   }
 
-  // Split into realistic token pieces (words and punctuation)
   const tokens: string[] = [];
   const words = fullText.split(/(\s+|[.,;:\n(){}\[\]`])/);
   for (const part of words) {

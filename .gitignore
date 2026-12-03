@@ -1,0 +1,30 @@
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Generated Benchmark Result Artifacts
+casualwatt_v2_runs/
+*.jsonl
+!casualwatt_core/**/*.jsonl
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

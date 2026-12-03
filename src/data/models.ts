@@ -1,4 +1,4 @@
-import { OllamaModelInfo } from '../types';
+import { OllamaModelInfo, TestSchemaSuite } from '../types';
 
 export const OLLAMA_MODELS: OllamaModelInfo[] = [
   {
@@ -169,5 +169,296 @@ export const OLLAMA_MODELS: OllamaModelInfo[] = [
     contextLength: 16384,
     description: 'Microsoft synthetic data champion, high mathematical and scientific density.',
     category: 'reasoning'
+  }
+];
+
+export const CLOUD_MODELS: OllamaModelInfo[] = [
+  // EcoLogits Chat Completions / Text Generation Providers
+  {
+    id: 'cloud:gemini:gemini-4-hydrogen',
+    name: 'Google Gemini 4 Hydrogen',
+    tag: 'gemini-4-hydrogen',
+    family: 'Google Gemini',
+    parameterSizeB: 24.0,
+    parameterLabel: '~24B active (C5)',
+    defaultQuantization: 'FP8/Cloud',
+    memorySizeGB: 24.0,
+    contextLength: 1048576,
+    description: 'Google Gemini (GenAI) fast-tier cloud model routed via server-side /api/cloud/generate proxy.',
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: 'gemini',
+    cloudModelId: 'gemini-4-hydrogen',
+    cloudCapability: 'chat_completions'
+  },
+  {
+    id: 'cloud:gemini:gemini-3.1-flash-lite',
+    name: 'Google Gemini 3.1 Flash Lite',
+    tag: 'gemini-3.1-flash-lite',
+    family: 'Google Gemini',
+    parameterSizeB: 18.0,
+    parameterLabel: '~18B active (C5)',
+    defaultQuantization: 'FP8/Cloud',
+    memorySizeGB: 18.0,
+    contextLength: 1048576,
+    description: 'High-throughput low-latency Google Gemini cloud model via server proxy.',
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: 'gemini',
+    cloudModelId: 'gemini-3.1-flash-lite',
+    cloudCapability: 'chat_completions'
+  },
+  {
+    id: 'cloud:openai:gpt-4o-mini',
+    name: 'OpenAI GPT-4o mini',
+    tag: 'gpt-4o-mini',
+    family: 'OpenAI',
+    parameterSizeB: 32.0,
+    parameterLabel: '~32B active (C5)',
+    defaultQuantization: 'FP8/Cloud',
+    memorySizeGB: 32.0,
+    contextLength: 128000,
+    description: 'OpenAI compact cloud model via server proxy (requires OPENAI_API_KEY).',
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: 'openai',
+    cloudModelId: 'gpt-4o-mini',
+    cloudCapability: 'chat_completions'
+  },
+  {
+    id: 'cloud:azure_openai:gpt-4o-mini',
+    name: 'Azure OpenAI GPT-4o mini',
+    tag: 'gpt-4o-mini',
+    family: 'Azure OpenAI',
+    parameterSizeB: 32.0,
+    parameterLabel: '~32B active (C5)',
+    defaultQuantization: 'FP8/Cloud',
+    memorySizeGB: 32.0,
+    contextLength: 128000,
+    description: 'Microsoft Azure OpenAI deployment via server proxy (requires AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT).',
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: 'azure_openai',
+    cloudModelId: 'gpt-4o-mini',
+    cloudCapability: 'chat_completions'
+  },
+  {
+    id: 'cloud:anthropic:claude-3-5-haiku-20241022',
+    name: 'Anthropic Claude 3.5 Haiku',
+    tag: 'claude-3-5-haiku-20241022',
+    family: 'Anthropic',
+    parameterSizeB: 35.0,
+    parameterLabel: '~35B active (C5)',
+    defaultQuantization: 'FP8/Cloud',
+    memorySizeGB: 35.0,
+    contextLength: 200000,
+    description: 'Anthropic fast reasoning cloud model via server proxy (requires ANTHROPIC_API_KEY).',
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: 'anthropic',
+    cloudModelId: 'claude-3-5-haiku-20241022',
+    cloudCapability: 'chat_completions'
+  },
+  {
+    id: 'cloud:mistral:mistral-small-latest',
+    name: 'Mistral Small Latest',
+    tag: 'mistral-small-latest',
+    family: 'Mistral AI',
+    parameterSizeB: 22.0,
+    parameterLabel: '22B (C5)',
+    defaultQuantization: 'FP8/Cloud',
+    memorySizeGB: 22.0,
+    contextLength: 32768,
+    description: 'Mistral AI EU cloud inference via server proxy (requires MISTRAL_API_KEY).',
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: 'mistral',
+    cloudModelId: 'mistral-small-latest',
+    cloudCapability: 'chat_completions'
+  },
+  {
+    id: 'cloud:cohere:command-a-03-2025',
+    name: 'Cohere Command A',
+    tag: 'command-a-03-2025',
+    family: 'Cohere',
+    parameterSizeB: 111.0,
+    parameterLabel: '111B (C5)',
+    defaultQuantization: 'FP8/Cloud',
+    memorySizeGB: 111.0,
+    contextLength: 256000,
+    description: 'Cohere enterprise chat model via server proxy (requires COHERE_API_KEY).',
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: 'cohere',
+    cloudModelId: 'command-a-03-2025',
+    cloudCapability: 'chat_completions'
+  },
+  {
+    id: 'cloud:huggingface:meta-llama/Llama-3.3-70B-Instruct',
+    name: 'Hugging Face Llama 3.3 70B',
+    tag: 'meta-llama/Llama-3.3-70B-Instruct',
+    family: 'Hugging Face Hub',
+    parameterSizeB: 70.0,
+    parameterLabel: '70B (C5)',
+    defaultQuantization: 'BF16/Hub',
+    memorySizeGB: 70.0,
+    contextLength: 131072,
+    description: 'Hugging Face Hub inference router via server proxy (requires HF_TOKEN).',
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: 'huggingface',
+    cloudModelId: 'meta-llama/Llama-3.3-70B-Instruct',
+    cloudCapability: 'chat_completions'
+  },
+  {
+    id: 'cloud:litellm:openai/gpt-4o-mini',
+    name: 'LiteLLM Proxy Gateway',
+    tag: 'openai/gpt-4o-mini',
+    family: 'LiteLLM',
+    parameterSizeB: 32.0,
+    parameterLabel: '~32B gateway (C5)',
+    defaultQuantization: 'FP8/Proxy',
+    memorySizeGB: 32.0,
+    contextLength: 128000,
+    description: 'Unified LiteLLM server proxy gateway (requires LITELLM_API_KEY + LITELLM_BASE_URL).',
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: 'litellm',
+    cloudModelId: 'openai/gpt-4o-mini',
+    cloudCapability: 'chat_completions'
+  },
+  // EcoLogits Video Impacts (Analytical C5 Modeling)
+  {
+    id: 'cloud:bytedance:seedance-1.0-lite',
+    name: 'ByteDance Seedance 1.0 Lite [Video C5]',
+    tag: 'seedance-1.0-lite',
+    family: 'ByteDance Video',
+    parameterSizeB: 45.0,
+    parameterLabel: 'DiT Video (C5)',
+    defaultQuantization: 'FP8/DiT',
+    memorySizeGB: 45.0,
+    contextLength: 4096,
+    description: 'EcoLogits video_impacts analytical energy model (5s 720p clip estimation in domain cloud_server).',
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: 'bytedance',
+    cloudModelId: 'seedance-1.0-lite',
+    cloudCapability: 'video_impacts'
+  },
+  {
+    id: 'cloud:kling_ai:kling-1.6',
+    name: 'Kling AI 1.6 [Video C5]',
+    tag: 'kling-1.6',
+    family: 'Kling AI Video',
+    parameterSizeB: 52.0,
+    parameterLabel: 'DiT Video (C5)',
+    defaultQuantization: 'FP8/DiT',
+    memorySizeGB: 52.0,
+    contextLength: 4096,
+    description: 'EcoLogits video_impacts analytical energy model for Kling AI video synthesis (C5 only).',
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: 'kling_ai',
+    cloudModelId: 'kling-1.6',
+    cloudCapability: 'video_impacts'
+  },
+  {
+    id: 'cloud:runway:gen-4-turbo',
+    name: 'Runway Gen-4 Turbo [Video C5]',
+    tag: 'gen-4-turbo',
+    family: 'Runway Video',
+    parameterSizeB: 48.0,
+    parameterLabel: 'DiT Video (C5)',
+    defaultQuantization: 'FP8/DiT',
+    memorySizeGB: 48.0,
+    contextLength: 4096,
+    description: 'EcoLogits video_impacts analytical energy model for Runway video synthesis (C5 only).',
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: 'runway',
+    cloudModelId: 'gen-4-turbo',
+    cloudCapability: 'video_impacts'
+  }
+];
+
+export const DEFAULT_TEST_SUITES: TestSchemaSuite[] = [
+  {
+    id: 'suite-ghda-core',
+    name: 'G-H-D-A Metrology Core (4 Tasks)',
+    description: 'Default paired evaluation suite covering code synthesis, Bayesian logic, sustainability synthesis, and strict JSON extraction.',
+    createdAtUtc: '2026-01-01T00:00:00Z',
+    tasks: [
+      {
+        id: 'code-gen',
+        category: 'Code Generation',
+        categoryIt: 'Generazione Codice',
+        name: 'QuickSort / Energy Func in Python',
+        prompt: 'Implement an in-place QuickSort algorithm in Python with detailed comments explaining partition logic and big-O analysis.',
+        validationMode: 'regex',
+        regexPattern: '(def |return|python)'
+      },
+      {
+        id: 'math-reasoning',
+        category: 'Math & Logic',
+        categoryIt: 'Logica Matematica',
+        name: 'Probability / Reasoning Check',
+        prompt: 'Three doors with Monty Hall problem. Formulate Bayesian equation explaining why switching doors yields a 2/3 win probability.',
+        validationMode: 'regex',
+        regexPattern: '(2/3|probab|Bayes|switch)'
+      },
+      {
+        id: 'summarization',
+        category: 'Compression',
+        categoryIt: 'Compressione & Sintesi',
+        name: 'Executive Summary',
+        prompt: 'Summarize the concept of carbon footprint in AI data centers into three actionable principles for software engineers.',
+        validationMode: 'non_empty',
+        minLength: 60
+      },
+      {
+        id: 'json-extraction',
+        category: 'Structured Output',
+        categoryIt: 'Dati Strutturati JSON',
+        name: 'JSON Spec Parser',
+        prompt: 'Respond ONLY with valid JSON containing keys: cpu, gpu, tdp_watts, memory_bandwidth_gbs for an edge AI node.',
+        validationMode: 'json_keys',
+        requiredJsonKeys: ['cpu', 'gpu', 'tdp_watts', 'memory_bandwidth_gbs']
+      }
+    ]
+  },
+  {
+    id: 'suite-structured-telemetry',
+    name: 'Strict JSON & Schema Contract (3 Tasks)',
+    description: 'Validates structured JSON key compliance and exact substring invariants across local and cloud LLMs.',
+    createdAtUtc: '2026-01-01T00:00:00Z',
+    tasks: [
+      {
+        id: 'json-energy-audit',
+        category: 'Structured Output',
+        categoryIt: 'Dati Strutturati JSON',
+        name: 'Energy Audit JSON Schema',
+        prompt: 'Output strictly valid JSON describing an energy audit with keys: domain, gross_j, baseline_w, status.',
+        validationMode: 'json_keys',
+        requiredJsonKeys: ['domain', 'gross_j', 'baseline_w', 'status']
+      },
+      {
+        id: 'keyword-zero-clamp',
+        category: 'Metrology',
+        categoryIt: 'Metrologia',
+        name: 'Zero-Clamping Rule Check',
+        prompt: 'Explain in two concise sentences why incremental energy E_inc must never be clamped to zero when drift occurs.',
+        validationMode: 'substring',
+        expectedSubstring: 'drift'
+      },
+      {
+        id: 'json-cloud-isolation',
+        category: 'Boundary Rules',
+        categoryIt: 'Separazione Domini',
+        name: 'Boundary Separation JSON',
+        prompt: 'Return JSON with keys local_domain, cloud_domain, network_domain explaining why remote server energy cannot be summed with host RAPL.',
+        validationMode: 'json_keys',
+        requiredJsonKeys: ['local_domain', 'cloud_domain', 'network_domain']
+      }
+    ]
   }
 ];

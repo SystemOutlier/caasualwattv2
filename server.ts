@@ -1,0 +1,782 @@
+import express, { Request, Response } from 'express';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { GoogleGenAI } from '@google/genai';
+
+type CloudProviderId =
+  | 'gemini'
+  | 'openai'
+  | 'azure_openai'
+  | 'anthropic'
+  | 'mistral'
+  | 'cohere'
+  | 'huggingface'
+  | 'litellm'
+  | 'bytedance'
+  | 'kling_ai'
+  | 'runway';
+
+type CloudProviderCapability = 'chat_completions' | 'video_impacts';
+
+interface ProviderSpec {
+  id: CloudProviderId;
+  label: string;
+  envVar: string;
+  endpointEnvVar?: string;
+  capability: CloudProviderCapability;
+  defaultModel: string;
+  models: string[];
+}
+
+const ALLOWLISTED_PROVIDERS: Record<CloudProviderId, ProviderSpec> = {
+  gemini: {
+    id: 'gemini',
+    label: 'Google Gemini (GenAI)',
+    envVar: 'GEMINI_API_KEY',
+    capability: 'chat_completions',
+    defaultModel: 'gemini-4-hydrogen',
+    models: ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+  },
+  openai: {
+    id: 'openai',
+    label: 'OpenAI',
+    envVar: 'OPENAI_API_KEY',
+    capability: 'chat_completions',
+    defaultModel: 'gpt-4o-mini',
+    models: ['gpt-4o-mini', 'gpt-4o']
+  },
+  azure_openai: {
+    id: 'azure_openai',
+    label: 'Azure OpenAI',
+    envVar: 'AZURE_OPENAI_API_KEY',
+    endpointEnvVar: 'AZURE_OPENAI_ENDPOINT',
+    capability: 'chat_completions',
+    defaultModel: 'gpt-4o-mini',
+    models: ['gpt-4o-mini', 'gpt-4o']
+  },
+  anthropic: {
+    id: 'anthropic',
+    label: 'Anthropic',
+    envVar: 'ANTHROPIC_API_KEY',
+    capability: 'chat_completions',
+    defaultModel: 'claude-3-5-haiku-20241022',
+    models: ['claude-3-5-haiku-20241022', 'claude-sonnet-4-20250514']
+  },
+  mistral: {
+    id: 'mistral',
+    label: 'Mistral AI',
+    envVar: 'MISTRAL_API_KEY',
+    capability: 'chat_completions',
+    defaultModel: 'mistral-small-latest',
+    models: ['mistral-small-latest', 'mistral-large-latest']
+  },
+  cohere: {
+    id: 'cohere',
+    label: 'Cohere',
+    envVar: 'COHERE_API_KEY',
+    capability: 'chat_completions',
+    defaultModel: 'command-a-03-2025',
+    models: ['command-a-03-2025', 'command-r7b-12-2024']
+  },
+  huggingface: {
+    id: 'huggingface',
+    label: 'Hugging Face Hub',
+    envVar: 'HF_TOKEN',
+    capability: 'chat_completions',
+    defaultModel: 'meta-llama/Llama-3.3-70B-Instruct',
+    models: ['meta-llama/Llama-3.3-70B-Instruct', 'Qwen/Qwen2.5-7B-Instruct']
+  },
+  litellm: {
+    id: 'litellm',
+    label: 'LiteLLM Proxy',
+    envVar: 'LITELLM_API_KEY',
+    endpointEnvVar: 'LITELLM_BASE_URL',
+    capability: 'chat_completions',
+    defaultModel: 'openai/gpt-4o-mini',
+    models: ['openai/gpt-4o-mini', 'anthropic/claude-3-5-haiku-20241022']
+  },
+  bytedance: {
+    id: 'bytedance',
+    label: 'ByteDance (EcoLogits video_impacts)',
+    envVar: 'ANALYTICAL_VIDEO_C5',
+    capability: 'video_impacts',
+    defaultModel: 'seedance-1.0-lite',
+    models: ['seedance-1.0-lite']
+  },
+  kling_ai: {
+    id: 'kling_ai',
+    label: 'Kling AI (EcoLogits video_impacts)',
+    envVar: 'ANALYTICAL_VIDEO_C5',
+    capability: 'video_impacts',
+    defaultModel: 'kling-1.6',
+    models: ['kling-1.6']
+  },
+  runway: {
+    id: 'runway',
+    label: 'Runway (EcoLogits video_impacts)',
+    envVar: 'ANALYTICAL_VIDEO_C5',
+    capability: 'video_impacts',
+    defaultModel: 'gen-4-turbo',
+    models: ['gen-4-turbo']
+  }
+};
+
+const RESULTS_BASE_DIR = path.resolve(process.cwd(), 'casualwatt_v2_runs', 'ui_results');
+const SAFE_ID_REGEX = /^[A-Za-z0-9._-]{1,120}$/;
+
+function isCloudProviderId(value: unknown): value is CloudProviderId {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(ALLOWLISTED_PROVIDERS, value);
+}
+
+function getSafeResultPath(id: string, ext: '.json' | '.csv'): string {
+  if (!SAFE_ID_REGEX.test(id)) {
+    throw new Error('Invalid result identifier');
+  }
+  const resolved = path.resolve(RESULTS_BASE_DIR, `${id}${ext}`);
+  if (!resolved.startsWith(RESULTS_BASE_DIR + path.sep)) {
+    throw new Error('Path escapes results directory');
+  }
+  return resolved;
+}
+
+function sanitizeFileId(rawId: unknown): string {
+  const base = typeof rawId === 'string' && rawId.trim() ? rawId.trim() : `cw_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const cleaned = base.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100);
+  return cleaned || `cw_${Date.now().toString(36)}`;
+}
+
+function estimateTokensFallback(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return Math.max(1, Math.ceil(trimmed.length / 4));
+}
+
+function isPrivateOrMetadataHost(hostname: string, allowLoopback: boolean): boolean {
+  const lower = hostname.toLowerCase();
+  if (lower === '169.254.169.254' || lower === 'metadata.google.internal' || lower.startsWith('169.254.')) {
+    return true;
+  }
+  if (allowLoopback) {
+    return false;
+  }
+  if (
+    lower === 'localhost' ||
+    lower === '::1' ||
+    lower === '[::1]' ||
+    lower === '0.0.0.0' ||
+    lower.startsWith('127.') ||
+    lower.startsWith('10.') ||
+    lower.startsWith('192.168.') ||
+    lower.endsWith('.local') ||
+    lower.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(lower)) {
+    return true;
+  }
+  return false;
+}
+
+function validateServerEndpointUrl(raw: string | undefined, requireHttps: boolean): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.username || parsed.password) return null;
+    if (requireHttps && parsed.protocol !== 'https:') return null;
+    if (!requireHttps && parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (isPrivateOrMetadataHost(parsed.hostname, !requireHttps)) return null;
+    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
+
+function getProviderConfig(spec: ProviderSpec): { configured: boolean; apiKey: string | null; endpointUrl: string | null } {
+  if (spec.capability === 'video_impacts') {
+    return { configured: true, apiKey: null, endpointUrl: null };
+  }
+  const rawKey = process.env[spec.envVar];
+  const apiKey = typeof rawKey === 'string' && rawKey.trim().length > 0 ? rawKey.trim() : null;
+  if (!spec.endpointEnvVar) {
+    return { configured: Boolean(apiKey), apiKey, endpointUrl: null };
+  }
+  const requireHttps = spec.id === 'azure_openai';
+  const endpointUrl = validateServerEndpointUrl(process.env[spec.endpointEnvVar], requireHttps);
+  return {
+    configured: Boolean(apiKey && endpointUrl),
+    apiKey,
+    endpointUrl
+  };
+}
+
+function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
+  const headers = [
+    'report_kind',
+    'file_id',
+    'run_id',
+    'wall_time_utc',
+    'model',
+    'target',
+    'quantization',
+    'hardware',
+    'source_mode',
+    'domain',
+    'raw_status',
+    'quality_verdict',
+    'snr',
+    'drift_percent',
+    'cv_percent',
+    'prompt_tokens',
+    'completion_tokens',
+    'total_tokens',
+    'duration_s',
+    'tokens_per_sec',
+    'avg_power_w',
+    'gross_energy_j',
+    'incremental_energy_j_signed',
+    'cloud_c5_modelled_j',
+    'network_energy_j',
+    'isolated_judge_energy_j',
+    'is_correct',
+    'ecpc_j',
+    'cost',
+    'co2_grams'
+  ];
+
+  const escapeCsv = (val: unknown): string => {
+    if (val === null || val === undefined) return '';
+    const str = String(val);
+    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const runs: Record<string, unknown>[] = [];
+  if (Array.isArray(payload.runs)) {
+    for (const r of payload.runs) {
+      if (r && typeof r === 'object') runs.push(r as Record<string, unknown>);
+    }
+  } else if (Array.isArray(payload.candidates)) {
+    for (const c of payload.candidates) {
+      if (c && typeof c === 'object') runs.push(c as Record<string, unknown>);
+    }
+  } else {
+    runs.push(payload);
+  }
+
+  const lines = [headers.join(',')];
+  for (const r of runs) {
+    const hw = (r.hardware && typeof r.hardware === 'object' ? (r.hardware as Record<string, unknown>).name : r.hardware) ?? '';
+    const gross = (r.grossEnergy && typeof r.grossEnergy === 'object' ? (r.grossEnergy as Record<string, unknown>) : null);
+    const inc = (r.incrementalEnergy && typeof r.incrementalEnergy === 'object' ? (r.incrementalEnergy as Record<string, unknown>) : null);
+    const cloud = (r.cloudModelledEnergy && typeof r.cloudModelledEnergy === 'object' ? (r.cloudModelledEnergy as Record<string, unknown>) : null);
+    const net = (r.networkEnergy && typeof r.networkEnergy === 'object' ? (r.networkEnergy as Record<string, unknown>) : null);
+    const evalObj = (r.evaluation && typeof r.evaluation === 'object' ? (r.evaluation as Record<string, unknown>) : null);
+    const qm = (r.qualityMetrics && typeof r.qualityMetrics === 'object' ? (r.qualityMetrics as Record<string, unknown>) : null);
+    const durationMs = typeof r.totalDurationMs === 'number' ? r.totalDurationMs : 0;
+
+    const row = [
+      payload.reportKind ?? r.reportKind ?? 'single_run',
+      payload.fileId ?? r.fileId ?? '',
+      r.runId ?? r.id ?? '',
+      r.wallTimeUtc ?? payload.savedAtUtc ?? '',
+      r.modelName ?? r.label ?? '',
+      r.executionTarget ?? 'local_ollama',
+      r.quantization ?? '',
+      hw,
+      r.sourceMode ?? '',
+      gross?.domain ?? r.domain ?? '',
+      r.rawStatus ?? r.qualityStatus ?? '',
+      r.qualityBadge ?? r.quality_verdict ?? '',
+      qm?.snr ?? '',
+      qm?.driftPercent ?? '',
+      qm?.cvPercent ?? '',
+      r.promptTokens ?? '',
+      r.completionTokens ?? '',
+      r.totalTokens ?? '',
+      durationMs > 0 ? (durationMs / 1000).toFixed(3) : '',
+      r.tokensPerSecond ?? '',
+      r.avgPowerWatts ?? '',
+      r.totalJoules ?? gross?.joules ?? r.meanEnergyPerAttemptJ ?? '',
+      r.incrementalJoules ?? inc?.joules ?? '',
+      cloud?.joules ?? r.cloudModelledJPerAttempt ?? '',
+      net?.joules ?? '',
+      evalObj?.judgeEnergyJ ?? '',
+      evalObj?.isCorrect ?? '',
+      r.energyPerCorrectJ ?? '',
+      r.cost ?? '',
+      r.co2Grams ?? ''
+    ];
+    lines.push(row.map(escapeCsv).join(','));
+  }
+
+  return lines.join('\n') + '\n';
+}
+
+async function callCloudUpstream(params: {
+  provider: Exclude<CloudProviderId, 'bytedance' | 'kling_ai' | 'runway'>;
+  model: string;
+  prompt: string;
+  maxOutputTokens: number;
+  temperature: number;
+  apiKey: string;
+  endpointUrl: string | null;
+}) {
+  const { provider, model, prompt, maxOutputTokens, temperature, apiKey, endpointUrl } = params;
+  const startedAt = performance.now();
+
+  if (provider === 'gemini') {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+    });
+    const response = await ai.models.generateContent({
+      model,
+      contents: prompt,
+      config: {
+        maxOutputTokens,
+        temperature
+      }
+    });
+    const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+    const text = typeof response.text === 'string' ? response.text : '';
+    const usage = response.usageMetadata;
+    const promptTokens = typeof usage?.promptTokenCount === 'number' ? usage.promptTokenCount : estimateTokensFallback(prompt);
+    const completionTokens = typeof usage?.candidatesTokenCount === 'number' ? usage.candidatesTokenCount : estimateTokensFallback(text);
+    return {
+      text,
+      promptTokens,
+      completionTokens,
+      latencyMs,
+      requestBytes: Buffer.byteLength(prompt, 'utf8'),
+      responseBytes: Buffer.byteLength(text, 'utf8'),
+      resolvedModel: model
+    };
+  }
+
+  if (provider === 'anthropic') {
+    const bodyObj = {
+      model,
+      max_tokens: maxOutputTokens,
+      temperature,
+      messages: [{ role: 'user', content: prompt }]
+    };
+    const bodyJson = JSON.stringify(bodyObj);
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      signal: AbortSignal.timeout(30_000),
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01'
+      },
+      body: bodyJson
+    });
+    const rawText = await res.text();
+    const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+    if (!res.ok) {
+      throw new Error(`Anthropic upstream HTTP ${res.status}`);
+    }
+    const parsed = JSON.parse(rawText) as {
+      content?: Array<{ type?: string; text?: string }>;
+      usage?: { input_tokens?: number; output_tokens?: number };
+    };
+    const text = (parsed.content || [])
+      .filter((c) => c.type === 'text' && typeof c.text === 'string')
+      .map((c) => c.text)
+      .join('');
+    return {
+      text,
+      promptTokens: parsed.usage?.input_tokens ?? estimateTokensFallback(prompt),
+      completionTokens: parsed.usage?.output_tokens ?? estimateTokensFallback(text),
+      latencyMs,
+      requestBytes: Buffer.byteLength(bodyJson, 'utf8'),
+      responseBytes: Buffer.byteLength(rawText, 'utf8'),
+      resolvedModel: model
+    };
+  }
+
+  if (provider === 'cohere') {
+    const bodyObj = {
+      model,
+      max_tokens: maxOutputTokens,
+      temperature,
+      messages: [{ role: 'user', content: prompt }]
+    };
+    const bodyJson = JSON.stringify(bodyObj);
+    const res = await fetch('https://api.cohere.com/v2/chat', {
+      method: 'POST',
+      signal: AbortSignal.timeout(30_000),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: bodyJson
+    });
+    const rawText = await res.text();
+    const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+    if (!res.ok) {
+      throw new Error(`Cohere upstream HTTP ${res.status}`);
+    }
+    const parsed = JSON.parse(rawText) as {
+      message?: { content?: Array<{ type?: string; text?: string }> };
+      usage?: { tokens?: { input_tokens?: number; output_tokens?: number } };
+    };
+    const text = (parsed.message?.content || [])
+      .filter((c) => c.type === 'text' && typeof c.text === 'string')
+      .map((c) => c.text)
+      .join('');
+    return {
+      text,
+      promptTokens: parsed.usage?.tokens?.input_tokens ?? estimateTokensFallback(prompt),
+      completionTokens: parsed.usage?.tokens?.output_tokens ?? estimateTokensFallback(text),
+      latencyMs,
+      requestBytes: Buffer.byteLength(bodyJson, 'utf8'),
+      responseBytes: Buffer.byteLength(rawText, 'utf8'),
+      resolvedModel: model
+    };
+  }
+
+  if (provider === 'azure_openai') {
+    if (!endpointUrl) {
+      throw new Error('AZURE_OPENAI_ENDPOINT is missing or invalid.');
+    }
+    const apiVersion = (process.env.AZURE_OPENAI_API_VERSION || '2024-10-21').trim();
+    const deployment = (process.env.AZURE_OPENAI_DEPLOYMENT || model).trim();
+    const targetUrl = `${endpointUrl}/openai/deployments/${encodeURIComponent(deployment)}/chat/completions?api-version=${encodeURIComponent(apiVersion)}`;
+    const bodyObj = {
+      max_tokens: maxOutputTokens,
+      temperature,
+      messages: [{ role: 'user', content: prompt }]
+    };
+    const bodyJson = JSON.stringify(bodyObj);
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      signal: AbortSignal.timeout(30_000),
+      headers: {
+        'Content-Type': 'application/json',
+        'api-key': apiKey
+      },
+      body: bodyJson
+    });
+    const rawText = await res.text();
+    const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+    if (!res.ok) {
+      throw new Error(`Azure OpenAI upstream HTTP ${res.status}`);
+    }
+    const parsed = JSON.parse(rawText) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    const text = parsed.choices?.[0]?.message?.content ?? '';
+    return {
+      text,
+      promptTokens: parsed.usage?.prompt_tokens ?? estimateTokensFallback(prompt),
+      completionTokens: parsed.usage?.completion_tokens ?? estimateTokensFallback(text),
+      latencyMs,
+      requestBytes: Buffer.byteLength(bodyJson, 'utf8'),
+      responseBytes: Buffer.byteLength(rawText, 'utf8'),
+      resolvedModel: deployment
+    };
+  }
+
+  const fixedEndpoints: Record<'openai' | 'mistral' | 'huggingface', string> = {
+    openai: 'https://api.openai.com/v1/chat/completions',
+    mistral: 'https://api.mistral.ai/v1/chat/completions',
+    huggingface: 'https://router.huggingface.co/v1/chat/completions'
+  };
+
+  let targetEndpoint: string;
+  if (provider === 'litellm') {
+    if (!endpointUrl) {
+      throw new Error('LITELLM_BASE_URL is missing or invalid.');
+    }
+    targetEndpoint = endpointUrl.endsWith('/v1')
+      ? `${endpointUrl}/chat/completions`
+      : `${endpointUrl}/v1/chat/completions`;
+  } else {
+    targetEndpoint = fixedEndpoints[provider];
+  }
+
+  const bodyObj = {
+    model,
+    max_tokens: maxOutputTokens,
+    temperature,
+    messages: [{ role: 'user', content: prompt }]
+  };
+  const bodyJson = JSON.stringify(bodyObj);
+  const res = await fetch(targetEndpoint, {
+    method: 'POST',
+    signal: AbortSignal.timeout(30_000),
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`
+    },
+    body: bodyJson
+  });
+  const rawText = await res.text();
+  const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+  if (!res.ok) {
+    throw new Error(`${provider} upstream HTTP ${res.status}`);
+  }
+  const parsed = JSON.parse(rawText) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+  const text = parsed.choices?.[0]?.message?.content ?? '';
+  return {
+    text,
+    promptTokens: parsed.usage?.prompt_tokens ?? estimateTokensFallback(prompt),
+    completionTokens: parsed.usage?.completion_tokens ?? estimateTokensFallback(text),
+    latencyMs,
+    requestBytes: Buffer.byteLength(bodyJson, 'utf8'),
+    responseBytes: Buffer.byteLength(rawText, 'utf8'),
+    resolvedModel: model
+  };
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '5mb' }));
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ status: 'ok', service: 'casualwatt-web-server' });
+  });
+
+  app.get('/api/cloud/providers', (_req: Request, res: Response) => {
+    const providers = (Object.values(ALLOWLISTED_PROVIDERS) as ProviderSpec[]).map((spec) => {
+      const cfg = getProviderConfig(spec);
+      return {
+        id: spec.id,
+        label: spec.label,
+        envVar: spec.endpointEnvVar ? `${spec.envVar} + ${spec.endpointEnvVar}` : spec.envVar,
+        configured: cfg.configured,
+        capability: spec.capability,
+        defaultModel: spec.defaultModel,
+        models: spec.models
+      };
+    });
+    res.json({ providers });
+  });
+
+  app.post('/api/cloud/generate', async (req: Request, res: Response) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const providerRaw = body.provider;
+    if (!isCloudProviderId(providerRaw)) {
+      res.status(400).json({ error_code: 'invalid_provider', message: 'Unsupported cloud provider id.' });
+      return;
+    }
+
+    const spec = ALLOWLISTED_PROVIDERS[providerRaw];
+    if (spec.capability === 'video_impacts') {
+      res.status(400).json({
+        error_code: 'video_provider_analytical_only',
+        provider: spec.id,
+        message: `Provider "${spec.id}" belongs to EcoLogits video_impacts analytical modelling (C5) and does not expose text chat completions.`
+      });
+      return;
+    }
+
+    const prompt = typeof body.prompt === 'string' ? body.prompt : '';
+    if (!prompt.trim() || prompt.length > 64_000) {
+      res.status(400).json({ error_code: 'invalid_prompt', message: 'Prompt must be non-empty and under 64,000 characters.' });
+      return;
+    }
+
+    const requestedModel = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : spec.defaultModel;
+    const safeModel = spec.models.includes(requestedModel) ? requestedModel : spec.defaultModel;
+    const maxOutputTokens = typeof body.maxTokens === 'number' && Number.isFinite(body.maxTokens)
+      ? Math.min(4096, Math.max(16, Math.round(body.maxTokens)))
+      : 512;
+    const temperature = typeof body.temperature === 'number' && Number.isFinite(body.temperature)
+      ? Math.min(2.0, Math.max(0.0, body.temperature))
+      : 0.2;
+
+    const cfg = getProviderConfig(spec);
+    if (!cfg.configured || !cfg.apiKey) {
+      const envDesc = spec.endpointEnvVar ? `${spec.envVar} and valid ${spec.endpointEnvVar}` : spec.envVar;
+      res.status(503).json({
+        error_code: 'provider_key_missing',
+        provider: spec.id,
+        envVar: envDesc,
+        message: `Server environment configuration (${envDesc}) is missing or invalid.`
+      });
+      return;
+    }
+
+    try {
+      const output = await callCloudUpstream({
+        provider: spec.id as Exclude<CloudProviderId, 'bytedance' | 'kling_ai' | 'runway'>,
+        model: safeModel,
+        prompt,
+        maxOutputTokens,
+        temperature,
+        apiKey: cfg.apiKey,
+        endpointUrl: cfg.endpointUrl
+      });
+      res.json({
+        provider: spec.id,
+        model: output.resolvedModel,
+        text: output.text,
+        promptTokens: output.promptTokens,
+        completionTokens: output.completionTokens,
+        totalTokens: output.promptTokens + output.completionTokens,
+        latencyMs: output.latencyMs,
+        requestBytes: output.requestBytes,
+        responseBytes: output.responseBytes
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Cloud generation failed';
+      res.status(502).json({
+        error_code: 'cloud_upstream_error',
+        provider: spec.id,
+        message
+      });
+    }
+  });
+
+  app.get('/api/results', async (_req: Request, res: Response) => {
+    try {
+      await fs.mkdir(RESULTS_BASE_DIR, { recursive: true });
+      const dirEntries = await fs.readdir(RESULTS_BASE_DIR, { withFileTypes: true });
+      const jsonFiles = dirEntries.filter((d) => d.isFile() && d.name.endsWith('.json'));
+
+      const summaries = await Promise.all(
+        jsonFiles.map(async (entry) => {
+          const stem = entry.name.slice(0, -5);
+          try {
+            const fullPath = getSafeResultPath(stem, '.json');
+            const [stat, content] = await Promise.all([
+              fs.stat(fullPath),
+              fs.readFile(fullPath, 'utf8')
+            ]);
+            const parsed = JSON.parse(content) as Record<string, unknown>;
+            return {
+              fileId: stem,
+              fileName: entry.name,
+              savedAtUtc: String(parsed.savedAtUtc || parsed.wallTimeUtc || stat.mtime.toISOString()),
+              reportKind: String(parsed.reportKind || (Array.isArray(parsed.candidates) ? 'comparison' : Array.isArray(parsed.runs) ? 'batch' : 'single_run')),
+              title: String(parsed.title || parsed.modelName || stem),
+              modelName: typeof parsed.modelName === 'string' ? parsed.modelName : undefined,
+              qualityBadge: typeof parsed.qualityBadge === 'string' ? parsed.qualityBadge : undefined,
+              rawStatus: typeof parsed.rawStatus === 'string' ? parsed.rawStatus : (typeof parsed.qualityStatus === 'string' ? parsed.qualityStatus : undefined),
+              sizeBytes: stat.size,
+              mtimeMs: stat.mtimeMs
+            };
+          } catch {
+            return null;
+          }
+        })
+      );
+
+      const clean = summaries
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+        .sort((a, b) => b.mtimeMs - a.mtimeMs)
+        .map(({ mtimeMs: _omit, ...rest }) => rest);
+
+      res.json({ results: clean, storageDir: 'casualwatt_v2_runs/ui_results' });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to list results' });
+    }
+  });
+
+  app.post('/api/results', async (req: Request, res: Response) => {
+    try {
+      const payload = req.body;
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        res.status(400).json({ error: 'Request body must be a JSON object.' });
+        return;
+      }
+
+      const rawObj = payload as Record<string, unknown>;
+      const fileId = sanitizeFileId(rawObj.fileId || rawObj.experimentId || rawObj.runId || rawObj.id);
+      const savedAtUtc = new Date().toISOString();
+      const enriched: Record<string, unknown> = {
+        ...rawObj,
+        fileId,
+        savedAtUtc
+      };
+
+      await fs.mkdir(RESULTS_BASE_DIR, { recursive: true });
+      const jsonPath = getSafeResultPath(fileId, '.json');
+      const csvPath = getSafeResultPath(fileId, '.csv');
+
+      const csvContent = jsonToCanonicalCsv(enriched);
+      await Promise.all([
+        fs.writeFile(jsonPath, JSON.stringify(enriched, null, 2), 'utf8'),
+        fs.writeFile(csvPath, csvContent, 'utf8')
+      ]);
+
+      res.status(201).json({
+        fileId,
+        fileName: `${fileId}.json`,
+        csvFileName: `${fileId}.csv`,
+        savedAtUtc,
+        storageDir: 'casualwatt_v2_runs/ui_results'
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save result' });
+    }
+  });
+
+  app.get('/api/results/:id', async (req: Request, res: Response) => {
+    try {
+      const fileId = String(req.params.id || '');
+      const target = getSafeResultPath(fileId, '.json');
+      const content = await fs.readFile(target, 'utf8');
+      res.type('application/json').send(content);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Not found';
+      res.status(msg.includes('Invalid') || msg.includes('escapes') ? 400 : 404).json({ error: msg });
+    }
+  });
+
+  app.get('/api/results/:id/csv', async (req: Request, res: Response) => {
+    try {
+      const fileId = String(req.params.id || '');
+      const csvTarget = getSafeResultPath(fileId, '.csv');
+      try {
+        const csvData = await fs.readFile(csvTarget, 'utf8');
+        res.setHeader('Content-Disposition', `attachment; filename="${fileId}.csv"`);
+        res.type('text/csv; charset=utf-8').send(csvData);
+      } catch {
+        const jsonTarget = getSafeResultPath(fileId, '.json');
+        const jsonData = JSON.parse(await fs.readFile(jsonTarget, 'utf8')) as Record<string, unknown>;
+        const generated = jsonToCanonicalCsv(jsonData);
+        res.setHeader('Content-Disposition', `attachment; filename="${fileId}.csv"`);
+        res.type('text/csv; charset=utf-8').send(generated);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Not found';
+      res.status(msg.includes('Invalid') || msg.includes('escapes') ? 400 : 404).json({ error: msg });
+    }
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: false },
+      appType: 'spa'
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.use((_req: Request, res: Response) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  const port = Number(process.env.PORT) || 3000;
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`CasualWatt server listening on http://0.0.0.0:${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start CasualWatt server:', err);
+  process.exit(1);
+});

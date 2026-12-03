@@ -1,6 +1,47 @@
 export type Language = 'en' | 'it';
 
+export type AppTab = 'bench' | 'comparator' | 'hardware' | 'batch' | 'history' | 'results' | 'guide';
+
 export type HardwareCategory = 'apple_silicon' | 'nvidia_gpu' | 'amd_gpu' | 'cpu_only' | 'custom';
+
+export type RawQualityStatus = 'VALID' | 'QUALIFIED' | 'INCONCLUSIVE' | 'INVALID' | 'UNAVAILABLE';
+export type QualityStatus = RawQualityStatus;
+export type QualityBadge3 = 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE';
+
+export type EstimandKind = 'measured' | 'derived' | 'allocated' | 'modelled';
+
+export type ExecutionTarget = 'local_ollama' | 'cloud_model';
+
+export type CloudProviderId =
+  | 'gemini'
+  | 'openai'
+  | 'azure_openai'
+  | 'anthropic'
+  | 'mistral'
+  | 'cohere'
+  | 'huggingface'
+  | 'litellm'
+  | 'bytedance'
+  | 'kling_ai'
+  | 'runway';
+
+export type CloudProviderCapability = 'chat_completions' | 'video_impacts';
+
+export type EnergyDomain =
+  | 'host_emi'
+  | 'host_rapl'
+  | 'gpu_nvml'
+  | 'external_meter'
+  | 'cloud_server'
+  | 'network_nic'
+  | 'simulated_physics'
+  | 'unavailable';
+
+export type BaselineProtocolId = 'baseline_v2' | 'baseline_legacy_v1';
+
+export type ExecutionEnvironmentMode = 'quiet_lab' | 'real_world';
+
+export type SafetyControlMode = 'observe' | 'guided' | 'dedicated' | 'controlled';
 
 export interface HardwareProfile {
   id: string;
@@ -8,10 +49,10 @@ export interface HardwareProfile {
   category: HardwareCategory;
   architecture: string;
   idleWatts: number;
-  maxComputeWatts: number; // Max total system draw under full LLM load
-  memoryBandwidthGBs: number; // Crucial for LLM token generation (memory wall)
+  maxComputeWatts: number;
+  memoryBandwidthGBs: number;
   vramGB: number;
-  efficiencyCoefficient: number; // Architectural power efficiency multiplier (0.7 - 1.2)
+  efficiencyCoefficient: number;
   notes?: string;
   isCustom?: boolean;
 }
@@ -21,21 +62,37 @@ export interface OllamaModelInfo {
   name: string;
   tag: string;
   family: string;
-  parameterSizeB: number; // e.g. 8 for 8B
-  parameterLabel: string; // e.g. "8B", "70B"
+  parameterSizeB: number;
+  parameterLabel: string;
   defaultQuantization: string;
-  memorySizeGB: number; // Memory size at Q4_K_M
+  memorySizeGB: number;
   contextLength: number;
   description: string;
-  category: 'general' | 'reasoning' | 'code' | 'small' | 'large';
+  category: 'general' | 'reasoning' | 'code' | 'small' | 'large' | 'cloud';
+  isInstalledOnOllama?: boolean;
+  diskSizeBytes?: number;
+  isCloud?: boolean;
+  cloudProviderId?: CloudProviderId;
+  cloudModelId?: string;
+  cloudCapability?: CloudProviderCapability;
+}
+
+export interface CloudProviderInfo {
+  id: CloudProviderId;
+  label: string;
+  envVar: string;
+  configured: boolean;
+  capability: CloudProviderCapability;
+  defaultModel: string;
+  models: string[];
 }
 
 export interface QuantizationLevel {
   id: string;
   name: string;
   bitsPerWeight: number;
-  memoryMultiplier: number; // Relative to FP16 (16 bits)
-  computePenaltyMultiplier: number; // Extra dequantization overhead
+  memoryMultiplier: number;
+  computePenaltyMultiplier: number;
   description: string;
 }
 
@@ -50,10 +107,58 @@ export interface CarbonGridRegion {
 }
 
 export interface EnergyEquivalencies {
-  smartphoneCharges: number; // Number of typical 15Wh smartphone charges
-  electricCarMeters: number; // Meters driven (assumes ~18 kWh/100km = 180 Wh/km = 0.18 Wh/m)
-  boiledWaterMl: number; // ml of water boiled (assumes ~0.1 Wh/ml from 20C to 100C)
-  ledBulbMinutes: number; // 9W LED bulb run time in minutes
+  smartphoneCharges: number;
+  electricCarMeters: number;
+  boiledWaterMl: number;
+  ledBulbMinutes: number;
+}
+
+export interface RawSample {
+  seq: number;
+  monotonicMs: number;
+  wallTimeUtc: string;
+  watts: number | null;
+  phase: 'baseline_pre' | 'cold_load' | 'warmup' | 'prefill' | 'decoding' | 'baseline_post' | 'judge';
+  domain: EnergyDomain;
+  tokensSoFar: number;
+}
+
+export interface BaselineBlock {
+  blockIndex: number;
+  period: 'pre' | 'post';
+  durationS: number;
+  meanWatts: number;
+  energyJ: number;
+}
+
+export interface BaselineSessionEvidence {
+  protocol: BaselineProtocolId;
+  blocks: BaselineBlock[];
+  preMeanWatts: number;
+  postMeanWatts: number | null;
+  baselineWatts: number;
+  driftWatts: number | null;
+  uncertaintyWatts: number;
+  uncertaintyMethod: 'semi_range_n3' | 'bounded_adaptive' | 'legacy_median_pre';
+  isStable: boolean;
+  statusReason?: string;
+}
+
+export interface TypedEnergyEstimand {
+  kind: EstimandKind;
+  domain: EnergyDomain;
+  method: string;
+  joules: number | null;
+  uncertaintyJ: number | null;
+  status: QualityStatus;
+}
+
+export interface QualityMetricsSnapshot {
+  snr: number | null;
+  driftPercent: number | null;
+  cvPercent: number | null;
+  quiescenceReady?: boolean;
+  reasons: string[];
 }
 
 export interface BenchmarkMetrics {
@@ -66,7 +171,16 @@ export interface BenchmarkMetrics {
   tokensPerSecond: number;
   avgPowerWatts: number;
   peakPowerWatts: number;
+
+  grossEnergy: TypedEnergyEstimand;
+  incrementalEnergy: TypedEnergyEstimand;
+  allocatedEnergy: TypedEnergyEstimand;
+  cloudModelledEnergy: TypedEnergyEstimand | null;
+  networkEnergy: TypedEnergyEstimand | null;
+  judgeEnergy: TypedEnergyEstimand | null;
+
   totalJoules: number;
+  incrementalJoules: number | null;
   totalWattHours: number;
   whPerToken: number;
   joulesPerToken: number;
@@ -75,17 +189,76 @@ export interface BenchmarkMetrics {
   equivalencies: EnergyEquivalencies;
 }
 
+export interface ExperimentProtocolRecord {
+  schemaVersion: 'casualwatt.protocol/0.3';
+  goal: string;
+  baselineProtocol: BaselineProtocolId;
+  environmentMode: ExecutionEnvironmentMode;
+  safetyMode: SafetyControlMode;
+  skipWarmup: boolean;
+  isColdStart: boolean;
+  maxQueue: 1;
+  targetSampleRateHz: number;
+  effectiveSampleRateHz: number;
+}
+
 export interface BenchmarkResult extends BenchmarkMetrics {
   id: string;
+  runId: string;
   timestamp: number;
+  wallTimeUtc: string;
+  executionTarget: ExecutionTarget;
+  cloudProvider?: CloudProviderId;
   modelName: string;
+  modelTag: string;
   quantization: string;
   hardware: HardwareProfile;
   gridRegion: CarbonGridRegion;
   promptText: string;
   responseSnippet: string;
   isSimulated: boolean;
+  sourceMode:
+    | 'simulator'
+    | 'ollama_live_modelled_power'
+    | 'sensor_bridge_live'
+    | 'cloud_api_live'
+    | 'cloud_simulator';
+  rawStatus: RawQualityStatus;
+  qualityStatus: RawQualityStatus;
+  qualityBadge: QualityBadge3;
+  qualityMetrics?: QualityMetricsSnapshot;
+  qualityNotes: string[];
+  protocolRecord: ExperimentProtocolRecord;
+  baselineEvidence: BaselineSessionEvidence;
+  rawSamples: RawSample[];
   powerHistory: { timestamp: number; watts: number; tokens: number }[];
+  savedFileId?: string;
+  evaluation?: {
+    taskId?: string;
+    isCorrect: boolean | null;
+    scorerId: string;
+    validationReason?: string;
+    judgeEnergyJ: number | null;
+  };
+}
+
+export interface BridgeCapabilityInfo {
+  method: string;
+  domain: string;
+  unit?: string;
+  available: boolean;
+  reason?: string;
+  cumulative_counter?: boolean;
+}
+
+export interface QuiescenceReport {
+  mode: string;
+  quiet_ready: boolean;
+  ac_power: boolean | null;
+  cpu_busy_pct: number | null;
+  active_power_plan: string | null;
+  warnings: string[];
+  recommended_actions?: string[];
 }
 
 export interface OllamaServerConfig {
@@ -93,7 +266,91 @@ export interface OllamaServerConfig {
   isConnected: boolean;
   version?: string;
   availableModels: string[];
+  modelDetails: { name: string; size: number; parameterSize?: string; quantization?: string }[];
   mode: 'live' | 'simulation';
   isChecking: boolean;
   lastChecked?: number;
+  sensorBridgeHost: string;
+  sensorBridgeConnected: boolean;
+  sensorBridgeProvider?: string;
+  bridgeCapabilities?: Record<string, BridgeCapabilityInfo>;
+  bridgeQuiescence?: QuiescenceReport | null;
+}
+
+export interface ParetoCandidateMetric {
+  id: string;
+  label: string;
+  executionTarget?: ExecutionTarget;
+  accuracyScored: number;
+  coverage: number;
+  energyPerCorrectJ: number | null;
+  meanEnergyPerAttemptJ: number;
+  ci95Accuracy: [number, number];
+  isOnFrontier: boolean;
+  domain: EnergyDomain;
+  rawStatus?: RawQualityStatus;
+  qualityBadge?: QualityBadge3;
+}
+
+export type SchemaValidationMode = 'non_empty' | 'json_keys' | 'regex' | 'substring';
+
+export interface TestTaskItem {
+  id: string;
+  category: string;
+  categoryIt: string;
+  name: string;
+  prompt: string;
+  validationMode: SchemaValidationMode;
+  requiredJsonKeys?: string[];
+  regexPattern?: string;
+  expectedSubstring?: string;
+  minLength?: number;
+}
+
+export interface TestSchemaSuite {
+  id: string;
+  name: string;
+  description: string;
+  createdAtUtc: string;
+  tasks: TestTaskItem[];
+}
+
+export interface ComparisonCandidateSummary extends ParetoCandidateMetric {
+  modelTag: string;
+  quantization: string;
+  cloudProvider?: CloudProviderId;
+  replicates: number;
+  totalAttempts: number;
+  correctCount: number;
+  meanLatencyMs: number;
+  meanTokensPerSec: number;
+  cloudModelledJPerAttempt: number;
+  networkJPerAttempt: number | null;
+}
+
+export interface ComparisonExperimentReport {
+  schemaVersion: 'casualwatt.comparison-report/2.0';
+  reportKind: 'comparison';
+  experimentId: string;
+  title: string;
+  wallTimeUtc: string;
+  hardwareName: string;
+  gridRegionName: string;
+  suiteName: string;
+  replicates: number;
+  candidates: ComparisonCandidateSummary[];
+  runs: BenchmarkResult[];
+}
+
+export interface SavedResultSummary {
+  fileId: string;
+  fileName: string;
+  savedAtUtc: string;
+  reportKind: 'single_run' | 'batch' | 'comparison' | string;
+  title: string;
+  modelName?: string;
+  qualityBadge?: QualityBadge3 | string;
+  rawStatus?: RawQualityStatus | string;
+  sizeBytes: number;
+  source: 'server' | 'bridge';
 }

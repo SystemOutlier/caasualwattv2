@@ -1,61 +1,129 @@
-import React, { useState } from 'react';
-import { Sliders, Plus, Trash2, Zap, Leaf, DollarSign, Gauge, Award, HardDrive, BarChart3 } from 'lucide-react';
-import { OllamaModelInfo, HardwareProfile, QuantizationLevel, CarbonGridRegion, Language } from '../types';
-import { OLLAMA_MODELS } from '../data/models';
+import React, { useState, useMemo } from 'react';
+import {
+  Sliders,
+  Plus,
+  Trash2,
+  Zap,
+  Gauge,
+  Award,
+  HardDrive,
+  BarChart3,
+  Cloud,
+  Sparkles,
+  Play,
+  RefreshCw,
+  FileBarChart2,
+  Save
+} from 'lucide-react';
+import {
+  OllamaModelInfo,
+  HardwareProfile,
+  QuantizationLevel,
+  CarbonGridRegion,
+  Language,
+  OllamaServerConfig,
+  TestSchemaSuite,
+  BenchmarkResult,
+  ComparisonCandidateSummary,
+  ComparisonExperimentReport
+} from '../types';
+import { OLLAMA_MODELS, CLOUD_MODELS } from '../data/models';
 import { QUANTIZATION_LEVELS } from '../data/quantization';
-import { calculateModelMemoryGB, estimateTokenSpeed, calculatePowerDrawWatts } from '../utils/energyCalculator';
+import {
+  calculateModelMemoryGB,
+  estimateTokenSpeed,
+  calculatePowerDrawWatts,
+  estimateCloudServerModelledEnergy,
+  computeParetoFrontier,
+  wilsonScoreInterval95,
+  evaluateTaskValidation
+} from '../utils/energyCalculator';
+import { OllamaService } from '../services/ollamaService';
 import { TRANSLATIONS } from '../data/translations';
 
 interface ModelComparatorProps {
   lang: Language;
+  serverConfig: OllamaServerConfig;
   selectedHardware: HardwareProfile;
   selectedRegion: CarbonGridRegion;
+  testSuites: TestSchemaSuite[];
+  onSaveResult: (res: BenchmarkResult) => void;
+  onOpenResultsViewer: () => void;
 }
 
 interface ComparisonSlot {
   id: string;
   model: OllamaModelInfo;
   quant: QuantizationLevel;
+  estimatedAccuracy: number;
+  coverage: number;
 }
 
 export const ModelComparator: React.FC<ModelComparatorProps> = ({
   lang,
+  serverConfig,
   selectedHardware,
-  selectedRegion
+  selectedRegion,
+  testSuites,
+  onSaveResult,
+  onOpenResultsViewer
 }) => {
   const t = TRANSLATIONS[lang];
-
-  // Token volume slider (e.g. 1M tokens default)
   const [projectedTokens, setProjectedTokens] = useState<number>(1_000_000);
+  const [selectedSuiteId, setSelectedSuiteId] = useState<string>(testSuites[0]?.id || '');
+  const [replicates, setReplicates] = useState<number>(1);
+  const [isRunningComparison, setIsRunningComparison] = useState(false);
+  const [progressText, setProgressText] = useState<string>('');
+  const [liveReport, setLiveReport] = useState<ComparisonExperimentReport | null>(null);
+  const [savedFileNotice, setSavedFileNotice] = useState<string | null>(null);
 
-  // Slots to compare
+  const installedModels = useMemo(
+    () => OllamaService.mapInstalledModels(serverConfig.modelDetails || []),
+    [serverConfig.modelDetails]
+  );
+  const allModelsPool = useMemo(
+    () => [...installedModels, ...OLLAMA_MODELS, ...CLOUD_MODELS],
+    [installedModels]
+  );
+
   const [slots, setSlots] = useState<ComparisonSlot[]>([
     {
       id: 'slot-1',
       model: OLLAMA_MODELS.find(m => m.id === 'llama3.2:1b') || OLLAMA_MODELS[0],
-      quant: QUANTIZATION_LEVELS.find(q => q.id === 'Q4_K_M') || QUANTIZATION_LEVELS[1]
+      quant: QUANTIZATION_LEVELS.find(q => q.id === 'Q4_K_M') || QUANTIZATION_LEVELS[1],
+      estimatedAccuracy: 0.62,
+      coverage: 1.0
     },
     {
       id: 'slot-2',
       model: OLLAMA_MODELS.find(m => m.id === 'deepseek-r1:8b') || OLLAMA_MODELS[4],
-      quant: QUANTIZATION_LEVELS.find(q => q.id === 'Q4_K_M') || QUANTIZATION_LEVELS[1]
+      quant: QUANTIZATION_LEVELS.find(q => q.id === 'Q4_K_M') || QUANTIZATION_LEVELS[1],
+      estimatedAccuracy: 0.84,
+      coverage: 1.0
     },
     {
       id: 'slot-3',
-      model: OLLAMA_MODELS.find(m => m.id === 'llama3.1:8b') || OLLAMA_MODELS[6],
-      quant: QUANTIZATION_LEVELS.find(q => q.id === 'Q8_0') || QUANTIZATION_LEVELS[3]
+      model: CLOUD_MODELS[0],
+      quant: QUANTIZATION_LEVELS[1],
+      estimatedAccuracy: 0.91,
+      coverage: 1.0
     }
   ]);
 
+  const activeSuite = testSuites.find(s => s.id === selectedSuiteId) || testSuites[0];
+
   const handleAddModel = () => {
     if (slots.length >= 4) return;
-    const remaining = OLLAMA_MODELS.find(m => !slots.some(s => s.model.id === m.id)) || OLLAMA_MODELS[0];
+    const remaining = allModelsPool.find(m => !slots.some(s => s.model.id === m.id)) || OLLAMA_MODELS[0];
+    const baseAcc = Math.min(0.95, 0.58 + remaining.parameterSizeB * 0.02);
     setSlots([
       ...slots,
       {
         id: `slot-${Date.now()}`,
         model: remaining,
-        quant: QUANTIZATION_LEVELS[1] // Q4_K_M
+        quant: QUANTIZATION_LEVELS[1],
+        estimatedAccuracy: Number(baseAcc.toFixed(2)),
+        coverage: 1.0
       }
     ]);
   };
@@ -66,51 +134,237 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
   };
 
   const handleUpdateSlot = (id: string, updates: Partial<ComparisonSlot>) => {
-    setSlots(slots.map(s => s.id === id ? { ...s, ...updates } : s));
+    setSlots(slots.map(s => (s.id === id ? { ...s, ...updates } : s)));
   };
 
-  // Calculate metrics for all slots
-  const evaluatedSlots = slots.map(slot => {
-    const memoryGB = calculateModelMemoryGB(slot.model, slot.quant);
-    const speeds = estimateTokenSpeed(slot.model, selectedHardware, slot.quant);
-    const decodePowerWatts = calculatePowerDrawWatts(selectedHardware, 'decode', slot.model, slot.quant);
-    
-    // Time to generate 1 token = 1 / genTokensPerSec
-    const secondsPerToken = 1 / Math.max(0.1, speeds.genTokensPerSec);
-    const joulesPerToken = decodePowerWatts * secondsPerToken;
-    const whPerToken = joulesPerToken / 3600;
-    const tokensPerWh = 1 / Math.max(0.000001, whPerToken);
+  const handleRunLiveComparison = async () => {
+    if (isRunningComparison || !activeSuite || activeSuite.tasks.length === 0) return;
+    setIsRunningComparison(true);
+    setLiveReport(null);
+    setSavedFileNotice(null);
 
-    // Projected total volume calculations
-    const totalKWh = (whPerToken * projectedTokens) / 1000;
-    const totalCost = totalKWh * selectedRegion.defaultCostPerKWh;
-    const totalKgCO2 = (totalKWh * selectedRegion.gCO2PerKWh) / 1000;
-    const totalHoursRuntime = (projectedTokens * secondsPerToken) / 3600;
+    const allRuns: BenchmarkResult[] = [];
+    const bySlot = new Map<string, BenchmarkResult[]>();
+    slots.forEach(s => bySlot.set(s.id, []));
 
-    return {
-      ...slot,
-      memoryGB,
-      speeds,
-      decodePowerWatts,
-      joulesPerToken: Number(joulesPerToken.toFixed(3)),
-      whPerToken,
-      tokensPerWh: Math.round(tokensPerWh),
-      totalKWh: Number(totalKWh.toFixed(3)),
-      totalCost: Number(totalCost.toFixed(2)),
-      totalKgCO2: Number(totalKgCO2.toFixed(3)),
-      totalHoursRuntime: Number(totalHoursRuntime.toFixed(1))
+    const totalSteps = slots.length * activeSuite.tasks.length * replicates;
+    let step = 0;
+
+    for (let rep = 1; rep <= replicates; rep++) {
+      for (const task of activeSuite.tasks) {
+        for (const slot of slots) {
+          step++;
+          setProgressText(`Rep ${rep}/${replicates} • ${task.name} • ${slot.model.name} (${step}/${totalSteps})`);
+
+          const res = await OllamaService.runInference({
+            prompt: task.prompt,
+            model: slot.model,
+            hardware: selectedHardware,
+            quant: slot.quant,
+            gridRegion: selectedRegion,
+            baselineProtocol: 'baseline_v2',
+            envMode: 'quiet_lab',
+            goal: `Paired Comparison (${activeSuite.name}) rep=${rep} task=${task.id}`,
+            host: serverConfig.host,
+            bridgeHost: serverConfig.sensorBridgeHost,
+            forceSimulation: slot.model.isCloud ? false : !serverConfig.isConnected,
+            allowCloudSimulatorFallback: true,
+            callbacks: {
+              onToken: () => {},
+              onPowerTick: () => {},
+              onPhaseChange: () => {}
+            }
+          });
+
+          const validation = evaluateTaskValidation(res.responseSnippet, task);
+          const enriched: BenchmarkResult = {
+            ...res,
+            evaluation: {
+              taskId: task.id,
+              isCorrect: validation.passed,
+              scorerId: `schema-validator:${task.validationMode}`,
+              validationReason: validation.reason,
+              judgeEnergyJ: null
+            }
+          };
+
+          allRuns.push(enriched);
+          bySlot.get(slot.id)?.push(enriched);
+          onSaveResult(enriched);
+        }
+      }
+    }
+
+    const rawCandidates: Omit<ComparisonCandidateSummary, 'isOnFrontier'>[] = slots.map((slot) => {
+      const slotRuns = bySlot.get(slot.id) || [];
+      const eligible = slotRuns.filter(r => r.rawStatus !== 'INVALID');
+      const correctCount = eligible.filter(r => r.evaluation?.isCorrect === true).length;
+      const totalAttempts = slotRuns.length;
+      const accuracyScored = eligible.length > 0 ? Number((correctCount / eligible.length).toFixed(4)) : 0;
+      const coverage = totalAttempts > 0 ? Number((eligible.length / totalAttempts).toFixed(4)) : 0;
+      const totalEnergyJ = eligible.reduce((a, b) => a + b.totalJoules, 0);
+      const meanEnergyPerAttemptJ = eligible.length > 0 ? Number((totalEnergyJ / eligible.length).toFixed(2)) : 0;
+      const energyPerCorrectJ = correctCount > 0 ? Number((totalEnergyJ / correctCount).toFixed(2)) : null;
+      const meanLatencyMs = slotRuns.length > 0
+        ? Math.round(slotRuns.reduce((a, b) => a + b.totalDurationMs, 0) / slotRuns.length)
+        : 0;
+      const meanTokensPerSec = slotRuns.length > 0
+        ? Number((slotRuns.reduce((a, b) => a + b.tokensPerSecond, 0) / slotRuns.length).toFixed(1))
+        : 0;
+      const cloudModelledJPerAttempt = slotRuns.length > 0
+        ? Number((slotRuns.reduce((a, b) => a + (b.cloudModelledEnergy?.joules ?? 0), 0) / slotRuns.length).toFixed(2))
+        : 0;
+      const netRuns = slotRuns.filter(r => r.networkEnergy?.joules !== null && r.networkEnergy?.joules !== undefined);
+      const networkJPerAttempt = netRuns.length > 0
+        ? Number((netRuns.reduce((a, b) => a + (b.networkEnergy?.joules ?? 0), 0) / netRuns.length).toFixed(4))
+        : null;
+
+      return {
+        id: slot.id,
+        label: slot.model.isCloud ? slot.model.name : `${slot.model.name} (${slot.quant.id})`,
+        executionTarget: slot.model.isCloud ? 'cloud_model' : 'local_ollama',
+        modelTag: slot.model.tag,
+        quantization: slot.quant.name,
+        cloudProvider: slot.model.cloudProviderId,
+        replicates,
+        totalAttempts,
+        correctCount,
+        accuracyScored,
+        coverage,
+        energyPerCorrectJ,
+        meanEnergyPerAttemptJ,
+        ci95Accuracy: wilsonScoreInterval95(correctCount, eligible.length),
+        domain: slotRuns[0]?.grossEnergy.domain || (slot.model.isCloud ? 'cloud_server' : 'simulated_physics'),
+        rawStatus: slotRuns[0]?.rawStatus || 'QUALIFIED',
+        qualityBadge: slotRuns[0]?.qualityBadge || 'UNCERTAIN',
+        meanLatencyMs,
+        meanTokensPerSec,
+        cloudModelledJPerAttempt,
+        networkJPerAttempt
+      };
+    });
+
+    const frontierIds = new Set(
+      computeParetoFrontier(rawCandidates).filter(p => p.isOnFrontier).map(p => p.id)
+    );
+    const candidates: ComparisonCandidateSummary[] = rawCandidates.map(c => ({
+      ...c,
+      isOnFrontier: frontierIds.has(c.id)
+    }));
+
+    // Update UI sliders with empirical accuracy measured from the paired run
+    setSlots(prev =>
+      prev.map(s => {
+        const match = candidates.find(c => c.id === s.id);
+        return match ? { ...s, estimatedAccuracy: match.accuracyScored, coverage: match.coverage } : s;
+      })
+    );
+
+    const experimentId = `cmp_${Date.now().toString(36)}`;
+    const report: ComparisonExperimentReport = {
+      schemaVersion: 'casualwatt.comparison-report/2.0',
+      reportKind: 'comparison',
+      experimentId,
+      title: `Paired Comparison (${candidates.length} models × ${activeSuite.name})`,
+      wallTimeUtc: new Date().toISOString(),
+      hardwareName: selectedHardware.name,
+      gridRegionName: selectedRegion.name,
+      suiteName: activeSuite.name,
+      replicates,
+      candidates,
+      runs: allRuns
     };
-  });
 
-  // Find lowest joules/token for eco badge
+    const saved = await OllamaService.persistResultFile(
+      report as unknown as Record<string, unknown>,
+      serverConfig.sensorBridgeConnected ? serverConfig.sensorBridgeHost : undefined
+    );
+    if (saved.fileId) {
+      setSavedFileNotice(`Saved ${saved.fileId}.json & .csv`);
+    }
+
+    setLiveReport(report);
+    setProgressText('');
+    setIsRunningComparison(false);
+  };
+
+  const evaluatedSlots = useMemo(() => {
+    return slots.map(slot => {
+      const liveCand = liveReport?.candidates.find(c => c.id === slot.id);
+      const memoryGB = calculateModelMemoryGB(slot.model, slot.quant);
+      const speeds = estimateTokenSpeed(slot.model, selectedHardware, slot.quant, 'quiet_lab');
+      const decodePowerWatts = calculatePowerDrawWatts(selectedHardware, 'decode', slot.model, slot.quant, 'quiet_lab');
+
+      const secondsPerToken = 1 / Math.max(0.1, liveCand?.meanTokensPerSec || speeds.genTokensPerSec);
+      const joulesPerToken = slot.model.isCloud
+        ? (estimateCloudServerModelledEnergy({ model: slot.model, promptTokens: 20, completionTokens: 100, region: selectedRegion }).joules / 120)
+        : decodePowerWatts * secondsPerToken;
+      const whPerToken = joulesPerToken / 3600;
+      const tokensPerWh = 1 / Math.max(0.000001, whPerToken);
+
+      const meanEnergyPerAttemptJ = liveCand ? liveCand.meanEnergyPerAttemptJ : Number((joulesPerToken * 250).toFixed(1));
+      const energyPerCorrectJ = liveCand
+        ? liveCand.energyPerCorrectJ
+        : slot.estimatedAccuracy > 0
+          ? Number((meanEnergyPerAttemptJ / slot.estimatedAccuracy).toFixed(1))
+          : null;
+
+      const cloudForAttempt = estimateCloudServerModelledEnergy({
+        model: slot.model,
+        promptTokens: 60,
+        completionTokens: 190,
+        region: selectedRegion
+      });
+
+      const totalKWh = (whPerToken * projectedTokens) / 1000;
+      const totalCost = totalKWh * selectedRegion.defaultCostPerKWh;
+      const totalKgCO2 = (totalKWh * selectedRegion.gCO2PerKWh) / 1000;
+
+      const successes = Math.round(slot.estimatedAccuracy * 100);
+      const ci95 = liveCand ? liveCand.ci95Accuracy : wilsonScoreInterval95(successes, 100);
+
+      return {
+        ...slot,
+        memoryGB,
+        speeds: liveCand ? { ...speeds, genTokensPerSec: liveCand.meanTokensPerSec } : speeds,
+        joulesPerToken: Number(joulesPerToken.toFixed(3)),
+        tokensPerWh: Math.round(tokensPerWh),
+        meanEnergyPerAttemptJ,
+        energyPerCorrectJ,
+        cloudModelledJPerAttempt: liveCand ? liveCand.cloudModelledJPerAttempt : cloudForAttempt.joules,
+        ci95,
+        totalKWh: Number(totalKWh.toFixed(3)),
+        totalCost: Number(totalCost.toFixed(2)),
+        totalKgCO2: Number(totalKgCO2.toFixed(3)),
+        liveCandidate: liveCand
+      };
+    });
+  }, [slots, selectedHardware, selectedRegion, projectedTokens, liveReport]);
+
+  const paretoCandidates = useMemo(() => {
+    return computeParetoFrontier(
+      evaluatedSlots.map(s => ({
+        id: s.id,
+        label: s.model.isCloud ? s.model.name : `${s.model.name} (${s.quant.id})`,
+        executionTarget: s.model.isCloud ? 'cloud_model' : 'local_ollama',
+        accuracyScored: s.estimatedAccuracy,
+        coverage: s.coverage,
+        energyPerCorrectJ: s.energyPerCorrectJ,
+        meanEnergyPerAttemptJ: s.meanEnergyPerAttemptJ,
+        ci95Accuracy: s.ci95,
+        domain: s.liveCandidate?.domain || (s.model.isCloud ? 'cloud_server' : 'simulated_physics')
+      }))
+    );
+  }, [evaluatedSlots]);
+
   const minJoules = Math.min(...evaluatedSlots.map(s => s.joulesPerToken));
   const maxJoules = Math.max(...evaluatedSlots.map(s => s.joulesPerToken));
+  const maxEcpc = Math.max(100, ...evaluatedSlots.map(s => s.energyPerCorrectJ ?? 0));
 
   return (
     <div className="space-y-6">
-      
-      {/* Header & Controls */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl">
+      {/* Header & Live Paired Runner Controls */}
+      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-black text-white flex items-center gap-2">
@@ -122,49 +376,116 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={handleAddModel}
-              disabled={slots.length >= 4}
+              disabled={slots.length >= 4 || isRunningComparison}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-bold border border-slate-700 transition-all"
             >
               <Plus className="w-4 h-4 text-emerald-400" />
               {t.comparator.addModel} ({slots.length}/4)
             </button>
+
+            <button
+              onClick={handleRunLiveComparison}
+              disabled={isRunningComparison || slots.length < 1 || !activeSuite}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold shadow-lg transition-all ${
+                isRunningComparison
+                  ? 'bg-amber-500 text-slate-950 animate-pulse'
+                  : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
+              }`}
+            >
+              {isRunningComparison ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-slate-950" />}
+              {isRunningComparison
+                ? (lang === 'it' ? 'Confronto in corso...' : 'Running Paired Benchmark...')
+                : (lang === 'it' ? 'Esegui Confronto Reale' : 'Run Paired Comparison')}
+            </button>
           </div>
         </div>
 
-        {/* Projected Volume Slider */}
-        <div className="mt-6 pt-5 border-t border-slate-800/80">
+        {/* Paired Runner Suite + Replicates Bar */}
+        <div className="pt-4 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs items-end">
+          <div className="sm:col-span-6">
+            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+              {lang === 'it' ? 'Schema di Test per Confronto Accoppiato' : 'Shared Test Schema Suite'}
+            </label>
+            <select
+              value={activeSuite?.id || ''}
+              disabled={isRunningComparison}
+              onChange={(e) => setSelectedSuiteId(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-semibold"
+            >
+              {testSuites.map(s => (
+                <option key={s.id} value={s.id}>{s.name} ({s.tasks.length} tasks)</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-3">
+            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+              Replicates (Paired Runs)
+            </label>
+            <select
+              value={replicates}
+              disabled={isRunningComparison}
+              onChange={(e) => setReplicates(Number(e.target.value))}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-semibold"
+            >
+              <option value={1}>1 replicate</option>
+              <option value={2}>2 replicates</option>
+              <option value={3}>3 replicates</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-3 flex items-center justify-end gap-2">
+            {savedFileNotice && (
+              <button
+                type="button"
+                onClick={onOpenResultsViewer}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold text-xs"
+              >
+                <FileBarChart2 className="w-3.5 h-3.5" />
+                {lang === 'it' ? 'Apri Report' : 'Open Report'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {progressText && (
+          <div className="bg-amber-950/40 border border-amber-500/30 rounded-xl p-3 text-xs font-mono text-amber-200 flex items-center gap-2">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-400 shrink-0" />
+            <span>{progressText}</span>
+          </div>
+        )}
+
+        {savedFileNotice && (
+          <div className="bg-emerald-950/40 border border-emerald-500/30 rounded-xl p-3 text-xs font-mono text-emerald-300 flex items-center justify-between">
+            <span className="flex items-center gap-2">
+              <Save className="w-3.5 h-3.5" /> {savedFileNotice}
+            </span>
+            <button onClick={onOpenResultsViewer} className="underline text-white">
+              {lang === 'it' ? 'Vai a Report Risultati →' : 'Go to Results Viewer →'}
+            </button>
+          </div>
+        )}
+
+        <div className="pt-4 border-t border-slate-800/80">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-300">
+            <label className="text-xs font-bold uppercase tracking-wider text-slate-300 tabular-nums">
               {t.comparator.projectedTokens}: <span className="text-emerald-400 font-mono text-sm">{projectedTokens.toLocaleString()} tokens</span>
             </label>
             <div className="flex items-center gap-1 text-[11px] font-mono">
-              <button
-                onClick={() => setProjectedTokens(100_000)}
-                className={`px-2 py-0.5 rounded ${projectedTokens === 100_000 ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-400'}`}
-              >
-                100k
-              </button>
-              <button
-                onClick={() => setProjectedTokens(1_000_000)}
-                className={`px-2 py-0.5 rounded ${projectedTokens === 1_000_000 ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-400'}`}
-              >
-                1M (Standard)
-              </button>
-              <button
-                onClick={() => setProjectedTokens(10_000_000)}
-                className={`px-2 py-0.5 rounded ${projectedTokens === 10_000_000 ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-400'}`}
-              >
-                10M
-              </button>
-              <button
-                onClick={() => setProjectedTokens(50_000_000)}
-                className={`px-2 py-0.5 rounded ${projectedTokens === 50_000_000 ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-400'}`}
-              >
-                50M (Enterprise)
-              </button>
+              {[100_000, 1_000_000, 10_000_000, 50_000_000].map(val => (
+                <button
+                  key={val}
+                  onClick={() => setProjectedTokens(val)}
+                  className={`px-2 py-0.5 rounded ${
+                    projectedTokens === val ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {val >= 1_000_000 ? `${val / 1_000_000}M` : `${val / 1000}k`}
+                </button>
+              ))}
             </div>
           </div>
           <input
@@ -179,34 +500,40 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         </div>
       </div>
 
-      {/* Side-by-Side Model Cards */}
-      <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-${slots.length} gap-4`}>
+      {/* Side-by-Side Model Cards (Local + Cloud mixable) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {evaluatedSlots.map((slot) => {
-          const isMostEco = slot.joulesPerToken === minJoules;
+          const pareto = paretoCandidates.find(p => p.id === slot.id);
+          const isOnFrontier = pareto?.isOnFrontier;
+
           return (
             <div
               key={slot.id}
               className={`bg-slate-900/90 border rounded-2xl p-5 shadow-xl transition-all relative flex flex-col justify-between ${
-                isMostEco ? 'border-emerald-500/60 shadow-emerald-500/10' : 'border-slate-800'
+                isOnFrontier ? 'border-emerald-500/60 shadow-emerald-500/10' : 'border-slate-800'
               }`}
             >
               <div>
-                
-                {/* Header & Eco badge */}
                 <div className="flex items-start justify-between gap-2 mb-3">
                   <div>
-                    {isMostEco && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[10px] font-bold uppercase mb-2">
-                        <Award className="w-3 h-3" />
-                        {lang === 'it' ? 'Massima Efficienza' : 'Most Energy Efficient'}
+                    <div className="flex flex-wrap items-center gap-1 mb-1.5">
+                      {isOnFrontier && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[10px] font-bold uppercase">
+                          <Award className="w-3 h-3" /> Pareto Frontier
+                        </span>
+                      )}
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                        slot.model.isCloud
+                          ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
+                          : 'bg-slate-800 text-slate-300 border-slate-700'
+                      }`}>
+                        {slot.model.isCloud ? 'CLOUD C5' : 'LOCAL'}
                       </span>
-                    )}
-                    <h3 className="font-bold text-white text-base">
-                      {slot.model.name}
-                    </h3>
+                    </div>
+                    <h3 className="font-bold text-white text-sm">{slot.model.name}</h3>
                   </div>
 
-                  {slots.length > 1 && (
+                  {slots.length > 1 && !isRunningComparison && (
                     <button
                       onClick={() => handleRemoveSlot(slot.id)}
                       className="p-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-800 transition-colors"
@@ -217,155 +544,234 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                   )}
                 </div>
 
-                {/* Model & Quant Selectors */}
-                <div className="space-y-2 mb-5">
+                <div className="space-y-2 mb-4">
                   <select
                     value={slot.model.id}
+                    disabled={isRunningComparison}
                     onChange={(e) => {
-                      const found = OLLAMA_MODELS.find(m => m.id === e.target.value);
-                      if (found) handleUpdateSlot(slot.id, { model: found });
+                      const found = allModelsPool.find(m => m.id === e.target.value);
+                      if (found) {
+                        const acc = Math.min(0.95, 0.58 + found.parameterSizeB * 0.02);
+                        handleUpdateSlot(slot.id, { model: found, estimatedAccuracy: Number(acc.toFixed(2)) });
+                      }
                     }}
                     aria-label={t.bench.modelLabel}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-semibold focus:outline-none focus:border-emerald-500"
                   >
-                    {OLLAMA_MODELS.map(m => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.parameterLabel})
-                      </option>
-                    ))}
+                    {installedModels.length > 0 && (
+                      <optgroup label="Installed Ollama">
+                        {installedModels.map(m => (
+                          <option key={m.id} value={m.id}>[LIVE] {m.name}</option>
+                        ))}
+                      </optgroup>
+                    )}
+                    <optgroup label="Local Presets">
+                      {OLLAMA_MODELS.map(m => (
+                        <option key={m.id} value={m.id}>{m.name} ({m.parameterLabel})</option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="EcoLogits Chat Completions (Proxy)">
+                      {CLOUD_MODELS.filter(m => m.cloudCapability !== 'video_impacts').map(m => (
+                        <option key={m.id} value={m.id}>{m.name}</option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="EcoLogits Video Impacts (C5)">
+                      {CLOUD_MODELS.filter(m => m.cloudCapability === 'video_impacts').map(m => (
+                        <option key={m.id} value={m.id}>{m.name}</option>
+                      ))}
+                    </optgroup>
                   </select>
 
                   <select
                     value={slot.quant.id}
+                    disabled={isRunningComparison || Boolean(slot.model.isCloud)}
                     onChange={(e) => {
                       const found = QUANTIZATION_LEVELS.find(q => q.id === e.target.value);
                       if (found) handleUpdateSlot(slot.id, { quant: found });
                     }}
                     aria-label={t.bench.quantLabel}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-semibold focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-semibold focus:outline-none focus:border-emerald-500 disabled:opacity-50"
                   >
                     {QUANTIZATION_LEVELS.map(q => (
-                      <option key={q.id} value={q.id}>
-                        {q.name}
-                      </option>
+                      <option key={q.id} value={q.id}>{q.name}</option>
                     ))}
                   </select>
+
+                  <div className="bg-slate-950/60 p-2 rounded-xl border border-slate-800/80 text-[11px] tabular-nums">
+                    <div className="flex justify-between text-slate-400 mb-1">
+                      <span>{slot.liveCandidate ? 'Empirical Accuracy:' : 'Task Accuracy (Ref):'}</span>
+                      <span className="font-mono font-bold text-white">{(slot.estimatedAccuracy * 100).toFixed(0)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      disabled={isRunningComparison}
+                      value={Math.round(slot.estimatedAccuracy * 100)}
+                      onChange={(e) => handleUpdateSlot(slot.id, { estimatedAccuracy: Number(e.target.value) / 100 })}
+                      className="w-full accent-teal-400 cursor-pointer h-1"
+                    />
+                  </div>
                 </div>
 
-                {/* Hardware Specs & Metrics */}
-                <div className="space-y-3 border-t border-slate-800/80 pt-4 text-xs">
-                  
+                <div className="space-y-2 border-t border-slate-800/80 pt-3 text-xs tabular-nums">
                   <div className="flex justify-between items-center">
                     <span className="text-slate-400 flex items-center gap-1.5">
                       <HardDrive className="w-3.5 h-3.5 text-teal-400" />
-                      VRAM Needed:
+                      {slot.model.isCloud ? 'Domain:' : 'VRAM:'}
                     </span>
                     <span className="font-mono font-bold text-white">
-                      {slot.memoryGB} GB
+                      {slot.model.isCloud ? 'cloud_server' : `${slot.memoryGB} GB`}
                     </span>
                   </div>
 
                   <div className="flex justify-between items-center">
                     <span className="text-slate-400 flex items-center gap-1.5">
                       <Gauge className="w-3.5 h-3.5 text-teal-400" />
-                      Token Velocity:
+                      Velocity:
                     </span>
-                    <span className="font-mono font-bold text-teal-400">
-                      {slot.speeds.genTokensPerSec} tok/s
-                    </span>
+                    <span className="font-mono font-bold text-teal-400">{slot.speeds.genTokensPerSec} tok/s</span>
                   </div>
 
                   <div className="flex justify-between items-center">
                     <span className="text-slate-400 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-amber-400" />
-                      Active Power Draw:
-                    </span>
-                    <span className="font-mono font-bold text-amber-400">
-                      ~{slot.decodePowerWatts} W
-                    </span>
-                  </div>
-
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-400 flex items-center gap-1.5">
-                      <Leaf className="w-3.5 h-3.5 text-rose-400" />
-                      Joules / Token:
-                    </span>
-                    <span className={`font-mono font-bold ${isMostEco ? 'text-emerald-400' : 'text-slate-100'}`}>
-                      {slot.joulesPerToken} J
-                    </span>
-                  </div>
-
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-400 flex items-center gap-1.5">
-                      <Award className="w-3.5 h-3.5 text-emerald-400" />
-                      Tokens / Watt-Hour:
+                      ECPC:
                     </span>
                     <span className="font-mono font-bold text-emerald-400">
-                      {slot.tokensPerWh.toLocaleString()}
+                      {slot.energyPerCorrectJ !== null ? `${slot.energyPerCorrectJ} J` : 'UNDEFINED'}
                     </span>
                   </div>
 
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-400 flex items-center gap-1.5">
+                      <Cloud className="w-3.5 h-3.5 text-purple-400" />
+                      Cloud C5:
+                    </span>
+                    <span className="font-mono font-bold text-purple-300">
+                      {slot.cloudModelledJPerAttempt} J
+                    </span>
+                  </div>
                 </div>
-
               </div>
 
-              {/* Bottom Projected Volume Impact Box */}
-              <div className="mt-5 pt-4 border-t border-slate-800 bg-slate-950/70 -mx-5 -mb-5 p-4 rounded-b-2xl">
+              <div className="mt-4 pt-3 border-t border-slate-800 bg-slate-950/70 -mx-5 -mb-5 p-4 rounded-b-2xl tabular-nums">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                  Impact for {projectedTokens.toLocaleString()} Tokens:
+                  Impact ({projectedTokens.toLocaleString()} tok):
                 </span>
-                
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                     <span className="text-[10px] text-slate-400 block">Energy</span>
-                    <span className="text-xs font-bold font-mono text-emerald-400">
-                      {slot.totalKWh} kWh
-                    </span>
+                    <span className="text-xs font-bold font-mono text-emerald-400">{slot.totalKWh} kWh</span>
                   </div>
-
                   <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                     <span className="text-[10px] text-slate-400 block">Cost</span>
-                    <span className="text-xs font-bold font-mono text-purple-400">
-                      {selectedRegion.currencySymbol}{slot.totalCost}
-                    </span>
+                    <span className="text-xs font-bold font-mono text-purple-400">{selectedRegion.currencySymbol}{slot.totalCost}</span>
                   </div>
-
                   <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                     <span className="text-[10px] text-slate-400 block">Carbon</span>
-                    <span className="text-xs font-bold font-mono text-amber-400">
-                      {slot.totalKgCO2} kg
-                    </span>
+                    <span className="text-xs font-bold font-mono text-amber-400">{slot.totalKgCO2} kg</span>
                   </div>
                 </div>
-
-                <div className="mt-2 text-[10px] text-slate-400 text-center font-mono">
-                  Runtime: ~{slot.totalHoursRuntime} hours continuous
-                </div>
               </div>
-
             </div>
           );
         })}
       </div>
 
-      {/* Visual Relative Efficiency Comparison Bar Chart */}
+      {/* Pareto Frontier Visualization */}
+      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-emerald-400" />
+            {lang === 'it'
+              ? 'Frontiera di Pareto: Accuracy vs ECPC (Local + Cloud Boundaries separati)'
+              : 'Pareto Frontier: Accuracy Scored vs ECPC (Local + Cloud Boundaries Preserved)'}
+          </h3>
+          <span className="text-[11px] font-mono text-slate-400">
+            Top-Left = High Accuracy, Low Joules/Correct
+          </span>
+        </div>
+
+        <div className="bg-slate-950 border border-slate-800 rounded-xl p-4">
+          <svg viewBox="0 0 400 180" className="w-full h-52 overflow-visible">
+            <line x1="40" y1="150" x2="380" y2="150" stroke="#334155" strokeWidth="1" />
+            <line x1="40" y1="15" x2="40" y2="150" stroke="#334155" strokeWidth="1" />
+            <text x="210" y="172" fill="#94a3b8" fontSize="9" textAnchor="middle">
+              ECPC — Energy per Correct Answer (Joules, lower is better) →
+            </text>
+            <text x="12" y="85" fill="#94a3b8" fontSize="9" textAnchor="middle" transform="rotate(-90 12 85)">
+              Accuracy (%) ↑
+            </text>
+
+            <line x1="40" y1="50" x2="380" y2="50" stroke="#1e293b" strokeDasharray="3,3" strokeWidth="0.7" />
+            <line x1="40" y1="100" x2="380" y2="100" stroke="#1e293b" strokeDasharray="3,3" strokeWidth="0.7" />
+
+            {(() => {
+              const frontierPts = paretoCandidates
+                .filter(c => c.isOnFrontier && c.energyPerCorrectJ !== null)
+                .sort((a, b) => (a.energyPerCorrectJ ?? 0) - (b.energyPerCorrectJ ?? 0))
+                .map(c => {
+                  const x = 50 + ((c.energyPerCorrectJ ?? 0) / maxEcpc) * 310;
+                  const y = 145 - c.accuracyScored * 120;
+                  return `${x},${y}`;
+                });
+              if (frontierPts.length > 1) {
+                return (
+                  <polyline
+                    points={frontierPts.join(' ')}
+                    fill="none"
+                    stroke="#10b981"
+                    strokeWidth="1.5"
+                    strokeDasharray="4,3"
+                  />
+                );
+              }
+              return null;
+            })()}
+
+            {paretoCandidates.map((c) => {
+              if (c.energyPerCorrectJ === null) return null;
+              const x = 50 + (c.energyPerCorrectJ / maxEcpc) * 310;
+              const y = 145 - c.accuracyScored * 120;
+              return (
+                <g key={c.id}>
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={c.isOnFrontier ? 6 : 4.5}
+                    fill={c.isOnFrontier ? '#10b981' : '#64748b'}
+                    stroke={c.isOnFrontier ? '#a7f3d0' : '#94a3b8'}
+                    strokeWidth="1.5"
+                  />
+                  <text x={x + 8} y={y + 3} fill={c.isOnFrontier ? '#34d399' : '#cbd5e1'} fontSize="8.5" fontWeight="bold">
+                    {c.label} ({(c.accuracyScored * 100).toFixed(0)}%, {c.energyPerCorrectJ}J)
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      </div>
+
+      {/* Relative Efficiency Bar Chart */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl">
         <h3 className="text-sm font-bold text-slate-200 mb-4 flex items-center gap-2">
           <BarChart3 className="w-4 h-4 text-emerald-400" />
-          {lang === 'it' ? 'Confronto Diretto: Joule per Singolo Token (Minore = Migliore)' : 'Direct Comparison: Joules per Emitted Token (Lower is Better)'}
+          {lang === 'it' ? 'Confronto Diretto: Joule per Token Emesso' : 'Direct Comparison: Joules per Emitted Token'}
         </h3>
 
-        <div className="space-y-3">
+        <div className="space-y-3 tabular-nums">
           {evaluatedSlots.map((slot) => {
             const pct = maxJoules > 0 ? (slot.joulesPerToken / maxJoules) * 100 : 50;
             return (
               <div key={slot.id} className="space-y-1">
                 <div className="flex justify-between text-xs font-semibold">
                   <span className="text-slate-300">
-                    {slot.model.name} <span className="text-slate-500">({slot.quant.name})</span>
+                    {slot.model.name} <span className="text-slate-500">({slot.model.isCloud ? 'cloud_server' : slot.quant.name})</span>
                   </span>
                   <span className="font-mono text-slate-200">
-                    {slot.joulesPerToken} Joules/token ({slot.totalKWh} kWh / 1M)
+                    {slot.joulesPerToken} J/token ({slot.totalKWh} kWh / {(projectedTokens / 1_000_000).toFixed(1)}M)
                   </span>
                 </div>
                 <div className="w-full bg-slate-950 rounded-full h-3 overflow-hidden p-0.5 border border-slate-800">
@@ -374,10 +780,10 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                       slot.joulesPerToken === minJoules
                         ? 'bg-emerald-500'
                         : pct < 50
-                        ? 'bg-teal-400'
-                        : pct < 80
-                        ? 'bg-amber-400'
-                        : 'bg-rose-500'
+                          ? 'bg-teal-400'
+                          : pct < 80
+                            ? 'bg-amber-400'
+                            : 'bg-rose-500'
                     }`}
                     style={{ width: `${Math.max(6, pct)}%` }}
                   />
@@ -387,7 +793,6 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
           })}
         </div>
       </div>
-
     </div>
   );
 };

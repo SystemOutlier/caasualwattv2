@@ -1,11 +1,55 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Play, Square, Zap, Gauge, Flame, DollarSign, Leaf, Cpu, HardDrive, Smartphone, Car, Droplets, Lightbulb, Copy, Check, ChevronDown, ChevronUp, Sparkles, AlertCircle } from 'lucide-react';
-import { OllamaModelInfo, HardwareProfile, QuantizationLevel, CarbonGridRegion, BenchmarkResult, Language, OllamaServerConfig } from '../types';
-import { OLLAMA_MODELS } from '../data/models';
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  Play,
+  Square,
+  Zap,
+  Gauge,
+  Flame,
+  Leaf,
+  Cpu,
+  HardDrive,
+  Smartphone,
+  Car,
+  Droplets,
+  Lightbulb,
+  Copy,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Sparkles,
+  ShieldCheck,
+  Activity,
+  AlertTriangle,
+  Cloud,
+  Wifi,
+  Save,
+  FileBarChart2
+} from 'lucide-react';
+import {
+  OllamaModelInfo,
+  HardwareProfile,
+  QuantizationLevel,
+  CarbonGridRegion,
+  BenchmarkResult,
+  Language,
+  OllamaServerConfig,
+  BaselineProtocolId,
+  ExecutionEnvironmentMode,
+  ExecutionTarget,
+  CloudProviderInfo,
+  QualityBadge3,
+  RawQualityStatus
+} from '../types';
+import { OLLAMA_MODELS, CLOUD_MODELS } from '../data/models';
 import { HARDWARE_PROFILES } from '../data/hardware';
 import { QUANTIZATION_LEVELS } from '../data/quantization';
 import { CARBON_GRID_REGIONS } from '../data/carbonIntensity';
-import { calculateModelMemoryGB, estimateTokenSpeed, calculatePowerDrawWatts } from '../utils/energyCalculator';
+import {
+  calculateModelMemoryGB,
+  estimateTokenSpeed,
+  calculatePowerDrawWatts,
+  exportCanonicalRunsToCsv
+} from '../utils/energyCalculator';
 import { OllamaService } from '../services/ollamaService';
 import { TRANSLATIONS } from '../data/translations';
 
@@ -13,6 +57,7 @@ interface LiveTestBenchProps {
   lang: Language;
   serverConfig: OllamaServerConfig;
   onSaveResult: (result: BenchmarkResult) => void;
+  onOpenResultsViewer: () => void;
   selectedHardware: HardwareProfile;
   setSelectedHardware: (hw: HardwareProfile) => void;
   selectedModel: OllamaModelInfo;
@@ -40,9 +85,9 @@ const SAMPLE_PROMPTS = [
     prompt: 'Explain why autoregressive LLM decoding is bottlenecked by GPU memory bandwidth rather than raw TFLOPS, and how quantization saves energy.'
   },
   {
-    label: 'Quick Query',
-    labelIt: 'Domanda Rapida',
-    prompt: 'Provide three key benefits of running open-weight LLMs locally with Ollama.'
+    label: 'Strict JSON',
+    labelIt: 'JSON Strutturato',
+    prompt: 'Respond with valid JSON only, containing keys: cpu, gpu, tdp_watts, memory_bandwidth_gbs for a desktop workstation.'
   }
 ];
 
@@ -50,6 +95,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   lang,
   serverConfig,
   onSaveResult,
+  onOpenResultsViewer,
   selectedHardware,
   setSelectedHardware,
   selectedModel,
@@ -60,27 +106,69 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   setSelectedRegion
 }) => {
   const t = TRANSLATIONS[lang];
-  
+
+  const [executionTarget, setExecutionTarget] = useState<ExecutionTarget>(
+    selectedModel.isCloud ? 'cloud_model' : 'local_ollama'
+  );
+  const [cloudProviders, setCloudProviders] = useState<CloudProviderInfo[]>([]);
+  const [allowCloudSimFallback, setAllowCloudSimFallback] = useState(true);
+
   const [promptText, setPromptText] = useState(SAMPLE_PROMPTS[0].prompt);
   const [isRunning, setIsRunning] = useState(false);
-  const [phase, setPhase] = useState<'idle' | 'prefilling' | 'decoding' | 'completed'>('idle');
-  
-  // Real-time telemetry states
+  const [runError, setRunError] = useState<string | null>(null);
+  const [phase, setPhase] = useState<
+    'idle' | 'baseline_pre' | 'cold_load' | 'warmup' | 'prefilling' | 'decoding' | 'baseline_post' | 'completed'
+  >('idle');
+
+  const [baselineProtocol, setBaselineProtocol] = useState<BaselineProtocolId>('baseline_v2');
+  const [envMode, setEnvMode] = useState<ExecutionEnvironmentMode>('quiet_lab');
+  const [isColdStart, setIsColdStart] = useState<boolean>(false);
+
   const [currentWatts, setCurrentWatts] = useState<number>(selectedHardware.idleWatts);
   const [tokensCount, setTokensCount] = useState<number>(0);
   const [streamedText, setStreamedText] = useState<string>('');
   const [powerPoints, setPowerPoints] = useState<{ timestamp: number; watts: number; tokens: number }[]>([]);
   const [lastResult, setLastResult] = useState<BenchmarkResult | null>(null);
   const [copied, setCopied] = useState(false);
+  const [savedFileMsg, setSavedFileMsg] = useState<string | null>(null);
   const [showThinking, setShowThinking] = useState(true);
 
-  // Compute theoretical estimates
-  const modelVramGB = calculateModelMemoryGB(selectedModel, selectedQuant);
-  const speeds = estimateTokenSpeed(selectedModel, selectedHardware, selectedQuant);
-  const expectedPrefillWatts = calculatePowerDrawWatts(selectedHardware, 'prefill', selectedModel, selectedQuant);
-  const expectedDecodeWatts = calculatePowerDrawWatts(selectedHardware, 'decode', selectedModel, selectedQuant);
+  useEffect(() => {
+    OllamaService.getCloudProviders().then(setCloudProviders);
+  }, []);
 
-  // Power color badge helper
+  const installedModels = useMemo(
+    () => OllamaService.mapInstalledModels(serverConfig.modelDetails || []),
+    [serverConfig.modelDetails]
+  );
+  const allLocalModels = useMemo(
+    () => [...installedModels, ...OLLAMA_MODELS],
+    [installedModels]
+  );
+
+  const handleSwitchTarget = (nextTarget: ExecutionTarget) => {
+    setExecutionTarget(nextTarget);
+    setRunError(null);
+    if (nextTarget === 'cloud_model' && !selectedModel.isCloud) {
+      const configuredCloud = CLOUD_MODELS.find((m) =>
+        cloudProviders.some((p) => p.id === m.cloudProviderId && p.configured)
+      );
+      setSelectedModel(configuredCloud || CLOUD_MODELS[0]);
+    } else if (nextTarget === 'local_ollama' && selectedModel.isCloud) {
+      setSelectedModel(installedModels[0] || OLLAMA_MODELS[4]);
+    }
+  };
+
+  const activeCloudProvider = useMemo(() => {
+    if (!selectedModel.isCloud) return null;
+    return cloudProviders.find((p) => p.id === selectedModel.cloudProviderId) || null;
+  }, [selectedModel, cloudProviders]);
+
+  const modelVramGB = calculateModelMemoryGB(selectedModel, selectedQuant);
+  const speeds = estimateTokenSpeed(selectedModel, selectedHardware, selectedQuant, envMode);
+  const expectedPrefillWatts = calculatePowerDrawWatts(selectedHardware, 'prefill', selectedModel, selectedQuant, envMode);
+  const expectedDecodeWatts = calculatePowerDrawWatts(selectedHardware, 'decode', selectedModel, selectedQuant, envMode);
+
   const getPowerColor = (w: number) => {
     if (w < 40) return 'text-emerald-400 bg-emerald-950/70 border-emerald-500/30';
     if (w < 150) return 'text-teal-300 bg-teal-950/70 border-teal-500/30';
@@ -88,14 +176,40 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
     return 'text-rose-400 bg-rose-950/70 border-rose-500/30';
   };
 
+  const getUiBadgeClass = (badge: QualityBadge3) => {
+    switch (badge) {
+      case 'VALID':
+        return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+      case 'UNCERTAIN':
+        return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+      default:
+        return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+    }
+  };
+
+  const getRawStatusClass = (status: RawQualityStatus) => {
+    switch (status) {
+      case 'VALID':
+        return 'bg-emerald-950 text-emerald-300 border-emerald-700/60';
+      case 'QUALIFIED':
+        return 'bg-teal-950 text-teal-300 border-teal-700/60';
+      case 'INCONCLUSIVE':
+        return 'bg-amber-950 text-amber-300 border-amber-700/60';
+      default:
+        return 'bg-rose-950 text-rose-300 border-rose-700/60';
+    }
+  };
+
   const handleStartBenchmark = async () => {
     if (isRunning) return;
 
     setIsRunning(true);
-    setPhase('prefilling');
+    setRunError(null);
+    setSavedFileMsg(null);
+    setPhase(executionTarget === 'cloud_model' ? 'prefilling' : 'baseline_pre');
     setStreamedText('');
     setTokensCount(0);
-    setPowerPoints([{ timestamp: 0, watts: expectedPrefillWatts, tokens: 0 }]);
+    setPowerPoints([{ timestamp: 0, watts: selectedHardware.idleWatts, tokens: 0 }]);
     setLastResult(null);
 
     try {
@@ -105,8 +219,15 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
         hardware: selectedHardware,
         quant: selectedQuant,
         gridRegion: selectedRegion,
+        baselineProtocol,
+        envMode,
+        safetyMode: 'observe',
+        isColdStart,
+        skipWarmup: isColdStart,
         host: serverConfig.host,
-        forceSimulation: !serverConfig.isConnected,
+        bridgeHost: serverConfig.sensorBridgeHost,
+        forceSimulation: executionTarget === 'local_ollama' ? !serverConfig.isConnected : false,
+        allowCloudSimulatorFallback: allowCloudSimFallback,
         callbacks: {
           onToken: (_token, accumulated) => {
             setStreamedText(accumulated);
@@ -116,23 +237,33 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             setTokensCount(count);
             setPowerPoints(prev => {
               const updated = [...prev, { timestamp: Math.round(elapsedMs), watts, tokens: count }];
-              return updated.slice(-60); // keep recent 60 ticks
+              return updated.slice(-60);
             });
           },
           onPhaseChange: (newPhase) => {
-            if (newPhase === 'prefilling') setPhase('prefilling');
-            else if (newPhase === 'decoding') setPhase('decoding');
-            else if (newPhase === 'completed') setPhase('completed');
+            setPhase(newPhase);
           }
         }
       });
 
-      setLastResult(result);
-      onSaveResult(result);
+      const persisted = await OllamaService.persistResultFile(
+        { ...result, reportKind: 'single_run', title: `${result.modelName} (${result.executionTarget})` },
+        serverConfig.sensorBridgeConnected ? serverConfig.sensorBridgeHost : undefined
+      );
+      const savedResult: BenchmarkResult = {
+        ...result,
+        savedFileId: persisted.fileId || result.runId
+      };
+      if (persisted.fileId) {
+        setSavedFileMsg(`${persisted.fileId}.json`);
+      }
+
+      setLastResult(savedResult);
+      onSaveResult(savedResult);
       setCurrentWatts(selectedHardware.idleWatts);
       setPhase('completed');
     } catch (err: any) {
-      console.error('Benchmark error:', err);
+      setRunError(err?.message || 'Benchmark execution failed');
       setPhase('idle');
       setCurrentWatts(selectedHardware.idleWatts);
     } finally {
@@ -147,7 +278,18 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // Thinking content splitter for DeepSeek-R1
+  const handleExportSingleCsv = () => {
+    if (!lastResult) return;
+    const csv = exportCanonicalRunsToCsv([lastResult]);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${lastResult.runId}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const renderResponseText = (text: string) => {
     const thinkMatch = text.match(/<think>([\s\S]*?)<\/think>/);
     if (thinkMatch) {
@@ -162,7 +304,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             >
               <span className="flex items-center gap-2">
                 <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-                DeepSeek-R1 Chain-of-Thought (Reasoning Steps)
+                Reasoning Chain-of-Thought
               </span>
               {showThinking ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
@@ -183,36 +325,143 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
 
   return (
     <div className="space-y-6">
-      
       {/* Top Configuration Grid */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-xl">
+      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+        {/* Target Execution Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+          <div className="flex items-center gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
+            <button
+              type="button"
+              disabled={isRunning}
+              onClick={() => handleSwitchTarget('local_ollama')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
+                executionTarget === 'local_ollama'
+                  ? 'bg-emerald-500 text-slate-950 font-bold'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <HardDrive className="w-3.5 h-3.5" />
+              {lang === 'it' ? 'Locale Ollama' : 'Local Ollama'}
+            </button>
+            <button
+              type="button"
+              disabled={isRunning}
+              onClick={() => handleSwitchTarget('cloud_model')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
+                executionTarget === 'cloud_model'
+                  ? 'bg-purple-500 text-slate-950 font-bold'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              {lang === 'it' ? 'Modello Cloud (Proxy Server)' : 'Cloud Model (Server Proxy)'}
+            </button>
+          </div>
+
+          {executionTarget === 'cloud_model' && (
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] ${
+                selectedModel.cloudCapability === 'video_impacts'
+                  ? 'bg-purple-950/60 border-purple-500/40 text-purple-300'
+                  : activeCloudProvider?.configured
+                    ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                    : 'bg-amber-950/50 border-amber-500/40 text-amber-300'
+              }`}>
+                {selectedModel.cloudCapability === 'video_impacts'
+                  ? `${activeCloudProvider?.label || selectedModel.family}: C5 Analytical Model`
+                  : activeCloudProvider
+                    ? `${activeCloudProvider.label}: ${activeCloudProvider.configured ? 'Server Key Active' : `${activeCloudProvider.envVar} unset`}`
+                    : 'Cloud Proxy Ready'}
+              </span>
+              {selectedModel.cloudCapability !== 'video_impacts' && (
+                <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={allowCloudSimFallback}
+                    disabled={isRunning}
+                    onChange={(e) => setAllowCloudSimFallback(e.target.checked)}
+                    className="accent-purple-500 rounded"
+                  />
+                  <span>{lang === 'it' ? 'Fallback Cloud Simulator se chiave assente' : 'Fallback to Cloud Simulator if env key unset'}</span>
+                </label>
+              )}
+            </div>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          
           {/* Target Model */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5 flex items-center gap-1.5">
-              <HardDrive className="w-3.5 h-3.5 text-emerald-400" />
-              {t.bench.modelLabel}
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5 flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                {executionTarget === 'cloud_model' ? (
+                  <Cloud className="w-3.5 h-3.5 text-purple-400" />
+                ) : (
+                  <HardDrive className="w-3.5 h-3.5 text-emerald-400" />
+                )}
+                {t.bench.modelLabel}
+              </span>
+              {executionTarget === 'local_ollama' && installedModels.length > 0 && (
+                <span className="text-[10px] text-emerald-400 font-mono">
+                  {installedModels.length} live
+                </span>
+              )}
             </label>
             <select
               value={selectedModel.id}
               onChange={(e) => {
-                const found = OLLAMA_MODELS.find(m => m.id === e.target.value);
+                const pool = executionTarget === 'cloud_model' ? CLOUD_MODELS : allLocalModels;
+                const found = pool.find(m => m.id === e.target.value);
                 if (found) setSelectedModel(found);
               }}
               disabled={isRunning}
               aria-label={t.bench.modelLabel}
               className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 focus:outline-none focus:border-emerald-500 transition-all cursor-pointer"
             >
-              {OLLAMA_MODELS.map(m => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({m.parameterLabel}) — ~{m.memorySizeGB}GB
-                </option>
-              ))}
+              {executionTarget === 'cloud_model' ? (
+                <>
+                  <optgroup label={lang === 'it' ? 'EcoLogits Chat Completions (Proxy Server)' : 'EcoLogits Chat Completions (Proxy)'}>
+                    {CLOUD_MODELS.filter(m => m.cloudCapability !== 'video_impacts').map(m => {
+                      const cfg = cloudProviders.find(p => p.id === m.cloudProviderId)?.configured;
+                      return (
+                        <option key={m.id} value={m.id}>
+                          {cfg ? '[API LIVE] ' : '[PROXY/SIM] '}{m.name}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                  <optgroup label={lang === 'it' ? 'EcoLogits Video Impacts (C5 Analitico)' : 'EcoLogits Video Impacts (C5 Analytical)'}>
+                    {CLOUD_MODELS.filter(m => m.cloudCapability === 'video_impacts').map(m => (
+                      <option key={m.id} value={m.id}>
+                        [VIDEO C5] {m.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              ) : (
+                <>
+                  {installedModels.length > 0 && (
+                    <optgroup label={lang === 'it' ? 'Installati su Ollama Locale' : 'Installed on Local Ollama'}>
+                      {installedModels.map(m => (
+                        <option key={m.id} value={m.id}>
+                          [LIVE] {m.name} ({m.parameterLabel}) — {m.memorySizeGB}GB
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label={lang === 'it' ? 'Preset di Riferimento' : 'Reference Model Presets'}>
+                    {OLLAMA_MODELS.map(m => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.parameterLabel}) — ~{m.memorySizeGB}GB
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              )}
             </select>
             <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 px-1">
-              <span>VRAM: <strong className="text-slate-200">{modelVramGB} GB</strong></span>
-              <span>Context: <strong className="text-slate-200">{selectedModel.contextLength.toLocaleString()}</strong></span>
+              <span>{executionTarget === 'cloud_model' ? 'Active params:' : 'VRAM:'} <strong className="text-slate-200">{executionTarget === 'cloud_model' ? selectedModel.parameterLabel : `${modelVramGB} GB`}</strong></span>
+              <span>{executionTarget === 'cloud_model' ? `C5 ${selectedModel.cloudProviderId}` : (selectedModel.isInstalledOnOllama ? 'Local /api/tags' : 'Reference Preset')}</span>
             </div>
           </div>
 
@@ -238,10 +487,10 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 </option>
               ))}
             </select>
-            <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 px-1">
+            <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 px-1 tabular-nums">
               <span>Idle: <strong className="text-slate-200">{selectedHardware.idleWatts}W</strong></span>
               <span>Max: <strong className="text-slate-200">{selectedHardware.maxComputeWatts}W</strong></span>
-              <span>Bandwidth: <strong className="text-slate-200">{selectedHardware.memoryBandwidthGBs} GB/s</strong></span>
+              <span>BW: <strong className="text-slate-200">{selectedHardware.memoryBandwidthGBs} GB/s</strong></span>
             </div>
           </div>
 
@@ -257,9 +506,9 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 const found = QUANTIZATION_LEVELS.find(q => q.id === e.target.value);
                 if (found) setSelectedQuant(found);
               }}
-              disabled={isRunning}
+              disabled={isRunning || executionTarget === 'cloud_model'}
               aria-label={t.bench.quantLabel}
-              className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 focus:outline-none focus:border-amber-500 transition-all cursor-pointer"
+              className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 focus:outline-none focus:border-amber-500 transition-all cursor-pointer disabled:opacity-50"
             >
               {QUANTIZATION_LEVELS.map(q => (
                 <option key={q.id} value={q.id}>
@@ -267,8 +516,8 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 </option>
               ))}
             </select>
-            <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 px-1">
-              <span>Bits/weight: <strong className="text-slate-200">{selectedQuant.bitsPerWeight}</strong></span>
+            <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 px-1 tabular-nums">
+              <span>Bits/weight: <strong className="text-slate-200">{executionTarget === 'cloud_model' ? 'Remote C5' : selectedQuant.bitsPerWeight}</strong></span>
               <span>Est. Speed: <strong className="text-slate-200">{speeds.genTokensPerSec} t/s</strong></span>
             </div>
           </div>
@@ -295,35 +544,119 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 </option>
               ))}
             </select>
-            <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 px-1">
-              <span>Grid: <strong className="text-slate-200">{selectedRegion.gCO2PerKWh} gCO2/kWh</strong></span>
+            <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 px-1 tabular-nums">
+              <span>Grid: <strong className="text-slate-200">{selectedRegion.gCO2PerKWh} g/kWh</strong></span>
               <span>Tariff: <strong className="text-slate-200">{selectedRegion.currencySymbol}{selectedRegion.defaultCostPerKWh}/kWh</strong></span>
             </div>
           </div>
+        </div>
 
+        {/* Protocol Strip */}
+        <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              {lang === 'it' ? 'Protocollo G-H-D-A:' : 'G-H-D-A Protocol:'}
+            </span>
+
+            <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[11px]">
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() => setBaselineProtocol('baseline_v2')}
+                className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+                  baselineProtocol === 'baseline_v2' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Baseline v2 (Pre/Post)
+              </button>
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() => setBaselineProtocol('baseline_legacy_v1')}
+                className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+                  baselineProtocol === 'baseline_legacy_v1' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Legacy v1 (3×30s Pre)
+              </button>
+            </div>
+
+            <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[11px]">
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() => setEnvMode('quiet_lab')}
+                className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+                  envMode === 'quiet_lab' ? 'bg-teal-500/20 text-teal-300 border border-teal-500/40' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Quiet Lab
+              </button>
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() => setEnvMode('real_world')}
+                className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+                  envMode === 'real_world' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Real-World Idle
+              </button>
+            </div>
+
+            {executionTarget === 'local_ollama' && (
+              <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none bg-slate-950 border border-slate-800 px-2.5 py-1 rounded-lg">
+                <input
+                  type="checkbox"
+                  checked={isColdStart}
+                  disabled={isRunning}
+                  onChange={(e) => setIsColdStart(e.target.checked)}
+                  className="accent-emerald-500 rounded"
+                />
+                <span>{lang === 'it' ? 'Includi Cold Load isolato' : 'Isolate Cold-Load Phase'}</span>
+              </label>
+            )}
+          </div>
+
+          <div className="text-[11px] font-mono text-slate-400 flex items-center gap-2">
+            {executionTarget === 'local_ollama' ? (
+              <span className={serverConfig.sensorBridgeConnected ? 'text-emerald-400 font-semibold' : 'text-amber-400'}>
+                {serverConfig.sensorBridgeConnected
+                  ? `Bridge: ${serverConfig.sensorBridgeProvider}${serverConfig.bridgeQuiescence ? (serverConfig.bridgeQuiescence.quiet_ready ? ' (Quiescent)' : ' (Noisy Idle)') : ''}`
+                  : 'Wattage: Physics Modelled'}
+              </span>
+            ) : (
+              <span className="text-purple-300 font-semibold">
+                Boundary: cloud_server + network_nic (Isolated)
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
+      {runError && (
+        <div className="bg-rose-950/50 border border-rose-500/40 text-rose-200 rounded-xl p-4 text-xs flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+          <span>{runError}</span>
+        </div>
+      )}
+
       {/* Main Execution & Telemetry Area */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
         {/* Left Column: Prompt Input & Action */}
         <div className="lg:col-span-5 space-y-4">
-          
-          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col h-full">
-            
-            {/* Header & Sample Chips */}
+          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col">
             <div className="mb-3">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
                   {lang === 'it' ? 'Prompt di Inferenza' : 'Inference Prompt'}
                 </span>
-                <span className="text-xs text-slate-400 font-mono">
+                <span className="text-xs text-slate-400 font-mono tabular-nums">
                   ~{Math.round(promptText.length / 3.8)} prompt tokens
                 </span>
               </div>
 
-              {/* Sample Prompt Chips */}
               <div className="flex flex-wrap gap-1.5 mb-2">
                 {SAMPLE_PROMPTS.map((p, idx) => (
                   <button
@@ -339,7 +672,6 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               </div>
             </div>
 
-            {/* Prompt Textarea */}
             <textarea
               value={promptText}
               onChange={(e) => setPromptText(e.target.value)}
@@ -349,15 +681,17 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-all resize-none font-mono"
             />
 
-            {/* Benchmark Button */}
             <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-3">
-              <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                <span className={`w-2 h-2 rounded-full ${serverConfig.isConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
-                {serverConfig.isConnected ? (
-                  <span>Live: <code className="text-slate-300">{serverConfig.host}</code></span>
-                ) : (
-                  <span>CasualWatt High-Precision Physics Engine</span>
-                )}
+              <div className="text-[11px] text-slate-400 font-mono">
+                {executionTarget === 'cloud_model'
+                  ? activeCloudProvider?.configured
+                    ? `Cloud API Live (${selectedModel.cloudProviderId})`
+                    : allowCloudSimFallback
+                      ? 'Cloud Proxy (Sim fallback ready)'
+                      : 'Cloud API Key Required'
+                  : serverConfig.isConnected
+                    ? `Ollama Live ${serverConfig.sensorBridgeConnected ? '+ Physical Meter' : '(Modelled W)'}`
+                    : 'Local Physics Simulator'}
               </div>
 
               <button
@@ -366,7 +700,9 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-lg transition-all ${
                   isRunning
                     ? 'bg-amber-500 text-slate-950 cursor-not-allowed animate-pulse'
-                    : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20 active:scale-95'
+                    : executionTarget === 'cloud_model'
+                      ? 'bg-purple-500 hover:bg-purple-400 text-slate-950 shadow-purple-500/20'
+                      : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
                 }`}
               >
                 {isRunning ? (
@@ -389,31 +725,28 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             <div className="flex items-center justify-between font-bold text-slate-300">
               <span className="flex items-center gap-1.5">
                 <Zap className="w-3.5 h-3.5 text-amber-400" />
-                {lang === 'it' ? 'Fisica dell\'Inferenza' : 'Inference Physics Model'}
+                {lang === 'it' ? 'Invarianti Metrologiche & Quality Gate' : 'Metrological Invariants & Quality Gate'}
               </span>
-              <span className="text-[11px] text-slate-400 font-mono">
-                {selectedModel.family} / {selectedHardware.category}
-              </span>
+              <span className="text-[11px] text-slate-400 font-mono">5 → 3 Gate</span>
             </div>
             <p className="text-slate-400 leading-relaxed text-[11px]">
-              {lang === 'it' ? (
-                <>La fase di decodifica richiede il trasferimento di <strong className="text-emerald-400">{modelVramGB} GB</strong> per ogni singolo token emesso attraverso il bus di memoria ({selectedHardware.memoryBandwidthGBs} GB/s). Con quantizzazione <strong className="text-amber-400">{selectedQuant.name}</strong>, il consumo è stimato a ~{expectedDecodeWatts}W.</>
+              {executionTarget === 'cloud_model' ? (
+                lang === 'it'
+                  ? 'Le chiamate Cloud vengono eseguite lato server con isolamento rigoroso: energia datacenter (cloud_server) e traffico WAN (network_nic) non vengono mai sommate all\'energia locale.'
+                  : 'Cloud inference runs through the server-side proxy with strict domain separation: datacenter C5 (cloud_server) and WAN transport (network_nic) are never summed with local host counters.'
+              ) : lang === 'it' ? (
+                <>L&apos;energia lorda (~{expectedDecodeWatts}W decodifica, ~{expectedPrefillWatts}W prefill) viene confrontata con la baseline per derivare <strong className="text-emerald-400">E_inc firmato</strong> e 5 stati <code>raw_status</code> mappati su 3 badge UI.</>
               ) : (
-                <>Decoding phase transfers <strong className="text-emerald-400">{modelVramGB} GB</strong> of weights per generated token across the {selectedHardware.memoryBandwidthGBs} GB/s bus. Under <strong className="text-amber-400">{selectedQuant.name}</strong>, expected active draw is ~{expectedDecodeWatts}W.</>
+                <>Gross energy (~{expectedDecodeWatts}W decode, ~{expectedPrefillWatts}W prefill) is paired with baseline blocks to derive <strong className="text-emerald-400">signed E_inc</strong> and 5 granular <code>raw_status</code> states mapped to 3 UI badges.</>
               )}
             </p>
           </div>
-
         </div>
 
         {/* Right Column: Live Telemetry & Output */}
         <div className="lg:col-span-7 space-y-4">
-          
-          {/* Real-time Telemetry Dashboard Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            
-            {/* Live Power Draw (Watts) */}
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5 shadow-lg relative overflow-hidden">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5 shadow-lg">
               <div className="flex items-center justify-between text-slate-400 text-xs mb-1">
                 <span className="font-semibold uppercase tracking-wider">{t.bench.realtimePower}</span>
                 <Zap className="w-3.5 h-3.5 text-amber-400" />
@@ -422,7 +755,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 <span className={`text-2xl sm:text-3xl font-black font-mono tracking-tight ${isRunning ? 'text-amber-400' : 'text-slate-100'}`}>
                   {currentWatts}
                 </span>
-                <span className="text-xs font-bold text-slate-400">Watts</span>
+                <span className="text-xs font-bold text-slate-400">W</span>
               </div>
               <div className="mt-2 w-full bg-slate-950 rounded-full h-1.5 overflow-hidden">
                 <div
@@ -436,7 +769,6 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               </div>
             </div>
 
-            {/* Token Velocity */}
             <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5 shadow-lg">
               <div className="flex items-center justify-between text-slate-400 text-xs mb-1">
                 <span className="font-semibold uppercase tracking-wider">{t.bench.tokensSec}</span>
@@ -448,12 +780,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 </span>
                 <span className="text-xs font-bold text-slate-400">tok/s</span>
               </div>
-              <p className="mt-2 text-[10px] text-slate-400">
-                {phase === 'prefilling' ? 'Prompt Prefill...' : phase === 'decoding' ? 'Active Generation' : 'Bandwidth Bound'}
+              <p className="mt-2 text-[10px] text-slate-400 font-mono">
+                {phase.toUpperCase()}
               </p>
             </div>
 
-            {/* Energy Consumed (Joules & Wh) */}
             <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5 shadow-lg">
               <div className="flex items-center justify-between text-slate-400 text-xs mb-1">
                 <span className="font-semibold uppercase tracking-wider">{t.bench.totalEnergy}</span>
@@ -463,14 +794,17 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 <span className="text-2xl sm:text-3xl font-black font-mono tracking-tight text-rose-400">
                   {lastResult ? lastResult.totalJoules : (tokensCount > 0 ? (currentWatts * 0.2 * tokensCount / 10).toFixed(1) : '0.00')}
                 </span>
-                <span className="text-xs font-bold text-slate-400">Joules</span>
+                <span className="text-xs font-bold text-slate-400">J</span>
               </div>
               <p className="mt-2 text-[10px] text-slate-400 font-mono">
-                {lastResult ? `${(lastResult.totalWattHours * 1000).toFixed(3)} mWh` : '0.000 mWh'}
+                {lastResult
+                  ? lastResult.incrementalJoules !== null
+                    ? `E_inc: ${lastResult.incrementalJoules >= 0 ? '+' : ''}${lastResult.incrementalJoules} J`
+                    : 'Domain: cloud_server'
+                  : 'Awaiting finish'}
               </p>
             </div>
 
-            {/* Carbon & Cost */}
             <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5 shadow-lg">
               <div className="flex items-center justify-between text-slate-400 text-xs mb-1">
                 <span className="font-semibold uppercase tracking-wider">{t.bench.carbonCost}</span>
@@ -486,26 +820,24 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 {lastResult ? `${selectedRegion.currencySymbol}${(lastResult.cost * 100).toFixed(4)} ¢` : `${selectedRegion.currencySymbol}0.000 ¢`}
               </p>
             </div>
-
           </div>
 
-          {/* Power Curve Graph (SVG Waveform) */}
+          {/* Power Curve Graph */}
           <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-xl">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                  {lang === 'it' ? 'Curva di Potenza Elettrica (Watt nel Tempo)' : 'Electrical Power Curve (Watts vs Time)'}
+                  {lang === 'it' ? 'Curva di Potenza (20 Hz Target)' : 'Electrical Power Curve (20 Hz Target)'}
                 </span>
-                <span className={`text-[10px] px-2 py-0.5 rounded-full border font-mono ${getPowerColor(currentWatts)}`}>
-                  {phase === 'prefilling' ? 'PREFILL (HIGH LOAD)' : phase === 'decoding' ? 'DECODE (STREAM)' : phase === 'completed' ? 'IDLE' : 'STANDBY'}
+                <span className={`text-[10px] px-2 py-0.5 rounded border font-mono ${getPowerColor(currentWatts)}`}>
+                  {phase.toUpperCase()}
                 </span>
               </div>
-              <span className="text-[11px] text-slate-400 font-mono">
-                {powerPoints.length} telemetry ticks
+              <span className="text-[11px] text-slate-400 font-mono tabular-nums">
+                {powerPoints.length} ticks
               </span>
             </div>
 
-            {/* SVG Visualizer */}
             <div className="h-28 w-full bg-slate-950/90 rounded-xl p-2 border border-slate-800/80 relative flex items-end">
               {powerPoints.length > 1 ? (
                 <svg className="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 100 100">
@@ -515,12 +847,9 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                       <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
                     </linearGradient>
                   </defs>
-                  {/* Grid Lines */}
                   <line x1="0" y1="25" x2="100" y2="25" stroke="#1e293b" strokeDasharray="2,2" strokeWidth="0.5" />
                   <line x1="0" y1="50" x2="100" y2="50" stroke="#1e293b" strokeDasharray="2,2" strokeWidth="0.5" />
                   <line x1="0" y1="75" x2="100" y2="75" stroke="#1e293b" strokeDasharray="2,2" strokeWidth="0.5" />
-                  
-                  {/* Line graph path */}
                   {(() => {
                     const maxW = Math.max(selectedHardware.maxComputeWatts, ...powerPoints.map(p => p.watts));
                     const points = powerPoints.map((p, i) => {
@@ -529,7 +858,6 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                       return `${x},${y}`;
                     }).join(' ');
                     const areaPoints = `0,100 ${points} 100,100`;
-
                     return (
                       <>
                         <polygon points={areaPoints} fill="url(#powerGrad)" />
@@ -540,23 +868,21 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 </svg>
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-xs text-slate-500 font-mono">
-                  {lang === 'it' ? 'In attesa di avvio benchmark...' : 'Awaiting benchmark run...'}
+                  {lang === 'it' ? 'In attesa di avvio sessione...' : 'Awaiting session start...'}
                 </div>
               )}
             </div>
           </div>
 
-          {/* Streaming Response Output Box */}
+          {/* Streaming Output Box */}
           <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-xl">
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                {lang === 'it' ? 'Risposta Streaming dal Modello' : 'Streaming Model Response'}
+                {lang === 'it' ? 'Risposta del Modello' : 'Model Output Stream'}
               </span>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-slate-400 font-mono">
-                  {tokensCount} {lang === 'it' ? 'token emessi' : 'tokens emitted'}
-                </span>
-              </div>
+              <span className="text-[11px] text-slate-400 font-mono tabular-nums">
+                {tokensCount} tokens
+              </span>
             </div>
 
             <div className="bg-slate-950 border border-slate-800/80 rounded-xl p-4 min-h-[140px] max-h-[260px] overflow-y-auto">
@@ -565,194 +891,220 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               ) : (
                 <div className="text-xs text-slate-500 italic flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-slate-600" />
-                  {lang === 'it' ? 'I token generati appariranno qui con il consumo energetico in tempo reale.' : 'Generated tokens will appear here alongside real-time power metrics.'}
+                  {lang === 'it' ? 'I token generati appariranno qui con gli stimandi energetici.' : 'Generated tokens will appear here alongside typed energy estimands.'}
                 </div>
               )}
             </div>
           </div>
-
         </div>
-
       </div>
 
-      {/* Benchmark Summary Scorecard & Equivalencies (Rendered when completed) */}
+      {/* Typed Estimands & Quality Gate Scorecard */}
       {lastResult && (
         <div className="bg-gradient-to-b from-slate-900 to-slate-950 border border-emerald-500/30 rounded-2xl p-6 shadow-2xl space-y-6">
-          
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
             <div>
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-extrabold text-xs">
-                  {lang === 'it' ? 'TEST COMPLETATO' : 'TEST COMPLETE'}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`px-2.5 py-1 rounded-lg border font-extrabold text-xs ${getUiBadgeClass(lastResult.qualityBadge)}`}>
+                  {lastResult.qualityBadge}
+                </span>
+                <span className={`px-2 py-0.5 rounded border font-mono text-[11px] ${getRawStatusClass(lastResult.rawStatus)}`}>
+                  raw_status: {lastResult.rawStatus}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[11px]">
+                  {lastResult.runId}
                 </span>
                 <h3 className="text-lg font-bold text-white">
-                  {lastResult.modelName} ({lastResult.quantization})
+                  {lastResult.modelName}
                 </h3>
               </div>
               <p className="text-xs text-slate-400 mt-1">
-                {lastResult.hardware.name} • {lastResult.gridRegion.name} • {lastResult.isSimulated ? 'Simulated Physical Load' : 'Live Ollama Instance'}
+                {lastResult.hardware.name} • {lastResult.sourceMode} • {lastResult.protocolRecord.baselineProtocol}
+                {savedFileMsg && (
+                  <span className="ml-2 text-emerald-400 font-mono inline-flex items-center gap-1">
+                    <Save className="w-3 h-3" /> {savedFileMsg}
+                  </span>
+                )}
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleExportSingleCsv}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-semibold border border-slate-700/60 transition-all"
+              >
+                CSV
+              </button>
               <button
                 onClick={handleCopyResult}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700/60 transition-all"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied ? 'Copied JSON' : 'Export JSON'}
+                {copied ? 'Copied JSON' : 'JSON'}
+              </button>
+              <button
+                onClick={onOpenResultsViewer}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-bold border border-emerald-500/30 transition-all"
+              >
+                <FileBarChart2 className="w-3.5 h-3.5" />
+                {lang === 'it' ? 'Apri Pagina Report' : 'Open Results Page'}
               </button>
             </div>
           </div>
 
-          {/* Quantitative Metrics Matrix */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            
-            <div className="bg-slate-950/70 border border-slate-800 p-3 rounded-xl">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                {lang === 'it' ? 'Token Totali' : 'Total Tokens'}
-              </span>
-              <span className="text-lg font-bold font-mono text-white">
-                {lastResult.totalTokens}
-              </span>
-              <span className="text-[10px] text-slate-400 block mt-0.5">
-                {lastResult.promptTokens} in / {lastResult.completionTokens} out
-              </span>
+          {/* Quality Gate Diagnostics (SNR, Drift %, CV %, Reasons) */}
+          {lastResult.qualityMetrics && (
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 text-xs space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-slate-200 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  Quality Gate Diagnostics
+                </span>
+                <div className="flex flex-wrap gap-3 font-mono text-[11px] text-slate-300 tabular-nums">
+                  <span>SNR: <strong>{lastResult.qualityMetrics.snr ?? 'N/A'}</strong></span>
+                  <span>Drift: <strong>{lastResult.qualityMetrics.driftPercent !== null ? `${lastResult.qualityMetrics.driftPercent}%` : 'N/A'}</strong></span>
+                  <span>CV: <strong>{lastResult.qualityMetrics.cvPercent !== null ? `${lastResult.qualityMetrics.cvPercent}%` : 'N/A'}</strong></span>
+                </div>
+              </div>
+              {lastResult.qualityMetrics.reasons.length > 0 && (
+                <ul className="text-[11px] text-slate-400 font-mono space-y-0.5">
+                  {lastResult.qualityMetrics.reasons.map((r, i) => (
+                    <li key={i}>• {r}</li>
+                  ))}
+                </ul>
+              )}
             </div>
+          )}
 
-            <div className="bg-slate-950/70 border border-slate-800 p-3 rounded-xl">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                {lang === 'it' ? 'Tempo Totale' : 'Total Duration'}
-              </span>
-              <span className="text-lg font-bold font-mono text-teal-300">
-                {(lastResult.totalDurationMs / 1000).toFixed(2)}s
-              </span>
-              <span className="text-[10px] text-slate-400 block mt-0.5">
-                {lastResult.tokensPerSecond} tok/s avg
-              </span>
+          {/* Typed Estimands Boundary Matrix */}
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
+              <Activity className="w-3.5 h-3.5 text-emerald-400" />
+              {lang === 'it' ? 'Stimandi Energetici Tipizzati (Domini Separati — Mai Sommati)' : 'Typed Energy Estimands (Strict Domain Boundaries — Never Summed)'}
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
+              <div className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold uppercase text-rose-400">GrossEnergy ({lastResult.grossEnergy.kind})</span>
+                  <span className="text-[10px] font-mono text-slate-500">{lastResult.grossEnergy.domain}</span>
+                </div>
+                <span className="text-xl font-bold font-mono text-white block">
+                  {lastResult.grossEnergy.joules ?? 'UNAVAILABLE'} J
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono">
+                  ±{lastResult.grossEnergy.uncertaintyJ} J • {lastResult.grossEnergy.method}
+                </span>
+              </div>
+
+              <div className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold uppercase text-emerald-400">Incremental E_inc</span>
+                  <span className="text-[10px] font-mono text-slate-400">{lastResult.incrementalEnergy.status}</span>
+                </div>
+                <span className={`text-xl font-bold font-mono block ${(lastResult.incrementalEnergy.joules ?? 0) < 0 ? 'text-amber-400' : 'text-emerald-300'}`}>
+                  {lastResult.incrementalEnergy.joules !== null
+                    ? `${lastResult.incrementalEnergy.joules >= 0 ? '+' : ''}${lastResult.incrementalEnergy.joules} J`
+                    : 'N/A (Cloud)'}
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono">
+                  {lastResult.incrementalEnergy.uncertaintyJ !== null ? `±${lastResult.incrementalEnergy.uncertaintyJ} J • zero-clamp disabled` : 'Remote server'}
+                </span>
+              </div>
+
+              {lastResult.networkEnergy ? (
+                <div className="bg-slate-950/80 border border-teal-500/30 p-3.5 rounded-xl">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10px] font-bold uppercase text-teal-300 flex items-center gap-1">
+                      <Wifi className="w-3 h-3" /> Network WAN
+                    </span>
+                    <span className="text-[10px] font-mono text-teal-400">{lastResult.networkEnergy.domain}</span>
+                  </div>
+                  <span className="text-xl font-bold font-mono text-teal-300 block">
+                    {lastResult.networkEnergy.joules} J
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    ±{lastResult.networkEnergy.uncertaintyJ} J • Separate boundary
+                  </span>
+                </div>
+              ) : (
+                <div className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10px] font-bold uppercase text-teal-400">AllocatedEnergy (PID)</span>
+                    <span className="text-[10px] font-mono text-slate-500">allocated</span>
+                  </div>
+                  <span className="text-xl font-bold font-mono text-teal-300 block">
+                    {lastResult.allocatedEnergy.joules ?? 'UNAVAILABLE'} J
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    ±{lastResult.allocatedEnergy.uncertaintyJ} J • {lastResult.allocatedEnergy.method}
+                  </span>
+                </div>
+              )}
+
+              <div className="bg-slate-950/80 border border-purple-500/30 p-3.5 rounded-xl">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold uppercase text-purple-300 flex items-center gap-1">
+                    <Cloud className="w-3 h-3" /> Cloud C5 (Modelled)
+                  </span>
+                  <span className="text-[10px] font-mono text-purple-400">cloud_server</span>
+                </div>
+                <span className="text-xl font-bold font-mono text-purple-300 block">
+                  {lastResult.cloudModelledEnergy?.joules ?? 'UNAVAILABLE'} J
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono">
+                  ±{lastResult.cloudModelledEnergy?.uncertaintyJ} J • Separate boundary
+                </span>
+              </div>
             </div>
-
-            <div className="bg-slate-950/70 border border-slate-800 p-3 rounded-xl">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                {lang === 'it' ? 'Potenza Media' : 'Average Power'}
-              </span>
-              <span className="text-lg font-bold font-mono text-amber-300">
-                {lastResult.avgPowerWatts}W
-              </span>
-              <span className="text-[10px] text-slate-400 block mt-0.5">
-                Peak: {lastResult.peakPowerWatts}W
-              </span>
-            </div>
-
-            <div className="bg-slate-950/70 border border-slate-800 p-3 rounded-xl">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                {lang === 'it' ? 'Energia per Token' : 'Joules per Token'}
-              </span>
-              <span className="text-lg font-bold font-mono text-rose-300">
-                {lastResult.joulesPerToken} J
-              </span>
-              <span className="text-[10px] text-slate-400 block mt-0.5">
-                {(lastResult.whPerToken * 1000).toFixed(4)} mWh/tok
-              </span>
-            </div>
-
-            <div className="bg-slate-950/70 border border-slate-800 p-3 rounded-xl">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                {lang === 'it' ? 'Per 1,000 Token' : 'Per 1,000 Tokens'}
-              </span>
-              <span className="text-lg font-bold font-mono text-emerald-300">
-                {(lastResult.whPerToken * 1000).toFixed(3)} Wh
-              </span>
-              <span className="text-[10px] text-slate-400 block mt-0.5">
-                {(lastResult.joulesPerToken * 1000).toFixed(0)} Joules
-              </span>
-            </div>
-
-            <div className="bg-slate-950/70 border border-slate-800 p-3 rounded-xl">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                {lang === 'it' ? 'Costo Stimato' : 'Estimated Cost'}
-              </span>
-              <span className="text-lg font-bold font-mono text-purple-300">
-                {lastResult.gridRegion.currencySymbol}{(lastResult.cost * 100).toFixed(4)}¢
-              </span>
-              <span className="text-[10px] text-slate-400 block mt-0.5">
-                {lastResult.co2Grams.toFixed(4)}g CO2
-              </span>
-            </div>
-
           </div>
 
-          {/* Real-World Equivalencies Bar */}
+          {/* Equivalencies */}
           <div className="border-t border-slate-800/80 pt-4">
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
               {t.bench.equivalencies}
             </h4>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
               <div className="flex items-center gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800/60">
                 <div className="p-2 rounded-lg bg-blue-500/10 text-blue-400">
                   <Smartphone className="w-4 h-4" />
                 </div>
                 <div>
-                  <span className="font-bold text-slate-200 block">
-                    {(lastResult.equivalencies.smartphoneCharges * 100).toFixed(2)}%
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    {lang === 'it' ? 'Ricarica smartphone (15Wh)' : 'Smartphone battery charge'}
-                  </span>
+                  <span className="font-bold text-slate-200 block">{(lastResult.equivalencies.smartphoneCharges * 100).toFixed(2)}%</span>
+                  <span className="text-[11px] text-slate-400">{lang === 'it' ? 'Ricarica telefono' : 'Phone charge'}</span>
                 </div>
               </div>
-
               <div className="flex items-center gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800/60">
                 <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
                   <Car className="w-4 h-4" />
                 </div>
                 <div>
-                  <span className="font-bold text-slate-200 block">
-                    {lastResult.equivalencies.electricCarMeters} m
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    {lang === 'it' ? 'Distanza in auto elettrica' : 'Electric car driving distance'}
-                  </span>
+                  <span className="font-bold text-slate-200 block">{lastResult.equivalencies.electricCarMeters} m</span>
+                  <span className="text-[11px] text-slate-400">{lang === 'it' ? 'Auto elettrica' : 'EV distance'}</span>
                 </div>
               </div>
-
               <div className="flex items-center gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800/60">
                 <div className="p-2 rounded-lg bg-teal-500/10 text-teal-400">
                   <Droplets className="w-4 h-4" />
                 </div>
                 <div>
-                  <span className="font-bold text-slate-200 block">
-                    {lastResult.equivalencies.boiledWaterMl} ml
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    {lang === 'it' ? 'Acqua portata ad ebollizione' : 'Water boiled to 100°C'}
-                  </span>
+                  <span className="font-bold text-slate-200 block">{lastResult.equivalencies.boiledWaterMl} ml</span>
+                  <span className="text-[11px] text-slate-400">{lang === 'it' ? 'Acqua calda' : 'Water boiled'}</span>
                 </div>
               </div>
-
               <div className="flex items-center gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800/60">
                 <div className="p-2 rounded-lg bg-amber-500/10 text-amber-400">
                   <Lightbulb className="w-4 h-4" />
                 </div>
                 <div>
-                  <span className="font-bold text-slate-200 block">
-                    {lastResult.equivalencies.ledBulbMinutes} min
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    {lang === 'it' ? 'Lampadina LED 9W accesa' : '9W LED bulb light duration'}
-                  </span>
+                  <span className="font-bold text-slate-200 block">{lastResult.equivalencies.ledBulbMinutes} min</span>
+                  <span className="text-[11px] text-slate-400">{lang === 'it' ? 'LED 9W' : '9W LED'}</span>
                 </div>
               </div>
-
             </div>
           </div>
-
         </div>
       )}
-
     </div>
   );
 };

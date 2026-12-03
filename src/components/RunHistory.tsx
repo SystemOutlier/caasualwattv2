@@ -1,110 +1,175 @@
-import React from 'react';
-import { History, Download, Trash2, Zap, Leaf, DollarSign, Calendar, Cpu, HardDrive } from 'lucide-react';
-import { BenchmarkResult, Language } from '../types';
+import React, { useState } from 'react';
+import { History, Download, Trash2, FileJson, Save, FileBarChart2 } from 'lucide-react';
+import { BenchmarkResult, Language, OllamaServerConfig } from '../types';
 import { TRANSLATIONS } from '../data/translations';
+import { exportCanonicalRunsToCsv, mapRawStatusToUiBadge } from '../utils/energyCalculator';
+import { OllamaService } from '../services/ollamaService';
 
 interface RunHistoryProps {
   lang: Language;
   history: BenchmarkResult[];
+  serverConfig: OllamaServerConfig;
   onClearHistory: () => void;
+  onOpenResultsViewer: () => void;
 }
 
 export const RunHistory: React.FC<RunHistoryProps> = ({
   lang,
   history,
-  onClearHistory
+  serverConfig,
+  onClearHistory,
+  onOpenResultsViewer
 }) => {
   const t = TRANSLATIONS[lang];
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
-  // Aggregates
   const totalRuns = history.length;
-  const totalTokens = history.reduce((acc, r) => acc + r.totalTokens, 0);
-  const totalJoules = history.reduce((acc, r) => acc + r.totalJoules, 0);
+  const totalTokens = history.reduce((acc, r) => acc + (r.totalTokens || 0), 0);
+  const totalJoules = history.reduce((acc, r) => acc + (r.totalJoules || 0), 0);
   const totalWh = totalJoules / 3600;
-  const totalCost = history.reduce((acc, r) => acc + r.cost, 0);
-  const totalCO2g = history.reduce((acc, r) => acc + r.co2Grams, 0);
+  const totalCost = history.reduce((acc, r) => acc + (r.cost || 0), 0);
+  const totalCO2g = history.reduce((acc, r) => acc + (r.co2Grams || 0), 0);
 
   const handleExportCSV = () => {
     if (history.length === 0) return;
-
-    const headers = [
-      'Timestamp',
-      'Model',
-      'Quantization',
-      'Hardware',
-      'Grid Region',
-      'Prompt Tokens',
-      'Completion Tokens',
-      'Total Tokens',
-      'Duration (s)',
-      'Tokens/s',
-      'Avg Power (W)',
-      'Total Joules',
-      'Total Wh',
-      'Joules/Token',
-      'Cost',
-      'CO2 (g)'
-    ];
-
-    const rows = history.map(r => [
-      new Date(r.timestamp).toISOString(),
-      `"${r.modelName}"`,
-      `"${r.quantization}"`,
-      `"${r.hardware.name}"`,
-      `"${r.gridRegion.name}"`,
-      r.promptTokens,
-      r.completionTokens,
-      r.totalTokens,
-      (r.totalDurationMs / 1000).toFixed(2),
-      r.tokensPerSecond,
-      r.avgPowerWatts,
-      r.totalJoules,
-      (r.totalWattHours).toFixed(6),
-      r.joulesPerToken,
-      r.cost.toFixed(6),
-      r.co2Grams.toFixed(4)
-    ]);
-
-    const csvContent = [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
+    const csvContent = exportCanonicalRunsToCsv(history);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `casualwatt-history-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `casualwatt_results_${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
 
   const handleExportJSON = () => {
     if (history.length === 0) return;
-    const blob = new Blob([JSON.stringify(history, null, 2)], { type: 'application/json' });
+    const canonical = {
+      schemaVersion: 'casualwatt.canonical-export/0.3',
+      reportKind: 'batch',
+      exportedAtUtc: new Date().toISOString(),
+      runCount: history.length,
+      runs: history
+    };
+    const blob = new Blob([JSON.stringify(canonical, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `casualwatt-history-${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = `casualwatt-canonical-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSaveBundleToDisk = async () => {
+    if (history.length === 0) return;
+    const fileId = `session_bundle_${Date.now().toString(36)}`;
+    const res = await OllamaService.persistResultFile(
+      {
+        schemaVersion: 'casualwatt.canonical-export/0.3',
+        reportKind: 'batch',
+        fileId,
+        title: `Session Archive (${history.length} runs)`,
+        wallTimeUtc: new Date().toISOString(),
+        runs: history
+      },
+      serverConfig.sensorBridgeConnected ? serverConfig.sensorBridgeHost : undefined
+    );
+    if (res.fileId) {
+      setSavedNotice(`Saved ${res.fileId}.json & .csv`);
+    }
+  };
+
+  const handleExportRawJournal = () => {
+    if (history.length === 0) return;
+    const lines: string[] = [];
+
+    for (const run of history) {
+      const rawStatus = run.rawStatus || run.qualityStatus || 'QUALIFIED';
+      const badge = run.qualityBadge || mapRawStatusToUiBadge(rawStatus);
+      lines.push(
+        JSON.stringify({
+          record_type: 'run_header',
+          run_id: run.runId || run.id,
+          wall_time_utc: run.wallTimeUtc || new Date(run.timestamp).toISOString(),
+          execution_target: run.executionTarget || 'local_ollama',
+          protocol: run.protocolRecord || null,
+          baseline_evidence: run.baselineEvidence || null,
+          raw_status: rawStatus,
+          quality_verdict: badge,
+          quality_metrics: run.qualityMetrics || null,
+          estimands: {
+            gross: run.grossEnergy || null,
+            incremental: run.incrementalEnergy || null,
+            allocated: run.allocatedEnergy || null,
+            cloud_modelled: run.cloudModelledEnergy || null,
+            network: run.networkEnergy || null
+          },
+          evaluation: run.evaluation || null
+        })
+      );
+
+      if (Array.isArray(run.rawSamples)) {
+        for (const sample of run.rawSamples) {
+          lines.push(
+            JSON.stringify({
+              record_type: 'raw_sample',
+              run_id: run.runId || run.id,
+              ...sample
+            })
+          );
+        }
+      }
+    }
+
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'application/x-ndjson' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `casualwatt-raw-journal-${new Date().toISOString().slice(0, 10)}.jsonl`;
     link.click();
     URL.revokeObjectURL(url);
   };
 
   return (
     <div className="space-y-6">
-      
-      {/* Header & Aggregates */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-black text-white flex items-center gap-2">
               <History className="w-5 h-5 text-emerald-400" />
-              {lang === 'it' ? 'Cronologia Esecuzioni Benchmark' : 'Benchmark Run History'}
+              {lang === 'it' ? 'RawJournal & Cronologia Esecuzioni' : 'RawJournal & Benchmark Run History'}
             </h2>
             <p className="text-xs text-slate-400 mt-1">
               {lang === 'it'
-                ? 'Tutti i test energetici eseguiti in questa sessione salvati localmente.'
-                : 'All energy benchmarks executed during this session stored in local persistence.'}
+                ? 'Esporta CSV canonico (con raw_status e quality_verdict), JSON, RawJournal JSONL o archivia su file per il Report Viewer.'
+                : 'Export canonical CSV (with raw_status & quality_verdict), JSON, RawJournal JSONL, or save to disk for the Results Viewer.'}
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleSaveBundleToDisk}
+              disabled={history.length === 0}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-xs font-bold transition-all"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {lang === 'it' ? 'Salva File Report' : 'Save Report File'}
+            </button>
+            <button
+              onClick={onOpenResultsViewer}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 text-xs font-semibold border border-teal-500/30 transition-all"
+            >
+              <FileBarChart2 className="w-3.5 h-3.5" />
+              {lang === 'it' ? 'Report Viewer' : 'Results Page'}
+            </button>
+            <button
+              onClick={handleExportRawJournal}
+              disabled={history.length === 0}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-emerald-300 text-xs font-semibold border border-slate-700 transition-all"
+            >
+              <FileJson className="w-3.5 h-3.5" />
+              {t.export.exportJsonl}
+            </button>
             <button
               onClick={handleExportCSV}
               disabled={history.length === 0}
@@ -132,8 +197,14 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
           </div>
         </div>
 
-        {/* Global Summary Stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-5 border-t border-slate-800">
+        {savedNotice && (
+          <div className="mt-4 bg-emerald-950/40 border border-emerald-500/30 rounded-xl px-4 py-2 text-xs font-mono text-emerald-300 flex items-center justify-between">
+            <span>{savedNotice}</span>
+            <button onClick={onOpenResultsViewer} className="underline text-white">Open in Results Viewer →</button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-5 border-t border-slate-800 tabular-nums">
           <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800">
             <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Runs</span>
             <span className="text-xl font-bold font-mono text-white mt-0.5 block">{totalRuns}</span>
@@ -145,7 +216,7 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
           </div>
 
           <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Energy Consumed</span>
+            <span className="text-[10px] uppercase font-bold text-slate-400 block">Energy Sum</span>
             <span className="text-xl font-bold font-mono text-rose-400 mt-0.5 block">{(totalWh * 1000).toFixed(2)} mWh</span>
             <span className="text-[10px] text-slate-500">{totalJoules.toFixed(1)} Joules</span>
           </div>
@@ -158,56 +229,65 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
         </div>
       </div>
 
-      {/* History Table */}
       {history.length > 0 ? (
         <div className="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-xs tabular-nums">
               <thead className="bg-slate-950/90 text-[10px] uppercase font-bold text-slate-400 border-b border-slate-800">
                 <tr>
                   <th className="px-4 py-3">Time</th>
+                  <th className="px-4 py-3">Gate (Badge / Raw)</th>
                   <th className="px-4 py-3">Model</th>
-                  <th className="px-4 py-3">Hardware</th>
+                  <th className="px-4 py-3">Target / Source</th>
                   <th className="px-4 py-3">Tokens</th>
                   <th className="px-4 py-3">Speed</th>
-                  <th className="px-4 py-3">Avg Power</th>
-                  <th className="px-4 py-3">Energy (J)</th>
-                  <th className="px-4 py-3">J / Token</th>
-                  <th className="px-4 py-3">Cost</th>
+                  <th className="px-4 py-3">Gross / C5</th>
+                  <th className="px-4 py-3">E_inc (Signed)</th>
+                  <th className="px-4 py-3">Eval / Validation</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 font-mono">
-                {history.map((run) => (
-                  <tr key={run.id} className="hover:bg-slate-800/40 transition-colors">
-                    <td className="px-4 py-3 text-slate-400 whitespace-nowrap">
-                      {new Date(run.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                    </td>
-                    <td className="px-4 py-3 text-white font-sans font-bold whitespace-nowrap">
-                      {run.modelName} <span className="text-[10px] text-slate-400 font-mono">({run.quantization})</span>
-                    </td>
-                    <td className="px-4 py-3 text-slate-300 font-sans whitespace-nowrap">
-                      {run.hardware.name}
-                    </td>
-                    <td className="px-4 py-3 text-slate-200">
-                      {run.totalTokens}
-                    </td>
-                    <td className="px-4 py-3 text-teal-400 font-bold">
-                      {run.tokensPerSecond} t/s
-                    </td>
-                    <td className="px-4 py-3 text-amber-400">
-                      {run.avgPowerWatts} W
-                    </td>
-                    <td className="px-4 py-3 text-rose-400 font-bold">
-                      {run.totalJoules} J
-                    </td>
-                    <td className="px-4 py-3 text-emerald-400 font-bold">
-                      {run.joulesPerToken} J
-                    </td>
-                    <td className="px-4 py-3 text-purple-300">
-                      {run.gridRegion.currencySymbol}{(run.cost * 100).toFixed(4)}¢
-                    </td>
-                  </tr>
-                ))}
+                {history.map((run) => {
+                  const rawStatus = run.rawStatus || run.qualityStatus || 'QUALIFIED';
+                  const badge = run.qualityBadge || mapRawStatusToUiBadge(rawStatus);
+                  const incVal = run.incrementalJoules;
+                  return (
+                    <tr key={run.id} className="hover:bg-slate-800/40 transition-colors">
+                      <td className="px-4 py-3 text-slate-400 whitespace-nowrap">
+                        {new Date(run.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold border mr-1 ${
+                          badge === 'VALID'
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                            : badge === 'UNCERTAIN'
+                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                              : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                        }`}>
+                          {badge}
+                        </span>
+                        <span className="text-[10px] text-slate-400">{rawStatus}</span>
+                      </td>
+                      <td className="px-4 py-3 text-white font-sans font-bold whitespace-nowrap">
+                        {run.modelName} <span className="text-[10px] text-slate-400 font-mono">({run.quantization})</span>
+                      </td>
+                      <td className="px-4 py-3 text-slate-300 text-[11px] whitespace-nowrap">
+                        {run.sourceMode}
+                      </td>
+                      <td className="px-4 py-3 text-slate-200">{run.totalTokens}</td>
+                      <td className="px-4 py-3 text-teal-400 font-bold">{run.tokensPerSecond} t/s</td>
+                      <td className="px-4 py-3 text-rose-400 font-bold">{run.totalJoules} J</td>
+                      <td className={`px-4 py-3 font-bold ${(incVal ?? 0) < 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                        {incVal !== undefined && incVal !== null ? `${incVal >= 0 ? '+' : ''}${incVal} J` : 'C5'}
+                      </td>
+                      <td className="px-4 py-3 text-[11px] text-purple-300 whitespace-nowrap">
+                        {run.evaluation
+                          ? `${run.evaluation.isCorrect ? 'PASS' : 'FAIL'}${run.evaluation.judgeEnergyJ !== null ? ` (${run.evaluation.judgeEnergyJ}J iso)` : ''}`
+                          : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -220,12 +300,11 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
           </h3>
           <p className="text-xs text-slate-500 max-w-sm mx-auto">
             {lang === 'it'
-              ? 'Avvia un test energetico dal Banco di Prova per iniziare a registrare i consumi e le metriche di efficienza.'
-              : 'Launch an energy test from the Live Test Bench to start recording wattage and efficiency metrics.'}
+              ? 'Avvia una sessione dal Banco di Prova, Suite o Confronto Multi-Modello per registrare run e report.'
+              : 'Launch a session from the Test Bench, Schema Suite, or Multi-Model Comparator to record runs and reports.'}
           </p>
         </div>
       )}
-
     </div>
   );
 };

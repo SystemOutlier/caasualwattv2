@@ -1,0 +1,478 @@
+"""Multi-run paired experiment orchestrator with cold-load isolation, schema validation, and Pareto synthesis."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import random
+import re
+import sys
+import tempfile
+import time
+from typing import Any, Callable, Mapping
+from uuid import uuid4
+
+from ..domain import MeasurementResult, MeasurementStatus
+from ..evaluation.paired_statistics import PairedTaskObservation, compare_paired_candidates
+from ..evaluation.pareto import ParetoCandidate, pareto_frontier
+from ..evaluation.records import EvaluationOutcome, EvaluationRecord, summarize_evaluations
+from ..ports import EnergySource, WorkloadObserver
+from ..providers.factory import create_energy_source
+from ..storage.export import measurement_results_csv
+from ..storage.journal import CanonicalRunStore, RunManifest
+from ..workloads.ollama import OllamaBackend
+from ..workloads.subprocess_adapter import SubprocessWorkloadAdapter
+from .runner import MeasurementRunner
+from .service import MeasurementRequest
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationRule:
+    """Declarative output validator for custom test data schemas."""
+
+    mode: str = "non_empty"  # non_empty | json_keys | regex | substring
+    required_json_keys: tuple[str, ...] = ()
+    regex_pattern: str | None = None
+    expected_substring: str | None = None
+    case_sensitive: bool = False
+
+    def evaluate(self, text: str) -> tuple[bool, str]:
+        cleaned = (text or "").strip()
+        if not cleaned:
+            return False, "empty_output"
+        if self.mode == "json_keys":
+            candidate = cleaned
+            fenced = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned, re.IGNORECASE)
+            if fenced:
+                candidate = fenced.group(1).strip()
+            try:
+                parsed = json.loads(candidate)
+            except Exception as exc:
+                return False, f"invalid_json:{type(exc).__name__}"
+            if not isinstance(parsed, dict):
+                return False, "json_root_not_object"
+            missing = [k for k in self.required_json_keys if k not in parsed]
+            if missing:
+                return False, f"missing_json_keys:{','.join(missing)}"
+            return True, "json_schema_matched"
+        if self.mode == "regex" and self.regex_pattern:
+            flags = 0 if self.case_sensitive else re.IGNORECASE
+            matched = bool(re.search(self.regex_pattern, cleaned, flags))
+            return matched, "regex_matched" if matched else "regex_mismatch"
+        if self.mode == "substring" and self.expected_substring:
+            haystack = cleaned if self.case_sensitive else cleaned.lower()
+            needle = self.expected_substring if self.case_sensitive else self.expected_substring.lower()
+            matched = needle in haystack
+            return matched, "substring_matched" if matched else "substring_mismatch"
+        return True, "non_empty_output"
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentTaskSpec:
+    task_id: str
+    prompt: str
+    category: str = "general"
+    validation_rule: ValidationRule = field(default_factory=ValidationRule)
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateSpec:
+    candidate_id: str
+    label: str
+    backend_type: str = "ollama"  # ollama | subprocess | custom
+    model: str | None = None
+    command: tuple[str, ...] = ()
+    configuration: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentConfig:
+    experiment_id: str
+    candidates: tuple[CandidateSpec, ...]
+    tasks: tuple[ExperimentTaskSpec, ...]
+    replicates: int = 2
+    warmup_runs: int = 1
+    include_isolated_cold_load: bool = False
+    cooldown_s: float = 0.0
+    shuffle_candidates: bool = True
+    seed: int = 20261202
+    energy_basis: str = "incremental_energy"
+    dataset_id: str = "custom-schema"
+    dataset_revision: str = "v1"
+    split: str = "eval"
+    scorer_id: str = "schema-validator"
+    scorer_version: str = "1.0"
+    output_dir: str = "casualwatt_v2_runs"
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentSummary:
+    experiment_id: str
+    created_at_utc: str
+    candidate_summaries: dict[str, dict[str, Any]]
+    paired_comparisons: list[dict[str, Any]]
+    pareto_frontier_ids: list[str]
+    cold_load_results: list[dict[str, Any]]
+    warmup_count: int
+    total_measured_runs: int
+    summary_path: str
+    csv_path: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": "casualwatt.experiment-summary/2",
+            "experiment_id": self.experiment_id,
+            "created_at_utc": self.created_at_utc,
+            "candidate_summaries": self.candidate_summaries,
+            "paired_comparisons": self.paired_comparisons,
+            "pareto_frontier_ids": self.pareto_frontier_ids,
+            "cold_load_results": self.cold_load_results,
+            "warmup_count": self.warmup_count,
+            "total_measured_runs": self.total_measured_runs,
+            "summary_path": self.summary_path,
+            "csv_path": self.csv_path,
+        }
+
+
+class PairedExperimentOrchestrator:
+    """Execute paired multi-run benchmarks with isolated cold-load/warm-up and statistical synthesis."""
+
+    def __init__(
+        self,
+        *,
+        observer: WorkloadObserver,
+        source_factory: Callable[[], EnergySource] = create_energy_source,
+        baseline_session_factory: Callable[[MeasurementRequest, EnergySource], object] | None = None,
+        workload_executor: Callable[[CandidateSpec, ExperimentTaskSpec, str], Mapping[str, Any]] | None = None,
+        sleeper: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._observer = observer
+        self._source_factory = source_factory
+        self._baseline_session_factory = baseline_session_factory
+        self._workload_executor = workload_executor
+        self._sleeper = sleeper
+
+    def _run_workload(self, candidate: CandidateSpec, task: ExperimentTaskSpec, phase: str) -> dict[str, Any]:
+        if self._workload_executor is not None:
+            return dict(self._workload_executor(candidate, task, phase))
+        if candidate.backend_type == "subprocess":
+            adapter = SubprocessWorkloadAdapter(list(candidate.command))
+            adapter.prepare()
+            adapter.start()
+            try:
+                outcome = adapter.complete()
+            finally:
+                adapter.cleanup()
+            return {"text": outcome.stdout, "returncode": outcome.returncode}
+        model_name = candidate.model or candidate.candidate_id
+        backend = OllamaBackend(host=candidate.configuration.get("ollama_host"))
+        outcome = backend.run(
+            model=model_name,
+            prompt=task.prompt,
+            temperature=float(candidate.configuration.get("temperature", 0.0)),
+            num_predict=int(candidate.configuration.get("num_predict", 160)),
+        )
+        return {
+            "text": outcome.response_text,
+            "prompt_tokens": outcome.prompt_eval_count,
+            "completion_tokens": outcome.eval_count,
+        }
+
+    def run(self, config: ExperimentConfig) -> ExperimentSummary:
+        if not config.candidates:
+            raise ValueError("at least one candidate is required")
+        if not config.tasks:
+            raise ValueError("at least one task is required")
+        if config.replicates < 1:
+            raise ValueError("replicates must be >= 1")
+
+        out_root = Path(config.output_dir)
+        exp_dir = out_root / config.experiment_id
+        exp_dir.mkdir(parents=True, exist_ok=True)
+        store = CanonicalRunStore(out_root)
+        rng = random.Random(config.seed)
+
+        cold_load_records: list[dict[str, Any]] = []
+        warmup_executed = 0
+
+        if config.include_isolated_cold_load:
+            first_task = config.tasks[0]
+            for cand in config.candidates:
+                run_id = f"{config.experiment_id}-cold-{cand.candidate_id}-{uuid4().hex[:6]}"
+                src = self._source_factory()
+                method = getattr(src, "method", "unknown")
+                domain = getattr(src, "domain", "unknown")
+                counter_id = getattr(src, "counter_id", "unknown")
+                close = getattr(src, "close", None)
+                if callable(close):
+                    close()
+                req = MeasurementRequest(
+                    workload_id=f"cold-{cand.candidate_id}",
+                    method=method,
+                    domain=domain,
+                    session_id=f"sess-cold-{uuid4().hex[:8]}",
+                    result_id=f"res-cold-{uuid4().hex[:8]}",
+                    run_id=run_id,
+                    configuration={"phase": "isolated_cold_load", "candidate": cand.candidate_id},
+                )
+                runner = MeasurementRunner(
+                    observer=self._observer,
+                    source_factory=self._source_factory,
+                    baseline_session_factory=self._baseline_session_factory,
+                )
+                res = runner.run(
+                    req,
+                    prepare=lambda: None,
+                    start=lambda: None,
+                    completion=lambda c=cand, t=first_task: self._run_workload(c, t, "cold_load"),
+                    cleanup=lambda: None,
+                )
+                store.create_run(
+                    RunManifest(
+                        run_id=run_id,
+                        experiment_id=config.experiment_id,
+                        protocol_version=req.protocol_version,
+                        created_at_utc=_utc_now(),
+                        software_commit="casualwatt-v2",
+                        host_fingerprint="orchestrator",
+                        platform="PairedExperimentOrchestrator",
+                        platform_version=sys.platform,
+                        source={"method": method, "domain": domain, "counter_id": counter_id},
+                        configuration={"phase": "isolated_cold_load", "candidate_id": cand.candidate_id},
+                    )
+                )
+                store.append_result(res)
+                cold_load_records.append(res.as_dict())
+                if config.cooldown_s > 0:
+                    self._sleeper(config.cooldown_s)
+
+        for _ in range(max(0, config.warmup_runs)):
+            first_task = config.tasks[0]
+            for cand in config.candidates:
+                self._run_workload(cand, first_task, "warmup")
+                warmup_executed += 1
+
+        all_results: list[MeasurementResult] = []
+        results_by_cand: dict[str, list[MeasurementResult]] = {c.candidate_id: [] for c in config.candidates}
+        evals_by_cand: dict[str, list[EvaluationRecord]] = {c.candidate_id: [] for c in config.candidates}
+        paired_observations: list[PairedTaskObservation] = []
+
+        for rep_idx in range(1, config.replicates + 1):
+            rep_id = f"rep-{rep_idx:02d}"
+            for task in config.tasks:
+                order = list(config.candidates)
+                if config.shuffle_candidates and len(order) > 1:
+                    rng.shuffle(order)
+                for cand in order:
+                    run_id = f"{config.experiment_id}-{cand.candidate_id}-{task.task_id}-{rep_id}-{uuid4().hex[:5]}"
+                    workload_id = f"{cand.candidate_id}:{task.task_id}:{rep_id}"
+                    captured: dict[str, Any] = {}
+
+                    probe_src = self._source_factory()
+                    method = getattr(probe_src, "method", "unknown")
+                    domain = getattr(probe_src, "domain", "unknown")
+                    counter_id = getattr(probe_src, "counter_id", "unknown")
+                    close_fn = getattr(probe_src, "close", None)
+                    if callable(close_fn):
+                        close_fn()
+
+                    req = MeasurementRequest(
+                        workload_id=workload_id,
+                        method=method,
+                        domain=domain,
+                        session_id=f"sess-{uuid4().hex[:8]}",
+                        result_id=f"res-{uuid4().hex[:8]}",
+                        run_id=run_id,
+                        configuration={
+                            "candidate_id": cand.candidate_id,
+                            "task_id": task.task_id,
+                            "replicate_id": rep_id,
+                            **dict(cand.configuration),
+                        },
+                    )
+                    runner = MeasurementRunner(
+                        observer=self._observer,
+                        source_factory=self._source_factory,
+                        baseline_session_factory=self._baseline_session_factory,
+                    )
+
+                    def _exec(c: CandidateSpec = cand, t: ExperimentTaskSpec = task, box: dict[str, Any] = captured) -> None:
+                        box.update(self._run_workload(c, t, "measured"))
+
+                    res = runner.run(
+                        req,
+                        prepare=lambda: None,
+                        start=lambda: None,
+                        completion=_exec,
+                        cleanup=lambda: None,
+                    )
+                    store.create_run(
+                        RunManifest(
+                            run_id=run_id,
+                            experiment_id=config.experiment_id,
+                            protocol_version=req.protocol_version,
+                            created_at_utc=_utc_now(),
+                            software_commit="casualwatt-v2",
+                            host_fingerprint="orchestrator",
+                            platform="PairedExperimentOrchestrator",
+                            platform_version=sys.platform,
+                            source={"method": method, "domain": domain, "counter_id": counter_id},
+                            configuration=dict(req.configuration),
+                        )
+                    )
+                    store.append_result(res)
+
+                    output_text = str(captured.get("text") or "")
+                    passed, reason_code = task.validation_rule.evaluate(output_text)
+                    outcome = (
+                        EvaluationOutcome.EXCLUDED
+                        if res.status == MeasurementStatus.WORKLOAD_FAILED
+                        else (EvaluationOutcome.CORRECT if passed else EvaluationOutcome.INCORRECT)
+                    )
+                    artifact_id = f"out-{cand.candidate_id}-{task.task_id}-{rep_id}"
+                    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False) as tf:
+                        json.dump({"text": output_text, "reason": reason_code, **captured}, tf)
+                        temp_path = Path(tf.name)
+                    try:
+                        store.append_artifact(run_id, artifact_id, temp_path, media_type="application/json")
+                    finally:
+                        temp_path.unlink(missing_ok=True)
+
+                    ev = EvaluationRecord(
+                        evaluation_id=f"eval-{uuid4().hex[:10]}",
+                        experiment_id=config.experiment_id,
+                        run_id=run_id,
+                        workload_id=workload_id,
+                        task_id=task.task_id,
+                        dataset_id=config.dataset_id,
+                        dataset_revision=config.dataset_revision,
+                        split=config.split,
+                        scorer_id=config.scorer_id,
+                        scorer_version=config.scorer_version,
+                        outcome=outcome,
+                        raw_output_artifact_id=artifact_id,
+                        exclusion_reason="workload_failed" if outcome is EvaluationOutcome.EXCLUDED else None,
+                    )
+                    store.append_evaluation(ev)
+
+                    all_results.append(res)
+                    results_by_cand[cand.candidate_id].append(res)
+                    evals_by_cand[cand.candidate_id].append(ev)
+
+                    qty = getattr(res, config.energy_basis, None) or res.gross_energy
+                    if qty is not None and qty.joules >= 0:
+                        paired_observations.append(
+                            PairedTaskObservation(
+                                candidate_id=cand.candidate_id,
+                                task_id=task.task_id,
+                                replicate_id=rep_id,
+                                correct=(
+                                    True
+                                    if outcome is EvaluationOutcome.CORRECT
+                                    else (False if outcome is EvaluationOutcome.INCORRECT else None)
+                                ),
+                                energy_j=qty.joules,
+                                energy_method=qty.method,
+                                energy_domain=qty.domain,
+                            )
+                        )
+
+                    if config.cooldown_s > 0:
+                        self._sleeper(config.cooldown_s)
+
+        cand_summaries: dict[str, dict[str, Any]] = {}
+        pareto_inputs: list[ParetoCandidate] = []
+        for cand in config.candidates:
+            summary = summarize_evaluations(
+                evals_by_cand[cand.candidate_id],
+                results_by_cand[cand.candidate_id],
+                energy_basis=config.energy_basis,
+            )
+            cand_summaries[cand.candidate_id] = summary.as_dict()
+            if (
+                summary.accuracy_scored is not None
+                and summary.accuracy_scored > 0
+                and summary.energy_per_correct_answer_j is not None
+                and summary.energy_method
+                and summary.energy_domain
+            ):
+                coverage = (
+                    summary.energy_coverage_count / summary.energy_eligible_count
+                    if summary.energy_eligible_count > 0
+                    else 0.0
+                )
+                pareto_inputs.append(
+                    ParetoCandidate(
+                        candidate_id=cand.candidate_id,
+                        dataset_id=config.dataset_id,
+                        dataset_revision=config.dataset_revision,
+                        split=config.split,
+                        scorer_id=config.scorer_id,
+                        scorer_version=config.scorer_version,
+                        energy_method=summary.energy_method,
+                        energy_domain=summary.energy_domain,
+                        accuracy_scored=summary.accuracy_scored,
+                        coverage=coverage,
+                        energy_per_correct_answer_j=summary.energy_per_correct_answer_j,
+                    )
+                )
+
+        frontier_ids: list[str] = []
+        if pareto_inputs:
+            try:
+                frontier_ids = [c.candidate_id for c in pareto_frontier(pareto_inputs).frontier]
+            except ValueError:
+                frontier_ids = []
+
+        paired_comparisons: list[dict[str, Any]] = []
+        if len(config.candidates) >= 2:
+            ref_id = config.candidates[0].candidate_id
+            for cand in config.candidates[1:]:
+                pair_rows = [
+                    row for row in paired_observations if row.candidate_id in {cand.candidate_id, ref_id}
+                ]
+                if pair_rows:
+                    try:
+                        cmp = compare_paired_candidates(
+                            pair_rows,
+                            candidate_id=cand.candidate_id,
+                            reference_id=ref_id,
+                            seed=config.seed,
+                            resamples=200,
+                        )
+                        paired_comparisons.append(
+                            {
+                                "candidate_id": cmp.candidate_id,
+                                "reference_id": cmp.reference_id,
+                                "task_clusters": cmp.task_clusters,
+                                "accuracy_scored_difference": cmp.accuracy_scored_difference,
+                                "mean_energy_difference_j": cmp.mean_energy_difference_j,
+                                "energy_per_correct_difference_j": cmp.energy_per_correct_difference_j,
+                            }
+                        )
+                    except ValueError:
+                        pass
+
+        csv_path = exp_dir / "experiment_report.csv"
+        csv_path.write_text(measurement_results_csv(all_results), encoding="utf-8")
+        summary_path = exp_dir / "experiment_summary.json"
+        summary = ExperimentSummary(
+            experiment_id=config.experiment_id,
+            created_at_utc=_utc_now(),
+            candidate_summaries=cand_summaries,
+            paired_comparisons=paired_comparisons,
+            pareto_frontier_ids=frontier_ids,
+            cold_load_results=cold_load_records,
+            warmup_count=warmup_executed,
+            total_measured_runs=len(all_results),
+            summary_path=str(summary_path),
+            csv_path=str(csv_path),
+        )
+        summary_path.write_text(json.dumps(summary.as_dict(), indent=2), encoding="utf-8")
+        return summary

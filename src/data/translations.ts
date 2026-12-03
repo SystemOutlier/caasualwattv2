@@ -1,15 +1,16 @@
 export const TRANSLATIONS = {
   en: {
     title: 'CasualWatt',
-    subtitle: 'Ollama Energy & Power Consumption Framework',
-    tagline: 'Quantify Joules, Watts, Carbon Footprint & Costs for Local LLM Inference',
+    subtitle: 'Local & Cloud LLM Energy Consumption Framework',
+    tagline: 'Quantify Joules, Watts, Carbon Footprint & ECPC across Local Ollama & Cloud LLMs',
     nav: {
       testBench: 'Live Test Bench',
-      comparator: 'Model Comparator',
+      comparator: 'Pareto & Compare',
       hardware: 'Hardware Rigs',
-      batch: 'Batch Suite',
-      history: 'Run History',
-      guide: 'Ollama Setup'
+      batch: 'Schemas & Suite',
+      history: 'RawJournal',
+      results: 'Results Viewer',
+      guide: 'Bridge & Setup'
     },
     status: {
       connected: 'Ollama Connected',
@@ -17,49 +18,51 @@ export const TRANSLATIONS = {
       checking: 'Checking Ollama...'
     },
     bench: {
-      modelLabel: 'Target Ollama Model',
+      modelLabel: 'Target Model',
       hardwareLabel: 'Hardware Platform',
       quantLabel: 'Quantization Level',
       regionLabel: 'Carbon Grid & Cost',
       customPrompt: 'Enter prompt or test query...',
       samplePrompts: 'Sample Prompts',
-      runBenchmark: 'Run Energy Benchmark',
-      running: 'Measuring Power...',
+      runBenchmark: 'Run G-H-D-A Session',
+      running: 'Acquiring Telemetry...',
       stop: 'Stop',
       realtimePower: 'Realtime Power Draw',
       tokensSec: 'Token Velocity',
-      totalEnergy: 'Energy Consumed',
+      totalEnergy: 'Gross / Domain Energy',
       carbonCost: 'Carbon & Cost',
       equivalencies: 'Real-World Equivalencies'
     },
     comparator: {
-      heading: 'Cross-Model Efficiency Comparator',
-      description: 'Compare multiple LLMs and quantizations to evaluate the Watt-hours and carbon impact per 1,000,000 tokens.',
-      addModel: 'Add Model to Compare',
+      heading: 'Pareto Frontier & Multi-Model Runner',
+      description: 'Compare 2–4 Local Ollama and Cloud models side-by-side over shared Test Schemas with empirical Wilson 95% CI, ECPC, and Pareto frontier detection.',
+      addModel: 'Add Candidate',
       projectedTokens: 'Projected Token Volume'
     },
     hardware: {
       heading: 'Hardware Power Profiler',
-      description: 'Inspect architecture, idle draw, peak inference wattage, and memory bandwidth that govern token generation physics.',
+      description: 'Inspect architecture, idle draw, peak inference wattage, and memory bandwidth. Connect Python Sensor Bridge for physical EMI/RAPL/NVML readings.',
       customRig: 'Create Custom Rig'
     },
     export: {
-      exportCsv: 'Export CSV',
-      exportJson: 'Export JSON',
+      exportCsv: 'Export Canonical CSV',
+      exportJson: 'Export Canonical JSON',
+      exportJsonl: 'Export RawJournal (.jsonl)',
       clearHistory: 'Clear History'
     }
   },
   it: {
     title: 'CasualWatt',
-    subtitle: 'Framework Consumo Energia Ollama',
-    tagline: 'Misura Joule, Watt, Impronta di Carbonio e Costi per l\'Inferenza LLM Locale',
+    subtitle: 'Framework Consumo Energia LLM Locali & Cloud',
+    tagline: 'Misura Joule, Watt, Impronta di Carbonio ed ECPC per LLM Locali Ollama e Modelli Cloud',
     nav: {
       testBench: 'Banco di Prova',
-      comparator: 'Confronto Modelli',
+      comparator: 'Pareto & Confronto',
       hardware: 'Profili Hardware',
-      batch: 'Suite Benchmark',
-      history: 'Cronologia',
-      guide: 'Guida Ollama'
+      batch: 'Schemi & Suite',
+      history: 'RawJournal',
+      results: 'Report Risultati',
+      guide: 'Bridge & Setup'
     },
     status: {
       connected: 'Ollama Connesso',
@@ -67,35 +70,36 @@ export const TRANSLATIONS = {
       checking: 'Verifica Ollama...'
     },
     bench: {
-      modelLabel: 'Modello Ollama',
+      modelLabel: 'Modello Target',
       hardwareLabel: 'Piattaforma Hardware',
       quantLabel: 'Livello Quantizzazione',
       regionLabel: 'Rete Elettrica & Costo',
       customPrompt: 'Inserisci il prompt o la domanda...',
       samplePrompts: 'Prompt di Esempio',
-      runBenchmark: 'Avvia Test Energetico',
-      running: 'Misurazione Watt in corso...',
+      runBenchmark: 'Avvia Sessione G-H-D-A',
+      running: 'Acquisizione in corso...',
       stop: 'Arresta',
       realtimePower: 'Potenza Istantanea',
       tokensSec: 'Velocità Token',
-      totalEnergy: 'Energia Consumata',
+      totalEnergy: 'Energia (E_gross)',
       carbonCost: 'Carbonio & Costi',
       equivalencies: 'Equivalenze nel Mondo Reale'
     },
     comparator: {
-      heading: 'Confronto Efficienza Energetica Modelli',
-      description: 'Confronta molteplici modelli e livelli di quantizzazione per stimare Watt-ora, costi ed emissioni CO2 su larga scala.',
-      addModel: 'Aggiungi Modello da Confrontare',
+      heading: 'Frontiera di Pareto & Confronto Multi-Modello',
+      description: 'Confronta 2–4 modelli Locali Ollama e Cloud sugli stessi schemi di test con esecuzione reale accoppiata, Wilson CI 95%, ECPC e frontiera di Pareto.',
+      addModel: 'Aggiungi Modello',
       projectedTokens: 'Volume Token Proiettato'
     },
     hardware: {
       heading: 'Profiler Hardware & Watt',
-      description: 'Analizza architetture, consumo in idle, TDP massimo e larghezza di banda di memoria.',
+      description: 'Analizza architetture, consumo idle, TDP massimo e banda di memoria. Collega il Sensor Bridge Python per misure reali EMI/RAPL/NVML.',
       customRig: 'Crea Rig Personalizzato'
     },
     export: {
-      exportCsv: 'Esporta CSV',
-      exportJson: 'Esporta JSON',
+      exportCsv: 'Esporta CSV Canonico',
+      exportJson: 'Esporta JSON Canonico',
+      exportJsonl: 'Esporta RawJournal (.jsonl)',
       clearHistory: 'Cancella Cronologia'
     }
   }

@@ -1,5 +1,18 @@
 import React, { useState } from 'react';
-import { HelpCircle, Terminal, CheckCircle2, AlertTriangle, ExternalLink, RefreshCw, Copy, Check, Server, Shield } from 'lucide-react';
+import {
+  Terminal,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  Copy,
+  Check,
+  Server,
+  Shield,
+  Activity,
+  Cpu,
+  BatteryCharging,
+  XCircle
+} from 'lucide-react';
 import { Language, OllamaServerConfig } from '../types';
 import { OllamaService } from '../services/ollamaService';
 
@@ -7,6 +20,7 @@ interface OllamaSetupGuideProps {
   lang: Language;
   serverConfig: OllamaServerConfig;
   onUpdateHost: (host: string) => void;
+  onUpdateBridgeHost: (bridgeHost: string) => void;
   onRefreshConnection: () => void;
 }
 
@@ -14,11 +28,17 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
   lang,
   serverConfig,
   onUpdateHost,
-  onRefreshConnection
+  onUpdateBridgeHost
 }) => {
   const [testHost, setTestHost] = useState(serverConfig.host);
+  const [testBridgeHost, setTestBridgeHost] = useState(serverConfig.sensorBridgeHost);
   const [isTesting, setIsTesting] = useState(false);
-  const [testStatus, setTestStatus] = useState<{ ok: boolean; msg: string; models?: string[] } | null>(null);
+  const [testStatus, setTestStatus] = useState<{
+    ok: boolean;
+    msg: string;
+    models?: string[];
+    bridgeMsg?: string;
+  } | null>(null);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
 
   const copyToClipboard = (text: string, id: string) => {
@@ -32,28 +52,41 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
     setIsTesting(true);
     setTestStatus(null);
 
-    const res = await OllamaService.checkConnection(testHost);
+    const [res, bridgeRes] = await Promise.all([
+      OllamaService.checkConnection(testHost),
+      OllamaService.checkSensorBridge(testBridgeHost)
+    ]);
+
     setIsTesting(false);
+    onUpdateBridgeHost(testBridgeHost);
+
+    const bridgeMsg = bridgeRes.ok
+      ? `Sensor Bridge active (${bridgeRes.provider} / ${bridgeRes.domain})`
+      : 'Sensor Bridge offline or no physical sensor available (UI uses physics model)';
 
     if (res.ok) {
       onUpdateHost(testHost);
       setTestStatus({
         ok: true,
-        msg: `Successfully connected to Ollama ${res.version || ''}! Found ${res.models.length} installed model(s).`,
-        models: res.models
+        msg: `Connected to Ollama ${res.version || ''}. Found ${res.models.length} installed model(s).`,
+        models: res.models,
+        bridgeMsg
       });
     } else {
       setTestStatus({
         ok: false,
-        msg: res.error || 'Connection failed. Check CORS configuration and port.'
+        msg: res.error || 'Connection failed. Check CORS configuration and port.',
+        bridgeMsg
       });
     }
   };
 
+  const capabilitiesEntries = Object.entries(serverConfig.bridgeCapabilities || {});
+  const quiescence = serverConfig.bridgeQuiescence;
+
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
-      
-      {/* Top Banner */}
+    <div className="space-y-6 max-w-5xl mx-auto">
+      {/* Top Banner & Connection Forms */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl">
         <div className="flex items-start gap-4">
           <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center shrink-0 text-emerald-400">
@@ -61,21 +94,20 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
           </div>
           <div>
             <h2 className="text-lg font-black text-white">
-              {lang === 'it' ? 'Guida alla Connessione con Ollama Locale' : 'Connecting to your Local Ollama Daemon'}
+              {lang === 'it' ? 'Connessione Ollama Locale & Sensor Bridge Python' : 'Local Ollama & Python Sensor Bridge Setup'}
             </h2>
             <p className="text-xs text-slate-400 mt-1 leading-relaxed">
               {lang === 'it'
-                ? 'CasualWatt può connettersi direttamente al tuo server Ollama locale (porta 11434) per eseguire inferenze reali e misurare i parametri esatti, oppure funzionare tramite il Simulatore Fisico ad alta precisione.'
-                : 'CasualWatt can directly interface with your local Ollama instance (default port 11434) to benchmark real inference runs, or run on the built-in High-Fidelity Physics Simulator.'}
+                ? 'Collega questa UI sia al tuo Ollama locale (modelli e token reali) sia al Bridge Python CasualWatt (Windows EMI, Linux RAPL, NVIDIA NVML/DCGM, AMD hwmon/ADL, audit Quiescence).'
+                : 'Connect this UI to your local Ollama daemon and the CasualWatt Python Sensor Bridge (Windows EMI, Linux RAPL, NVIDIA NVML/DCGM, AMD hwmon/ADL, Quiescence audit).'}
             </p>
           </div>
         </div>
 
-        {/* Live Host Configuration Form */}
-        <form onSubmit={handleTestConnection} className="mt-6 pt-5 border-t border-slate-800 flex flex-col sm:flex-row gap-3">
-          <div className="flex-1">
+        <form onSubmit={handleTestConnection} className="mt-6 pt-5 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div className="sm:col-span-5">
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-              {lang === 'it' ? 'Indirizzo Host Ollama' : 'Ollama Host Address'}
+              Ollama Daemon Host
             </label>
             <input
               type="text"
@@ -85,18 +117,32 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
               className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
-          
-          <button
-            type="submit"
-            disabled={isTesting}
-            className="flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold shadow-lg shadow-emerald-500/20 transition-all self-end h-[38px]"
-          >
-            {isTesting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-            {lang === 'it' ? 'Verifica Connessione' : 'Test Connection'}
-          </button>
+
+          <div className="sm:col-span-5">
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+              CasualWatt Sensor Bridge (:8765)
+            </label>
+            <input
+              type="text"
+              value={testBridgeHost}
+              onChange={(e) => setTestBridgeHost(e.target.value)}
+              placeholder="http://localhost:8765"
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-teal-500"
+            />
+          </div>
+
+          <div className="sm:col-span-2 flex items-end">
+            <button
+              type="submit"
+              disabled={isTesting}
+              className="w-full flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold shadow-lg shadow-emerald-500/20 transition-all h-[34px]"
+            >
+              {isTesting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              Test
+            </button>
+          </div>
         </form>
 
-        {/* Test Result Message */}
         {testStatus && (
           <div className={`mt-4 p-4 rounded-xl border text-xs flex items-start gap-3 ${
             testStatus.ok ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300' : 'bg-rose-950/40 border-rose-500/40 text-rose-300'
@@ -104,6 +150,7 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
             {testStatus.ok ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />}
             <div>
               <p className="font-semibold">{testStatus.msg}</p>
+              {testStatus.bridgeMsg && <p className="text-[11px] opacity-90 mt-1 font-mono">{testStatus.bridgeMsg}</p>}
               {testStatus.models && testStatus.models.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1">
                   {testStatus.models.map(m => (
@@ -118,164 +165,218 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
         )}
       </div>
 
-      {/* Step by Step CORS Instructions */}
+      {/* Live Capability Matrix & Quiescence Audit */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-7 bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-emerald-400" />
+              {lang === 'it' ? 'Matrice Capacità Sensori (Bridge /probe)' : 'Hardware Capability Matrix (Bridge /probe)'}
+            </h3>
+            <span className={`px-2 py-0.5 rounded text-[11px] font-mono border ${
+              serverConfig.sensorBridgeConnected
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                : 'bg-slate-800 text-slate-400 border-slate-700'
+            }`}>
+              {serverConfig.sensorBridgeConnected ? 'LIVE BRIDGE' : 'OFFLINE'}
+            </span>
+          </div>
+
+          {capabilitiesEntries.length > 0 ? (
+            <div className="overflow-x-auto border border-slate-800 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-950 text-[10px] uppercase text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th className="px-3 py-2">Channel</th>
+                    <th className="px-3 py-2">Method</th>
+                    <th className="px-3 py-2">Domain</th>
+                    <th className="px-3 py-2">Unit</th>
+                    <th className="px-3 py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70 font-mono text-[11px]">
+                  {capabilitiesEntries.map(([channel, cap]) => (
+                    <tr key={channel} className="bg-slate-950/40">
+                      <td className="px-3 py-2 font-bold text-slate-200">{channel}</td>
+                      <td className="px-3 py-2 text-teal-300">{cap.method}</td>
+                      <td className="px-3 py-2 text-slate-300">{cap.domain}</td>
+                      <td className="px-3 py-2 text-slate-400">{cap.unit || '—'}</td>
+                      <td className="px-3 py-2">
+                        {cap.available ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-400 font-bold">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> READY
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-slate-400" title={cap.reason || 'Unavailable'}>
+                            <XCircle className="w-3.5 h-3.5 text-rose-400" /> {cap.reason || 'unavailable'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 text-xs text-slate-400">
+              {lang === 'it'
+                ? 'Avvia il Sensor Bridge Python per popolare la matrice dei canali fisici (host_emi, host_rapl, gpu_nvml, dcgm, amdgpu_hwmon, windows_adl).'
+                : 'Start the Python Sensor Bridge to inspect live physical telemetry channels (host_emi, host_rapl, gpu_nvml, dcgm, amdgpu_hwmon, windows_adl).'}
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-5 bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+          <h3 className="text-base font-bold text-white flex items-center gap-2">
+            <BatteryCharging className="w-4 h-4 text-teal-400" />
+            {lang === 'it' ? 'Audit Quiescence Sistema' : 'System Quiescence Audit'}
+          </h3>
+
+          {quiescence ? (
+            <div className="space-y-3 text-xs">
+              <div className={`p-3 rounded-xl border font-semibold flex items-center justify-between ${
+                quiescence.quiet_ready
+                  ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                  : 'bg-amber-950/40 border-amber-500/40 text-amber-300'
+              }`}>
+                <span>quiet_ready ({quiescence.mode})</span>
+                <span className="font-mono font-bold">{quiescence.quiet_ready ? 'TRUE' : 'FALSE'}</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                  <span className="text-slate-400 block text-[10px]">AC Power</span>
+                  <span className="text-white font-bold">
+                    {quiescence.ac_power === null ? 'Unknown' : quiescence.ac_power ? 'AC Connected' : 'On Battery!'}
+                  </span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                  <span className="text-slate-400 block text-[10px]">CPU Idle Noise</span>
+                  <span className="text-white font-bold">
+                    {quiescence.cpu_busy_pct !== null ? `${quiescence.cpu_busy_pct.toFixed(1)}%` : 'Unknown'}
+                  </span>
+                </div>
+              </div>
+
+              {quiescence.active_power_plan && (
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-[11px]">
+                  <span className="text-slate-400 block text-[10px]">Active Power Plan</span>
+                  <span className="text-teal-300">{quiescence.active_power_plan}</span>
+                </div>
+              )}
+
+              {quiescence.warnings.length > 0 && (
+                <ul className="space-y-1 text-[11px] text-amber-300 bg-amber-950/30 border border-amber-500/30 rounded-xl p-3">
+                  {quiescence.warnings.map((w, i) => (
+                    <li key={i}>• {w}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : (
+            <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 text-xs text-slate-400">
+              {lang === 'it'
+                ? 'Dati di quiescenza non disponibili finché il Bridge non risponde su /probe.'
+                : 'Quiescence diagnostics appear once the Python Bridge answers /probe.'}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Sensor Bridge CLI & PNA HTTP Contract */}
+      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h3 className="text-base font-bold text-white flex items-center gap-2">
+            <Activity className="w-4 h-4 text-teal-400" />
+            {lang === 'it' ? 'Avvio Sensor Bridge & Private Network Access (PNA)' : 'Sensor Bridge Launch & Private Network Access (PNA)'}
+          </h3>
+          <button
+            type="button"
+            onClick={() => copyToClipboard('PYTHONPATH=casualwatt_core/src python3 -m casualwatt.cli bridge --port 8765', 'bridge-cli')}
+            className="text-slate-300 hover:text-white flex items-center gap-1.5 px-3 py-1 bg-slate-950 rounded-lg border border-slate-800 font-mono text-[11px]"
+          >
+            {copiedCmd === 'bridge-cli' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            {copiedCmd === 'bridge-cli' ? 'Copied' : 'Copy Bridge CLI'}
+          </button>
+        </div>
+        <p className="text-xs text-slate-300 leading-relaxed">
+          {lang === 'it'
+            ? 'Il Sensor Bridge risponde con header CORS e Chrome Private Network Access (Access-Control-Allow-Private-Network: true), espone i 5 stati raw_status mappati nei 3 badge UI e salva i report su disco:'
+            : 'The Python Sensor Bridge emits CORS and Chrome Private Network Access headers (Access-Control-Allow-Private-Network: true), exposes all 5 granular raw_status states alongside the 3-badge verdict, and stores report files:'}
+        </p>
+
+        <pre className="bg-slate-950 p-4 rounded-xl border border-slate-800 text-[11px] font-mono text-teal-300 overflow-x-auto leading-relaxed">
+{`PYTHONPATH=casualwatt_core/src python3 -m casualwatt.cli bridge --host 127.0.0.1 --port 8765
+
+GET  /probe                  -> capabilities matrix + quiescence audit
+POST /session/begin          -> pre-baseline blocks + continuous curve sampler
+POST /session/{id}/finish    -> gross_energy_j, incremental_energy_j, raw_status, quality_verdict, snr, drift_percent
+GET  /results | POST /results | GET /results/{id}`}
+        </pre>
+      </div>
+
+      {/* Ollama CORS Instructions */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
         <h3 className="text-base font-bold text-white flex items-center gap-2">
           <Shield className="w-4 h-4 text-amber-400" />
-          {lang === 'it' ? 'Come abilitare CORS (OLLAMA_ORIGINS) per l\'accesso web' : 'Enabling Browser Access (CORS / OLLAMA_ORIGINS)'}
+          {lang === 'it' ? 'Abilitare CORS su Ollama (OLLAMA_ORIGINS="*")' : 'Enabling Browser Access on Ollama (CORS / OLLAMA_ORIGINS)'}
         </h3>
-        
-        <p className="text-xs text-slate-300 leading-relaxed">
-          {lang === 'it'
-            ? 'Poiché CasualWatt gira nel tuo browser, Ollama deve consentire le richieste cross-origin (CORS). Di default Ollama rifiuta le chiamate web a meno che non sia impostata la variabile OLLAMA_ORIGINS="*".'
-            : 'Because web applications make browser-based fetch requests, Ollama requires the environment variable OLLAMA_ORIGINS="*" so that your browser can communicate with http://localhost:11434.'}
-        </p>
 
-        {/* Platform tabs */}
-        <div className="space-y-4 text-xs">
-          
-          {/* macOS */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           <div className="bg-slate-950 rounded-xl p-4 border border-slate-800">
             <div className="flex items-center justify-between mb-2">
-              <span className="font-bold text-white flex items-center gap-2">
-                🍏 macOS (Terminal or Launchd)
-              </span>
+              <span className="font-bold text-white">macOS / Linux CLI</span>
               <button
-                onClick={() => copyToClipboard('launchctl setenv OLLAMA_ORIGINS "*"', 'mac')}
+                onClick={() => copyToClipboard('OLLAMA_ORIGINS="*" OLLAMA_MAX_QUEUE=1 ollama serve', 'cli')}
                 className="text-slate-400 hover:text-white flex items-center gap-1 font-mono text-[11px]"
               >
-                {copiedCmd === 'mac' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedCmd === 'cli' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 Copy
               </button>
             </div>
-            <p className="text-slate-400 mb-2 text-[11px]">
-              Quit Ollama from the top menu bar, then run this command in Terminal and relaunch Ollama:
-            </p>
             <pre className="bg-slate-900 p-2.5 rounded-lg text-emerald-400 font-mono text-[11px] overflow-x-auto">
-              launchctl setenv OLLAMA_ORIGINS "*"
+              OLLAMA_ORIGINS=&quot;*&quot; OLLAMA_MAX_QUEUE=1 ollama serve
             </pre>
-            <p className="text-slate-500 mt-2 text-[10px]">
-              Or if running directly from CLI: <code>OLLAMA_ORIGINS="*" ollama serve</code>
-            </p>
           </div>
 
-          {/* Linux */}
           <div className="bg-slate-950 rounded-xl p-4 border border-slate-800">
-            <div className="flex items-center justify-between mb-2">
-              <span className="font-bold text-white flex items-center gap-2">
-                🐧 Linux (systemd service)
-              </span>
-              <button
-                onClick={() => copyToClipboard('sudo systemctl edit ollama.service', 'linux')}
-                className="text-slate-400 hover:text-white flex items-center gap-1 font-mono text-[11px]"
-              >
-                {copiedCmd === 'linux' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                Copy
-              </button>
-            </div>
-            <p className="text-slate-400 mb-2 text-[11px]">
-              Run <code>sudo systemctl edit ollama.service</code> and add under <code>[Service]</code>:
-            </p>
-            <pre className="bg-slate-900 p-2.5 rounded-lg text-emerald-400 font-mono text-[11px] overflow-x-auto">
-{`[Service]
-Environment="OLLAMA_ORIGINS=*"`}
-            </pre>
-            <p className="text-slate-500 mt-2 text-[10px]">
-              Then reload: <code>sudo systemctl daemon-reload && sudo systemctl restart ollama</code>
-            </p>
-          </div>
-
-          {/* Windows */}
-          <div className="bg-slate-950 rounded-xl p-4 border border-slate-800">
-            <span className="font-bold text-white block mb-2">
-              🪟 Windows (Taskbar Tray & Environment Variables)
-            </span>
+            <span className="font-bold text-white block mb-2">Windows 11 (Environment Variables)</span>
             <p className="text-slate-400 text-[11px] leading-relaxed">
-              1. Exit Ollama from the Windows taskbar tray.<br />
-              2. Open <strong>System Properties &gt; Environment Variables</strong>.<br />
-              3. Under User Variables, add variable name <code>OLLAMA_ORIGINS</code> with value <code>*</code>.<br />
-              4. Start Ollama from your Start Menu.
+              Imposta nelle Variabili d&apos;Ambiente Utente: <code>OLLAMA_ORIGINS=*</code> e <code>OLLAMA_MAX_QUEUE=1</code> (come richiesto dal protocollo per evitare code concorrenti durante la misura), quindi riavvia Ollama.
             </p>
           </div>
-
         </div>
       </div>
 
-      {/* Suggested Models to Pull */}
+      {/* Suggested Models */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
         <h3 className="text-base font-bold text-white flex items-center gap-2">
           <Terminal className="w-4 h-4 text-teal-400" />
-          {lang === 'it' ? 'Modelli Consigliati da Scaricare' : 'Suggested Models to Pull via Ollama CLI'}
+          {lang === 'it' ? 'Modelli Locali Consigliati' : 'Suggested Local Models via Ollama CLI'}
         </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          
-          <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
-            <div>
-              <span className="font-bold text-white block">Llama 3.2 1B (Ultra-Light)</span>
-              <span className="text-[11px] text-slate-400">~1.3 GB VRAM • ~15W draw</span>
+          {[
+            { name: 'Llama 3.2 1B', sub: '~1.3 GB VRAM', cmd: 'ollama pull llama3.2:1b' },
+            { name: 'DeepSeek-R1 8B', sub: '~5.0 GB VRAM', cmd: 'ollama pull deepseek-r1:8b' },
+            { name: 'Llama 3.1 8B', sub: '~4.7 GB VRAM', cmd: 'ollama pull llama3.1:8b' },
+            { name: 'Qwen 2.5 Coder 7B', sub: '~4.7 GB VRAM', cmd: 'ollama pull qwen2.5-coder:7b' }
+          ].map((m, i) => (
+            <div key={i} className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
+              <div>
+                <span className="font-bold text-white block">{m.name}</span>
+                <span className="text-[11px] text-slate-400">{m.sub}</span>
+              </div>
+              <button
+                onClick={() => copyToClipboard(m.cmd, `pull-${i}`)}
+                className="text-xs px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-emerald-400 font-mono rounded-lg border border-slate-700"
+              >
+                {copiedCmd === `pull-${i}` ? 'Copied!' : m.cmd}
+              </button>
             </div>
-            <button
-              onClick={() => copyToClipboard('ollama pull llama3.2:1b', 'pull-1')}
-              className="text-xs px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-emerald-400 font-mono rounded-lg border border-slate-700"
-            >
-              {copiedCmd === 'pull-1' ? 'Copied!' : 'ollama pull llama3.2:1b'}
-            </button>
-          </div>
-
-          <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
-            <div>
-              <span className="font-bold text-white block">DeepSeek-R1 8B (Reasoning)</span>
-              <span className="text-[11px] text-slate-400">~5.0 GB VRAM • Deep CoT</span>
-            </div>
-            <button
-              onClick={() => copyToClipboard('ollama pull deepseek-r1:8b', 'pull-2')}
-              className="text-xs px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-emerald-400 font-mono rounded-lg border border-slate-700"
-            >
-              {copiedCmd === 'pull-2' ? 'Copied!' : 'ollama pull deepseek-r1:8b'}
-            </button>
-          </div>
-
-          <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
-            <div>
-              <span className="font-bold text-white block">Llama 3.1 8B (Workhorse)</span>
-              <span className="text-[11px] text-slate-400">~4.7 GB VRAM • General QA</span>
-            </div>
-            <button
-              onClick={() => copyToClipboard('ollama pull llama3.1:8b', 'pull-3')}
-              className="text-xs px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-emerald-400 font-mono rounded-lg border border-slate-700"
-            >
-              {copiedCmd === 'pull-3' ? 'Copied!' : 'ollama pull llama3.1:8b'}
-            </button>
-          </div>
-
-          <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
-            <div>
-              <span className="font-bold text-white block">Qwen 2.5 Coder 7B</span>
-              <span className="text-[11px] text-slate-400">~4.7 GB VRAM • High Speed Code</span>
-            </div>
-            <button
-              onClick={() => copyToClipboard('ollama pull qwen2.5-coder:7b', 'pull-4')}
-              className="text-xs px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-emerald-400 font-mono rounded-lg border border-slate-700"
-            >
-              {copiedCmd === 'pull-4' ? 'Copied!' : 'ollama pull qwen2.5-coder:7b'}
-            </button>
-          </div>
-
+          ))}
         </div>
       </div>
-
-      {/* Origin & CLA Acknowledgement */}
-      <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 text-xs text-slate-400 leading-relaxed space-y-1">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-300 block">
-          CasualWatt Project Origin
-        </span>
-        <p>
-          Imported from <code className="text-emerald-400">SystemOutlier/casualwatt</code>. Created by Massimo Danilo Giuliana (systemoutlier).
-          Licensed under the CasualWatt Project License &amp; Contributor Agreement. Free for academic, personal, and research evaluation.
-        </p>
-      </div>
-
     </div>
   );
 };

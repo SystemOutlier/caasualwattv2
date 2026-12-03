@@ -1,0 +1,50 @@
+"""Independent task evaluation, paired cluster bootstrap, uncertainty stats, and Pareto frontier."""
+from __future__ import annotations
+
+from .paired_statistics import (
+    BootstrapInterval,
+    PairedComparison,
+    PairedTaskObservation,
+    compare_paired_candidates,
+)
+from .pareto import ParetoCandidate, ParetoResult, pareto_frontier
+from .records import (
+    EvaluationOutcome,
+    EvaluationRecord,
+    EvaluationSummary,
+    summarize_evaluations,
+    wilson_interval,
+)
+from .scoring import ExactMatchScorer, RobustAnswerScorer, ScoreResult
+from .uncertainty import (
+    SampleStatistics,
+    bootstrap_percentile_ci,
+    mean_ci_t,
+    sample_mean,
+    sample_std,
+    wilson_ci_proportion,
+)
+
+__all__ = [
+    "BootstrapInterval",
+    "EvaluationOutcome",
+    "EvaluationRecord",
+    "EvaluationSummary",
+    "ExactMatchScorer",
+    "PairedComparison",
+    "PairedTaskObservation",
+    "ParetoCandidate",
+    "ParetoResult",
+    "RobustAnswerScorer",
+    "SampleStatistics",
+    "ScoreResult",
+    "bootstrap_percentile_ci",
+    "compare_paired_candidates",
+    "mean_ci_t",
+    "pareto_frontier",
+    "sample_mean",
+    "sample_std",
+    "summarize_evaluations",
+    "wilson_ci_proportion",
+    "wilson_interval",
+]

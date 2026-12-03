@@ -40,5 +40,13 @@ export const QUANTIZATION_LEVELS: QuantizationLevel[] = [
     memoryMultiplier: 1.0,
     computePenaltyMultiplier: 0.95,
     description: 'Full unquantized precision. Highest memory bandwidth transfer and maximum energy consumption.'
+  },
+  {
+    id: 'none',
+    name: 'Nessuna / Non specificata (N/A)',
+    bitsPerWeight: 4.5,
+    memoryMultiplier: 0.32,
+    computePenaltyMultiplier: 1.0,
+    description: 'Modello senza metadati di quantizzazione espliciti o gestito direttamente dal demone.'
   }
 ];

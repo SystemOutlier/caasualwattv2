@@ -295,6 +295,7 @@ export class OllamaService {
         parameterSizeB: paramB,
         parameterLabel: paramStr,
         defaultQuantization: d.quantization || 'Q4_K_M',
+        quantization: d.quantization,
         memorySizeGB: memGB,
         contextLength: 32768,
         description: `Installed locally on your Ollama daemon (${memGB} GB on disk, ${d.quantization || 'quantized'}).`,

@@ -37,6 +37,7 @@ import {
   computeParetoFrontier,
   wilsonScoreInterval95,
   evaluateTaskValidation,
+  evaluateTaskOutcome,
   computeEcpcAndEpcl
 } from '../utils/energyCalculator';
 import { OllamaService } from '../services/ollamaService';
@@ -185,19 +186,24 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
             }
           });
 
-          const validation = evaluateTaskValidation(res.responseSnippet, task);
+          const outcome = evaluateTaskOutcome(res.responseSnippet, task);
           const { ecpcJ, epclJPerToken } = computeEcpcAndEpcl({
             totalJoules: res.totalJoules,
-            isCorrect: validation.passed,
+            isCorrect: outcome.isCorrect,
             completionTokens: res.completionTokens
           });
           const enriched: BenchmarkResult = {
             ...res,
             evaluation: {
               taskId: task.id,
-              isCorrect: validation.passed,
+              isCorrect: outcome.isCorrect,
+              correctnessVerdict: outcome.correctnessVerdict,
+              complianceStatus: outcome.complianceStatus,
+              semanticSimilarityScore: outcome.semanticSimilarityScore,
               scorerId: `schema-validator:${task.validationMode}`,
-              validationReason: validation.reason,
+              validationReason: outcome.complianceReason,
+              complianceReason: outcome.complianceReason,
+              correctnessReason: outcome.correctnessReason,
               judgeEnergyJ: null,
               ecpcJ,
               epclJPerToken

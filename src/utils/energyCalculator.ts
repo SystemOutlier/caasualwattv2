@@ -47,83 +47,213 @@ export function normalizeRawQualityStatus(value: unknown): RawQualityStatus {
 /**
  * Evaluates a model output against a declarative TestTaskItem rule.
  */
+export type StructuralComplianceStatus = 'pass' | 'fail' | 'not_evaluated';
+export type CorrectnessVerdict = 'correct' | 'incorrect' | 'indeterminate' | 'unverified';
+
+export interface DetailedEvaluationResult {
+  complianceStatus: StructuralComplianceStatus;
+  complianceReason: string;
+  correctnessVerdict: CorrectnessVerdict;
+  correctnessReason: string;
+  isCorrect: boolean | null;
+  semanticSimilarityScore?: number | null;
+}
+
 export function evaluateTaskValidation(
   text: string,
   task: TestTaskItem
 ): { passed: boolean; reason: string } {
+  const outcome = evaluateTaskOutcome(text, task);
+  return {
+    passed: outcome.complianceStatus === 'pass',
+    reason: outcome.complianceReason
+  };
+}
+
+export function evaluateTaskOutcome(
+  text: string,
+  task: TestTaskItem,
+  expectedGroundTruth?: string
+): DetailedEvaluationResult {
   const trimmed = (text || '').trim();
   if (!trimmed) {
-    return { passed: false, reason: 'Empty response output' };
+    return {
+      complianceStatus: 'fail',
+      complianceReason: 'Empty response output',
+      correctnessVerdict: 'unverified',
+      correctnessReason: 'Empty response cannot be verified',
+      isCorrect: null,
+      semanticSimilarityScore: 0
+    };
   }
+
+  // 1. Structural Compliance Check
+  let complianceStatus: StructuralComplianceStatus = 'pass';
+  let complianceReason = 'Passed structural validation';
 
   switch (task.validationMode) {
     case 'non_empty': {
       const minLen = task.minLength ?? 20;
       const ok = trimmed.length >= minLen;
-      return {
-        passed: ok,
-        reason: ok ? `Length ${trimmed.length} >= ${minLen}` : `Length ${trimmed.length} < ${minLen}`
-      };
+      complianceStatus = ok ? 'pass' : 'fail';
+      complianceReason = ok ? `Length ${trimmed.length} >= ${minLen}` : `Length ${trimmed.length} < ${minLen}`;
+      break;
     }
     case 'substring': {
       const needle = (task.expectedSubstring || '').trim();
-      if (!needle) return { passed: true, reason: 'No substring constraint specified' };
-      const ok = trimmed.toLowerCase().includes(needle.toLowerCase());
-      return {
-        passed: ok,
-        reason: ok ? `Contains "${needle}"` : `Missing expected substring "${needle}"`
-      };
+      if (needle) {
+        const ok = trimmed.toLowerCase().includes(needle.toLowerCase());
+        complianceStatus = ok ? 'pass' : 'fail';
+        complianceReason = ok ? `Contains "${needle}"` : `Missing expected substring "${needle}"`;
+      } else {
+        complianceStatus = 'not_evaluated';
+        complianceReason = 'No substring constraint specified';
+      }
+      break;
     }
     case 'regex': {
       const pat = (task.regexPattern || '').trim();
-      if (!pat) return { passed: true, reason: 'No regex pattern specified' };
-      try {
-        const rx = new RegExp(pat, 'i');
-        const ok = rx.test(trimmed);
-        return {
-          passed: ok,
-          reason: ok ? `Matched /${pat}/i` : `Did not match /${pat}/i`
-        };
-      } catch {
-        return { passed: false, reason: `Invalid regex pattern: ${pat}` };
+      if (pat) {
+        try {
+          const rx = new RegExp(pat, 'i');
+          const ok = rx.test(trimmed);
+          complianceStatus = ok ? 'pass' : 'fail';
+          complianceReason = ok ? `Matched /${pat}/i` : `Did not match /${pat}/i`;
+        } catch {
+          complianceStatus = 'fail';
+          complianceReason = `Invalid regex pattern: ${pat}`;
+        }
+      } else {
+        complianceStatus = 'not_evaluated';
+        complianceReason = 'No regex pattern specified';
       }
+      break;
     }
     case 'json_keys': {
       const keys = task.requiredJsonKeys || [];
-      const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-      const rawCandidate = fenced ? fenced[1].trim() : trimmed;
-      const braceStart = rawCandidate.indexOf('{');
-      const braceEnd = rawCandidate.lastIndexOf('}');
-      const jsonSlice =
-        braceStart !== -1 && braceEnd > braceStart
-          ? rawCandidate.slice(braceStart, braceEnd + 1)
-          : rawCandidate;
-      try {
-        const parsed = JSON.parse(jsonSlice);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          return { passed: false, reason: 'Parsed JSON is not an object' };
+      if (keys.length > 0) {
+        const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        const rawCandidate = fenced ? fenced[1].trim() : trimmed;
+        const braceStart = rawCandidate.indexOf('{');
+        const braceEnd = rawCandidate.lastIndexOf('}');
+        const jsonSlice = braceStart !== -1 && braceEnd > braceStart ? rawCandidate.slice(braceStart, braceEnd + 1) : rawCandidate;
+        try {
+          const parsed = JSON.parse(jsonSlice);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            complianceStatus = 'fail';
+            complianceReason = 'Parsed JSON is not an object';
+          } else {
+            const missing = keys.filter((k) => !(k in parsed));
+            if (missing.length > 0) {
+              complianceStatus = 'fail';
+              complianceReason = `Missing JSON keys: ${missing.join(', ')}`;
+            } else {
+              complianceStatus = 'pass';
+              complianceReason = `Valid JSON with keys [${keys.join(', ')}]`;
+            }
+          }
+        } catch {
+          complianceStatus = 'fail';
+          complianceReason = 'Output is not valid JSON';
         }
-        const missing = keys.filter((k) => !(k in parsed));
-        if (missing.length > 0) {
-          return { passed: false, reason: `Missing JSON keys: ${missing.join(', ')}` };
-        }
-        return { passed: true, reason: `Valid JSON with keys [${keys.join(', ')}]` };
-      } catch {
-        return { passed: false, reason: 'Output is not valid JSON' };
+      } else {
+        complianceStatus = 'not_evaluated';
+        complianceReason = 'No JSON keys specified';
       }
+      break;
     }
     case 'exact_match': {
-      const expected = (task.expectedExact || '').trim();
-      if (!expected) return { passed: true, reason: 'No exact target specified' };
-      const ok = trimmed.toLowerCase() === expected.toLowerCase();
-      return {
-        passed: ok,
-        reason: ok ? `Exact match "${expected}"` : `Expected exact "${expected}"`
-      };
+      const expected = (task.expectedExact || expectedGroundTruth || '').trim();
+      if (expected) {
+        const ok = trimmed.toLowerCase() === expected.toLowerCase();
+        complianceStatus = ok ? 'pass' : 'fail';
+        complianceReason = ok ? `Exact match "${expected}"` : `Expected exact "${expected}"`;
+      } else {
+        complianceStatus = 'not_evaluated';
+        complianceReason = 'No exact target specified';
+      }
+      break;
     }
     default:
-      return { passed: true, reason: 'Passed' };
+      complianceStatus = 'not_evaluated';
+      complianceReason = 'No structural rule applied';
+      break;
   }
+
+  // 2. Factual Correctness Check (Requires Ground Truth or reference)
+  let correctnessVerdict: CorrectnessVerdict = 'unverified';
+  let correctnessReason = 'No ground truth reference provided to verify factual correctness';
+  let isCorrect: boolean | null = null;
+
+  const targetTruth = (task.expectedGroundTruth || task.expectedExact || expectedGroundTruth || '').trim();
+  if (targetTruth) {
+    const normText = trimmed.toLowerCase();
+    const normTruth = targetTruth.toLowerCase();
+    const isExact = normText === normTruth;
+
+    // Negation check (as in CasualWatt RobustAnswerScorer)
+    const ambiguousNegation =
+      (normText.includes('not ') || normText.includes('non ') || normText.includes('mai ') || normText.includes('never ')) &&
+      !normTruth.includes('not') &&
+      !normTruth.includes('non');
+
+    // If structural/regex compliance failed, the answer cannot be deemed correct
+    const ruleFailed = complianceStatus === 'fail';
+
+    if (ruleFailed) {
+      correctnessVerdict = 'incorrect';
+      correctnessReason = `Failed validation constraints for ground truth "${targetTruth}"`;
+      isCorrect = false;
+    } else if (ambiguousNegation) {
+      correctnessVerdict = 'incorrect';
+      correctnessReason = `Ambiguous negation detected contradictory to ground truth "${targetTruth}"`;
+      isCorrect = false;
+    } else if (isExact) {
+      correctnessVerdict = 'correct';
+      correctnessReason = `Exact match against ground truth "${targetTruth}"`;
+      isCorrect = true;
+    } else {
+      // For sentence responses, check whole-word boundary
+      const escaped = targetTruth.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const wordMatch = new RegExp(`(?:\\b|^)${escaped}(?:\\b|$)`, 'i').test(normText);
+      if (wordMatch) {
+        correctnessVerdict = 'correct';
+        correctnessReason = `Matches ground truth reference "${targetTruth}"`;
+        isCorrect = true;
+      } else {
+        correctnessVerdict = 'incorrect';
+        correctnessReason = `Does not assert ground truth reference "${targetTruth}"`;
+        isCorrect = false;
+      }
+    }
+  } else {
+    // Rule 1: Structural compliance does NOT imply correctness
+    correctnessVerdict = 'unverified';
+    correctnessReason = complianceStatus === 'pass'
+      ? 'Structural compliance passed, but factual correctness is unverified (no ground truth)'
+      : 'Structural compliance failed; correctness unverified';
+    isCorrect = null;
+  }
+
+  // 3. Separate Semantic Similarity Score (indicator, not proof)
+  let semanticSimilarityScore: number | null = null;
+  const refText = targetTruth || task.expectedSubstring || '';
+  if (refText) {
+    const wordsOut = new Set(trimmed.toLowerCase().split(/\s+/));
+    const wordsRef = new Set(refText.toLowerCase().split(/\s+/));
+    let intersection = 0;
+    wordsRef.forEach(w => { if (wordsOut.has(w)) intersection++; });
+    semanticSimilarityScore = Number((intersection / Math.max(1, wordsRef.size)).toFixed(2));
+  }
+
+  return {
+    complianceStatus,
+    complianceReason,
+    correctnessVerdict,
+    correctnessReason,
+    isCorrect,
+    semanticSimilarityScore
+  };
 }
 
 /**

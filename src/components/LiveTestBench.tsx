@@ -26,7 +26,8 @@ import {
   FileBarChart2,
   RefreshCw,
   CheckCircle2,
-  XCircle
+  XCircle,
+  Plus
 } from 'lucide-react';
 import {
   OllamaModelInfo,
@@ -55,6 +56,7 @@ import {
   calculatePowerDrawWatts,
   exportCanonicalRunsToCsv,
   evaluateTaskValidation,
+  evaluateTaskOutcome,
   computeEcpcAndEpcl
 } from '../utils/energyCalculator';
 import { OllamaService } from '../services/ollamaService';
@@ -74,6 +76,7 @@ interface LiveTestBenchProps {
   setSelectedQuant: (q: QuantizationLevel) => void;
   selectedRegion: CarbonGridRegion;
   setSelectedRegion: (r: CarbonGridRegion) => void;
+  onNavigateToComparator?: () => void;
 }
 
 interface SamplePromptSpec {
@@ -82,6 +85,7 @@ interface SamplePromptSpec {
   prompt: string;
   validationMode: SchemaValidationMode;
   expectedRuleValue: string;
+  groundTruthReference?: string;
 }
 
 const SAMPLE_PROMPTS: SamplePromptSpec[] = [
@@ -90,28 +94,32 @@ const SAMPLE_PROMPTS: SamplePromptSpec[] = [
     labelIt: 'Logica & Ragionamento',
     prompt: 'Solve step-by-step: A farmer has 17 sheep. All but 9 run away. How many sheep does the farmer have left, and why?',
     validationMode: 'regex',
-    expectedRuleValue: '(?:9\\s+sheep\\s+left|nine\\s+sheep\\s+left|(?:has|have|left|answer|rimangono)\\D{0,18}\\b9\\b(?!\\s*run))'
+    expectedRuleValue: '(?:9\\s+sheep\\s+left|nine\\s+sheep\\s+left|(?:has|have|left|answer|rimangono)\\D{0,18}\\b9\\b(?!\\s*run))',
+    groundTruthReference: '9'
   },
   {
     label: 'Python Algorithm',
     labelIt: 'Algoritmo Python',
     prompt: 'Write an optimized Python function that calculates prime factors of an integer with O(sqrt(n)) time complexity and type hints.',
     validationMode: 'regex',
-    expectedRuleValue: '(def\\s+\\w+|return\\s)'
+    expectedRuleValue: '(def\\s+\\w+|return\\s)',
+    groundTruthReference: ''
   },
   {
     label: 'Green AI & Watts',
     labelIt: 'Green AI & Energia',
     prompt: 'Explain why autoregressive LLM decoding is bottlenecked by GPU memory bandwidth rather than raw TFLOPS, and how quantization saves energy.',
     validationMode: 'regex',
-    expectedRuleValue: '(bandwidth|quantiz|memory)'
+    expectedRuleValue: '(bandwidth|quantiz|memory)',
+    groundTruthReference: ''
   },
   {
     label: 'Strict JSON',
     labelIt: 'JSON Strutturato',
     prompt: 'Respond with valid JSON only, containing keys: cpu, gpu, tdp_watts, memory_bandwidth_gbs for a desktop workstation.',
     validationMode: 'json_keys',
-    expectedRuleValue: 'cpu, gpu, tdp_watts, memory_bandwidth_gbs'
+    expectedRuleValue: 'cpu, gpu, tdp_watts, memory_bandwidth_gbs',
+    groundTruthReference: ''
   }
 ];
 
@@ -128,8 +136,21 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   selectedQuant,
   setSelectedQuant,
   selectedRegion,
-  setSelectedRegion
+  setSelectedRegion,
+  onNavigateToComparator
 }) => {
+  useEffect(() => {
+    if (selectedModel.isInstalledOnOllama && selectedModel.quantization) {
+      const match = QUANTIZATION_LEVELS.find(
+        q => q.id.toLowerCase() === selectedModel.quantization?.toLowerCase() ||
+             q.name.toLowerCase().includes(selectedModel.quantization?.toLowerCase() || '')
+      );
+      if (match) {
+        setSelectedQuant(match);
+      }
+    }
+  }, [selectedModel]);
+
   const t = TRANSLATIONS[lang];
 
   const [executionTarget, setExecutionTarget] = useState<ExecutionTarget>(
@@ -141,6 +162,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   const [promptText, setPromptText] = useState(SAMPLE_PROMPTS[0].prompt);
   const [validationMode, setValidationMode] = useState<SchemaValidationMode>(SAMPLE_PROMPTS[0].validationMode);
   const [expectedRuleValue, setExpectedRuleValue] = useState(SAMPLE_PROMPTS[0].expectedRuleValue);
+  const [groundTruthReference, setGroundTruthReference] = useState(SAMPLE_PROMPTS[0].groundTruthReference || '');
   const [isRunning, setIsRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [phase, setPhase] = useState<
@@ -312,12 +334,17 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
         regexPattern: validationMode === 'regex' ? expectedRuleValue.trim() : undefined,
         expectedSubstring: validationMode === 'substring' ? expectedRuleValue.trim() : undefined,
         expectedExact: validationMode === 'exact_match' ? expectedRuleValue.trim() : undefined,
+        expectedGroundTruth: groundTruthReference.trim() || undefined,
         minLength: validationMode === 'non_empty' ? Math.max(1, Number(expectedRuleValue) || 20) : undefined
       };
-      const val = evaluateTaskValidation(result.responseSnippet, validationTask);
+      const outcome = evaluateTaskOutcome(
+        result.responseSnippet,
+        validationTask,
+        groundTruthReference.trim() || (validationMode === 'exact_match' ? expectedRuleValue.trim() : undefined)
+      );
       const { ecpcJ, epclJPerToken } = computeEcpcAndEpcl({
         totalJoules: result.totalJoules,
-        isCorrect: val.passed,
+        isCorrect: outcome.isCorrect,
         completionTokens: result.completionTokens
       });
 
@@ -325,9 +352,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
         ...result,
         evaluation: {
           taskId: validationTask.id,
-          isCorrect: val.passed,
+          isCorrect: outcome.isCorrect,
+          correctnessVerdict: outcome.correctnessVerdict,
+          complianceStatus: outcome.complianceStatus,
+          semanticSimilarityScore: outcome.semanticSimilarityScore,
           scorerId: `schema-validator:${validationMode}`,
-          validationReason: val.reason,
+          validationReason: outcome.complianceReason,
+          complianceReason: outcome.complianceReason,
+          correctnessReason: outcome.correctnessReason,
           judgeEnergyJ: 0,
           ecpcJ,
           epclJPerToken
@@ -540,10 +572,21 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 </option>
               )}
             </select>
-            <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 px-1">
+            <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400 px-1">
               <span>{executionTarget === 'cloud_model' ? 'Active params:' : 'VRAM:'} <strong className="text-slate-200">{executionTarget === 'cloud_model' ? selectedModel.parameterLabel : `${modelVramGB} GB`}</strong></span>
               <span>{executionTarget === 'cloud_model' ? `C5 ${selectedModel.cloudProviderId}` : (selectedModel.isInstalledOnOllama ? 'Local /api/tags' : 'Ollama Offline')}</span>
             </div>
+
+            {onNavigateToComparator && (
+              <button
+                type="button"
+                onClick={onNavigateToComparator}
+                className="mt-2.5 w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-all shadow-md group"
+              >
+                <Plus className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110 transition-transform" />
+                {lang === 'it' ? 'Confronta Modelli (Pareto Suite)' : 'Compare Models (Pareto Suite)'}
+              </button>
+            )}
           </div>
 
           {/* Auto-Detected Hardware Platform (Read-Only Device Telemetry) */}
@@ -752,6 +795,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                       setPromptText(p.prompt);
                       setValidationMode(p.validationMode);
                       setExpectedRuleValue(p.expectedRuleValue);
+                      setGroundTruthReference(p.groundTruthReference || '');
                     }}
                     className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/50 transition-all"
                   >
@@ -770,13 +814,15 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-all resize-none font-mono"
             />
 
-            {/* Correctness Validation Rule Strip (for is_correct, ECPC & EPCL) */}
-            <div className="mt-3 p-3 rounded-xl bg-slate-950/70 border border-slate-800/90 space-y-2 text-xs">
+            {/* Two-Tier Evaluation Strip: 1) Structural Compliance Rule, 2) Ground Truth Reference */}
+            <div className="mt-3 p-3 rounded-xl bg-slate-950/70 border border-slate-800/90 space-y-3 text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
-                  {lang === 'it' ? 'Verifica Correttezza (ECPC & EPCL)' : 'Correctness Rule (ECPC & EPCL)'}
+                  {lang === 'it' ? '1. Regola di Conformità Strutturale' : '1. Structural Compliance Rule'}
                 </span>
-                <span className="text-[10px] font-mono text-slate-500">judge_energy_j: 0.0 J</span>
+                <span className="text-[10px] font-mono text-slate-500">
+                  {lang === 'it' ? 'Regole sintattiche (pass/fail)' : 'Syntax rules (pass/fail)'}
+                </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <select
@@ -803,10 +849,33 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                       : validationMode === 'non_empty'
                         ? '20'
                         : lang === 'it'
-                          ? 'Risposta / pattern atteso...'
-                          : 'Expected answer / pattern...'
+                          ? 'Pattern / chiavi attese...'
+                          : 'Pattern / expected keys...'
                   }
                   className="sm:col-span-8 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-slate-800/70 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                    {lang === 'it' ? '2. Ground Truth Reference (Fattuale)' : '2. Ground Truth Reference (Factual)'}
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-500">
+                    {lang === 'it' ? 'Opzionale (se vuoto: unverified)' : 'Optional (empty = unverified)'}
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  value={groundTruthReference}
+                  disabled={isRunning}
+                  onChange={(e) => setGroundTruthReference(e.target.value)}
+                  placeholder={
+                    lang === 'it'
+                      ? 'Risposta corretta di riferimento (necessaria per calcolare ECPC)...'
+                      : 'Expected reference answer (required to calculate ECPC)...'
+                  }
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-amber-400 placeholder-slate-600"
                 />
               </div>
             </div>
@@ -1082,36 +1151,92 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             </div>
           </div>
 
-          {/* Answer Correctness + ECPC & EPCL Scorecard */}
+          {/* Multi-Tiered Evaluation Scorecard: Compliance vs Correctness vs Similarity vs ECPC */}
           {lastResult.evaluation && (
             <div className={`border rounded-xl p-4 text-xs space-y-3 ${
-              lastResult.evaluation.isCorrect
-                ? 'bg-emerald-950/25 border-emerald-500/40'
-                : 'bg-rose-950/25 border-rose-500/40'
+              lastResult.evaluation.correctnessVerdict === 'correct'
+                ? 'bg-emerald-950/20 border-emerald-500/40'
+                : lastResult.evaluation.correctnessVerdict === 'incorrect'
+                  ? 'bg-rose-950/20 border-rose-500/40'
+                  : 'bg-slate-900/90 border-slate-700/60'
             }`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  {lastResult.evaluation.isCorrect ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  ) : (
-                    <XCircle className="w-4 h-4 text-rose-400" />
-                  )}
-                  <span className="font-bold text-white">
-                    {lang === 'it' ? 'Valutazione Correttezza Risposta:' : 'Answer Correctness:'}
-                  </span>
-                  <span className={`px-2 py-0.5 rounded font-mono font-bold text-[11px] border ${
-                    lastResult.evaluation.isCorrect
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                      : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                  }`}>
-                    {lastResult.evaluation.isCorrect ? (lang === 'it' ? 'CORRETTA' : 'CORRECT') : (lang === 'it' ? 'ERRATA' : 'INCORRECT')}
-                  </span>
+              {/* Pillar 1 & 2: Compliance vs Correctness */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pb-3 border-b border-slate-800/80">
+                {/* Structural Compliance Pillar */}
+                <div className="bg-slate-950/70 p-3 rounded-lg border border-slate-800 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {lang === 'it' ? 'Conformità Strutturale' : 'Structural Compliance'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded font-mono font-bold text-[10px] border ${
+                      lastResult.evaluation.complianceStatus === 'pass'
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                        : lastResult.evaluation.complianceStatus === 'fail'
+                          ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                          : 'bg-slate-800 text-slate-300 border-slate-700'
+                    }`}>
+                      {lastResult.evaluation.complianceStatus === 'pass'
+                        ? 'PASS'
+                        : lastResult.evaluation.complianceStatus === 'fail'
+                          ? 'FAIL'
+                          : 'NOT_EVALUATED'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] font-mono text-slate-300">
+                    {lastResult.evaluation.complianceReason || lastResult.evaluation.validationReason}
+                  </p>
                 </div>
-                <span className="text-[11px] font-mono text-slate-400">
-                  {lastResult.evaluation.validationReason} • {lastResult.evaluation.scorerId}
-                </span>
+
+                {/* Factual Correctness Pillar */}
+                <div className="bg-slate-950/70 p-3 rounded-lg border border-slate-800 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {lang === 'it' ? 'Correttezza Fattuale' : 'Factual Correctness'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded font-mono font-bold text-[10px] border ${
+                      lastResult.evaluation.correctnessVerdict === 'correct'
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                        : lastResult.evaluation.correctnessVerdict === 'incorrect'
+                          ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                          : lastResult.evaluation.correctnessVerdict === 'unverified'
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                            : 'bg-slate-800 text-slate-300 border-slate-700'
+                    }`}>
+                      {lastResult.evaluation.correctnessVerdict === 'correct'
+                        ? 'CORRECT'
+                        : lastResult.evaluation.correctnessVerdict === 'incorrect'
+                          ? 'INCORRECT'
+                          : lastResult.evaluation.correctnessVerdict === 'unverified'
+                            ? 'UNVERIFIED'
+                            : 'INDETERMINATE'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] font-mono text-slate-300">
+                    {lastResult.evaluation.correctnessReason || 'No ground truth reference provided'}
+                  </p>
+                </div>
               </div>
 
+              {/* Auxiliary Pillar: Semantic Similarity Score */}
+              {lastResult.evaluation.semanticSimilarityScore !== undefined && lastResult.evaluation.semanticSimilarityScore !== null && (
+                <div className="flex items-center justify-between bg-slate-950/50 px-3 py-1.5 rounded-lg border border-slate-800/80 text-[11px]">
+                  <span className="text-slate-400">
+                    {lang === 'it'
+                      ? 'Similarità semantica/lessicale con reference:'
+                      : 'Semantic/lexical similarity to reference:'}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-teal-300">
+                      {(lastResult.evaluation.semanticSimilarityScore * 100).toFixed(0)}%
+                    </span>
+                    <span className="text-[10px] text-slate-500 italic">
+                      ({lang === 'it' ? 'indicatore separato, non prova di correttezza' : 'separate indicator, not proof of correctness'})
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Energy Metrics Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
                 <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-3">
                   <span className="text-[10px] font-bold uppercase text-emerald-400 block">
@@ -1123,23 +1248,32 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                       : 'UNDEFINED'}
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono">
-                    {lastResult.evaluation.isCorrect ? '1 corretta — judge_energy esclusa' : '0 corrette (mai 0 J)'}
+                    {lastResult.evaluation.correctnessVerdict === 'correct'
+                      ? '1 corretta verificata — judge esclusa'
+                      : lastResult.evaluation.correctnessVerdict === 'unverified'
+                        ? 'Indefinito: risposta unverified (mai 0 J)'
+                        : 'Indefinito su risposta errata'}
                   </span>
                 </div>
 
                 <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-3">
-                  <span className="text-[10px] font-bold uppercase text-teal-400 block">
-                    EPCL (Energy / Correct Token)
-                  </span>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase text-teal-400 block">
+                      EPCL (J / Token)
+                    </span>
+                    <span className="text-[9px] px-1 rounded bg-teal-500/10 text-teal-400 font-mono">
+                      {lang === 'it' ? 'Sperimentale' : 'Experimental'}
+                    </span>
+                  </div>
                   <span className="text-lg font-black font-mono text-teal-300 mt-0.5 block">
                     {lastResult.evaluation.epclJPerToken !== null && lastResult.evaluation.epclJPerToken !== undefined
                       ? `${lastResult.evaluation.epclJPerToken} J/tok`
                       : 'UNDEFINED'}
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono">
-                    {lastResult.evaluation.isCorrect
-                      ? `${lastResult.completionTokens} output tokens utili`
-                      : 'Non definito su risposta errata'}
+                    {lastResult.evaluation.correctnessVerdict === 'correct'
+                      ? `${lastResult.completionTokens} token generati`
+                      : 'Non applicabile senza verifica'}
                   </span>
                 </div>
 

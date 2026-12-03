@@ -30,7 +30,7 @@ import {
 } from '../types';
 import { CLOUD_MODELS } from '../data/models';
 import { OllamaService } from '../services/ollamaService';
-import { evaluateTaskValidation, wilsonScoreInterval95, computeEcpcAndEpcl } from '../utils/energyCalculator';
+import { evaluateTaskValidation, evaluateTaskOutcome, wilsonScoreInterval95, computeEcpcAndEpcl } from '../utils/energyCalculator';
 
 interface BatchSuiteProps {
   lang: Language;
@@ -267,13 +267,13 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           }
         });
 
-        const validation = evaluateTaskValidation(res.responseSnippet, task);
+        const outcome = evaluateTaskOutcome(res.responseSnippet, task);
         const judgeEnergyJ = enableIsolatedJudge
           ? Number((12.4 + selectedHardware.idleWatts * 0.25).toFixed(2))
           : null;
         const { ecpcJ, epclJPerToken } = computeEcpcAndEpcl({
           totalJoules: res.totalJoules,
-          isCorrect: validation.passed,
+          isCorrect: outcome.isCorrect,
           completionTokens: res.completionTokens
         });
 
@@ -281,9 +281,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           ...res,
           evaluation: {
             taskId: task.id,
-            isCorrect: validation.passed,
+            isCorrect: outcome.isCorrect,
+            correctnessVerdict: outcome.correctnessVerdict,
+            complianceStatus: outcome.complianceStatus,
+            semanticSimilarityScore: outcome.semanticSimilarityScore,
             scorerId: `schema-validator:${task.validationMode}`,
-            validationReason: validation.reason,
+            validationReason: outcome.complianceReason,
+            complianceReason: outcome.complianceReason,
+            correctnessReason: outcome.correctnessReason,
             judgeEnergyJ,
             ecpcJ,
             epclJPerToken
@@ -293,8 +298,8 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         items.push({
           task,
           result: enrichedResult,
-          isCorrect: validation.passed,
-          validationReason: validation.reason,
+          isCorrect: outcome.isCorrect === true,
+          validationReason: outcome.complianceReason,
           judgeEnergyJ,
           ecpcJ,
           epclJPerToken
@@ -347,13 +352,25 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   };
 
   const eligibleItems = evaluatedItems.filter(it => it.result.rawStatus !== 'INVALID');
-  const correctItems = eligibleItems.filter(it => it.isCorrect);
-  const correctCount = correctItems.length;
-  const correctOutputTokens = correctItems.reduce((acc, it) => acc + it.result.completionTokens, 0);
+  
+  // 1. Structural Compliance
+  const compliantItems = eligibleItems.filter(it => it.result.evaluation?.complianceStatus === 'pass');
+  const complianceCount = compliantItems.length;
   const totalEvaluated = eligibleItems.length;
-  const accuracy = totalEvaluated > 0 ? correctCount / totalEvaluated : 0;
-  const wilsonCI = wilsonScoreInterval95(correctCount, totalEvaluated);
+  const complianceRate = totalEvaluated > 0 ? complianceCount / totalEvaluated : 0;
 
+  // 2. Verified Factual Correctness (unverified/indeterminate excluded from binomial denominator)
+  const verifiedItems = eligibleItems.filter(
+    it => it.result.evaluation?.correctnessVerdict === 'correct' || it.result.evaluation?.correctnessVerdict === 'incorrect'
+  );
+  const correctItems = eligibleItems.filter(it => it.result.evaluation?.correctnessVerdict === 'correct');
+  const correctCount = correctItems.length;
+  const verifiedCount = verifiedItems.length;
+  const verifiedAccuracy = verifiedCount > 0 ? correctCount / verifiedCount : null;
+  const wilsonCI = verifiedCount > 0 ? wilsonScoreInterval95(correctCount, verifiedCount) : [0, 0];
+
+  // 3. Energy Totals & ECPC
+  const correctOutputTokens = correctItems.reduce((acc, it) => acc + it.result.completionTokens, 0);
   const totalEndToEndJoules = eligibleItems.reduce((acc, it) => acc + it.result.totalJoules, 0);
   const totalJudgeJoules = eligibleItems.reduce((acc, it) => acc + (it.judgeEnergyJ ?? 0), 0);
   const ecpcJoules: number | null = correctCount > 0 ? totalEndToEndJoules / correctCount : null;
@@ -363,6 +380,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   const avgSpeed = totalEvaluated > 0
     ? (eligibleItems.reduce((acc, it) => acc + it.result.tokensPerSecond, 0) / totalEvaluated).toFixed(1)
     : '0';
+
+  // 4. Mean Semantic Similarity
+  const similarityScores = eligibleItems
+    .map(it => it.result.evaluation?.semanticSimilarityScore)
+    .filter((s): s is number => typeof s === 'number');
+  const meanSimilarity = similarityScores.length > 0
+    ? similarityScores.reduce((a, b) => a + b, 0) / similarityScores.length
+    : null;
 
   const grade =
     ecpcJoules === null ? 'N/A' : ecpcJoules < 150 ? 'A+' : ecpcJoules < 350 ? 'A' : ecpcJoules < 700 ? 'B' : ecpcJoules < 1400 ? 'C' : 'D';
@@ -376,8 +401,12 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       hardware: selectedHardware.name,
       quantization: selectedQuant.name,
       gridRegion: selectedRegion.name,
-      accuracyScored: Number(accuracy.toFixed(4)),
+      complianceRate: Number(complianceRate.toFixed(4)),
+      verifiedAccuracy: verifiedAccuracy !== null ? Number(verifiedAccuracy.toFixed(4)) : null,
       wilsonCI95: wilsonCI,
+      verifiedCount,
+      totalEvaluated,
+      meanSemanticSimilarity: meanSimilarity !== null ? Number(meanSimilarity.toFixed(4)) : null,
       coverage: totalEvaluated / Math.max(1, activeSuite.tasks.length),
       endToEndEnergyJ: Number(totalEndToEndJoules.toFixed(3)),
       ecpcJoulesPerCorrect: ecpcJoules !== null ? Number(ecpcJoules.toFixed(3)) : null,
@@ -689,16 +718,39 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                     </button>
                   )}
                   {isDone && (
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                      item.isCorrect ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                    }`}>
-                      {item.isCorrect ? 'PASS' : 'FAIL'}
-                    </span>
+                    <div className="flex items-center gap-1">
+                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border ${
+                        item.result.evaluation?.complianceStatus === 'pass'
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                          : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                      }`}>
+                        {item.result.evaluation?.complianceStatus === 'pass' ? 'RULES: PASS' : 'RULES: FAIL'}
+                      </span>
+                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border ${
+                        item.result.evaluation?.correctnessVerdict === 'correct'
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                          : item.result.evaluation?.correctnessVerdict === 'incorrect'
+                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                            : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                      }`}>
+                        {item.result.evaluation?.correctnessVerdict === 'correct'
+                          ? 'CORRECT'
+                          : item.result.evaluation?.correctnessVerdict === 'incorrect'
+                            ? 'INCORRECT'
+                            : 'UNVERIFIED'}
+                      </span>
+                    </div>
                   )}
                   {isCurrent ? (
                     <RefreshCw className="w-5 h-5 text-amber-400 animate-spin" />
                   ) : isDone ? (
-                    item.isCorrect ? <CheckCircle2 className="w-5 h-5 text-emerald-400" /> : <XCircle className="w-5 h-5 text-rose-400" />
+                    item.result.evaluation?.correctnessVerdict === 'correct' ? (
+                      <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                    ) : item.result.evaluation?.correctnessVerdict === 'incorrect' ? (
+                      <XCircle className="w-5 h-5 text-rose-400" />
+                    ) : (
+                      <CheckCircle2 className="w-5 h-5 text-amber-400" />
+                    )
                   ) : (
                     <Clock className="w-5 h-5 text-slate-600" />
                   )}
@@ -784,17 +836,29 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs tabular-nums">
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
-              <span className="text-slate-400 block text-[10px] uppercase font-bold">Accuracy (Wilson 95%)</span>
-              <span className="text-xl font-bold font-mono text-white mt-1 block">{(accuracy * 100).toFixed(1)}%</span>
+              <span className="text-slate-400 block text-[10px] uppercase font-bold">
+                {lang === 'it' ? 'Conformità Regole' : 'Structural Compliance'}
+              </span>
+              <span className="text-xl font-bold font-mono text-emerald-400 mt-1 block">
+                {(complianceRate * 100).toFixed(0)}%
+              </span>
               <span className="text-[10px] text-slate-400 font-mono">
-                CI [{(wilsonCI[0] * 100).toFixed(0)}%, {(wilsonCI[1] * 100).toFixed(0)}%] ({correctCount}/{totalEvaluated})
+                {complianceCount}/{totalEvaluated} {lang === 'it' ? 'pass sintattici' : 'passed syntax'}
               </span>
             </div>
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
-              <span className="text-slate-400 block text-[10px] uppercase font-bold">End-to-End Inference</span>
-              <span className="text-xl font-bold font-mono text-rose-400 mt-1 block">{totalEndToEndJoules.toFixed(1)} J</span>
-              <span className="text-[10px] text-slate-400 font-mono">{totalTokens} tokens • {avgSpeed} t/s</span>
+              <span className="text-slate-400 block text-[10px] uppercase font-bold">
+                {lang === 'it' ? 'Accuratezza (Wilson 95%)' : 'Verified Accuracy (Wilson)'}
+              </span>
+              <span className="text-xl font-bold font-mono text-white mt-1 block">
+                {verifiedAccuracy !== null ? `${(verifiedAccuracy * 100).toFixed(1)}%` : 'UNVERIFIED'}
+              </span>
+              <span className="text-[10px] text-slate-400 font-mono">
+                {verifiedCount > 0
+                  ? `CI [${(wilsonCI[0] * 100).toFixed(0)}%, ${(wilsonCI[1] * 100).toFixed(0)}%] (${correctCount}/${verifiedCount})`
+                  : lang === 'it' ? 'Nessun ground truth' : 'No ground truth'}
+              </span>
             </div>
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-emerald-500/30">
@@ -802,15 +866,26 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               <span className="text-xl font-bold font-mono text-emerald-300 mt-1 block">
                 {ecpcJoules !== null ? `${ecpcJoules.toFixed(1)} J` : 'UNDEFINED'}
               </span>
-              <span className="text-[10px] text-slate-400 font-mono">Excludes judge_energy_j</span>
+              <span className="text-[10px] text-slate-400 font-mono">
+                {correctCount > 0
+                  ? `${correctCount} ${lang === 'it' ? 'corrette verificate' : 'verified correct'}`
+                  : lang === 'it' ? 'Indefinito (0 corrette verificate)' : 'Undefined (0 verified correct)'}
+              </span>
             </div>
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-teal-500/30">
-              <span className="text-teal-400 block text-[10px] uppercase font-bold">EPCL (J / Correct Tok)</span>
+              <div className="flex items-center justify-between">
+                <span className="text-teal-400 block text-[10px] uppercase font-bold">EPCL (J / Tok)</span>
+                <span className="text-[9px] px-1 rounded bg-teal-500/10 text-teal-400 font-mono">
+                  {lang === 'it' ? 'Sperimentale' : 'Experimental'}
+                </span>
+              </div>
               <span className="text-xl font-bold font-mono text-teal-300 mt-1 block">
                 {epclJPerToken !== null ? `${epclJPerToken.toFixed(3)} J/t` : 'UNDEFINED'}
               </span>
-              <span className="text-[10px] text-slate-400 font-mono">{correctOutputTokens} correct tok</span>
+              <span className="text-[10px] text-slate-400 font-mono">
+                {lang === 'it' ? 'Euristico sui token generati' : 'Heuristic on output tokens'}
+              </span>
             </div>
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-purple-500/30">
@@ -822,11 +897,15 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             </div>
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
-              <span className="text-slate-400 block text-[10px] uppercase font-bold">Coverage</span>
-              <span className="text-xl font-bold font-mono text-teal-400 mt-1 block">
-                {((totalEvaluated / activeSuite.tasks.length) * 100).toFixed(0)}%
+              <span className="text-slate-400 block text-[10px] uppercase font-bold">
+                {lang === 'it' ? 'Similarità Reference' : 'Reference Similarity'}
               </span>
-              <span className="text-[10px] text-slate-400 font-mono">Eligible runs</span>
+              <span className="text-xl font-bold font-mono text-teal-400 mt-1 block">
+                {meanSimilarity !== null ? `${(meanSimilarity * 100).toFixed(0)}%` : 'N/A'}
+              </span>
+              <span className="text-[10px] text-slate-400 font-mono">
+                {lang === 'it' ? 'Indicatore separato' : 'Separate indicator'}
+              </span>
             </div>
           </div>
 

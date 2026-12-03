@@ -71,6 +71,7 @@ export interface OllamaModelInfo {
   category: 'general' | 'reasoning' | 'code' | 'small' | 'large' | 'cloud';
   isInstalledOnOllama?: boolean;
   diskSizeBytes?: number;
+  quantization?: string;
   isCloud?: boolean;
   cloudProviderId?: CloudProviderId;
   cloudModelId?: string;
@@ -236,8 +237,13 @@ export interface BenchmarkResult extends BenchmarkMetrics {
   evaluation?: {
     taskId?: string;
     isCorrect: boolean | null;
+    correctnessVerdict: 'correct' | 'incorrect' | 'indeterminate' | 'unverified';
+    complianceStatus: 'pass' | 'fail' | 'not_evaluated';
+    semanticSimilarityScore?: number | null;
     scorerId: string;
     validationReason?: string;
+    complianceReason?: string;
+    correctnessReason?: string;
     judgeEnergyJ: number | null;
     ecpcJ?: number | null;
     epclJPerToken?: number | null;
@@ -323,6 +329,7 @@ export interface TestTaskItem {
   regexPattern?: string;
   expectedSubstring?: string;
   expectedExact?: string;
+  expectedGroundTruth?: string;
   minLength?: number;
 }
 

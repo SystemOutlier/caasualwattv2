@@ -260,6 +260,7 @@ export function App() {
             setSelectedQuant={setSelectedQuant}
             selectedRegion={selectedRegion}
             setSelectedRegion={setSelectedRegion}
+            onNavigateToComparator={() => setCurrentTab('comparator')}
           />
         )}
 

@@ -1,0 +1,8 @@
+{
+  "name": "CasualWatt - Ollama Energy Consumption Framework",
+  "description": "Framework for profiling, benchmarking, and calculating power consumption, energy efficiency (Watt-hours/token), and carbon footprint of Ollama local LLMs.",
+  "permissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -15,7 +15,8 @@ import {
   QuiescenceReport,
   CloudProviderId,
   CloudProviderInfo,
-  SavedResultSummary
+  SavedResultSummary,
+  HostHardwareDetection
 } from '../types';
 import {
   calculateBenchmarkMetrics,
@@ -173,13 +174,106 @@ export class OllamaService {
   }
 
   /**
+   * Automatically detects hardware configuration of the host machine via `/api/system/hardware`
+   * with a safe browser capability fallback if the backend endpoint is unavailable.
+   */
+  static async detectHostHardware(): Promise<HostHardwareDetection> {
+    try {
+      const res = await fetch('/api/system/hardware');
+      if (res.ok) {
+        const data = (await res.json()) as HostHardwareDetection;
+        if (data?.profile && data.profile.name) {
+          return data;
+        }
+      }
+    } catch {
+      // Fallback to browser hardware hints
+    }
+
+    const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency
+      ? navigator.hardwareConcurrency
+      : 8;
+    const ramGB = typeof navigator !== 'undefined' && (navigator as any).deviceMemory
+      ? Number((navigator as any).deviceMemory)
+      : 16;
+    const platformStr = typeof navigator !== 'undefined' ? navigator.platform || 'Unknown OS' : 'Unknown OS';
+
+    return {
+      detected: true,
+      hostname: 'browser-client',
+      osPlatform: platformStr,
+      osArch: 'unknown',
+      cpuModel: `${platformStr} (${cores} logical threads)`,
+      cpuCores: cores,
+      ramGB,
+      gpuName: null,
+      gpuVramGB: null,
+      gpuPowerLimitW: null,
+      source: 'browser_fallback',
+      profile: {
+        id: `auto-browser-${cores}c`,
+        name: `${platformStr} Device (${cores} threads, ~${ramGB}GB RAM)`,
+        category: 'cpu_only',
+        architecture: `${platformStr} • ${cores} threads`,
+        idleWatts: 25,
+        maxComputeWatts: Math.min(180, 35 + cores * 5),
+        memoryBandwidthGBs: 64,
+        vramGB: Math.max(4, Math.round(ramGB * 0.65)),
+        efficiencyCoefficient: 1.35,
+        notes: 'Browser-detected host configuration fallback.'
+      }
+    };
+  }
+
+  private static parseParameterSizeB(
+    rawParamStr?: string,
+    modelName?: string,
+    diskSizeBytes: number = 0
+  ): { paramB: number; label: string } {
+    const parseToken = (input: string): number | null => {
+      const m = input.trim().match(/([\d.]+)\s*([KMBT])?/i);
+      if (!m) return null;
+      const val = parseFloat(m[1]);
+      if (!Number.isFinite(val) || val <= 0) return null;
+      const unit = (m[2] || '').toUpperCase();
+      if (unit === 'M') return Number((val / 1000).toFixed(3));
+      if (unit === 'K') return Number((val / 1_000_000).toFixed(4));
+      if (unit === 'T') return Number((val * 1000).toFixed(2));
+      if (unit === 'B') return Number(val.toFixed(3));
+      return val > 250 ? Number((val / 1000).toFixed(3)) : Number(val.toFixed(3));
+    };
+
+    if (rawParamStr && rawParamStr.trim()) {
+      const parsed = parseToken(rawParamStr);
+      if (parsed !== null) {
+        return { paramB: parsed, label: rawParamStr.trim() };
+      }
+    }
+
+    if (modelName) {
+      const nameMatch = modelName.match(/(?:^|[-_:\/])(\d+(?:\.\d+)?)\s*([MB])(?:$|[-_:\/])/i);
+      if (nameMatch) {
+        const parsed = parseToken(`${nameMatch[1]}${nameMatch[2]}`);
+        if (parsed !== null) {
+          return { paramB: parsed, label: `${nameMatch[1]}${nameMatch[2].toUpperCase()}` };
+        }
+      }
+    }
+
+    if (diskSizeBytes > 0) {
+      const estimatedB = Math.max(0.1, Number(((diskSizeBytes / (1024 ** 3)) / 0.65).toFixed(2)));
+      return { paramB: estimatedB, label: `~${estimatedB}B` };
+    }
+
+    return { paramB: 7.0, label: '7B' };
+  }
+
+  /**
    * Converts dynamic Ollama /api/tags entries into selectable OllamaModelInfo items
    */
   static mapInstalledModels(details: InstalledOllamaTag[]): OllamaModelInfo[] {
     return details.map((d) => {
-      const paramStr = d.parameterSize || '7B';
-      const numMatch = paramStr.match(/([\d.]+)/);
-      const paramB = numMatch ? parseFloat(numMatch[1]) : 7.0;
+      const { paramB, label: paramStr } = this.parseParameterSizeB(d.parameterSize, d.name, d.size);
       const memGB = d.size > 0 ? Number((d.size / (1024 ** 3)).toFixed(2)) : Number((paramB * 0.65).toFixed(2));
       const lower = d.name.toLowerCase();
       const category: OllamaModelInfo['category'] =
@@ -212,7 +306,7 @@ export class OllamaService {
   }
 
   /**
-   * Runs a full G-H-D-A measurement session against Local Ollama or Server Cloud Proxy.
+   * Runs a full measurement session against Local Ollama or Server Cloud Proxy.
    */
   static async runInference(params: {
     prompt: string;

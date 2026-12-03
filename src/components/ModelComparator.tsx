@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Sliders,
   Plus,
@@ -27,7 +27,7 @@ import {
   ComparisonCandidateSummary,
   ComparisonExperimentReport
 } from '../types';
-import { OLLAMA_MODELS, CLOUD_MODELS } from '../data/models';
+import { CLOUD_MODELS } from '../data/models';
 import { QUANTIZATION_LEVELS } from '../data/quantization';
 import {
   calculateModelMemoryGB,
@@ -36,7 +36,8 @@ import {
   estimateCloudServerModelledEnergy,
   computeParetoFrontier,
   wilsonScoreInterval95,
-  evaluateTaskValidation
+  evaluateTaskValidation,
+  computeEcpcAndEpcl
 } from '../utils/energyCalculator';
 import { OllamaService } from '../services/ollamaService';
 import { TRANSLATIONS } from '../data/translations';
@@ -82,39 +83,47 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
     [serverConfig.modelDetails]
   );
   const allModelsPool = useMemo(
-    () => [...installedModels, ...OLLAMA_MODELS, ...CLOUD_MODELS],
+    () => [...installedModels, ...CLOUD_MODELS],
     [installedModels]
   );
 
-  const [slots, setSlots] = useState<ComparisonSlot[]>([
-    {
-      id: 'slot-1',
-      model: OLLAMA_MODELS.find(m => m.id === 'llama3.2:1b') || OLLAMA_MODELS[0],
+  const [slots, setSlots] = useState<ComparisonSlot[]>(() => {
+    const initialModels: OllamaModelInfo[] = [];
+    if (installedModels[0]) initialModels.push(installedModels[0]);
+    if (CLOUD_MODELS[0]) initialModels.push(CLOUD_MODELS[0]);
+    if (CLOUD_MODELS[1] && initialModels.length < 3) initialModels.push(CLOUD_MODELS[1]);
+    return initialModels.map((model, idx) => ({
+      id: `slot-${idx + 1}`,
+      model,
       quant: QUANTIZATION_LEVELS.find(q => q.id === 'Q4_K_M') || QUANTIZATION_LEVELS[1],
-      estimatedAccuracy: 0.62,
+      estimatedAccuracy: model.isCloud ? 0.91 : Number(Math.min(0.95, 0.58 + model.parameterSizeB * 0.02).toFixed(2)),
       coverage: 1.0
-    },
-    {
-      id: 'slot-2',
-      model: OLLAMA_MODELS.find(m => m.id === 'deepseek-r1:8b') || OLLAMA_MODELS[4],
-      quant: QUANTIZATION_LEVELS.find(q => q.id === 'Q4_K_M') || QUANTIZATION_LEVELS[1],
-      estimatedAccuracy: 0.84,
-      coverage: 1.0
-    },
-    {
-      id: 'slot-3',
-      model: CLOUD_MODELS[0],
-      quant: QUANTIZATION_LEVELS[1],
-      estimatedAccuracy: 0.91,
-      coverage: 1.0
-    }
-  ]);
+    }));
+  });
+
+  const injectedInstalledRef = useRef(false);
+  useEffect(() => {
+    if (injectedInstalledRef.current || installedModels.length === 0 || liveReport) return;
+    injectedInstalledRef.current = true;
+    const firstLocal = installedModels[0];
+    setSlots(prev => {
+      if (prev.some(s => !s.model.isCloud && s.model.isInstalledOnOllama)) return prev;
+      const localSlot: ComparisonSlot = {
+        id: 'slot-local-1',
+        model: firstLocal,
+        quant: QUANTIZATION_LEVELS.find(q => q.id === 'Q4_K_M') || QUANTIZATION_LEVELS[1],
+        estimatedAccuracy: Number(Math.min(0.95, 0.58 + firstLocal.parameterSizeB * 0.02).toFixed(2)),
+        coverage: 1.0
+      };
+      return [localSlot, ...prev.slice(0, 2)];
+    });
+  }, [installedModels, liveReport]);
 
   const activeSuite = testSuites.find(s => s.id === selectedSuiteId) || testSuites[0];
 
   const handleAddModel = () => {
-    if (slots.length >= 4) return;
-    const remaining = allModelsPool.find(m => !slots.some(s => s.model.id === m.id)) || OLLAMA_MODELS[0];
+    if (slots.length >= 4 || allModelsPool.length === 0) return;
+    const remaining = allModelsPool.find(m => !slots.some(s => s.model.id === m.id)) || allModelsPool[0];
     const baseAcc = Math.min(0.95, 0.58 + remaining.parameterSizeB * 0.02);
     setSlots([
       ...slots,
@@ -177,6 +186,11 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
           });
 
           const validation = evaluateTaskValidation(res.responseSnippet, task);
+          const { ecpcJ, epclJPerToken } = computeEcpcAndEpcl({
+            totalJoules: res.totalJoules,
+            isCorrect: validation.passed,
+            completionTokens: res.completionTokens
+          });
           const enriched: BenchmarkResult = {
             ...res,
             evaluation: {
@@ -184,7 +198,9 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
               isCorrect: validation.passed,
               scorerId: `schema-validator:${task.validationMode}`,
               validationReason: validation.reason,
-              judgeEnergyJ: null
+              judgeEnergyJ: null,
+              ecpcJ,
+              epclJPerToken
             }
           };
 
@@ -198,13 +214,19 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
     const rawCandidates: Omit<ComparisonCandidateSummary, 'isOnFrontier'>[] = slots.map((slot) => {
       const slotRuns = bySlot.get(slot.id) || [];
       const eligible = slotRuns.filter(r => r.rawStatus !== 'INVALID');
-      const correctCount = eligible.filter(r => r.evaluation?.isCorrect === true).length;
+      const correctRuns = eligible.filter(r => r.evaluation?.isCorrect === true);
+      const correctCount = correctRuns.length;
+      const correctOutputTokens = correctRuns.reduce((a, b) => a + b.completionTokens, 0);
       const totalAttempts = slotRuns.length;
       const accuracyScored = eligible.length > 0 ? Number((correctCount / eligible.length).toFixed(4)) : 0;
       const coverage = totalAttempts > 0 ? Number((eligible.length / totalAttempts).toFixed(4)) : 0;
       const totalEnergyJ = eligible.reduce((a, b) => a + b.totalJoules, 0);
       const meanEnergyPerAttemptJ = eligible.length > 0 ? Number((totalEnergyJ / eligible.length).toFixed(2)) : 0;
       const energyPerCorrectJ = correctCount > 0 ? Number((totalEnergyJ / correctCount).toFixed(2)) : null;
+      const epclJPerToken =
+        correctCount > 0 && correctOutputTokens > 0
+          ? Number((totalEnergyJ / correctOutputTokens).toFixed(4))
+          : null;
       const meanLatencyMs = slotRuns.length > 0
         ? Math.round(slotRuns.reduce((a, b) => a + b.totalDurationMs, 0) / slotRuns.length)
         : 0;
@@ -232,6 +254,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         accuracyScored,
         coverage,
         energyPerCorrectJ,
+        epclJPerToken,
         meanEnergyPerAttemptJ,
         ci95Accuracy: wilsonScoreInterval95(correctCount, eligible.length),
         domain: slotRuns[0]?.grossEnergy.domain || (slot.model.isCloud ? 'cloud_server' : 'simulated_physics'),
@@ -308,6 +331,11 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         : slot.estimatedAccuracy > 0
           ? Number((meanEnergyPerAttemptJ / slot.estimatedAccuracy).toFixed(1))
           : null;
+      const epclJPerToken = liveCand
+        ? (liveCand.epclJPerToken ?? null)
+        : slot.estimatedAccuracy > 0
+          ? Number((joulesPerToken / slot.estimatedAccuracy).toFixed(4))
+          : null;
 
       const cloudForAttempt = estimateCloudServerModelledEnergy({
         model: slot.model,
@@ -331,6 +359,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         tokensPerWh: Math.round(tokensPerWh),
         meanEnergyPerAttemptJ,
         energyPerCorrectJ,
+        epclJPerToken,
         cloudModelledJPerAttempt: liveCand ? liveCand.cloudModelledJPerAttempt : cloudForAttempt.joules,
         ci95,
         totalKWh: Number(totalKWh.toFixed(3)),
@@ -350,6 +379,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         accuracyScored: s.estimatedAccuracy,
         coverage: s.coverage,
         energyPerCorrectJ: s.energyPerCorrectJ,
+        epclJPerToken: s.epclJPerToken,
         meanEnergyPerAttemptJ: s.meanEnergyPerAttemptJ,
         ci95Accuracy: s.ci95,
         domain: s.liveCandidate?.domain || (s.model.isCloud ? 'cloud_server' : 'simulated_physics')
@@ -558,18 +588,17 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                     aria-label={t.bench.modelLabel}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-semibold focus:outline-none focus:border-emerald-500"
                   >
-                    {installedModels.length > 0 && (
-                      <optgroup label="Installed Ollama">
+                    {installedModels.length > 0 ? (
+                      <optgroup label={lang === 'it' ? 'Ollama Locale (Installati sul PC)' : 'Local Ollama (Installed on PC)'}>
                         {installedModels.map(m => (
-                          <option key={m.id} value={m.id}>[LIVE] {m.name}</option>
+                          <option key={m.id} value={m.id}>[LIVE] {m.name} ({m.parameterLabel})</option>
                         ))}
                       </optgroup>
+                    ) : (
+                      <option value="local:none" disabled>
+                        {lang === 'it' ? 'Nessun modello Ollama rilevato sul PC' : 'No local Ollama models detected'}
+                      </option>
                     )}
-                    <optgroup label="Local Presets">
-                      {OLLAMA_MODELS.map(m => (
-                        <option key={m.id} value={m.id}>{m.name} ({m.parameterLabel})</option>
-                      ))}
-                    </optgroup>
                     <optgroup label="EcoLogits Chat Completions (Proxy)">
                       {CLOUD_MODELS.filter(m => m.cloudCapability !== 'video_impacts').map(m => (
                         <option key={m.id} value={m.id}>{m.name}</option>
@@ -640,6 +669,16 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                     </span>
                     <span className="font-mono font-bold text-emerald-400">
                       {slot.energyPerCorrectJ !== null ? `${slot.energyPerCorrectJ} J` : 'UNDEFINED'}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-400 flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-teal-400" />
+                      EPCL:
+                    </span>
+                    <span className="font-mono font-bold text-teal-300">
+                      {slot.epclJPerToken !== null ? `${slot.epclJPerToken} J/tok` : 'UNDEFINED'}
                     </span>
                   </div>
 

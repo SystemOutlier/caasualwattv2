@@ -21,7 +21,8 @@ import {
   buildStandaloneHtmlReport,
   exportCanonicalRunsToCsv,
   mapRawStatusToUiBadge,
-  normalizeRawQualityStatus
+  normalizeRawQualityStatus,
+  computeEcpcAndEpcl
 } from '../utils/energyCalculator';
 
 interface ResultsViewerProps {
@@ -303,6 +304,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                           <th className="px-3 py-2">Accuracy (Wilson CI)</th>
                           <th className="px-3 py-2">Mean Energy</th>
                           <th className="px-3 py-2">ECPC</th>
+                          <th className="px-3 py-2">EPCL</th>
                           <th className="px-3 py-2">Pareto</th>
                         </tr>
                       </thead>
@@ -319,6 +321,9 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                               <td className="px-3 py-2 text-rose-300">{c.meanEnergyPerAttemptJ ?? '—'} J</td>
                               <td className="px-3 py-2 text-emerald-300 font-bold">
                                 {c.energyPerCorrectJ !== null && c.energyPerCorrectJ !== undefined ? `${c.energyPerCorrectJ} J` : 'UNDEFINED'}
+                              </td>
+                              <td className="px-3 py-2 text-teal-300 font-bold">
+                                {c.epclJPerToken !== null && c.epclJPerToken !== undefined ? `${c.epclJPerToken} J/tok` : 'UNDEFINED'}
                               </td>
                               <td className="px-3 py-2">
                                 {c.isOnFrontier ? <span className="text-emerald-400 font-bold">FRONTIER</span> : '—'}
@@ -344,6 +349,15 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                     {runs.map((r, i) => {
                       const rawStatus = normalizeRawQualityStatus(r.rawStatus || r.qualityStatus);
                       const badge = r.qualityBadge || mapRawStatusToUiBadge(rawStatus);
+                      const derived = r.evaluation
+                        ? computeEcpcAndEpcl({
+                            totalJoules: r.totalJoules ?? r.grossEnergy?.joules ?? 0,
+                            isCorrect: r.evaluation.isCorrect,
+                            completionTokens: r.completionTokens ?? 0
+                          })
+                        : { ecpcJ: null, epclJPerToken: null };
+                      const ecpcVal = r.evaluation?.ecpcJ ?? derived.ecpcJ;
+                      const epclVal = r.evaluation?.epclJPerToken ?? derived.epclJPerToken;
                       return (
                         <div key={r.id || r.runId || i} className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -363,7 +377,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                             <span className="font-mono text-[11px] text-slate-400">{r.sourceMode}</span>
                           </div>
 
-                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono text-[11px] tabular-nums">
+                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 font-mono text-[11px] tabular-nums">
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                               <span className="text-slate-400 block text-[10px]">Gross / C5</span>
                               <span className="text-rose-400 font-bold">{r.totalJoules ?? r.grossEnergy?.joules ?? '—'} J</span>
@@ -383,9 +397,26 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                               <span className="text-white font-bold">{r.totalTokens ?? 0} @ {r.tokensPerSecond ?? 0} t/s</span>
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
-                              <span className="text-slate-400 block text-[10px]">Validation</span>
-                              <span className="text-purple-300 font-bold">
-                                {r.evaluation ? (r.evaluation.isCorrect ? 'PASS' : 'FAIL') : 'Unscored'}
+                              <span className="text-slate-400 block text-[10px]">Correttezza</span>
+                              <span className={`font-bold ${
+                                r.evaluation?.isCorrect === true
+                                  ? 'text-emerald-300'
+                                  : r.evaluation?.isCorrect === false
+                                    ? 'text-rose-300'
+                                    : 'text-slate-400'
+                              }`}>
+                                {r.evaluation
+                                  ? (r.evaluation.isCorrect === true ? 'PASS' : r.evaluation.isCorrect === false ? 'FAIL' : 'Unscored')
+                                  : 'Unscored'}
+                              </span>
+                            </div>
+                            <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
+                              <span className="text-slate-400 block text-[10px]">ECPC / EPCL</span>
+                              <span className="text-emerald-300 font-bold block">
+                                {ecpcVal !== null && ecpcVal !== undefined ? `${ecpcVal} J` : 'UNDEF'}
+                              </span>
+                              <span className="text-teal-300 text-[10px] block">
+                                {epclVal !== null && epclVal !== undefined ? `${epclVal} J/tok` : 'UNDEF'}
                               </span>
                             </div>
                           </div>

@@ -239,7 +239,24 @@ export interface BenchmarkResult extends BenchmarkMetrics {
     scorerId: string;
     validationReason?: string;
     judgeEnergyJ: number | null;
+    ecpcJ?: number | null;
+    epclJPerToken?: number | null;
   };
+}
+
+export interface HostHardwareDetection {
+  detected: boolean;
+  hostname: string;
+  osPlatform: string;
+  osArch: string;
+  cpuModel: string;
+  cpuCores: number;
+  ramGB: number;
+  gpuName: string | null;
+  gpuVramGB: number | null;
+  gpuPowerLimitW: number | null;
+  source: 'local_os_probe' | 'browser_fallback';
+  profile: HardwareProfile;
 }
 
 export interface BridgeCapabilityInfo {
@@ -284,6 +301,7 @@ export interface ParetoCandidateMetric {
   accuracyScored: number;
   coverage: number;
   energyPerCorrectJ: number | null;
+  epclJPerToken?: number | null;
   meanEnergyPerAttemptJ: number;
   ci95Accuracy: [number, number];
   isOnFrontier: boolean;
@@ -292,7 +310,7 @@ export interface ParetoCandidateMetric {
   qualityBadge?: QualityBadge3;
 }
 
-export type SchemaValidationMode = 'non_empty' | 'json_keys' | 'regex' | 'substring';
+export type SchemaValidationMode = 'non_empty' | 'json_keys' | 'regex' | 'substring' | 'exact_match';
 
 export interface TestTaskItem {
   id: string;
@@ -304,6 +322,7 @@ export interface TestTaskItem {
   requiredJsonKeys?: string[];
   regexPattern?: string;
   expectedSubstring?: string;
+  expectedExact?: string;
   minLength?: number;
 }
 

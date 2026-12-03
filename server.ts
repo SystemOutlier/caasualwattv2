@@ -1,8 +1,13 @@
 import express, { Request, Response } from 'express';
 import fs from 'node:fs/promises';
+import os from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
+
+const execFileAsync = promisify(execFile);
 
 type CloudProviderId =
   | 'gemini'
@@ -241,6 +246,7 @@ function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
     'isolated_judge_energy_j',
     'is_correct',
     'ecpc_j',
+    'epcl_j_per_token',
     'cost',
     'co2_grams'
   ];
@@ -306,7 +312,8 @@ function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
       net?.joules ?? '',
       evalObj?.judgeEnergyJ ?? '',
       evalObj?.isCorrect ?? '',
-      r.energyPerCorrectJ ?? '',
+      evalObj?.ecpcJ ?? r.energyPerCorrectJ ?? '',
+      evalObj?.epclJPerToken ?? r.epclJPerToken ?? '',
       r.cost ?? '',
       r.co2Grams ?? ''
     ];
@@ -538,12 +545,192 @@ async function callCloudUpstream(params: {
   };
 }
 
+async function loadLocalEnvFiles(): Promise<void> {
+  for (const filename of ['.env', '.env.local']) {
+    const filePath = path.resolve(process.cwd(), filename);
+    let raw: string;
+    try {
+      raw = await fs.readFile(filePath, 'utf8');
+    } catch {
+      continue;
+    }
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      if (!/^[A-Z0-9_]+$/.test(key)) continue;
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"')) ||
+        (val.startsWith("'") && val.endsWith("'"))
+      ) {
+        val = val.slice(1, -1);
+      }
+      if (!process.env[key] && val.length > 0) {
+        process.env[key] = val;
+      }
+    }
+  }
+}
+
+async function probeNvidiaGpu(): Promise<{ name: string; vramGB: number | null; powerLimitW: number | null } | null> {
+  try {
+    const { stdout } = await execFileAsync(
+      'nvidia-smi',
+      ['--query-gpu=name,memory.total,power.limit', '--format=csv,noheader,nounits'],
+      { timeout: 1500 }
+    );
+    const firstLine = stdout.trim().split(/\r?\n/)[0];
+    if (!firstLine) return null;
+    const parts = firstLine.split(',').map((s) => s.trim());
+    const name = parts[0] || '';
+    if (!name) return null;
+    const memMb = Number(parts[1]);
+    const pwrW = Number(parts[2]);
+    return {
+      name,
+      vramGB: Number.isFinite(memMb) && memMb > 0 ? Math.max(1, Math.round(memMb / 1024)) : null,
+      powerLimitW: Number.isFinite(pwrW) && pwrW > 0 ? Math.round(pwrW) : null
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function probeWindowsVideoController(): Promise<{ name: string; vramGB: number | null } | null> {
+  if (os.platform() !== 'win32') return null;
+  try {
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        'Get-CimInstance Win32_VideoController | Select-Object -First 3 Name,AdapterRAM | ConvertTo-Json -Compress'
+      ],
+      { timeout: 2000 }
+    );
+    const raw = stdout.trim();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Array<{ Name?: string; AdapterRAM?: number }> | { Name?: string; AdapterRAM?: number };
+    const list = Array.isArray(parsed) ? parsed : [parsed];
+    const preferred =
+      list.find((g) => /nvidia|geforce|rtx|gtx|radeon|rx\s/i.test(String(g.Name || ''))) || list[0];
+    if (!preferred?.Name) return null;
+    const adapterBytes = Number(preferred.AdapterRAM);
+    const vramGB =
+      Number.isFinite(adapterBytes) && adapterBytes > 0
+        ? Math.max(1, Math.round(adapterBytes / (1024 ** 3)))
+        : null;
+    return { name: String(preferred.Name).trim(), vramGB };
+  } catch {
+    return null;
+  }
+}
+
+async function detectHostHardware() {
+  const cpus = os.cpus();
+  const cpuModel = (cpus[0]?.model || `${os.arch()} CPU`).trim().replace(/\s+/g, ' ');
+  const cpuCores = Math.max(1, cpus.length || 1);
+  const ramGB = Math.max(1, Math.round(os.totalmem() / (1024 ** 3)));
+  const platform = os.platform();
+  const arch = os.arch();
+  const hostname = os.hostname();
+
+  const nvidia = await probeNvidiaGpu();
+  const winGpu = nvidia ? null : await probeWindowsVideoController();
+  const gpuName = nvidia?.name || winGpu?.name || null;
+  const gpuVramGB = nvidia?.vramGB || winGpu?.vramGB || null;
+  const gpuPowerLimitW = nvidia?.powerLimitW || null;
+
+  const isAppleSilicon = platform === 'darwin' && /apple|arm/i.test(`${cpuModel} ${arch}`);
+  const isNvidia = Boolean(nvidia || (gpuName && /nvidia|geforce|rtx|gtx|quadro|tesla/i.test(gpuName)));
+  const isAmdGpu = Boolean(gpuName && /amd|radeon/i.test(gpuName) && !/graphics/i.test(gpuName));
+
+  let category: 'apple_silicon' | 'nvidia_gpu' | 'amd_gpu' | 'cpu_only' = 'cpu_only';
+  if (isAppleSilicon) category = 'apple_silicon';
+  else if (isNvidia) category = 'nvidia_gpu';
+  else if (isAmdGpu) category = 'amd_gpu';
+
+  let idleWatts = 35;
+  let maxComputeWatts = 125;
+  let memoryBandwidthGBs = 80;
+  let effectiveVramGB = gpuVramGB || Math.max(4, Math.round(ramGB * 0.65));
+  let efficiencyCoefficient = 1.35;
+
+  if (category === 'apple_silicon') {
+    const isMaxOrUltra = /max|ultra/i.test(cpuModel);
+    idleWatts = isMaxOrUltra ? 10 : 6;
+    maxComputeWatts = isMaxOrUltra ? 95 : 45;
+    memoryBandwidthGBs = /ultra/i.test(cpuModel) ? 800 : /max/i.test(cpuModel) ? 450 : /pro/i.test(cpuModel) ? 200 : 120;
+    effectiveVramGB = ramGB;
+    efficiencyCoefficient = 0.72;
+  } else if (category === 'nvidia_gpu') {
+    idleWatts = 45;
+    maxComputeWatts = gpuPowerLimitW ? Math.round(gpuPowerLimitW + 65) : 260;
+    memoryBandwidthGBs = (gpuVramGB || 8) >= 24 ? 950 : (gpuVramGB || 8) >= 16 ? 700 : (gpuVramGB || 8) >= 12 ? 480 : 288;
+    efficiencyCoefficient = 1.0;
+  } else if (category === 'amd_gpu') {
+    idleWatts = 48;
+    maxComputeWatts = 280;
+    memoryBandwidthGBs = (gpuVramGB || 8) >= 20 ? 850 : 420;
+    efficiencyCoefficient = 1.12;
+  } else {
+    idleWatts = platform === 'linux' && ramGB <= 32 ? 20 : 32;
+    maxComputeWatts = Math.min(220, Math.max(45, 30 + cpuCores * 5));
+    memoryBandwidthGBs = /apple|ddr5|ryzen 7|ryzen 9|core ultra/i.test(cpuModel) ? 95 : 55;
+    efficiencyCoefficient = 1.45;
+  }
+
+  const displayName = gpuName ? `${gpuName} + ${cpuModel}` : `${cpuModel} (${cpuCores} threads, ${ramGB}GB RAM)`;
+
+  return {
+    detected: true,
+    hostname,
+    osPlatform: platform,
+    osArch: arch,
+    cpuModel,
+    cpuCores,
+    ramGB,
+    gpuName,
+    gpuVramGB,
+    gpuPowerLimitW,
+    source: 'local_os_probe' as const,
+    profile: {
+      id: `auto-${platform}-${arch}`,
+      name: displayName,
+      category,
+      architecture: `${platform}/${arch} • ${cpuCores} cores • ${ramGB}GB RAM`,
+      idleWatts,
+      maxComputeWatts,
+      memoryBandwidthGBs,
+      vramGB: effectiveVramGB,
+      efficiencyCoefficient,
+      notes: gpuName
+        ? `Auto-detected device: ${cpuModel} (${cpuCores}T, ${ramGB}GB RAM) + ${gpuName}${gpuVramGB ? ` (${gpuVramGB}GB VRAM)` : ''}.`
+        : `Auto-detected device: ${cpuModel} (${cpuCores}T, ${ramGB}GB RAM) on ${platform}/${arch}.`
+    }
+  };
+}
+
 async function startServer() {
+  await loadLocalEnvFiles();
   const app = express();
   app.use(express.json({ limit: '5mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', service: 'casualwatt-web-server' });
+  });
+
+  app.get('/api/system/hardware', async (_req: Request, res: Response) => {
+    try {
+      const info = await detectHostHardware();
+      res.json(info);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Hardware probe failed' });
+    }
   });
 
   app.get('/api/cloud/providers', (_req: Request, res: Response) => {

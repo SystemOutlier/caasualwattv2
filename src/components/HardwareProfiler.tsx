@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Cpu, Plus, Zap, HardDrive, Check, Activity, Sparkles, Trash2, ArrowUpRight } from 'lucide-react';
-import { HardwareProfile, Language } from '../types';
+import { Cpu, Plus, Check, Trash2, ArrowUpRight, RefreshCw } from 'lucide-react';
+import { HardwareProfile, HostHardwareDetection, Language } from '../types';
 import { HARDWARE_PROFILES } from '../data/hardware';
 import { TRANSLATIONS } from '../data/translations';
 
@@ -8,6 +8,8 @@ interface HardwareProfilerProps {
   lang: Language;
   selectedHardware: HardwareProfile;
   setSelectedHardware: (hw: HardwareProfile) => void;
+  hostHardware?: HostHardwareDetection | null;
+  onRedetectHardware?: () => void;
   customProfiles: HardwareProfile[];
   onAddCustomProfile: (profile: HardwareProfile) => void;
   onDeleteCustomProfile: (id: string) => void;
@@ -17,6 +19,8 @@ export const HardwareProfiler: React.FC<HardwareProfilerProps> = ({
   lang,
   selectedHardware,
   setSelectedHardware,
+  hostHardware,
+  onRedetectHardware,
   customProfiles,
   onAddCustomProfile,
   onDeleteCustomProfile
@@ -36,7 +40,7 @@ export const HardwareProfiler: React.FC<HardwareProfilerProps> = ({
   const [efficiencyCoefficient, setEfficiencyCoefficient] = useState(1.0);
   const [notes, setNotes] = useState('Custom user-configured hardware profile');
 
-  const allProfiles = [...HARDWARE_PROFILES, ...customProfiles];
+  const allProfiles = [...(hostHardware ? [hostHardware.profile] : []), ...HARDWARE_PROFILES, ...customProfiles];
 
   const filteredProfiles = filter === 'all'
     ? allProfiles
@@ -69,7 +73,43 @@ export const HardwareProfiler: React.FC<HardwareProfilerProps> = ({
 
   return (
     <div className="space-y-6">
-      
+      {hostHardware && (
+        <div className="bg-emerald-950/30 border border-emerald-500/40 rounded-2xl p-5 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+              {lang === 'it' ? 'Hardware Rilevato Automaticamente su Questo Dispositivo' : 'Auto-Detected Host Hardware'}
+            </span>
+            <h3 className="text-base font-black text-white">{hostHardware.profile.name}</h3>
+            <p className="text-xs text-slate-300 font-mono">
+              OS: {hostHardware.osPlatform}/{hostHardware.osArch} • CPU: {hostHardware.cpuModel} ({hostHardware.cpuCores} threads) • RAM: {hostHardware.ramGB}GB
+              {hostHardware.gpuName ? ` • GPU: ${hostHardware.gpuName}${hostHardware.gpuVramGB ? ` (${hostHardware.gpuVramGB}GB)` : ''}` : ''}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {onRedetectHardware && (
+              <button
+                type="button"
+                onClick={onRedetectHardware}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
+                {lang === 'it' ? 'Rileva di nuovo' : 'Re-scan Device'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedHardware(hostHardware.profile)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
+            >
+              {selectedHardware.id === hostHardware.profile.id ? <Check className="w-3.5 h-3.5" /> : null}
+              {selectedHardware.id === hostHardware.profile.id
+                ? (lang === 'it' ? 'Dispositivo Attivo' : 'Active Device')
+                : (lang === 'it' ? 'Usa Rilevato' : 'Use Detected')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Header & Filter Controls */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">

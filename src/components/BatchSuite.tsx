@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import {
   Layers,
   Play,
@@ -30,7 +30,7 @@ import {
 } from '../types';
 import { CLOUD_MODELS } from '../data/models';
 import { OllamaService } from '../services/ollamaService';
-import { evaluateTaskValidation, wilsonScoreInterval95 } from '../utils/energyCalculator';
+import { evaluateTaskValidation, wilsonScoreInterval95, computeEcpcAndEpcl } from '../utils/energyCalculator';
 
 interface BatchSuiteProps {
   lang: Language;
@@ -53,6 +53,8 @@ interface EvaluatedBatchItem {
   isCorrect: boolean;
   validationReason: string;
   judgeEnergyJ: number | null;
+  ecpcJ: number | null;
+  epclJPerToken: number | null;
 }
 
 export const BatchSuite: React.FC<BatchSuiteProps> = ({
@@ -87,11 +89,18 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   const [newTaskRegex, setNewTaskRegex] = useState('');
   const [newTaskSubstring, setNewTaskSubstring] = useState('');
 
+  const installedModels = useMemo(
+    () => OllamaService.mapInstalledModels(serverConfig.modelDetails || []),
+    [serverConfig.modelDetails]
+  );
+
   const activeSuite = testSuites.find(s => s.id === activeSuiteId) || testSuites[0];
   const effectiveModel =
     targetOverride === 'active'
       ? selectedModel
-      : CLOUD_MODELS.find(m => m.id === targetOverride) || selectedModel;
+      : installedModels.find(m => m.id === targetOverride) ||
+        CLOUD_MODELS.find(m => m.id === targetOverride) ||
+        selectedModel;
 
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();
@@ -262,6 +271,11 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         const judgeEnergyJ = enableIsolatedJudge
           ? Number((12.4 + selectedHardware.idleWatts * 0.25).toFixed(2))
           : null;
+        const { ecpcJ, epclJPerToken } = computeEcpcAndEpcl({
+          totalJoules: res.totalJoules,
+          isCorrect: validation.passed,
+          completionTokens: res.completionTokens
+        });
 
         const enrichedResult: BenchmarkResult = {
           ...res,
@@ -270,7 +284,9 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             isCorrect: validation.passed,
             scorerId: `schema-validator:${task.validationMode}`,
             validationReason: validation.reason,
-            judgeEnergyJ
+            judgeEnergyJ,
+            ecpcJ,
+            epclJPerToken
           }
         };
 
@@ -279,7 +295,9 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           result: enrichedResult,
           isCorrect: validation.passed,
           validationReason: validation.reason,
-          judgeEnergyJ
+          judgeEnergyJ,
+          ecpcJ,
+          epclJPerToken
         });
         setEvaluatedItems([...items]);
         onSaveResult(enrichedResult);
@@ -291,7 +309,9 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     // Persist complete Batch Suite Scorecard to server & Bridge
     if (items.length > 0) {
       const eligible = items.filter(it => it.result.rawStatus !== 'INVALID');
-      const correct = eligible.filter(it => it.isCorrect).length;
+      const correctItems = eligible.filter(it => it.isCorrect);
+      const correct = correctItems.length;
+      const correctOutputTokens = correctItems.reduce((a, b) => a + b.result.completionTokens, 0);
       const totalE = eligible.reduce((a, b) => a + b.result.totalJoules, 0);
       const batchId = `batch_${Date.now().toString(36)}`;
       const reportPayload = {
@@ -310,6 +330,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         wilsonCI95: wilsonScoreInterval95(correct, eligible.length),
         endToEndEnergyJ: Number(totalE.toFixed(3)),
         ecpcJoulesPerCorrect: correct > 0 ? Number((totalE / correct).toFixed(3)) : null,
+        epclJPerToken: correct > 0 && correctOutputTokens > 0 ? Number((totalE / correctOutputTokens).toFixed(4)) : null,
         runs: items.map(it => it.result)
       };
       const saved = await OllamaService.persistResultFile(
@@ -326,7 +347,9 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   };
 
   const eligibleItems = evaluatedItems.filter(it => it.result.rawStatus !== 'INVALID');
-  const correctCount = eligibleItems.filter(it => it.isCorrect).length;
+  const correctItems = eligibleItems.filter(it => it.isCorrect);
+  const correctCount = correctItems.length;
+  const correctOutputTokens = correctItems.reduce((acc, it) => acc + it.result.completionTokens, 0);
   const totalEvaluated = eligibleItems.length;
   const accuracy = totalEvaluated > 0 ? correctCount / totalEvaluated : 0;
   const wilsonCI = wilsonScoreInterval95(correctCount, totalEvaluated);
@@ -334,6 +357,8 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   const totalEndToEndJoules = eligibleItems.reduce((acc, it) => acc + it.result.totalJoules, 0);
   const totalJudgeJoules = eligibleItems.reduce((acc, it) => acc + (it.judgeEnergyJ ?? 0), 0);
   const ecpcJoules: number | null = correctCount > 0 ? totalEndToEndJoules / correctCount : null;
+  const epclJPerToken: number | null =
+    correctCount > 0 && correctOutputTokens > 0 ? totalEndToEndJoules / correctOutputTokens : null;
   const totalTokens = eligibleItems.reduce((acc, it) => acc + it.result.totalTokens, 0);
   const avgSpeed = totalEvaluated > 0
     ? (eligibleItems.reduce((acc, it) => acc + it.result.tokensPerSecond, 0) / totalEvaluated).toFixed(1)
@@ -356,6 +381,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       coverage: totalEvaluated / Math.max(1, activeSuite.tasks.length),
       endToEndEnergyJ: Number(totalEndToEndJoules.toFixed(3)),
       ecpcJoulesPerCorrect: ecpcJoules !== null ? Number(ecpcJoules.toFixed(3)) : null,
+      epclJPerToken: epclJPerToken !== null ? Number(epclJPerToken.toFixed(4)) : null,
       isolatedJudgeEnergyJ: enableIsolatedJudge ? Number(totalJudgeJoules.toFixed(3)) : null,
       ecoGrade: grade,
       runs: evaluatedItems.map(it => it.result)
@@ -446,6 +472,13 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-semibold"
             >
               <option value="active">Active Bench Model ({selectedModel.name})</option>
+              {installedModels.length > 0 && (
+                <optgroup label={lang === 'it' ? 'Ollama Locale (Installati sul PC)' : 'Local Ollama (Installed on PC)'}>
+                  {installedModels.map(lm => (
+                    <option key={lm.id} value={lm.id}>[LIVE] {lm.name} ({lm.parameterLabel})</option>
+                  ))}
+                </optgroup>
+              )}
               <optgroup label="EcoLogits Chat Completions (Proxy)">
                 {CLOUD_MODELS.filter(cm => cm.cloudCapability !== 'video_impacts').map(cm => (
                   <option key={cm.id} value={cm.id}>{cm.name}</option>
@@ -678,7 +711,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
 
               {item ? (
                 <div className="space-y-2">
-                  <div className="grid grid-cols-4 gap-2 text-center text-xs bg-slate-950 p-2.5 rounded-xl border border-slate-800 font-mono tabular-nums">
+                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center text-xs bg-slate-950 p-2.5 rounded-xl border border-slate-800 font-mono tabular-nums">
                     <div>
                       <span className="text-[10px] text-slate-400 block">Gate</span>
                       <span className="font-bold text-slate-200">{item.result.qualityBadge}</span>
@@ -691,6 +724,18 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                       <span className="text-[10px] text-slate-400 block">E_inc</span>
                       <span className="font-bold text-emerald-400">
                         {item.result.incrementalJoules !== null ? `${item.result.incrementalJoules} J` : 'C5'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 block">ECPC</span>
+                      <span className="font-bold text-emerald-300">
+                        {item.ecpcJ !== null ? `${item.ecpcJ.toFixed(1)} J` : 'UNDEF'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 block">EPCL</span>
+                      <span className="font-bold text-teal-300">
+                        {item.epclJPerToken !== null ? `${item.epclJPerToken.toFixed(3)} J/t` : 'UNDEF'}
                       </span>
                     </div>
                     <div>
@@ -720,7 +765,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               </div>
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
-                  ECPC &amp; SCHEMA SCORECARD
+                  ECPC, EPCL &amp; SCHEMA SCORECARD
                 </span>
                 <h3 className="text-lg font-bold text-white">
                   {effectiveModel.name} — {activeSuite.name}
@@ -737,7 +782,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs tabular-nums">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs tabular-nums">
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
               <span className="text-slate-400 block text-[10px] uppercase font-bold">Accuracy (Wilson 95%)</span>
               <span className="text-xl font-bold font-mono text-white mt-1 block">{(accuracy * 100).toFixed(1)}%</span>
@@ -758,6 +803,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                 {ecpcJoules !== null ? `${ecpcJoules.toFixed(1)} J` : 'UNDEFINED'}
               </span>
               <span className="text-[10px] text-slate-400 font-mono">Excludes judge_energy_j</span>
+            </div>
+
+            <div className="bg-slate-950/80 p-3.5 rounded-xl border border-teal-500/30">
+              <span className="text-teal-400 block text-[10px] uppercase font-bold">EPCL (J / Correct Tok)</span>
+              <span className="text-xl font-bold font-mono text-teal-300 mt-1 block">
+                {epclJPerToken !== null ? `${epclJPerToken.toFixed(3)} J/t` : 'UNDEFINED'}
+              </span>
+              <span className="text-[10px] text-slate-400 font-mono">{correctOutputTokens} correct tok</span>
             </div>
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-purple-500/30">
@@ -781,7 +834,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             <div className="flex items-center gap-2 text-xs text-amber-300 bg-amber-950/40 border border-amber-500/30 p-3 rounded-xl">
               <ShieldAlert className="w-4 h-4 shrink-0" />
               <span>
-                ECPC is explicitly undefined when accuracy is 0% (never returns 0 J for a failed model).
+                ECPC and EPCL are explicitly undefined when accuracy is 0% (never returns 0 J for a failed model).
               </span>
             </div>
           )}

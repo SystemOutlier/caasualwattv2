@@ -23,11 +23,15 @@ import {
   Cloud,
   Wifi,
   Save,
-  FileBarChart2
+  FileBarChart2,
+  RefreshCw,
+  CheckCircle2,
+  XCircle
 } from 'lucide-react';
 import {
   OllamaModelInfo,
   HardwareProfile,
+  HostHardwareDetection,
   QuantizationLevel,
   CarbonGridRegion,
   BenchmarkResult,
@@ -38,17 +42,20 @@ import {
   ExecutionTarget,
   CloudProviderInfo,
   QualityBadge3,
-  RawQualityStatus
+  RawQualityStatus,
+  SchemaValidationMode,
+  TestTaskItem
 } from '../types';
-import { OLLAMA_MODELS, CLOUD_MODELS } from '../data/models';
-import { HARDWARE_PROFILES } from '../data/hardware';
+import { CLOUD_MODELS } from '../data/models';
 import { QUANTIZATION_LEVELS } from '../data/quantization';
 import { CARBON_GRID_REGIONS } from '../data/carbonIntensity';
 import {
   calculateModelMemoryGB,
   estimateTokenSpeed,
   calculatePowerDrawWatts,
-  exportCanonicalRunsToCsv
+  exportCanonicalRunsToCsv,
+  evaluateTaskValidation,
+  computeEcpcAndEpcl
 } from '../utils/energyCalculator';
 import { OllamaService } from '../services/ollamaService';
 import { TRANSLATIONS } from '../data/translations';
@@ -59,7 +66,8 @@ interface LiveTestBenchProps {
   onSaveResult: (result: BenchmarkResult) => void;
   onOpenResultsViewer: () => void;
   selectedHardware: HardwareProfile;
-  setSelectedHardware: (hw: HardwareProfile) => void;
+  hostHardware?: HostHardwareDetection | null;
+  onRedetectHardware?: () => void;
   selectedModel: OllamaModelInfo;
   setSelectedModel: (m: OllamaModelInfo) => void;
   selectedQuant: QuantizationLevel;
@@ -68,26 +76,42 @@ interface LiveTestBenchProps {
   setSelectedRegion: (r: CarbonGridRegion) => void;
 }
 
-const SAMPLE_PROMPTS = [
+interface SamplePromptSpec {
+  label: string;
+  labelIt: string;
+  prompt: string;
+  validationMode: SchemaValidationMode;
+  expectedRuleValue: string;
+}
+
+const SAMPLE_PROMPTS: SamplePromptSpec[] = [
   {
     label: 'Reasoning Logic',
     labelIt: 'Logica & Ragionamento',
-    prompt: 'Solve step-by-step: A farmer has 17 sheep. All but 9 run away. How many sheep does the farmer have left, and why?'
+    prompt: 'Solve step-by-step: A farmer has 17 sheep. All but 9 run away. How many sheep does the farmer have left, and why?',
+    validationMode: 'regex',
+    expectedRuleValue: '(?:9\\s+sheep\\s+left|nine\\s+sheep\\s+left|(?:has|have|left|answer|rimangono)\\D{0,18}\\b9\\b(?!\\s*run))'
   },
   {
     label: 'Python Algorithm',
     labelIt: 'Algoritmo Python',
-    prompt: 'Write an optimized Python function that calculates prime factors of an integer with O(sqrt(n)) time complexity and type hints.'
+    prompt: 'Write an optimized Python function that calculates prime factors of an integer with O(sqrt(n)) time complexity and type hints.',
+    validationMode: 'regex',
+    expectedRuleValue: '(def\\s+\\w+|return\\s)'
   },
   {
     label: 'Green AI & Watts',
     labelIt: 'Green AI & Energia',
-    prompt: 'Explain why autoregressive LLM decoding is bottlenecked by GPU memory bandwidth rather than raw TFLOPS, and how quantization saves energy.'
+    prompt: 'Explain why autoregressive LLM decoding is bottlenecked by GPU memory bandwidth rather than raw TFLOPS, and how quantization saves energy.',
+    validationMode: 'regex',
+    expectedRuleValue: '(bandwidth|quantiz|memory)'
   },
   {
     label: 'Strict JSON',
     labelIt: 'JSON Strutturato',
-    prompt: 'Respond with valid JSON only, containing keys: cpu, gpu, tdp_watts, memory_bandwidth_gbs for a desktop workstation.'
+    prompt: 'Respond with valid JSON only, containing keys: cpu, gpu, tdp_watts, memory_bandwidth_gbs for a desktop workstation.',
+    validationMode: 'json_keys',
+    expectedRuleValue: 'cpu, gpu, tdp_watts, memory_bandwidth_gbs'
   }
 ];
 
@@ -97,7 +121,8 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   onSaveResult,
   onOpenResultsViewer,
   selectedHardware,
-  setSelectedHardware,
+  hostHardware,
+  onRedetectHardware,
   selectedModel,
   setSelectedModel,
   selectedQuant,
@@ -114,6 +139,8 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   const [allowCloudSimFallback, setAllowCloudSimFallback] = useState(true);
 
   const [promptText, setPromptText] = useState(SAMPLE_PROMPTS[0].prompt);
+  const [validationMode, setValidationMode] = useState<SchemaValidationMode>(SAMPLE_PROMPTS[0].validationMode);
+  const [expectedRuleValue, setExpectedRuleValue] = useState(SAMPLE_PROMPTS[0].expectedRuleValue);
   const [isRunning, setIsRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [phase, setPhase] = useState<
@@ -122,7 +149,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
 
   const [baselineProtocol, setBaselineProtocol] = useState<BaselineProtocolId>('baseline_v2');
   const [envMode, setEnvMode] = useState<ExecutionEnvironmentMode>('quiet_lab');
-  const [isColdStart, setIsColdStart] = useState<boolean>(false);
+  const [isColdStart, setIsColdStart] = useState<boolean>(true);
 
   const [currentWatts, setCurrentWatts] = useState<number>(selectedHardware.idleWatts);
   const [tokensCount, setTokensCount] = useState<number>(0);
@@ -137,13 +164,13 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
     OllamaService.getCloudProviders().then(setCloudProviders);
   }, []);
 
+  useEffect(() => {
+    setCurrentWatts(selectedHardware.idleWatts);
+  }, [selectedHardware.idleWatts]);
+
   const installedModels = useMemo(
     () => OllamaService.mapInstalledModels(serverConfig.modelDetails || []),
     [serverConfig.modelDetails]
-  );
-  const allLocalModels = useMemo(
-    () => [...installedModels, ...OLLAMA_MODELS],
-    [installedModels]
   );
 
   const handleSwitchTarget = (nextTarget: ExecutionTarget) => {
@@ -155,7 +182,24 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
       );
       setSelectedModel(configuredCloud || CLOUD_MODELS[0]);
     } else if (nextTarget === 'local_ollama' && selectedModel.isCloud) {
-      setSelectedModel(installedModels[0] || OLLAMA_MODELS[4]);
+      if (installedModels.length > 0) {
+        setSelectedModel(installedModels[0]);
+      } else {
+        setSelectedModel({
+          id: 'local:none',
+          name: 'Nessun modello Ollama rilevato',
+          tag: 'none',
+          family: 'Ollama',
+          parameterSizeB: 7.0,
+          parameterLabel: '—',
+          defaultQuantization: 'Q4_K_M',
+          memorySizeGB: 0,
+          contextLength: 32768,
+          description: 'Avvia Ollama con OLLAMA_ORIGINS="*"',
+          category: 'general',
+          isInstalledOnOllama: false
+        });
+      }
     }
   };
 
@@ -202,6 +246,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
 
   const handleStartBenchmark = async () => {
     if (isRunning) return;
+    if (executionTarget === 'local_ollama' && (!selectedModel.isInstalledOnOllama || selectedModel.id === 'local:none')) {
+      setRunError(
+        lang === 'it'
+          ? 'Nessun modello locale rilevato su Ollama. Avvia Ollama con OLLAMA_ORIGINS="*" oppure passa a Modello Cloud.'
+          : 'No installed local Ollama model detected. Start Ollama with OLLAMA_ORIGINS="*" or switch to Cloud Model.'
+      );
+      return;
+    }
 
     setIsRunning(true);
     setRunError(null);
@@ -246,13 +298,49 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
         }
       });
 
+      const validationTask: TestTaskItem = {
+        id: 'single-bench-check',
+        category: 'Single Run',
+        categoryIt: 'Run Singola',
+        name: 'Single Bench Evaluation',
+        prompt: promptText,
+        validationMode,
+        requiredJsonKeys:
+          validationMode === 'json_keys'
+            ? expectedRuleValue.split(',').map(k => k.trim()).filter(Boolean)
+            : undefined,
+        regexPattern: validationMode === 'regex' ? expectedRuleValue.trim() : undefined,
+        expectedSubstring: validationMode === 'substring' ? expectedRuleValue.trim() : undefined,
+        expectedExact: validationMode === 'exact_match' ? expectedRuleValue.trim() : undefined,
+        minLength: validationMode === 'non_empty' ? Math.max(1, Number(expectedRuleValue) || 20) : undefined
+      };
+      const val = evaluateTaskValidation(result.responseSnippet, validationTask);
+      const { ecpcJ, epclJPerToken } = computeEcpcAndEpcl({
+        totalJoules: result.totalJoules,
+        isCorrect: val.passed,
+        completionTokens: result.completionTokens
+      });
+
+      const evaluatedResult: BenchmarkResult = {
+        ...result,
+        evaluation: {
+          taskId: validationTask.id,
+          isCorrect: val.passed,
+          scorerId: `schema-validator:${validationMode}`,
+          validationReason: val.reason,
+          judgeEnergyJ: 0,
+          ecpcJ,
+          epclJPerToken
+        }
+      };
+
       const persisted = await OllamaService.persistResultFile(
-        { ...result, reportKind: 'single_run', title: `${result.modelName} (${result.executionTarget})` },
+        { ...evaluatedResult, reportKind: 'single_run', title: `${evaluatedResult.modelName} (${evaluatedResult.executionTarget})` },
         serverConfig.sensorBridgeConnected ? serverConfig.sensorBridgeHost : undefined
       );
       const savedResult: BenchmarkResult = {
-        ...result,
-        savedFileId: persisted.fileId || result.runId
+        ...evaluatedResult,
+        savedFileId: persisted.fileId || evaluatedResult.runId
       };
       if (persisted.fileId) {
         setSavedFileMsg(`${persisted.fileId}.json`);
@@ -410,13 +498,13 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             <select
               value={selectedModel.id}
               onChange={(e) => {
-                const pool = executionTarget === 'cloud_model' ? CLOUD_MODELS : allLocalModels;
+                const pool = executionTarget === 'cloud_model' ? CLOUD_MODELS : installedModels;
                 const found = pool.find(m => m.id === e.target.value);
                 if (found) setSelectedModel(found);
               }}
-              disabled={isRunning}
+              disabled={isRunning || (executionTarget === 'local_ollama' && installedModels.length === 0)}
               aria-label={t.bench.modelLabel}
-              className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 focus:outline-none focus:border-emerald-500 transition-all cursor-pointer"
+              className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 focus:outline-none focus:border-emerald-500 transition-all cursor-pointer disabled:opacity-60"
             >
               {executionTarget === 'cloud_model' ? (
                 <>
@@ -438,59 +526,56 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                     ))}
                   </optgroup>
                 </>
+              ) : installedModels.length > 0 ? (
+                <optgroup label={lang === 'it' ? 'Modelli Installati su Ollama Locale' : 'Installed Models on This PC'}>
+                  {installedModels.map(m => (
+                    <option key={m.id} value={m.id}>
+                      [LIVE] {m.name} ({m.parameterLabel}) — {m.memorySizeGB}GB
+                    </option>
+                  ))}
+                </optgroup>
               ) : (
-                <>
-                  {installedModels.length > 0 && (
-                    <optgroup label={lang === 'it' ? 'Installati su Ollama Locale' : 'Installed on Local Ollama'}>
-                      {installedModels.map(m => (
-                        <option key={m.id} value={m.id}>
-                          [LIVE] {m.name} ({m.parameterLabel}) — {m.memorySizeGB}GB
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  <optgroup label={lang === 'it' ? 'Preset di Riferimento' : 'Reference Model Presets'}>
-                    {OLLAMA_MODELS.map(m => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.parameterLabel}) — ~{m.memorySizeGB}GB
-                      </option>
-                    ))}
-                  </optgroup>
-                </>
+                <option value="local:none">
+                  {lang === 'it' ? 'Nessun modello Ollama rilevato sul PC' : 'No local Ollama models detected'}
+                </option>
               )}
             </select>
             <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 px-1">
               <span>{executionTarget === 'cloud_model' ? 'Active params:' : 'VRAM:'} <strong className="text-slate-200">{executionTarget === 'cloud_model' ? selectedModel.parameterLabel : `${modelVramGB} GB`}</strong></span>
-              <span>{executionTarget === 'cloud_model' ? `C5 ${selectedModel.cloudProviderId}` : (selectedModel.isInstalledOnOllama ? 'Local /api/tags' : 'Reference Preset')}</span>
+              <span>{executionTarget === 'cloud_model' ? `C5 ${selectedModel.cloudProviderId}` : (selectedModel.isInstalledOnOllama ? 'Local /api/tags' : 'Ollama Offline')}</span>
             </div>
           </div>
 
-          {/* Hardware Platform */}
+          {/* Auto-Detected Hardware Platform (Read-Only Device Telemetry) */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5 flex items-center gap-1.5">
-              <Cpu className="w-3.5 h-3.5 text-teal-400" />
-              {t.bench.hardwareLabel}
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5 flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <Cpu className="w-3.5 h-3.5 text-teal-400" />
+                {t.bench.hardwareLabel}
+              </span>
+              {onRedetectHardware && (
+                <button
+                  type="button"
+                  onClick={onRedetectHardware}
+                  disabled={isRunning}
+                  title={lang === 'it' ? 'Rileva nuovamente hardware dispositivo' : 'Re-scan host hardware'}
+                  className="text-[10px] text-teal-400 hover:text-teal-300 font-mono flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  AUTO
+                </button>
+              )}
             </label>
-            <select
-              value={selectedHardware.id}
-              onChange={(e) => {
-                const found = HARDWARE_PROFILES.find(h => h.id === e.target.value);
-                if (found) setSelectedHardware(found);
-              }}
-              disabled={isRunning}
-              aria-label={t.bench.hardwareLabel}
-              className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 focus:outline-none focus:border-teal-500 transition-all cursor-pointer"
+            <div
+              className="w-full bg-slate-950/90 border border-teal-500/30 rounded-xl px-3 py-2 text-xs font-semibold text-slate-100 truncate"
+              title={selectedHardware.name}
             >
-              {HARDWARE_PROFILES.map(h => (
-                <option key={h.id} value={h.id}>
-                  {h.name}
-                </option>
-              ))}
-            </select>
+              {selectedHardware.name}
+            </div>
             <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 px-1 tabular-nums">
               <span>Idle: <strong className="text-slate-200">{selectedHardware.idleWatts}W</strong></span>
               <span>Max: <strong className="text-slate-200">{selectedHardware.maxComputeWatts}W</strong></span>
-              <span>BW: <strong className="text-slate-200">{selectedHardware.memoryBandwidthGBs} GB/s</strong></span>
+              <span>{hostHardware ? `${hostHardware.ramGB}GB RAM` : `BW: ${selectedHardware.memoryBandwidthGBs} GB/s`}</span>
             </div>
           </div>
 
@@ -663,7 +748,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                     key={idx}
                     type="button"
                     disabled={isRunning}
-                    onClick={() => setPromptText(p.prompt)}
+                    onClick={() => {
+                      setPromptText(p.prompt);
+                      setValidationMode(p.validationMode);
+                      setExpectedRuleValue(p.expectedRuleValue);
+                    }}
                     className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/50 transition-all"
                   >
                     {lang === 'it' ? p.labelIt : p.label}
@@ -680,6 +769,47 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               placeholder={t.bench.customPrompt}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-all resize-none font-mono"
             />
+
+            {/* Correctness Validation Rule Strip (for is_correct, ECPC & EPCL) */}
+            <div className="mt-3 p-3 rounded-xl bg-slate-950/70 border border-slate-800/90 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                  {lang === 'it' ? 'Verifica Correttezza (ECPC & EPCL)' : 'Correctness Rule (ECPC & EPCL)'}
+                </span>
+                <span className="text-[10px] font-mono text-slate-500">judge_energy_j: 0.0 J</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <select
+                  value={validationMode}
+                  disabled={isRunning}
+                  onChange={(e) => setValidationMode(e.target.value as SchemaValidationMode)}
+                  aria-label="Validation mode"
+                  className="sm:col-span-4 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-200 font-semibold"
+                >
+                  <option value="regex">Regex</option>
+                  <option value="substring">{lang === 'it' ? 'Contiene testo' : 'Substring'}</option>
+                  <option value="json_keys">{lang === 'it' ? 'Chiavi JSON' : 'JSON Keys'}</option>
+                  <option value="exact_match">{lang === 'it' ? 'Esatto' : 'Exact Match'}</option>
+                  <option value="non_empty">{lang === 'it' ? 'Lunghezza min' : 'Min Length'}</option>
+                </select>
+                <input
+                  type="text"
+                  value={expectedRuleValue}
+                  disabled={isRunning}
+                  onChange={(e) => setExpectedRuleValue(e.target.value)}
+                  placeholder={
+                    validationMode === 'json_keys'
+                      ? 'cpu, gpu, tdp_watts'
+                      : validationMode === 'non_empty'
+                        ? '20'
+                        : lang === 'it'
+                          ? 'Risposta / pattern atteso...'
+                          : 'Expected answer / pattern...'
+                  }
+                  className="sm:col-span-8 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
 
             <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-3">
               <div className="text-[11px] text-slate-400 font-mono">
@@ -951,6 +1081,82 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Answer Correctness + ECPC & EPCL Scorecard */}
+          {lastResult.evaluation && (
+            <div className={`border rounded-xl p-4 text-xs space-y-3 ${
+              lastResult.evaluation.isCorrect
+                ? 'bg-emerald-950/25 border-emerald-500/40'
+                : 'bg-rose-950/25 border-rose-500/40'
+            }`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {lastResult.evaluation.isCorrect ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-rose-400" />
+                  )}
+                  <span className="font-bold text-white">
+                    {lang === 'it' ? 'Valutazione Correttezza Risposta:' : 'Answer Correctness:'}
+                  </span>
+                  <span className={`px-2 py-0.5 rounded font-mono font-bold text-[11px] border ${
+                    lastResult.evaluation.isCorrect
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                      : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                  }`}>
+                    {lastResult.evaluation.isCorrect ? (lang === 'it' ? 'CORRETTA' : 'CORRECT') : (lang === 'it' ? 'ERRATA' : 'INCORRECT')}
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono text-slate-400">
+                  {lastResult.evaluation.validationReason} • {lastResult.evaluation.scorerId}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
+                <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-3">
+                  <span className="text-[10px] font-bold uppercase text-emerald-400 block">
+                    ECPC (Energy / Correct Answer)
+                  </span>
+                  <span className="text-lg font-black font-mono text-white mt-0.5 block">
+                    {lastResult.evaluation.ecpcJ !== null && lastResult.evaluation.ecpcJ !== undefined
+                      ? `${lastResult.evaluation.ecpcJ} J`
+                      : 'UNDEFINED'}
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {lastResult.evaluation.isCorrect ? '1 corretta — judge_energy esclusa' : '0 corrette (mai 0 J)'}
+                  </span>
+                </div>
+
+                <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-3">
+                  <span className="text-[10px] font-bold uppercase text-teal-400 block">
+                    EPCL (Energy / Correct Token)
+                  </span>
+                  <span className="text-lg font-black font-mono text-teal-300 mt-0.5 block">
+                    {lastResult.evaluation.epclJPerToken !== null && lastResult.evaluation.epclJPerToken !== undefined
+                      ? `${lastResult.evaluation.epclJPerToken} J/tok`
+                      : 'UNDEFINED'}
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {lastResult.evaluation.isCorrect
+                      ? `${lastResult.completionTokens} output tokens utili`
+                      : 'Non definito su risposta errata'}
+                  </span>
+                </div>
+
+                <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-3">
+                  <span className="text-[10px] font-bold uppercase text-purple-300 block">
+                    Isolated Judge Energy
+                  </span>
+                  <span className="text-lg font-black font-mono text-purple-300 mt-0.5 block">
+                    {(lastResult.evaluation.judgeEnergyJ ?? 0).toFixed(3)} J
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    Deterministico locale • Mai in ECPC/EPCL
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Quality Gate Diagnostics (SNR, Drift %, CV %, Reasons) */}
           {lastResult.qualityMetrics && (

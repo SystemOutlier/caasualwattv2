@@ -12,6 +12,7 @@ import {
   Language,
   OllamaServerConfig,
   HardwareProfile,
+  HostHardwareDetection,
   OllamaModelInfo,
   QuantizationLevel,
   CarbonGridRegion,
@@ -19,11 +20,39 @@ import {
   TestSchemaSuite
 } from './types';
 import { HARDWARE_PROFILES } from './data/hardware';
-import { OLLAMA_MODELS, DEFAULT_TEST_SUITES } from './data/models';
+import { DEFAULT_TEST_SUITES, CLOUD_MODELS } from './data/models';
 import { QUANTIZATION_LEVELS } from './data/quantization';
 import { CARBON_GRID_REGIONS } from './data/carbonIntensity';
 import { OllamaService } from './services/ollamaService';
 import { Zap, X } from 'lucide-react';
+
+const DETECTING_HARDWARE_PLACEHOLDER: HardwareProfile = {
+  id: 'detecting-host',
+  name: 'Rilevamento hardware dispositivo...',
+  category: 'cpu_only',
+  architecture: 'Probing host OS / CPU / GPU...',
+  idleWatts: 25,
+  maxComputeWatts: 120,
+  memoryBandwidthGBs: 80,
+  vramGB: 16,
+  efficiencyCoefficient: 1.2,
+  notes: 'Probing local machine hardware automatically via /api/system/hardware.'
+};
+
+const EMPTY_LOCAL_MODEL_PLACEHOLDER: OllamaModelInfo = {
+  id: 'local:none',
+  name: 'Nessun modello Ollama rilevato',
+  tag: 'none',
+  family: 'Ollama',
+  parameterSizeB: 7.0,
+  parameterLabel: '—',
+  defaultQuantization: 'Q4_K_M',
+  memorySizeGB: 0,
+  contextLength: 32768,
+  description: 'Avvia Ollama con OLLAMA_ORIGINS="*" per elencare i modelli installati sul PC.',
+  category: 'general',
+  isInstalledOnOllama: false
+};
 
 export function App() {
   const [currentTab, setCurrentTab] = useState<AppTab>('bench');
@@ -32,14 +61,16 @@ export function App() {
     return saved === 'it' || saved === 'en' ? saved : 'it';
   });
 
-  const [selectedHardware, setSelectedHardware] = useState<HardwareProfile>(() => {
-    const savedId = localStorage.getItem('casualwatt_hw');
-    return HARDWARE_PROFILES.find(h => h.id === savedId) || HARDWARE_PROFILES[0];
-  });
+  const [hostHardware, setHostHardware] = useState<HostHardwareDetection | null>(null);
+  const [selectedHardware, setSelectedHardware] = useState<HardwareProfile>(DETECTING_HARDWARE_PLACEHOLDER);
 
   const [selectedModel, setSelectedModel] = useState<OllamaModelInfo>(() => {
     const savedId = localStorage.getItem('casualwatt_model');
-    return OLLAMA_MODELS.find(m => m.id === savedId) || OLLAMA_MODELS[4];
+    if (savedId && savedId.startsWith('cloud:')) {
+      const cloudMatch = CLOUD_MODELS.find(m => m.id === savedId);
+      if (cloudMatch) return cloudMatch;
+    }
+    return EMPTY_LOCAL_MODEL_PLACEHOLDER;
   });
 
   const [selectedQuant, setSelectedQuant] = useState<QuantizationLevel>(QUANTIZATION_LEVELS[1]);
@@ -95,6 +126,7 @@ export function App() {
   const [tempHost, setTempHost] = useState(serverConfig.host);
 
   useEffect(() => {
+    detectAndApplyHardware();
     checkConnections(serverConfig.host, serverConfig.sensorBridgeHost);
   }, []);
 
@@ -103,11 +135,15 @@ export function App() {
   }, [lang]);
 
   useEffect(() => {
-    localStorage.setItem('casualwatt_hw', selectedHardware.id);
+    if (selectedHardware.id !== 'detecting-host') {
+      localStorage.setItem('casualwatt_hw', selectedHardware.id);
+    }
   }, [selectedHardware]);
 
   useEffect(() => {
-    localStorage.setItem('casualwatt_model', selectedModel.id);
+    if (selectedModel.id !== 'local:none') {
+      localStorage.setItem('casualwatt_model', selectedModel.id);
+    }
   }, [selectedModel]);
 
   useEffect(() => {
@@ -121,6 +157,12 @@ export function App() {
   useEffect(() => {
     localStorage.setItem('casualwatt_history', JSON.stringify(history));
   }, [history]);
+
+  const detectAndApplyHardware = async () => {
+    const detected = await OllamaService.detectHostHardware();
+    setHostHardware(detected);
+    setSelectedHardware(detected.profile);
+  };
 
   const checkConnections = async (host: string, bridgeHost: string) => {
     setServerConfig(prev => ({ ...prev, isChecking: true }));
@@ -143,6 +185,15 @@ export function App() {
       bridgeCapabilities: bridge.capabilities,
       bridgeQuiescence: bridge.quiescence ?? null
     });
+
+    const installed = OllamaService.mapInstalledModels(res.modelDetails || []);
+    setSelectedModel(prev => {
+      if (prev.isCloud) return prev;
+      const savedId = localStorage.getItem('casualwatt_model');
+      const stillPresent = installed.find(m => m.id === prev.id) || installed.find(m => m.id === savedId);
+      if (stillPresent) return stillPresent;
+      return installed[0] || EMPTY_LOCAL_MODEL_PLACEHOLDER;
+    });
   };
 
   const handleSaveResult = (res: BenchmarkResult) => {
@@ -161,7 +212,7 @@ export function App() {
   const handleDeleteCustomProfile = (id: string) => {
     setCustomProfiles(prev => prev.filter(p => p.id !== id));
     if (selectedHardware.id === id) {
-      setSelectedHardware(HARDWARE_PROFILES[0]);
+      setSelectedHardware(hostHardware?.profile || HARDWARE_PROFILES[0]);
     }
   };
 
@@ -183,7 +234,10 @@ export function App() {
         lang={lang}
         setLang={setLang}
         serverConfig={serverConfig}
-        onRefreshConnection={() => checkConnections(serverConfig.host, serverConfig.sensorBridgeHost)}
+        onRefreshConnection={() => {
+          detectAndApplyHardware();
+          checkConnections(serverConfig.host, serverConfig.sensorBridgeHost);
+        }}
         onOpenHostSettings={() => {
           setTempHost(serverConfig.host);
           setShowHostModal(true);
@@ -198,7 +252,8 @@ export function App() {
             onSaveResult={handleSaveResult}
             onOpenResultsViewer={() => setCurrentTab('results')}
             selectedHardware={selectedHardware}
-            setSelectedHardware={setSelectedHardware}
+            hostHardware={hostHardware}
+            onRedetectHardware={detectAndApplyHardware}
             selectedModel={selectedModel}
             setSelectedModel={setSelectedModel}
             selectedQuant={selectedQuant}
@@ -225,6 +280,8 @@ export function App() {
             lang={lang}
             selectedHardware={selectedHardware}
             setSelectedHardware={setSelectedHardware}
+            hostHardware={hostHardware}
+            onRedetectHardware={detectAndApplyHardware}
             customProfiles={customProfiles}
             onAddCustomProfile={handleAddCustomProfile}
             onDeleteCustomProfile={handleDeleteCustomProfile}

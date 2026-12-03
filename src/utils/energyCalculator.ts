@@ -112,9 +112,38 @@ export function evaluateTaskValidation(
         return { passed: false, reason: 'Output is not valid JSON' };
       }
     }
+    case 'exact_match': {
+      const expected = (task.expectedExact || '').trim();
+      if (!expected) return { passed: true, reason: 'No exact target specified' };
+      const ok = trimmed.toLowerCase() === expected.toLowerCase();
+      return {
+        passed: ok,
+        reason: ok ? `Exact match "${expected}"` : `Expected exact "${expected}"`
+      };
+    }
     default:
       return { passed: true, reason: 'Passed' };
   }
+}
+
+/**
+ * Computes ECPC (Energy Cost Per Correct Answer in J) and EPCL (Energy Per Correct Token in J/tok).
+ * Returns null (UNDEFINED) whenever correctness is false/unverified, never returning 0 J for failed answers.
+ * Never includes isolated judge_energy_j in the energy numerator or denominator.
+ */
+export function computeEcpcAndEpcl(params: {
+  totalJoules: number;
+  isCorrect: boolean | null;
+  completionTokens: number;
+}): { ecpcJ: number | null; epclJPerToken: number | null } {
+  const { totalJoules, isCorrect, completionTokens } = params;
+  if (isCorrect !== true || !Number.isFinite(totalJoules) || totalJoules < 0) {
+    return { ecpcJ: null, epclJPerToken: null };
+  }
+  const ecpcJ = Number(totalJoules.toFixed(3));
+  const epclJPerToken =
+    completionTokens > 0 ? Number((totalJoules / completionTokens).toFixed(4)) : null;
+  return { ecpcJ, epclJPerToken };
 }
 
 /**
@@ -613,6 +642,8 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
     'network_energy_j',
     'isolated_judge_energy_j',
     'is_correct',
+    'ecpc_j',
+    'epcl_j_per_token',
     'cost',
     'co2_grams'
   ];
@@ -620,6 +651,13 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
   const rows = runs.map((r) => {
     const rawStatus = r.rawStatus || r.qualityStatus || 'QUALIFIED';
     const verdict = r.qualityBadge || mapRawStatusToUiBadge(rawStatus);
+    const derived = r.evaluation
+      ? computeEcpcAndEpcl({
+          totalJoules: r.totalJoules,
+          isCorrect: r.evaluation.isCorrect,
+          completionTokens: r.completionTokens
+        })
+      : { ecpcJ: null, epclJPerToken: null };
     return [
       r.runId || r.id,
       r.wallTimeUtc || new Date(r.timestamp).toISOString(),
@@ -650,6 +688,8 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
       r.networkEnergy?.joules ?? '',
       r.evaluation?.judgeEnergyJ ?? '',
       r.evaluation?.isCorrect ?? '',
+      r.evaluation?.ecpcJ ?? derived.ecpcJ ?? '',
+      r.evaluation?.epclJPerToken ?? derived.epclJPerToken ?? '',
       r.cost.toFixed(6),
       r.co2Grams.toFixed(4)
     ].map(escapeCsvCell);
@@ -686,6 +726,7 @@ export function buildStandaloneHtmlReport(payload: {
     .map((c) => {
       const acc = typeof c.accuracyScored === 'number' ? `${(c.accuracyScored * 100).toFixed(1)}%` : '—';
       const ecpc = typeof c.energyPerCorrectJ === 'number' ? `${c.energyPerCorrectJ} J` : 'UNDEFINED';
+      const epcl = typeof c.epclJPerToken === 'number' ? `${c.epclJPerToken} J/tok` : 'UNDEFINED';
       const domain = escapeHtml(c.domain || '');
       return `<tr>
         <td>${escapeHtml(c.label || c.id)}</td>
@@ -693,6 +734,7 @@ export function buildStandaloneHtmlReport(payload: {
         <td>${domain}</td>
         <td>${acc}</td>
         <td>${ecpc}</td>
+        <td>${epcl}</td>
         <td>${c.isOnFrontier ? '<span class="badge valid">FRONTIER</span>' : '—'}</td>
       </tr>`;
     })
@@ -704,14 +746,33 @@ export function buildStandaloneHtmlReport(payload: {
       const badge = r.qualityBadge || mapRawStatusToUiBadge(rawStatus);
       const badgeCls = badge === 'VALID' ? 'valid' : badge === 'UNCERTAIN' ? 'uncertain' : 'unavail';
       const inc = r.incrementalJoules !== null && r.incrementalJoules !== undefined ? `${r.incrementalJoules} J` : '—';
+      const derived = r.evaluation
+        ? computeEcpcAndEpcl({
+            totalJoules: r.totalJoules ?? 0,
+            isCorrect: r.evaluation.isCorrect,
+            completionTokens: r.completionTokens ?? 0
+          })
+        : { ecpcJ: null, epclJPerToken: null };
+      const ecpc = r.evaluation?.ecpcJ ?? derived.ecpcJ;
+      const epcl = r.evaluation?.epclJPerToken ?? derived.epclJPerToken;
+      const correctness = r.evaluation
+        ? r.evaluation.isCorrect === true
+          ? '<span class="badge valid">PASS</span>'
+          : r.evaluation.isCorrect === false
+            ? '<span class="badge unavail">FAIL</span>'
+            : 'Unscored'
+        : 'Unscored';
       return `<tr>
         <td>${escapeHtml(r.runId || r.id)}</td>
         <td>${escapeHtml(r.modelName)}</td>
         <td>${escapeHtml(r.executionTarget || 'local_ollama')}</td>
         <td>${escapeHtml(r.grossEnergy?.domain || '')}</td>
         <td><span class="badge ${badgeCls}">${escapeHtml(badge)}</span> <small>(${escapeHtml(rawStatus)})</small></td>
+        <td>${correctness}</td>
         <td>${r.totalTokens}</td>
         <td>${r.totalJoules} J</td>
+        <td>${ecpc !== null && ecpc !== undefined ? `${ecpc} J` : 'UNDEFINED'}</td>
+        <td>${epcl !== null && epcl !== undefined ? `${epcl} J/tok` : 'UNDEFINED'}</td>
         <td>${inc}</td>
         <td>${r.cloudModelledEnergy?.joules ?? '—'} J</td>
       </tr>`;
@@ -740,9 +801,9 @@ export function buildStandaloneHtmlReport(payload: {
 <body>
   <div class="container">
     <h1>${title}</h1>
-    <div class="meta">Generated UTC: ${generated} • CasualWatt G-H-D-A Metrology Report</div>
-    ${candidates.length > 0 ? `<h2>Pareto Comparison Summary</h2><table><thead><tr><th>Candidate</th><th>Target</th><th>Domain</th><th>Accuracy</th><th>ECPC</th><th>Pareto</th></tr></thead><tbody>${candidateRows}</tbody></table>` : ''}
-    ${runs.length > 0 ? `<h2>Measured &amp; Modelled Runs (${runs.length})</h2><table><thead><tr><th>Run ID</th><th>Model</th><th>Target</th><th>Domain</th><th>Quality Gate</th><th>Tokens</th><th>Gross</th><th>Incremental (Signed)</th><th>Cloud C5</th></tr></thead><tbody>${runRows}</tbody></table>` : ''}
+    <div class="meta">Generated UTC: ${generated} • CasualWatt Energy &amp; Metrology Report</div>
+    ${candidates.length > 0 ? `<h2>Pareto Comparison Summary</h2><table><thead><tr><th>Candidate</th><th>Target</th><th>Domain</th><th>Accuracy</th><th>ECPC</th><th>EPCL</th><th>Pareto</th></tr></thead><tbody>${candidateRows}</tbody></table>` : ''}
+    ${runs.length > 0 ? `<h2>Measured &amp; Modelled Runs (${runs.length})</h2><table><thead><tr><th>Run ID</th><th>Model</th><th>Target</th><th>Domain</th><th>Quality Gate</th><th>Answer</th><th>Tokens</th><th>Gross</th><th>ECPC</th><th>EPCL</th><th>Incremental (Signed)</th><th>Cloud C5</th></tr></thead><tbody>${runRows}</tbody></table>` : ''}
   </div>
 </body>
 </html>`;

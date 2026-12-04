@@ -27,7 +27,8 @@ import {
   RefreshCw,
   CheckCircle2,
   XCircle,
-  Plus
+  Plus,
+  RefreshCcw
 } from 'lucide-react';
 import {
   OllamaModelInfo,
@@ -48,7 +49,7 @@ import {
   TestTaskItem
 } from '../types';
 import { CLOUD_MODELS } from '../data/models';
-import { QUANTIZATION_LEVELS } from '../data/quantization';
+import { QUANTIZATION_LEVELS, resolveQuantForModel } from '../data/quantization';
 import { CARBON_GRID_REGIONS } from '../data/carbonIntensity';
 import {
   calculateModelMemoryGB,
@@ -61,6 +62,7 @@ import {
 } from '../utils/energyCalculator';
 import { OllamaService } from '../services/ollamaService';
 import { TRANSLATIONS } from '../data/translations';
+import { ExecutionTerminal, TerminalLogEntry } from './ExecutionTerminal';
 
 interface LiveTestBenchProps {
   lang: Language;
@@ -70,6 +72,7 @@ interface LiveTestBenchProps {
   selectedHardware: HardwareProfile;
   hostHardware?: HostHardwareDetection | null;
   onRedetectHardware?: () => void;
+  onRefreshModels?: () => void;
   selectedModel: OllamaModelInfo;
   setSelectedModel: (m: OllamaModelInfo) => void;
   selectedQuant: QuantizationLevel;
@@ -131,6 +134,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   selectedHardware,
   hostHardware,
   onRedetectHardware,
+  onRefreshModels,
   selectedModel,
   setSelectedModel,
   selectedQuant,
@@ -140,16 +144,15 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   onNavigateToComparator
 }) => {
   useEffect(() => {
-    if (selectedModel.isInstalledOnOllama && selectedModel.quantization) {
-      const match = QUANTIZATION_LEVELS.find(
-        q => q.id.toLowerCase() === selectedModel.quantization?.toLowerCase() ||
-             q.name.toLowerCase().includes(selectedModel.quantization?.toLowerCase() || '')
-      );
-      if (match) {
-        setSelectedQuant(match);
-      }
-    }
-  }, [selectedModel]);
+    const q = resolveQuantForModel(selectedModel);
+    setSelectedQuant(q);
+  }, [selectedModel, setSelectedQuant]);
+
+  const [terminalLogs, setTerminalLogs] = useState<TerminalLogEntry[]>([]);
+  const addLog = (level: TerminalLogEntry['level'], message: string, detail?: string) => {
+    const timestamp = new Date().toTimeString().split(' ')[0] + '.' + String(Date.now() % 1000).padStart(3, '0');
+    setTerminalLogs(prev => [...prev, { id: Math.random().toString(36).slice(2, 9), timestamp, level, message, detail }]);
+  };
 
   const t = TRANSLATIONS[lang];
 
@@ -286,6 +289,8 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
     setPowerPoints([{ timestamp: 0, watts: selectedHardware.idleWatts, tokens: 0 }]);
     setLastResult(null);
 
+    addLog('info', `Avvio inferenza su modello: ${selectedModel.name}`, `Target: ${executionTarget}, Hardware: ${selectedHardware.name}, Quant: ${selectedQuant.name}`);
+
     try {
       const result = await OllamaService.runInference({
         prompt: promptText,
@@ -316,9 +321,12 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
           },
           onPhaseChange: (newPhase) => {
             setPhase(newPhase);
+            addLog('phase', `Fase → ${newPhase}`);
           }
         }
       });
+
+      addLog('success', `Inferenza completata: ${result.totalJoules.toFixed(2)} J (${result.grossEnergy.domain})`, `Token generati: ${result.completionTokens}, Durata: ${result.totalDurationMs} ms, Status: ${result.rawStatus}`);
 
       const validationTask: TestTaskItem = {
         id: 'single-bench-check',
@@ -386,6 +394,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
       setRunError(err?.message || 'Benchmark execution failed');
       setPhase('idle');
       setCurrentWatts(selectedHardware.idleWatts);
+      addLog('error', `Benchmark execution failed: ${err?.message || err}`);
     } finally {
       setIsRunning(false);
     }
@@ -520,6 +529,18 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   <HardDrive className="w-3.5 h-3.5 text-emerald-400" />
                 )}
                 {t.bench.modelLabel}
+                {onRefreshModels && (
+                  <button
+                    type="button"
+                    onClick={onRefreshModels}
+                    disabled={isRunning}
+                    title={lang === 'it' ? 'Aggiorna elenco modelli' : 'Refresh model list'}
+                    aria-label={lang === 'it' ? 'Aggiorna elenco modelli' : 'Refresh model list'}
+                    className="ml-1 text-emerald-400 hover:text-emerald-300 transition-colors p-0.5 rounded hover:bg-slate-800"
+                  >
+                    <RefreshCcw className={`w-3.5 h-3.5 ${serverConfig.isChecking ? 'animate-spin' : ''}`} />
+                  </button>
+                )}
               </span>
               {executionTarget === 'local_ollama' && installedModels.length > 0 && (
                 <span className="text-[10px] text-emerald-400 font-mono">
@@ -630,19 +651,20 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             </label>
             <select
               value={selectedQuant.id}
-              onChange={(e) => {
-                const found = QUANTIZATION_LEVELS.find(q => q.id === e.target.value);
-                if (found) setSelectedQuant(found);
-              }}
-              disabled={isRunning || executionTarget === 'cloud_model'}
+              disabled={true}
               aria-label={t.bench.quantLabel}
-              className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 focus:outline-none focus:border-amber-500 transition-all cursor-pointer disabled:opacity-50"
+              className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 focus:outline-none focus:border-amber-500 transition-all cursor-not-allowed opacity-85"
             >
               {QUANTIZATION_LEVELS.map(q => (
                 <option key={q.id} value={q.id}>
                   {q.name}
                 </option>
               ))}
+              {!QUANTIZATION_LEVELS.some(q => q.id === selectedQuant.id) && (
+                <option value={selectedQuant.id}>
+                  {selectedQuant.name}
+                </option>
+              )}
             </select>
             <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 px-1 tabular-nums">
               <span>Bits/weight: <strong className="text-slate-200">{executionTarget === 'cloud_model' ? 'Remote C5' : selectedQuant.bitsPerWeight}</strong></span>
@@ -684,7 +706,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              {lang === 'it' ? 'Protocollo G-H-D-A:' : 'G-H-D-A Protocol:'}
+              {lang === 'it' ? 'Protocollo:' : 'Protocol:'}
             </span>
 
             <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[11px]">
@@ -761,6 +783,16 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             )}
           </div>
         </div>
+      </div>
+
+      <div className="mb-6">
+        <ExecutionTerminal
+          title="casualwatt-metrology ~ live test bench execution stream"
+          logs={terminalLogs}
+          isRunning={isRunning}
+          onClear={() => setTerminalLogs([])}
+          maxHeight="max-h-60"
+        />
       </div>
 
       {runError && (

@@ -280,10 +280,37 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
                       <td className={`px-4 py-3 font-bold ${(incVal ?? 0) < 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
                         {incVal !== undefined && incVal !== null ? `${incVal >= 0 ? '+' : ''}${incVal} J` : 'C5'}
                       </td>
-                      <td className="px-4 py-3 text-[11px] text-purple-300 whitespace-nowrap">
-                        {run.evaluation
-                          ? `${run.evaluation.isCorrect ? 'PASS' : 'FAIL'}${run.evaluation.judgeEnergyJ !== null ? ` (${run.evaluation.judgeEnergyJ}J iso)` : ''}`
-                          : '—'}
+                      <td className="px-4 py-3 text-[11px] whitespace-nowrap">
+                        {run.evaluation ? (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              run.evaluation.complianceStatus === 'pass'
+                                ? 'bg-teal-500/15 text-teal-300'
+                                : run.evaluation.complianceStatus === 'fail'
+                                  ? 'bg-amber-500/15 text-amber-300'
+                                  : 'bg-slate-800 text-slate-400'
+                            }`}>
+                              CONF:{(run.evaluation.complianceStatus || 'n/a').toUpperCase()}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              run.evaluation.correctnessVerdict === 'correct' || run.evaluation.isCorrect === true
+                                ? 'bg-emerald-500/15 text-emerald-300'
+                                : run.evaluation.correctnessVerdict === 'incorrect' || run.evaluation.isCorrect === false
+                                  ? 'bg-rose-500/15 text-rose-300'
+                                  : 'bg-slate-800 text-slate-300'
+                            }`}>
+                              {(
+                                run.evaluation.correctnessVerdict ||
+                                (run.evaluation.isCorrect === true ? 'correct' : run.evaluation.isCorrect === false ? 'incorrect' : 'unverified')
+                              ).toUpperCase()}
+                            </span>
+                            {run.evaluation.judgeEnergyJ !== null && (
+                              <span className="text-[10px] text-purple-300">({run.evaluation.judgeEnergyJ}J iso)</span>
+                            )}
+                          </div>
+                        ) : (
+                          '—'
+                        )}
                       </td>
                     </tr>
                   );

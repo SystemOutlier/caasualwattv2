@@ -159,6 +159,27 @@ export class OllamaService {
     }
   }
 
+  private static async parseJsonResponse<T = Record<string, unknown>>(
+    res: Response
+  ): Promise<{ okJson: boolean; data: T | null; isHtml: boolean }> {
+    try {
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      const rawText = await res.text();
+      const trimmed = rawText.trim();
+      const looksLikeHtml =
+        contentType.includes('text/html') ||
+        trimmed.startsWith('<!doctype') ||
+        trimmed.startsWith('<!DOCTYPE') ||
+        trimmed.startsWith('<html');
+      if (!trimmed || looksLikeHtml) {
+        return { okJson: false, data: null, isHtml: looksLikeHtml };
+      }
+      return { okJson: true, data: JSON.parse(trimmed) as T, isHtml: false };
+    } catch {
+      return { okJson: false, data: null, isHtml: false };
+    }
+  }
+
   /**
    * Queries server-side cloud provider availability (never exposes API keys).
    */
@@ -166,8 +187,8 @@ export class OllamaService {
     try {
       const res = await fetch('/api/cloud/providers');
       if (!res.ok) return [];
-      const data = await res.json();
-      return Array.isArray(data.providers) ? data.providers : [];
+      const parsed = await this.parseJsonResponse<{ providers?: CloudProviderInfo[] }>(res);
+      return parsed.okJson && Array.isArray(parsed.data?.providers) ? parsed.data.providers : [];
     } catch {
       return [];
     }
@@ -181,9 +202,9 @@ export class OllamaService {
     try {
       const res = await fetch('/api/system/hardware');
       if (res.ok) {
-        const data = (await res.json()) as HostHardwareDetection;
-        if (data?.profile && data.profile.name) {
-          return data;
+        const parsed = await this.parseJsonResponse<HostHardwareDetection>(res);
+        if (parsed.okJson && parsed.data?.profile && parsed.data.profile.name) {
+          return parsed.data;
         }
       }
     } catch {
@@ -460,35 +481,62 @@ export class OllamaService {
       responseBytes = new TextEncoder().encode(text).length;
       callbacks.onPowerTick(hardware.idleWatts, completionTokens, latencyMs);
     } else if (!forceCloudSimulator) {
-      const apiRes = await fetch('/api/cloud/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          provider,
-          model: cloudModelId,
-          prompt,
-          maxTokens: 768,
-          temperature: 0.2
-        })
-      });
+      try {
+        const apiRes = await fetch('/api/cloud/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider,
+            model: cloudModelId,
+            prompt,
+            maxTokens: 768,
+            temperature: 0.2
+          })
+        });
 
-      if (!apiRes.ok) {
-        const errPayload = await apiRes.json().catch(() => ({}));
-        if (errPayload?.error_code === 'provider_key_missing' && allowSimulatorFallback) {
+        const parsed = await this.parseJsonResponse<Record<string, unknown>>(apiRes);
+
+        if (!parsed.okJson || parsed.isHtml) {
+          if (allowSimulatorFallback) {
+            isSimulated = true;
+          } else {
+            throw new Error(
+              'Cloud proxy /api/cloud/generate non disponibile in preview statica. Avvia il server Express (npm run dev) o attiva il fallback simulatore.'
+            );
+          }
+        } else if (!apiRes.ok) {
+          const errPayload = parsed.data || {};
+          const errCode = String(errPayload.error_code || '');
+          const isFallbackEligible =
+            errCode === 'provider_key_missing' ||
+            errCode === 'provider_key_invalid' ||
+            errCode === 'cloud_upstream_error' ||
+            apiRes.status === 502 ||
+            apiRes.status === 503;
+          if (isFallbackEligible && allowSimulatorFallback) {
+            isSimulated = true;
+          } else {
+            throw new Error(
+              typeof errPayload.message === 'string' && errPayload.message
+                ? errPayload.message
+                : `Cloud proxy error (${apiRes.status})`
+            );
+          }
+        } else {
+          const data = parsed.data || {};
+          text = String(data.text || '');
+          promptTokens = Number(data.promptTokens || 0);
+          completionTokens = Number(data.completionTokens || 0);
+          latencyMs = Math.max(1, Number(data.latencyMs || 1));
+          requestBytes = Number(data.requestBytes || requestBytes);
+          responseBytes = Number(data.responseBytes || new TextEncoder().encode(text).length);
+        }
+      } catch (err) {
+        if (allowSimulatorFallback) {
           isSimulated = true;
         } else {
-          throw new Error(
-            errPayload?.message || `Cloud proxy error (${apiRes.status})`
-          );
+          throw err;
         }
-      } else {
-        const data = await apiRes.json();
-        text = String(data.text || '');
-        promptTokens = Number(data.promptTokens || 0);
-        completionTokens = Number(data.completionTokens || 0);
-        latencyMs = Math.max(1, Number(data.latencyMs || 1));
-        requestBytes = Number(data.requestBytes || requestBytes);
-        responseBytes = Number(data.responseBytes || new TextEncoder().encode(text).length);
       }
     } else {
       isSimulated = true;
@@ -1175,9 +1223,11 @@ export class OllamaService {
         body: JSON.stringify(payload)
       });
       if (res.ok) {
-        const d = await res.json();
-        fileId = d.fileId;
-        savedAtUtc = d.savedAtUtc;
+        const parsed = await this.parseJsonResponse<{ fileId?: string; savedAtUtc?: string }>(res);
+        if (parsed.okJson && parsed.data) {
+          fileId = parsed.data.fileId;
+          savedAtUtc = parsed.data.savedAtUtc;
+        }
       }
     } catch {
       // ignore if server unreachable
@@ -1191,8 +1241,10 @@ export class OllamaService {
           body: JSON.stringify(payload)
         });
         if (bRes.ok) {
-          const bd = await bRes.json();
-          bridgeFileId = bd.file_id;
+          const parsed = await this.parseJsonResponse<{ file_id?: string }>(bRes);
+          if (parsed.okJson && parsed.data) {
+            bridgeFileId = parsed.data.file_id;
+          }
         }
       } catch {
         // optional mirror
@@ -1207,9 +1259,9 @@ export class OllamaService {
     try {
       const res = await fetch('/api/results');
       if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.results)) {
-          for (const item of data.results) {
+        const parsed = await this.parseJsonResponse<{ results?: Array<Omit<SavedResultSummary, 'source'>> }>(res);
+        if (parsed.okJson && Array.isArray(parsed.data?.results)) {
+          for (const item of parsed.data.results) {
             combined.push({ ...item, source: 'server' });
           }
         }
@@ -1258,13 +1310,80 @@ export class OllamaService {
     try {
       if (source === 'bridge' && bridgeHost) {
         const res = await fetch(`${bridgeHost.replace(/\/$/, '')}/results/${encodeURIComponent(fileId)}`);
-        if (res.ok) return await res.json();
+        if (res.ok) {
+          const parsed = await this.parseJsonResponse<Record<string, unknown>>(res);
+          return parsed.okJson ? parsed.data : null;
+        }
       }
       const res = await fetch(`/api/results/${encodeURIComponent(fileId)}`);
-      if (res.ok) return await res.json();
+      if (res.ok) {
+        const parsed = await this.parseJsonResponse<Record<string, unknown>>(res);
+        return parsed.okJson ? parsed.data : null;
+      }
       return null;
     } catch {
       return null;
+    }
+  }
+
+  static async evaluateCodeInSandbox(params: {
+    code: string;
+    entryPoint: string;
+    tests: Array<{ input: unknown[]; expectedOutput?: unknown; expectedException?: string }>;
+    timeoutSeconds?: number;
+  }): Promise<{
+    executed: boolean;
+    indeterminate: boolean;
+    passed: boolean;
+    passedCount: number;
+    totalCount: number;
+    details: Array<{ index: number; passed: boolean; error?: string }>;
+    error?: string | null;
+  }> {
+    try {
+      const res = await fetch('/api/evaluate/code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: 'python',
+          code: params.code,
+          entryPoint: params.entryPoint,
+          tests: params.tests,
+          timeoutSeconds: params.timeoutSeconds ?? 3
+        })
+      });
+      const parsed = await this.parseJsonResponse<Record<string, unknown>>(res);
+      if (!parsed.okJson || parsed.isHtml || !parsed.data) {
+        return {
+          executed: false,
+          indeterminate: true,
+          passed: false,
+          passedCount: 0,
+          totalCount: params.tests.length,
+          details: [],
+          error: 'Isolated Python sandbox unavailable in static preview'
+        };
+      }
+      const d = parsed.data;
+      return {
+        executed: Boolean(d.executed),
+        indeterminate: Boolean(d.indeterminate),
+        passed: Boolean(d.passed),
+        passedCount: Number(d.passedCount || 0),
+        totalCount: Number(d.totalCount || params.tests.length),
+        details: Array.isArray(d.details) ? (d.details as Array<{ index: number; passed: boolean; error?: string }>) : [],
+        error: typeof d.error === 'string' ? d.error : null
+      };
+    } catch (err) {
+      return {
+        executed: false,
+        indeterminate: true,
+        passed: false,
+        passedCount: 0,
+        totalCount: params.tests.length,
+        details: [],
+        error: err instanceof Error ? err.message : 'Sandbox request failed'
+      };
     }
   }
 }
@@ -1297,7 +1416,7 @@ function generateSimulatedResponse(prompt: string, model: OllamaModelInfo): stri
   } else if (isReasoning) {
     fullText =
       `<think>\n` +
-      `G-H-D-A Protocol Evaluation for "${prompt.slice(0, 45)}..."\n` +
+      `Metrology Protocol Evaluation for "${prompt.slice(0, 45)}..."\n` +
       `1. Model footprint: ${model.parameterLabel} (${model.memorySizeGB} GB).\n` +
       `2. Separating cold_load, warmup, prefill, and decoding boundaries.\n` +
       `3. Applying Baseline v2 pre/post drift check (zero-clamp prohibited).\n` +

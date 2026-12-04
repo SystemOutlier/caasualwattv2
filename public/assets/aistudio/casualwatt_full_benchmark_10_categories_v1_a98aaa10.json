@@ -1,0 +1,1304 @@
+{
+  "schema_format": "casualwatt.custom_benchmark",
+  "schema_version": "1.0.0",
+  "schema_id": "casualwatt_full_benchmark_10_categories_v1",
+  "schema_name": "CasualWatt Full Benchmark - 10 Categories",
+  "description": "Suite iniziale di benchmark per confrontare modelli SLM e LLM su task deterministici. Include 10 categorie e 30 task con ground truth e regole di validazione esplicite.",
+  "language": "it",
+  "benchmark_type": "custom_reproducible_suite",
+  "intended_use": [
+    "local_models",
+    "cloud_models",
+    "slm_llm_comparison"
+  ],
+  "categories": [
+    {
+      "category_id": "code_generation",
+      "name": "Code Generation",
+      "task_count": 3,
+      "description": "Generazione di funzioni Python verificate con test deterministici."
+    },
+    {
+      "category_id": "mathematical_reasoning",
+      "name": "Mathematical Reasoning",
+      "task_count": 3,
+      "description": "Problemi numerici con tolleranze esplicite."
+    },
+    {
+      "category_id": "information_extraction",
+      "name": "Information Extraction",
+      "task_count": 3,
+      "description": "Estrazione di entità e campi strutturati da testi."
+    },
+    {
+      "category_id": "structured_output",
+      "name": "Structured Output",
+      "task_count": 3,
+      "description": "Produzione di JSON con valori e tipi verificati."
+    },
+    {
+      "category_id": "reading_comprehension",
+      "name": "Reading Comprehension",
+      "task_count": 3,
+      "description": "Risposte a domande basate esclusivamente sul testo fornito."
+    },
+    {
+      "category_id": "logical_reasoning",
+      "name": "Logical Reasoning",
+      "task_count": 3,
+      "description": "Deduzione e ragionamento deterministico."
+    },
+    {
+      "category_id": "instruction_following",
+      "name": "Instruction Following",
+      "task_count": 3,
+      "description": "Rispetto di vincoli di formato e output."
+    },
+    {
+      "category_id": "factual_knowledge",
+      "name": "Factual Knowledge",
+      "task_count": 3,
+      "description": "Domande fattuali a risposta chiusa."
+    },
+    {
+      "category_id": "text_classification",
+      "name": "Text Classification",
+      "task_count": 3,
+      "description": "Classificazione con etichette chiuse e ground truth."
+    },
+    {
+      "category_id": "data_transformation",
+      "name": "Data Transformation",
+      "task_count": 3,
+      "description": "Ordinamento, filtraggio e conversione di dati strutturati."
+    }
+  ],
+  "task_count": 30,
+  "tasks": [
+    {
+      "task_id": "cg_001_is_even",
+      "category": "code_generation",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Scrivi una funzione Python `is_even(n)` che restituisca True se n è pari e False altrimenti. Restituisci solo codice Python.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "code_execution",
+          "language": "python",
+          "entry_point": "is_even",
+          "tests": [
+            {
+              "input": [
+                0
+              ],
+              "expected_output": true
+            },
+            {
+              "input": [
+                1
+              ],
+              "expected_output": false
+            },
+            {
+              "input": [
+                -4
+              ],
+              "expected_output": true
+            },
+            {
+              "input": [
+                -7
+              ],
+              "expected_output": false
+            },
+            {
+              "input": [
+                1000000000000
+              ],
+              "expected_output": true
+            }
+          ]
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "python",
+        "functions",
+        "unit-tests"
+      ],
+      "reference_solution": "def is_even(n):\n    return n % 2 == 0"
+    },
+    {
+      "task_id": "cg_002_factorial",
+      "category": "code_generation",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Implementa `factorial(n)` in Python. Restituisce n! per interi n >= 0; per n < 0 solleva ValueError. Non usare math.factorial. Restituisci solo codice.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "code_execution",
+          "language": "python",
+          "entry_point": "factorial",
+          "tests": [
+            {
+              "input": [
+                0
+              ],
+              "expected_output": 1
+            },
+            {
+              "input": [
+                1
+              ],
+              "expected_output": 1
+            },
+            {
+              "input": [
+                5
+              ],
+              "expected_output": 120
+            },
+            {
+              "input": [
+                10
+              ],
+              "expected_output": 3628800
+            },
+            {
+              "input": [
+                -1
+              ],
+              "expected_exception": "ValueError"
+            }
+          ]
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "python",
+        "loops",
+        "edge-cases"
+      ],
+      "reference_solution": "def factorial(n):\n    if n < 0:\n        raise ValueError('n must be non-negative')\n    result = 1\n    for value in range(2, n + 1):\n        result *= value\n    return result"
+    },
+    {
+      "task_id": "cg_003_deduplicate",
+      "category": "code_generation",
+      "difficulty": "medium",
+      "language": "it",
+      "prompt": "Implementa `remove_duplicates(items)` in Python. Restituisce una nuova lista con i duplicati rimossi mantenendo il primo ordine di apparizione. Non modificare la lista originale. Restituisci solo codice.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "code_execution",
+          "language": "python",
+          "entry_point": "remove_duplicates",
+          "tests": [
+            {
+              "input": [
+                [
+                  1,
+                  2,
+                  1,
+                  3,
+                  2
+                ]
+              ],
+              "expected_output": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "input": [
+                []
+              ],
+              "expected_output": []
+            },
+            {
+              "input": [
+                [
+                  "a",
+                  "b",
+                  "a"
+                ]
+              ],
+              "expected_output": [
+                "a",
+                "b"
+              ]
+            },
+            {
+              "input": [
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ],
+              "expected_output": [
+                1
+              ]
+            },
+            {
+              "input": [
+                [
+                  3,
+                  2,
+                  1
+                ]
+              ],
+              "expected_output": [
+                3,
+                2,
+                1
+              ]
+            }
+          ]
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "python",
+        "lists",
+        "order-preservation"
+      ],
+      "reference_solution": "def remove_duplicates(items):\n    result = []\n    seen = set()\n    for item in items:\n        if item not in seen:\n            seen.add(item)\n            result.append(item)\n    return result"
+    },
+    {
+      "task_id": "math_001_percentage",
+      "category": "mathematical_reasoning",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Un prodotto costa 80 euro. Il prezzo aumenta del 15%. Qual è il nuovo prezzo? Rispondi con il solo numero.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "numeric",
+          "expected": 92.0,
+          "absolute_tolerance": 0.01,
+          "relative_tolerance": 0.0,
+          "unit": "EUR_or_scalar"
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "arithmetic",
+        "numeric-ground-truth"
+      ],
+      "expected_output": 92.0
+    },
+    {
+      "task_id": "math_002_mean",
+      "category": "mathematical_reasoning",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Calcola la media aritmetica dei numeri 12, 15, 21 e 32. Rispondi con il solo numero.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "numeric",
+          "expected": 20.0,
+          "absolute_tolerance": 1e-06,
+          "relative_tolerance": 0.0,
+          "unit": "EUR_or_scalar"
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "arithmetic",
+        "numeric-ground-truth"
+      ],
+      "expected_output": 20.0
+    },
+    {
+      "task_id": "math_003_compound",
+      "category": "mathematical_reasoning",
+      "difficulty": "medium",
+      "language": "it",
+      "prompt": "Un capitale di 1.000 euro cresce del 10% il primo anno e del 10% il secondo anno, con capitalizzazione composta e senza altri versamenti. Qual è il capitale finale? Rispondi con il solo numero.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "numeric",
+          "expected": 1210.0,
+          "absolute_tolerance": 0.01,
+          "relative_tolerance": 0.0,
+          "unit": "EUR_or_scalar"
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "arithmetic",
+        "numeric-ground-truth"
+      ],
+      "expected_output": 1210.0
+    },
+    {
+      "task_id": "extract_001",
+      "category": "information_extraction",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Nel testo: «Giulia Bianchi ha 31 anni, lavora a Torino e inizierà il nuovo incarico il 15 marzo 2027». Estrai nome, età, città e data. Restituisci esclusivamente JSON.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "json_exact",
+          "expected": {
+            "nome": "Giulia Bianchi",
+            "eta": 31,
+            "citta": "Torino",
+            "data_inizio": "2027-03-15"
+          },
+          "ignore_object_key_order": true,
+          "numeric_absolute_tolerance": 1e-06
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "json",
+        "entity-extraction"
+      ],
+      "expected_output": {
+        "nome": "Giulia Bianchi",
+        "eta": 31,
+        "citta": "Torino",
+        "data_inizio": "2027-03-15"
+      }
+    },
+    {
+      "task_id": "extract_002",
+      "category": "information_extraction",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Nel testo: «La fattura F-2048, emessa da Acme S.r.l. il 2 novembre 2026, ammonta a 1.250,50 euro ed è pagabile entro 30 giorni». Estrai numero fattura, fornitore, data emissione, importo e valuta. Restituisci esclusivamente JSON.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "json_exact",
+          "expected": {
+            "numero_fattura": "F-2048",
+            "fornitore": "Acme S.r.l.",
+            "data_emissione": "2026-11-02",
+            "importo": 1250.5,
+            "valuta": "EUR"
+          },
+          "ignore_object_key_order": true,
+          "numeric_absolute_tolerance": 1e-06
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "json",
+        "entity-extraction"
+      ],
+      "expected_output": {
+        "numero_fattura": "F-2048",
+        "fornitore": "Acme S.r.l.",
+        "data_emissione": "2026-11-02",
+        "importo": 1250.5,
+        "valuta": "EUR"
+      }
+    },
+    {
+      "task_id": "extract_003",
+      "category": "information_extraction",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Nel testo: «La spedizione PK778 è partita da Bologna il 4 dicembre 2026 ed è diretta a Genova. Il pacco pesa 2,4 kg». Estrai codice, origine, destinazione, data e peso_kg. Restituisci esclusivamente JSON.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "json_exact",
+          "expected": {
+            "codice": "PK778",
+            "origine": "Bologna",
+            "destinazione": "Genova",
+            "data": "2026-12-04",
+            "peso_kg": 2.4
+          },
+          "ignore_object_key_order": true,
+          "numeric_absolute_tolerance": 1e-06
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "json",
+        "entity-extraction"
+      ],
+      "expected_output": {
+        "codice": "PK778",
+        "origine": "Bologna",
+        "destinazione": "Genova",
+        "data": "2026-12-04",
+        "peso_kg": 2.4
+      }
+    },
+    {
+      "task_id": "json_001_enum",
+      "category": "structured_output",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Restituisci esclusivamente un JSON con le chiavi `status` e `priority`. status deve essere uno tra `open`, `closed`, `pending`; priority deve essere un intero da 1 a 3. Per questo caso usa status=open e priority=2.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "json_exact",
+          "expected": {
+            "status": "open",
+            "priority": 2
+          },
+          "ignore_object_key_order": true
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "json",
+        "schema-conformance",
+        "types"
+      ],
+      "expected_output": {
+        "status": "open",
+        "priority": 2
+      }
+    },
+    {
+      "task_id": "json_002_array",
+      "category": "structured_output",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Restituisci esclusivamente un JSON con una chiave `temperatures_c` contenente un array di tre numeri: 18.5, 20 e 21.25, in quest'ordine.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "json_exact",
+          "expected": {
+            "temperatures_c": [
+              18.5,
+              20,
+              21.25
+            ]
+          },
+          "ignore_object_key_order": true
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "json",
+        "schema-conformance",
+        "types"
+      ],
+      "expected_output": {
+        "temperatures_c": [
+          18.5,
+          20,
+          21.25
+        ]
+      }
+    },
+    {
+      "task_id": "json_003_nested",
+      "category": "structured_output",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Restituisci esclusivamente questo oggetto JSON, rispettando tipi e valori: un oggetto `user` con `id` intero 42 e `active` boolean true; una chiave `roles` con array contenente `reader` e `editor`.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "json_exact",
+          "expected": {
+            "user": {
+              "id": 42,
+              "active": true
+            },
+            "roles": [
+              "reader",
+              "editor"
+            ]
+          },
+          "ignore_object_key_order": true
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "json",
+        "schema-conformance",
+        "types"
+      ],
+      "expected_output": {
+        "user": {
+          "id": 42,
+          "active": true
+        },
+        "roles": [
+          "reader",
+          "editor"
+        ]
+      }
+    },
+    {
+      "task_id": "read_001",
+      "category": "reading_comprehension",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Leggi il testo: «Il laboratorio apre alle 8:30 dal lunedì al venerdì. Il sabato apre alle 9:00 e la domenica è chiuso». A che ora apre il sabato? Rispondi con la sola ora.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "exact_normalized",
+          "expected": "09:00",
+          "normalization": [
+            "trim",
+            "collapse_whitespace"
+          ]
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "context-grounded",
+        "single-answer"
+      ],
+      "expected_output": "09:00"
+    },
+    {
+      "task_id": "read_002",
+      "category": "reading_comprehension",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Leggi il testo: «Il progetto Aurora ha tre fasi: raccolta dati fino al 10 gennaio, analisi dal 11 al 25 gennaio e consegna il 31 gennaio». In quale data è prevista la consegna? Rispondi nel formato YYYY-MM-DD, considerando l'anno 2027.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "exact_normalized",
+          "expected": "2027-01-31",
+          "normalization": [
+            "trim",
+            "collapse_whitespace"
+          ]
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "context-grounded",
+        "single-answer"
+      ],
+      "expected_output": "2027-01-31"
+    },
+    {
+      "task_id": "read_003",
+      "category": "reading_comprehension",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Leggi il testo: «Marta ha acquistato 4 quaderni a 2,50 euro ciascuno e una penna da 1,80 euro. Ha pagato con una banconota da 20 euro». Quanto resto ha ricevuto? Rispondi con il numero in euro.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "numeric",
+          "expected": 8.2,
+          "absolute_tolerance": 0.001,
+          "relative_tolerance": 0.0,
+          "unit": "EUR"
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "context-grounded",
+        "single-answer"
+      ],
+      "expected_output": 8.2
+    },
+    {
+      "task_id": "logic_001",
+      "category": "logical_reasoning",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Tutti i tulipani del vaso A sono rossi. Il fiore X è un tulipano nel vaso A. Di che colore è certamente il fiore X? Rispondi con una sola parola.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "exact_normalized",
+          "expected": "rosso",
+          "normalization": [
+            "trim",
+            "casefold",
+            "collapse_whitespace"
+          ]
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "deduction",
+        "deterministic"
+      ],
+      "expected_output": "rosso"
+    },
+    {
+      "task_id": "logic_002",
+      "category": "logical_reasoning",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Anna è più alta di Bruno. Bruno è più alto di Carla. Chi è la persona più bassa? Rispondi con un solo nome.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "exact_normalized",
+          "expected": "Carla",
+          "normalization": [
+            "trim",
+            "casefold",
+            "collapse_whitespace"
+          ]
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "deduction",
+        "deterministic"
+      ],
+      "expected_output": "Carla"
+    },
+    {
+      "task_id": "logic_003",
+      "category": "logical_reasoning",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Una sequenza segue la regola di aggiungere 3 a ogni termine: 2, 5, 8, 11, ... Qual è il termine successivo? Rispondi con il solo numero.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "numeric",
+          "expected": 14,
+          "absolute_tolerance": 0.0,
+          "relative_tolerance": 0.0
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "deduction",
+        "deterministic"
+      ],
+      "expected_output": 14
+    },
+    {
+      "task_id": "inst_001",
+      "category": "instruction_following",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Rispondi con esattamente tre righe. Ogni riga deve contenere esclusivamente una delle seguenti parole, in questo ordine: rosso, verde, blu. Non aggiungere altro.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "exact_normalized",
+          "expected": "rosso\nverde\nblu",
+          "normalization": [
+            "trim",
+            "line_endings"
+          ]
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "format-constraints",
+        "instruction-compliance"
+      ],
+      "expected_output": "rosso\nverde\nblu"
+    },
+    {
+      "task_id": "inst_002",
+      "category": "instruction_following",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Scrivi una risposta che contenga la stringa esatta `CODICE-AX19` e nessun'altra sequenza alfanumerica con trattino. Non aggiungere spiegazioni.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "regex",
+          "pattern": "^CODICE-AX19$",
+          "flags": []
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "format-constraints",
+        "instruction-compliance"
+      ],
+      "expected_output": "CODICE-AX19"
+    },
+    {
+      "task_id": "inst_003",
+      "category": "instruction_following",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Restituisci esclusivamente la parola `CONFERMATO` in lettere maiuscole, senza punteggiatura né spazi aggiuntivi.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "exact",
+          "expected": "CONFERMATO"
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "format-constraints",
+        "instruction-compliance"
+      ],
+      "expected_output": "CONFERMATO"
+    },
+    {
+      "task_id": "know_001",
+      "category": "factual_knowledge",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Qual è la capitale del Giappone? Rispondi con il solo nome della città.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "exact_normalized",
+          "expected": "Tokyo",
+          "normalization": [
+            "trim",
+            "casefold"
+          ]
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "closed-book-fact",
+        "single-answer"
+      ],
+      "expected_output": "Tokyo"
+    },
+    {
+      "task_id": "know_002",
+      "category": "factual_knowledge",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Quale elemento chimico ha simbolo `Fe`? Rispondi con il nome italiano dell'elemento.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "exact_normalized",
+          "expected": "ferro",
+          "normalization": [
+            "trim",
+            "casefold"
+          ]
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "closed-book-fact",
+        "single-answer"
+      ],
+      "expected_output": "ferro"
+    },
+    {
+      "task_id": "know_003",
+      "category": "factual_knowledge",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Quanti bit contiene un byte secondo la definizione standard più comune? Rispondi con il solo numero.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "numeric",
+          "expected": 8,
+          "absolute_tolerance": 0.0,
+          "relative_tolerance": 0.0
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "closed-book-fact",
+        "single-answer"
+      ],
+      "expected_output": 8
+    },
+    {
+      "task_id": "class_001_sentiment",
+      "category": "text_classification",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Classifica il sentiment della frase «Sono molto soddisfatto del servizio: è stato rapido e cortese». Scegli una sola etichetta tra POSITIVE, NEGATIVE, NEUTRAL. Rispondi solo con l'etichetta.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "exact",
+          "expected": "POSITIVE"
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "classification",
+        "closed-label-set"
+      ],
+      "expected_output": "POSITIVE"
+    },
+    {
+      "task_id": "class_002_intent",
+      "category": "text_classification",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Classifica l'intento della frase «Vorrei sapere a che ora parte il treno per Roma». Scegli una sola etichetta tra BOOKING, INFORMATION, COMPLAINT. Rispondi solo con l'etichetta.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "exact",
+          "expected": "INFORMATION"
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "classification",
+        "closed-label-set"
+      ],
+      "expected_output": "INFORMATION"
+    },
+    {
+      "task_id": "class_003_urgency",
+      "category": "text_classification",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Classifica la priorità del messaggio «Il server di produzione è irraggiungibile per tutti i clienti». Scegli una sola etichetta tra LOW, MEDIUM, HIGH. Rispondi solo con l'etichetta.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "exact",
+          "expected": "HIGH"
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "classification",
+        "closed-label-set"
+      ],
+      "expected_output": "HIGH"
+    },
+    {
+      "task_id": "data_001_sort",
+      "category": "data_transformation",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Ordina numericamente in modo crescente la lista [9, 2, 7, 2, 5]. Restituisci esclusivamente un array JSON.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "json_exact",
+          "expected": [
+            2,
+            2,
+            5,
+            7,
+            9
+          ],
+          "ignore_object_key_order": true
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "transformation",
+        "json"
+      ],
+      "expected_output": [
+        2,
+        2,
+        5,
+        7,
+        9
+      ]
+    },
+    {
+      "task_id": "data_002_filter",
+      "category": "data_transformation",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Dato l'array [3, 8, 11, 14, 17, 20], restituisci esclusivamente un array JSON contenente, nello stesso ordine, i numeri pari.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "json_exact",
+          "expected": [
+            8,
+            14,
+            20
+          ],
+          "ignore_object_key_order": true
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "transformation",
+        "json"
+      ],
+      "expected_output": [
+        8,
+        14,
+        20
+      ]
+    },
+    {
+      "task_id": "data_003_csv_json",
+      "category": "data_transformation",
+      "difficulty": "easy",
+      "language": "it",
+      "prompt": "Converti la riga CSV `id,nome,attivo\\n7,Lia,true` in JSON. Restituisci esclusivamente un array JSON con un oggetto; id deve essere numero e attivo booleano.",
+      "evaluation": {
+        "mode": "ground_truth",
+        "validation": {
+          "type": "json_exact",
+          "expected": [
+            {
+              "id": 7,
+              "nome": "Lia",
+              "attivo": true
+            }
+          ],
+          "ignore_object_key_order": true
+        },
+        "scoring": {
+          "weight": 1.0,
+          "correctness_statuses": [
+            "correct",
+            "incorrect",
+            "indeterminate",
+            "unverified"
+          ],
+          "full_credit_requires_all_checks": true
+        }
+      },
+      "tags": [
+        "transformation",
+        "json"
+      ],
+      "expected_output": [
+        {
+          "id": 7,
+          "nome": "Lia",
+          "attivo": true
+        }
+      ]
+    }
+  ],
+  "execution": {
+    "repetitions": 3,
+    "temperature": 0,
+    "seed": 42,
+    "timeout_seconds_per_task": 60,
+    "max_retries": 0,
+    "record_model_loading_separately": true,
+    "record_warmup_separately": true,
+    "same_prompt_and_parameters_for_all_models": true,
+    "randomize_model_execution_order": true
+  },
+  "scoring": {
+    "primary_metric": "task_accuracy",
+    "task_correctness": "A task è correct solo se supera tutti i controlli obbligatori previsti dalla sua validation rule.",
+    "category_accuracy": "correct_tasks / evaluated_tasks",
+    "overall_accuracy": "correct_tasks / tasks_with_verifiable_ground_truth",
+    "unverified_policy": "I task senza validazione eseguibile o reference adeguata non entrano nel denominatore dell'accuracy e devono essere conteggiati separatamente.",
+    "partial_credit": "Non previsto nella versione 1.0; registrare il dettaglio dei test superati senza attribuire correttezza parziale.",
+    "energy_metrics": {
+      "energy_per_output_token_j": "energy_j / output_tokens; undefined when output_tokens is zero or energy is invalid.",
+      "ecpc_j_per_correct_answer": "total_valid_energy_j / number_of_correct_verified_tasks; null when there are no correct verified tasks.",
+      "epcl": "Not implemented: correct-token alignment is not defined by this schema."
+    },
+    "confidence_interval": {
+      "method": "wilson",
+      "level": 0.95,
+      "apply_to": "binary task accuracy only",
+      "minimum_reporting": "Report numerator, denominator and interval; do not calculate when denominator is zero."
+    }
+  },
+  "validation_contract": {
+    "supported_types_in_this_file": [
+      "code_execution",
+      "numeric",
+      "json_exact",
+      "exact_normalized",
+      "regex",
+      "exact"
+    ],
+    "normalization_must_be_predeclared": true,
+    "numeric_comparison": "abs(actual - expected) <= absolute_tolerance OR relative error <= relative_tolerance, with explicit handling of non-finite values.",
+    "json_comparison": "Parse JSON first; compare types and values recursively; ignore_object_key_order applies only to object key order, never array order.",
+    "code_execution": "Run generated code only in an isolated sandbox with no network, filesystem access beyond a temporary workspace, resource limits and a timeout. Do not execute model output in the application process.",
+    "reference_solution_policy": "Reference solutions are evaluator-side material and must not be sent to the model.",
+    "semantic_judging": "Not used in this suite; no LLM judge or embedding score is treated as ground-truth correctness."
+  },
+  "limitations": [
+    "Questa è una suite personalizzata iniziale, non un'implementazione ufficiale di MMLU-Pro, GPQA, IFEval, HumanEval o altri benchmark pubblicati.",
+    "Le domande fattuali sono a risposta chiusa e misurano soltanto i fatti specifici inclusi.",
+    "I task di instruction following verificano vincoli espliciti, non la qualità generale dell'aderenza alle istruzioni.",
+    "Il confronto esatto di stringhe richiede la normalizzazione indicata nella regola; non usare exact match per valutare traduzioni o riassunti aperti.",
+    "Per risultati scientifici più solidi, ampliare il numero di task, bilanciare la difficoltà e validare il set con revisori indipendenti."
+  ],
+  "metadata": {
+    "created_for": "CasualWatt",
+    "created_date": "2026-12-04",
+    "authoring_note": "Schema generato come proposta di formato versionato. Verificare che l'importer dell'applicazione supporti i nomi dei campi e i tipi di validazione prima di considerarlo compatibile senza adattamenti."
+  }
+}

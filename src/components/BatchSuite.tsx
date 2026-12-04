@@ -14,7 +14,12 @@ import {
   Upload,
   FileCode2,
   Save,
-  FileBarChart2
+  FileBarChart2,
+  Lock,
+  Copy,
+  Filter,
+  Network,
+  CheckSquare
 } from 'lucide-react';
 import {
   OllamaModelInfo,
@@ -26,11 +31,22 @@ import {
   BenchmarkResult,
   TestSchemaSuite,
   TestTaskItem,
-  SchemaValidationMode
+  SchemaValidationMode,
+  SuiteDomainGroup,
+  TaskDifficulty,
+  TaskEvaluationMode,
+  BayesianExperimentMode
 } from '../types';
 import { CLOUD_MODELS } from '../data/models';
+import { resolveQuantForModel } from '../data/quantization';
 import { OllamaService } from '../services/ollamaService';
-import { evaluateTaskValidation, evaluateTaskOutcome, wilsonScoreInterval95, computeEcpcAndEpcl } from '../utils/energyCalculator';
+import {
+  evaluateTaskOutcomeAsync,
+  wilsonScoreInterval95,
+  computeEcpcAndEpcl,
+  DetailedEvaluationResult
+} from '../utils/energyCalculator';
+import { parseImportedBenchmarkDocument, inferDomainGroup } from '../utils/schemaImporter';
 
 interface BatchSuiteProps {
   lang: Language;
@@ -50,6 +66,7 @@ interface BatchSuiteProps {
 interface EvaluatedBatchItem {
   task: TestTaskItem;
   result: BenchmarkResult;
+  outcome: DetailedEvaluationResult;
   isCorrect: boolean;
   validationReason: string;
   judgeEnergyJ: number | null;
@@ -57,12 +74,22 @@ interface EvaluatedBatchItem {
   epclJPerToken: number | null;
 }
 
+const DOMAIN_FILTERS: Array<{ id: SuiteDomainGroup; labelEn: string; labelIt: string }> = [
+  { id: 'all', labelEn: 'All Suites', labelIt: 'Tutte le Suite' },
+  { id: 'data', labelEn: 'Data & JSON', labelIt: 'Dati & JSON' },
+  { id: 'reasoning', labelEn: 'Reasoning & Math', labelIt: 'Ragionamento & Math' },
+  { id: 'coding', labelEn: 'Code Generation', labelIt: 'Codice Python' },
+  { id: 'language', labelEn: 'Language & Text', labelIt: 'Lingua & Testo' },
+  { id: 'instruction', labelEn: 'Instructions', labelIt: 'Istruzioni' },
+  { id: 'knowledge', labelEn: 'Knowledge & Classif.', labelIt: 'Conoscenze & Classif.' },
+  { id: 'bayesian', labelEn: 'Bayesian Network', labelIt: 'Reti Bayesiane (BN)' }
+];
+
 export const BatchSuite: React.FC<BatchSuiteProps> = ({
   lang,
   serverConfig,
   selectedModel,
   selectedHardware,
-  selectedQuant,
   selectedRegion,
   testSuites,
   setTestSuites,
@@ -77,24 +104,56 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   const [enableIsolatedJudge, setEnableIsolatedJudge] = useState(true);
   const [evaluatedItems, setEvaluatedItems] = useState<EvaluatedBatchItem[]>([]);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [importNotice, setImportNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [showSchemaEditor, setShowSchemaEditor] = useState(false);
+
+  // Library filters
+  const [domainFilter, setDomainFilter] = useState<SuiteDomainGroup>('all');
+  const [evalModeFilter, setEvalModeFilter] = useState<'all' | TaskEvaluationMode>('all');
+  const [bayesianMode, setBayesianMode] = useState<BayesianExperimentMode>('bayesian_reasoning');
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // New task form state
   const [newTaskName, setNewTaskName] = useState('');
-  const [newTaskCategory, setNewTaskCategory] = useState('Custom Schema');
+  const [newTaskCategory, setNewTaskCategory] = useState('Information Extraction');
+  const [newTaskDifficulty, setNewTaskDifficulty] = useState<TaskDifficulty>('easy');
   const [newTaskPrompt, setNewTaskPrompt] = useState('');
   const [newTaskMode, setNewTaskMode] = useState<SchemaValidationMode>('json_keys');
   const [newTaskKeys, setNewTaskKeys] = useState('cpu, gpu, watts');
   const [newTaskRegex, setNewTaskRegex] = useState('');
   const [newTaskSubstring, setNewTaskSubstring] = useState('');
+  const [newTaskExpected, setNewTaskExpected] = useState('');
+  const [newTaskNumExpected, setNewTaskNumExpected] = useState('42');
+  const [newTaskNumTol, setNewTaskNumTol] = useState('0.01');
 
   const installedModels = useMemo(
     () => OllamaService.mapInstalledModels(serverConfig.modelDetails || []),
     [serverConfig.modelDetails]
   );
 
+  const filteredSuites = useMemo(() => {
+    return testSuites.filter((suite) => {
+      if (domainFilter !== 'all') {
+        const suiteDomain = suite.domainGroup || 'all';
+        const hasTaskInDomain = suite.tasks.some(t => (t.domainGroup || inferDomainGroup(t.category)) === domainFilter);
+        if (suiteDomain !== domainFilter && !hasTaskInDomain) return false;
+      }
+      if (evalModeFilter !== 'all') {
+        const suiteMode = suite.evaluationMode || (suite.tasks.some(t => t.evaluationMode === evalModeFilter) ? evalModeFilter : undefined);
+        const taskMatches = suite.tasks.some(t => t.evaluationMode === evalModeFilter);
+        if (suiteMode !== evalModeFilter && !taskMatches) return false;
+      }
+      return true;
+    });
+  }, [testSuites, domainFilter, evalModeFilter]);
+
   const activeSuite = testSuites.find(s => s.id === activeSuiteId) || testSuites[0];
+  const isSuiteStandardized = Boolean(activeSuite?.isStandardized);
+  const isBayesianSuite =
+    activeSuite?.domainGroup === 'bayesian' ||
+    activeSuite?.tasks.some(t => t.validationMode === 'bayesian_distribution');
+
   const effectiveModel =
     targetOverride === 'active'
       ? selectedModel
@@ -102,14 +161,44 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         CLOUD_MODELS.find(m => m.id === targetOverride) ||
         selectedModel;
 
+  const handleDuplicateAsCustom = (suite: TestSchemaSuite) => {
+    const copyId = `custom-${suite.id}-${Date.now().toString(36)}`;
+    const cloned: TestSchemaSuite = {
+      ...suite,
+      id: copyId,
+      name: `${suite.name} (Custom Copy)`,
+      createdAtUtc: new Date().toISOString(),
+      isStandardized: false,
+      tasks: suite.tasks.map(t => ({ ...t }))
+    };
+    setTestSuites(prev => [cloned, ...prev]);
+    setActiveSuiteId(copyId);
+    setEvaluatedItems([]);
+    setShowSchemaEditor(true);
+  };
+
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTaskName.trim() || !newTaskPrompt.trim()) return;
+    if (!newTaskName.trim() || !newTaskPrompt.trim() || isSuiteStandardized) return;
+
+    const category = newTaskCategory.trim() || 'Custom';
+    const domainGroup = inferDomainGroup(category);
     const task: TestTaskItem = {
       id: `task-${Date.now().toString(36)}`,
       name: newTaskName.trim(),
-      category: newTaskCategory.trim() || 'Custom',
-      categoryIt: newTaskCategory.trim() || 'Personalizzato',
+      category,
+      categoryIt: category,
+      domainGroup,
+      difficulty: newTaskDifficulty,
+      evaluationMode:
+        newTaskMode === 'numeric' ||
+        newTaskMode === 'exact' ||
+        newTaskMode === 'exact_normalized' ||
+        newTaskMode === 'json_exact'
+          ? 'ground_truth'
+          : newTaskExpected.trim()
+            ? 'ground_truth'
+            : 'reference_free',
       prompt: newTaskPrompt.trim(),
       validationMode: newTaskMode,
       requiredJsonKeys:
@@ -117,7 +206,35 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           ? newTaskKeys.split(',').map(k => k.trim()).filter(Boolean)
           : undefined,
       regexPattern: newTaskMode === 'regex' ? newTaskRegex.trim() : undefined,
+      regexFlags: newTaskMode === 'regex' ? '' : undefined,
       expectedSubstring: newTaskMode === 'substring' ? newTaskSubstring.trim() : undefined,
+      expectedExact: newTaskMode === 'exact' || newTaskMode === 'exact_match' ? newTaskExpected.trim() : undefined,
+      expectedGroundTruth:
+        newTaskMode === 'exact' || newTaskMode === 'exact_normalized' || newTaskMode === 'regex'
+          ? (newTaskExpected.trim() || undefined)
+          : undefined,
+      exactNormalizedSpec:
+        newTaskMode === 'exact_normalized'
+          ? { expected: newTaskExpected.trim(), normalization: ['trim', 'casefold', 'collapse_whitespace'] }
+          : undefined,
+      numericSpec:
+        newTaskMode === 'numeric'
+          ? {
+              expected: Number(newTaskNumExpected) || 0,
+              absoluteTolerance: Number(newTaskNumTol) || 0.01,
+              relativeTolerance: 0
+            }
+          : undefined,
+      jsonExactSpec:
+        newTaskMode === 'json_exact'
+          ? (() => {
+              try {
+                return { expected: JSON.parse(newTaskExpected), ignoreObjectKeyOrder: true, numericAbsoluteTolerance: 1e-6 };
+              } catch {
+                return { expected: {}, ignoreObjectKeyOrder: true };
+              }
+            })()
+          : undefined,
       minLength: newTaskMode === 'non_empty' ? 20 : undefined
     };
 
@@ -126,10 +243,11 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     );
     setNewTaskName('');
     setNewTaskPrompt('');
+    setNewTaskExpected('');
   };
 
   const handleRemoveTask = (taskId: string) => {
-    if (activeSuite.tasks.length <= 1) return;
+    if (isSuiteStandardized || activeSuite.tasks.length <= 1) return;
     setTestSuites(prev =>
       prev.map(s =>
         s.id === activeSuite.id
@@ -144,13 +262,19 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     const newSuite: TestSchemaSuite = {
       id: suiteId,
       name: `Custom Test Schema (${testSuites.length + 1})`,
-      description: 'User-defined validation schema for paired LLM benchmarking',
+      description: 'User-defined editable validation schema for paired LLM benchmarking',
       createdAtUtc: new Date().toISOString(),
+      version: '1.0.0',
+      isStandardized: false,
+      evaluationMode: 'reference_free',
       tasks: [
         {
           id: `t-${Date.now().toString(36)}`,
           category: 'Structured Output',
           categoryIt: 'JSON Strutturato',
+          domainGroup: 'data',
+          difficulty: 'easy',
+          evaluationMode: 'reference_free',
           name: 'Custom JSON Check',
           prompt: 'Output valid JSON containing keys: summary, confidence, domain.',
           validationMode: 'json_keys',
@@ -160,72 +284,117 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     };
     setTestSuites(prev => [newSuite, ...prev]);
     setActiveSuiteId(suiteId);
+    setEvaluatedItems([]);
     setShowSchemaEditor(true);
   };
 
   const handleImportSchemaFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setImportNotice(null);
     try {
       const text = await file.text();
-      let importedTasks: TestTaskItem[] = [];
-      let suiteName = file.name.replace(/\.(json|jsonl)$/i, '');
-
-      if (file.name.endsWith('.jsonl')) {
-        const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-        importedTasks = lines.map((line, idx) => {
-          const obj = JSON.parse(line);
-          return normalizeImportedTask(obj, idx);
+      const importedSuite = parseImportedBenchmarkDocument(text, file.name);
+      if (importedSuite && importedSuite.tasks.length > 0) {
+        // Deduplicate ID if colliding with existing standardized suite
+        const uniqueId = testSuites.some(s => s.id === importedSuite.id)
+          ? `${importedSuite.id}-${Date.now().toString(36)}`
+          : importedSuite.id;
+        const readySuite: TestSchemaSuite = { ...importedSuite, id: uniqueId, isStandardized: false };
+        setTestSuites(prev => [readySuite, ...prev]);
+        setActiveSuiteId(uniqueId);
+        setEvaluatedItems([]);
+        setImportNotice({
+          type: 'ok',
+          text:
+            lang === 'it'
+              ? `Importata suite "${readySuite.name}" (${readySuite.tasks.length} task).`
+              : `Imported suite "${readySuite.name}" (${readySuite.tasks.length} tasks).`
         });
       } else {
-        const parsed = JSON.parse(text);
-        if (Array.isArray(parsed)) {
-          importedTasks = parsed.map((obj, idx) => normalizeImportedTask(obj, idx));
-        } else if (Array.isArray(parsed.tasks)) {
-          suiteName = String(parsed.name || suiteName);
-          importedTasks = parsed.tasks.map((obj: any, idx: number) => normalizeImportedTask(obj, idx));
-        }
+        setImportNotice({
+          type: 'err',
+          text: lang === 'it' ? 'Nessun task valido trovato nel file.' : 'No valid tasks found in imported file.'
+        });
       }
-
-      if (importedTasks.length > 0) {
-        const suiteId = `imported-${Date.now().toString(36)}`;
-        const suite: TestSchemaSuite = {
-          id: suiteId,
-          name: suiteName,
-          description: `Imported ${importedTasks.length} task(s) from ${file.name}`,
-          createdAtUtc: new Date().toISOString(),
-          tasks: importedTasks
-        };
-        setTestSuites(prev => [suite, ...prev]);
-        setActiveSuiteId(suiteId);
-      }
-    } catch {
-      // Ignore malformed import silently
+    } catch (err) {
+      setImportNotice({
+        type: 'err',
+        text: err instanceof Error ? `Import error: ${err.message}` : 'Malformed JSON/JSONL schema'
+      });
     } finally {
       e.target.value = '';
     }
   };
 
   const handleExportSchemaSpec = () => {
-    const cliCompatibleSpec = {
-      name: activeSuite.name,
+    const exportSpec = {
+      schema_format: 'casualwatt.custom_benchmark',
+      schema_version: activeSuite.version || '1.0.0',
+      schema_id: activeSuite.id,
+      schema_name: activeSuite.name,
       description: activeSuite.description,
       tasks: activeSuite.tasks.map(t => ({
         task_id: t.id,
         category: t.category,
+        difficulty: t.difficulty || 'easy',
         prompt: t.prompt,
-        validation_rules: [
-          t.validationMode === 'json_keys'
-            ? { kind: 'json_keys', value: (t.requiredJsonKeys || []).join(',') }
-            : t.validationMode === 'regex'
-              ? { kind: 'regex', value: t.regexPattern || '' }
-              : t.validationMode === 'substring'
-                ? { kind: 'substring', value: t.expectedSubstring || '' }
-                : { kind: 'non_empty', value: '' }
-        ]
+        evaluation: {
+          mode: t.evaluationMode || (t.expectedGroundTruth || t.expectedOutput !== undefined ? 'ground_truth' : 'reference_free'),
+          validation:
+            t.validationMode === 'code_execution' && t.codeExecutionSpec
+              ? {
+                  type: 'code_execution',
+                  language: 'python',
+                  entry_point: t.codeExecutionSpec.entryPoint,
+                  tests: t.codeExecutionSpec.tests.map(tc => ({
+                    input: tc.input,
+                    ...(tc.expectedOutput !== undefined ? { expected_output: tc.expectedOutput } : {}),
+                    ...(tc.expectedException ? { expected_exception: tc.expectedException } : {})
+                  }))
+                }
+              : t.validationMode === 'numeric' && t.numericSpec
+                ? {
+                    type: 'numeric',
+                    expected: t.numericSpec.expected,
+                    absolute_tolerance: t.numericSpec.absoluteTolerance ?? 0.01,
+                    relative_tolerance: t.numericSpec.relativeTolerance ?? 0
+                  }
+                : t.validationMode === 'json_exact' && t.jsonExactSpec
+                  ? {
+                      type: 'json_exact',
+                      expected: t.jsonExactSpec.expected,
+                      ignore_object_key_order: t.jsonExactSpec.ignoreObjectKeyOrder !== false,
+                      numeric_absolute_tolerance: t.jsonExactSpec.numericAbsoluteTolerance ?? 1e-6
+                    }
+                  : t.validationMode === 'exact_normalized' && t.exactNormalizedSpec
+                    ? {
+                        type: 'exact_normalized',
+                        expected: t.exactNormalizedSpec.expected,
+                        normalization: t.exactNormalizedSpec.normalization
+                      }
+                    : t.validationMode === 'bayesian_distribution' && t.bayesianSpec
+                      ? {
+                          type: 'bayesian_distribution',
+                          variable: t.bayesianSpec.variable,
+                          states: t.bayesianSpec.states,
+                          expected_probabilities: t.bayesianSpec.expectedProbabilities,
+                          tolerance: t.bayesianSpec.tolerance ?? 0.0001
+                        }
+                      : t.validationMode === 'json_keys'
+                        ? { type: 'json_keys', required_keys: t.requiredJsonKeys || [] }
+                        : t.validationMode === 'regex'
+                          ? { type: 'regex', pattern: t.regexPattern || '', flags: t.regexFlags ? [t.regexFlags] : [] }
+                          : t.validationMode === 'exact'
+                            ? { type: 'exact', expected: t.expectedExact || '' }
+                            : t.validationMode === 'substring'
+                              ? { type: 'substring', value: t.expectedSubstring || '' }
+                              : { type: 'non_empty', min_length: t.minLength || 20 }
+        },
+        ...(t.expectedOutput !== undefined ? { expected_output: t.expectedOutput } : {})
       }))
     };
-    const blob = new Blob([JSON.stringify(cliCompatibleSpec, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(exportSpec, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -241,21 +410,23 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     setSavedNotice(null);
 
     const items: EvaluatedBatchItem[] = [];
+    const effectiveQuant = resolveQuantForModel(effectiveModel);
 
     for (let i = 0; i < activeSuite.tasks.length; i++) {
       setCurrentTaskIndex(i);
       const task = activeSuite.tasks[i];
 
       try {
+        const modeTag = isBayesianSuite ? ` [${bayesianMode}]` : '';
         const res = await OllamaService.runInference({
           prompt: task.prompt,
           model: effectiveModel,
           hardware: selectedHardware,
-          quant: selectedQuant,
+          quant: effectiveQuant,
           gridRegion: selectedRegion,
           baselineProtocol: 'baseline_v2',
           envMode: 'quiet_lab',
-          goal: `Suite ${activeSuite.name}: ${task.id}`,
+          goal: `Suite ${activeSuite.name}${modeTag}: ${task.id}`,
           host: serverConfig.host,
           bridgeHost: serverConfig.sensorBridgeHost,
           forceSimulation: effectiveModel.isCloud ? false : !serverConfig.isConnected,
@@ -267,7 +438,9 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           }
         });
 
-        const outcome = evaluateTaskOutcome(res.responseSnippet, task);
+        const outcome = await evaluateTaskOutcomeAsync(res.responseSnippet, task, {
+          sandboxRunner: (p) => OllamaService.evaluateCodeInSandbox(p)
+        });
         const judgeEnergyJ = enableIsolatedJudge
           ? Number((12.4 + selectedHardware.idleWatts * 0.25).toFixed(2))
           : null;
@@ -291,15 +464,22 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             correctnessReason: outcome.correctnessReason,
             judgeEnergyJ,
             ecpcJ,
-            epclJPerToken
+            epclJPerToken,
+            posteriorMae: outcome.posteriorMae,
+            posteriorRmse: outcome.posteriorRmse,
+            topStateMatch: outcome.topStateMatch,
+            distributionValid: outcome.distributionValid,
+            testsPassed: outcome.testsPassed,
+            testsTotal: outcome.testsTotal
           }
         };
 
         items.push({
           task,
           result: enrichedResult,
+          outcome,
           isCorrect: outcome.isCorrect === true,
-          validationReason: outcome.complianceReason,
+          validationReason: outcome.correctnessReason || outcome.complianceReason,
           judgeEnergyJ,
           ecpcJ,
           epclJPerToken
@@ -314,8 +494,20 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     // Persist complete Batch Suite Scorecard to server & Bridge
     if (items.length > 0) {
       const eligible = items.filter(it => it.result.rawStatus !== 'INVALID');
-      const correctItems = eligible.filter(it => it.isCorrect);
+      const compliantItems = eligible.filter(it => it.result.evaluation?.complianceStatus === 'pass');
+      const verifiedItems = eligible.filter(
+        it =>
+          it.result.evaluation?.correctnessVerdict === 'correct' ||
+          it.result.evaluation?.correctnessVerdict === 'incorrect'
+      );
+      const unverifiedOrIndetCount = eligible.length - verifiedItems.length;
+      const correctItems = eligible.filter(it => it.result.evaluation?.correctnessVerdict === 'correct');
       const correct = correctItems.length;
+      const verified = verifiedItems.length;
+      const simScores = eligible
+        .map(it => it.result.evaluation?.semanticSimilarityScore)
+        .filter((s): s is number => typeof s === 'number');
+      const meanSim = simScores.length > 0 ? Number((simScores.reduce((a, b) => a + b, 0) / simScores.length).toFixed(4)) : null;
       const correctOutputTokens = correctItems.reduce((a, b) => a + b.result.completionTokens, 0);
       const totalE = eligible.reduce((a, b) => a + b.result.totalJoules, 0);
       const batchId = `batch_${Date.now().toString(36)}`;
@@ -326,13 +518,20 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         title: `${activeSuite.name} — ${effectiveModel.name}`,
         wallTimeUtc: new Date().toISOString(),
         suiteName: activeSuite.name,
+        suiteVersion: activeSuite.version || '1.0.0',
+        bayesianExperimentMode: isBayesianSuite ? bayesianMode : undefined,
         modelName: effectiveModel.name,
         executionTarget: effectiveModel.isCloud ? 'cloud_model' : 'local_ollama',
         hardware: selectedHardware.name,
-        quantization: selectedQuant.name,
+        quantization: effectiveQuant.name,
         gridRegion: selectedRegion.name,
-        accuracyScored: eligible.length > 0 ? Number((correct / eligible.length).toFixed(4)) : 0,
-        wilsonCI95: wilsonScoreInterval95(correct, eligible.length),
+        complianceRate: eligible.length > 0 ? Number((compliantItems.length / eligible.length).toFixed(4)) : 0,
+        verifiedCount: verified,
+        unverifiedCount: unverifiedOrIndetCount,
+        totalEvaluated: eligible.length,
+        accuracyScored: verified > 0 ? Number((correct / verified).toFixed(4)) : null,
+        wilsonCI95: verified > 0 ? wilsonScoreInterval95(correct, verified) : [0, 0],
+        meanSemanticSimilarity: meanSim,
         endToEndEnergyJ: Number(totalE.toFixed(3)),
         ecpcJoulesPerCorrect: correct > 0 ? Number((totalE / correct).toFixed(3)) : null,
         epclJPerToken: correct > 0 && correctOutputTokens > 0 ? Number((totalE / correctOutputTokens).toFixed(4)) : null,
@@ -352,36 +551,29 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   };
 
   const eligibleItems = evaluatedItems.filter(it => it.result.rawStatus !== 'INVALID');
-  
-  // 1. Structural Compliance
   const compliantItems = eligibleItems.filter(it => it.result.evaluation?.complianceStatus === 'pass');
   const complianceCount = compliantItems.length;
   const totalEvaluated = eligibleItems.length;
   const complianceRate = totalEvaluated > 0 ? complianceCount / totalEvaluated : 0;
 
-  // 2. Verified Factual Correctness (unverified/indeterminate excluded from binomial denominator)
+  // Verified Factual Correctness (unverified & indeterminate strictly excluded from binomial denominator)
   const verifiedItems = eligibleItems.filter(
     it => it.result.evaluation?.correctnessVerdict === 'correct' || it.result.evaluation?.correctnessVerdict === 'incorrect'
   );
+  const unverifiedOrIndeterminateCount = totalEvaluated - verifiedItems.length;
   const correctItems = eligibleItems.filter(it => it.result.evaluation?.correctnessVerdict === 'correct');
   const correctCount = correctItems.length;
   const verifiedCount = verifiedItems.length;
   const verifiedAccuracy = verifiedCount > 0 ? correctCount / verifiedCount : null;
   const wilsonCI = verifiedCount > 0 ? wilsonScoreInterval95(correctCount, verifiedCount) : [0, 0];
 
-  // 3. Energy Totals & ECPC
   const correctOutputTokens = correctItems.reduce((acc, it) => acc + it.result.completionTokens, 0);
   const totalEndToEndJoules = eligibleItems.reduce((acc, it) => acc + it.result.totalJoules, 0);
   const totalJudgeJoules = eligibleItems.reduce((acc, it) => acc + (it.judgeEnergyJ ?? 0), 0);
   const ecpcJoules: number | null = correctCount > 0 ? totalEndToEndJoules / correctCount : null;
   const epclJPerToken: number | null =
     correctCount > 0 && correctOutputTokens > 0 ? totalEndToEndJoules / correctOutputTokens : null;
-  const totalTokens = eligibleItems.reduce((acc, it) => acc + it.result.totalTokens, 0);
-  const avgSpeed = totalEvaluated > 0
-    ? (eligibleItems.reduce((acc, it) => acc + it.result.tokensPerSecond, 0) / totalEvaluated).toFixed(1)
-    : '0';
 
-  // 4. Mean Semantic Similarity
   const similarityScores = eligibleItems
     .map(it => it.result.evaluation?.semanticSimilarityScore)
     .filter((s): s is number => typeof s === 'number');
@@ -389,22 +581,76 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     ? similarityScores.reduce((a, b) => a + b, 0) / similarityScores.length
     : null;
 
+  // Category-level Breakdown
+  const categoryBreakdown = useMemo(() => {
+    const map = new Map<
+      string,
+      { label: string; total: number; verified: number; correct: number; unverified: number; totalJ: number }
+    >();
+    for (const it of eligibleItems) {
+      const catKey = it.task.category;
+      const cur = map.get(catKey) || {
+        label: lang === 'it' ? it.task.categoryIt : it.task.category,
+        total: 0,
+        verified: 0,
+        correct: 0,
+        unverified: 0,
+        totalJ: 0
+      };
+      cur.total += 1;
+      cur.totalJ += it.result.totalJoules;
+      const verdict = it.result.evaluation?.correctnessVerdict;
+      if (verdict === 'correct') {
+        cur.verified += 1;
+        cur.correct += 1;
+      } else if (verdict === 'incorrect') {
+        cur.verified += 1;
+      } else {
+        cur.unverified += 1;
+      }
+      map.set(catKey, cur);
+    }
+    return Array.from(map.values());
+  }, [eligibleItems, lang]);
+
+  // Bayesian Aggregate Metrics
+  const bayesianSummary = useMemo(() => {
+    const bnItems = eligibleItems.filter(it => it.task.validationMode === 'bayesian_distribution');
+    if (bnItems.length === 0) return null;
+    const validDistCount = bnItems.filter(it => it.outcome.distributionValid === true).length;
+    const topMatches = bnItems.filter(it => it.outcome.topStateMatch === true).length;
+    const maes = bnItems.map(it => it.outcome.posteriorMae).filter((v): v is number => typeof v === 'number');
+    const rmses = bnItems.map(it => it.outcome.posteriorRmse).filter((v): v is number => typeof v === 'number');
+    return {
+      count: bnItems.length,
+      validRate: validDistCount / bnItems.length,
+      topStateAcc: topMatches / bnItems.length,
+      meanMae: maes.length > 0 ? maes.reduce((a, b) => a + b, 0) / maes.length : null,
+      meanRmse: rmses.length > 0 ? rmses.reduce((a, b) => a + b, 0) / rmses.length : null
+    };
+  }, [eligibleItems]);
+
   const grade =
     ecpcJoules === null ? 'N/A' : ecpcJoules < 150 ? 'A+' : ecpcJoules < 350 ? 'A' : ecpcJoules < 700 ? 'B' : ecpcJoules < 1400 ? 'C' : 'D';
 
   const handleDownloadScorecard = () => {
+    const effectiveQuant = resolveQuantForModel(effectiveModel);
     const report = {
       schemaVersion: 'casualwatt.evaluation-scorecard/2.0',
       reportKind: 'batch',
       suiteName: activeSuite.name,
+      suiteVersion: activeSuite.version || '1.0.0',
+      isStandardizedSuite: isSuiteStandardized,
+      bayesianExperimentMode: isBayesianSuite ? bayesianMode : undefined,
       model: effectiveModel.name,
       hardware: selectedHardware.name,
-      quantization: selectedQuant.name,
+      quantization: effectiveQuant.name,
       gridRegion: selectedRegion.name,
       complianceRate: Number(complianceRate.toFixed(4)),
       verifiedAccuracy: verifiedAccuracy !== null ? Number(verifiedAccuracy.toFixed(4)) : null,
       wilsonCI95: wilsonCI,
       verifiedCount,
+      unverifiedOrIndeterminateCount,
       totalEvaluated,
       meanSemanticSimilarity: meanSimilarity !== null ? Number(meanSimilarity.toFixed(4)) : null,
       coverage: totalEvaluated / Math.max(1, activeSuite.tasks.length),
@@ -412,6 +658,8 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       ecpcJoulesPerCorrect: ecpcJoules !== null ? Number(ecpcJoules.toFixed(3)) : null,
       epclJPerToken: epclJPerToken !== null ? Number(epclJPerToken.toFixed(4)) : null,
       isolatedJudgeEnergyJ: enableIsolatedJudge ? Number(totalJudgeJoules.toFixed(3)) : null,
+      categoryBreakdown,
+      bayesianSummary,
       ecoGrade: grade,
       runs: evaluatedItems.map(it => it.result)
     };
@@ -427,18 +675,18 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header & Suite Selection */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+      {/* Header & Test Schema Library Controls */}
+      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-black text-white flex items-center gap-2">
               <Layers className="w-5 h-5 text-emerald-400" />
-              {lang === 'it' ? 'Schemi di Test Personalizzati & Suite ECPC' : 'Custom Test Data Schemas & ECPC Suite'}
+              {lang === 'it' ? 'Libreria Schemi di Test & Suite ECPC' : 'Test Schema Library & ECPC Suite Runner'}
             </h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-2xl">
+            <p className="text-xs text-slate-400 mt-1 max-w-3xl">
               {lang === 'it'
-                ? 'Crea, importa (JSON/JSONL) o esporta schemi di test con regole JSON-keys, Regex o Substring. Esegui su modelli Locali o Cloud e salva i risultati su disco.'
-                : 'Create, import (JSON/JSONL), or export test schemas with JSON-keys, Regex, or Substring validation rules. Run against Local or Cloud models and persist report files.'}
+                ? 'Scegli una suite standardizzata (SLM vs LLM) o importa/crea schemi personalizzati con validazione deterministica: unit test Python in sandbox, numeric tolerance, json_exact, exact_normalized, regex e Reti Bayesiane (Insurance BN).'
+                : 'Select standardized reproducible suites (SLM vs LLM) or import/build custom schemas with deterministic validation: isolated Python code execution, numeric tolerances, json_exact, exact_normalized, regex, and Bayesian Networks.'}
             </p>
           </div>
 
@@ -455,7 +703,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               {isRunning ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  {lang === 'it' ? `Task ${currentTaskIndex + 1}/${activeSuite.tasks.length}...` : `Task ${currentTaskIndex + 1}/${activeSuite.tasks.length}...`}
+                  {`Task ${currentTaskIndex + 1}/${activeSuite.tasks.length}...`}
                 </>
               ) : (
                 <>
@@ -467,7 +715,86 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           </div>
         </div>
 
-        {/* Controls Bar */}
+        {/* Library Filters */}
+        <div className="pt-3 border-t border-slate-800/80 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-slate-400 mr-1">
+                <Filter className="w-3 h-3 text-emerald-400" />
+                {lang === 'it' ? 'Capacità:' : 'Capability:'}
+              </span>
+              {DOMAIN_FILTERS.map(df => (
+                <button
+                  key={df.id}
+                  type="button"
+                  disabled={isRunning}
+                  onClick={() => setDomainFilter(df.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                    domainFilter === df.id
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
+                      : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+                  }`}
+                >
+                  {lang === 'it' ? df.labelIt : df.labelEn}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1.5 text-[11px]">
+              <span className="text-[10px] font-bold uppercase text-slate-400">Eval:</span>
+              {(['all', 'ground_truth', 'hybrid', 'reference_free'] as const).map(mode => (
+                <button
+                  key={mode}
+                  type="button"
+                  disabled={isRunning}
+                  onClick={() => setEvalModeFilter(mode)}
+                  className={`px-2 py-1 rounded-lg font-mono text-[10px] border ${
+                    evalModeFilter === mode
+                      ? 'bg-teal-500/20 text-teal-300 border-teal-500/50'
+                      : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+                  }`}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Quick Suite Gallery Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {filteredSuites.map(s => {
+              const selected = s.id === activeSuite.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  disabled={isRunning}
+                  onClick={() => {
+                    setActiveSuiteId(s.id);
+                    setEvaluatedItems([]);
+                  }}
+                  className={`text-left p-3 rounded-xl border transition-all ${
+                    selected
+                      ? 'bg-emerald-950/35 border-emerald-500/60 ring-1 ring-emerald-500/30'
+                      : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="text-[10px] font-mono font-bold text-emerald-400 flex items-center gap-1">
+                      {s.isStandardized ? <Lock className="w-3 h-3" /> : <FileCode2 className="w-3 h-3 text-amber-400" />}
+                      {s.isStandardized ? `STD v${s.version || '1.0.0'}` : 'CUSTOM'}
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-400">{s.tasks.length} tasks</span>
+                  </div>
+                  <div className="text-xs font-bold text-white line-clamp-1">{s.name}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 line-clamp-2">{s.description}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Active Suite Metadata & Controls Bar */}
         <div className="pt-4 border-t border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-3 text-xs">
           <div className="md:col-span-4">
             <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
@@ -484,6 +811,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             >
               {testSuites.map(s => (
                 <option key={s.id} value={s.id}>
+                  {s.isStandardized ? '[STD] ' : '[CUSTOM] '}
                   {s.name} ({s.tasks.length} tasks)
                 </option>
               ))}
@@ -522,15 +850,28 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           </div>
 
           <div className="md:col-span-4 flex flex-wrap items-end gap-2">
-            <button
-              type="button"
-              disabled={isRunning}
-              onClick={() => setShowSchemaEditor(v => !v)}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold border border-slate-700"
-            >
-              <FileCode2 className="w-3.5 h-3.5 text-emerald-400" />
-              {showSchemaEditor ? 'Hide Schema Editor' : 'Edit / Add Tasks'}
-            </button>
+            {isSuiteStandardized ? (
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() => handleDuplicateAsCustom(activeSuite)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold border border-slate-700"
+                title={lang === 'it' ? 'Duplica suite standard per modificarla' : 'Clone standardized suite to edit'}
+              >
+                <Copy className="w-3.5 h-3.5 text-emerald-400" />
+                {lang === 'it' ? 'Duplica & Modifica' : 'Clone to Edit'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() => setShowSchemaEditor(v => !v)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold border border-slate-700"
+              >
+                <FileCode2 className="w-3.5 h-3.5 text-emerald-400" />
+                {showSchemaEditor ? 'Hide Editor' : 'Edit / Add Tasks'}
+              </button>
+            )}
             <button
               type="button"
               disabled={isRunning}
@@ -550,9 +891,9 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               type="button"
               onClick={handleExportSchemaSpec}
               className="flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold border border-slate-700"
-              title="Export schema for Python CLI: casualwatt experiment --spec ..."
+              title="Export schema in casualwatt.custom_benchmark format"
             >
-              <Download className="w-3.5 h-3.5 text-purple-400" /> CLI Spec
+              <Download className="w-3.5 h-3.5 text-purple-400" /> Export Spec
             </button>
             <input
               ref={fileInputRef}
@@ -564,18 +905,50 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           </div>
         </div>
 
+        {/* Protocol Row: Judge Isolation + Bayesian Experimental Mode + Execution Metadata */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs">
-          <label className="flex items-center gap-2 text-slate-300 cursor-pointer bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
-            <input
-              type="checkbox"
-              checked={enableIsolatedJudge}
-              disabled={isRunning}
-              onChange={(e) => setEnableIsolatedJudge(e.target.checked)}
-              className="accent-purple-500 rounded"
-            />
-            <Scale className="w-3.5 h-3.5 text-purple-400" />
-            <span>{lang === 'it' ? 'Isola judge_energy_j separato' : 'Track isolated judge_energy_j'}</span>
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-slate-300 cursor-pointer bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
+              <input
+                type="checkbox"
+                checked={enableIsolatedJudge}
+                disabled={isRunning}
+                onChange={(e) => setEnableIsolatedJudge(e.target.checked)}
+                className="accent-purple-500 rounded"
+              />
+              <Scale className="w-3.5 h-3.5 text-purple-400" />
+              <span>{lang === 'it' ? 'Isola judge_energy_j separato' : 'Track isolated judge_energy_j'}</span>
+            </label>
+
+            {isSuiteStandardized && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300 font-mono">
+                <Lock className="w-3 h-3 text-emerald-400" />
+                {lang === 'it'
+                  ? `Suite Standard Immutabile (v${activeSuite.version || '1.0.0'})`
+                  : `Immutable Standardized Suite (v${activeSuite.version || '1.0.0'})`}
+              </span>
+            )}
+
+            {isBayesianSuite && (
+              <div className="inline-flex items-center gap-1.5 bg-slate-950 border border-teal-500/40 px-2.5 py-1 rounded-lg">
+                <Network className="w-3.5 h-3.5 text-teal-400" />
+                <span className="text-[10px] font-bold uppercase text-teal-300">BN Mode:</span>
+                <select
+                  value={bayesianMode}
+                  disabled={isRunning}
+                  onChange={(e) => setBayesianMode(e.target.value as BayesianExperimentMode)}
+                  className="bg-transparent text-[11px] font-mono text-white focus:outline-none"
+                >
+                  <option value="bayesian_reasoning" className="bg-slate-900">
+                    bayesian_reasoning (no tools)
+                  </option>
+                  <option value="bayesian_tool_use" className="bg-slate-900">
+                    bayesian_tool_use (solver-assisted)
+                  </option>
+                </select>
+              </div>
+            )}
+          </div>
 
           {savedNotice && (
             <div className="flex items-center gap-2 text-emerald-400 font-mono text-[11px]">
@@ -591,21 +964,33 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             </div>
           )}
         </div>
+
+        {importNotice && (
+          <div
+            className={`text-xs font-mono px-3 py-2 rounded-xl border ${
+              importNotice.type === 'ok'
+                ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                : 'bg-rose-950/40 border-rose-500/40 text-rose-300'
+            }`}
+          >
+            {importNotice.text}
+          </div>
+        )}
       </div>
 
-      {/* Schema Task Builder */}
-      {showSchemaEditor && (
+      {/* Schema Task Builder (Editable Custom Suites Only) */}
+      {showSchemaEditor && !isSuiteStandardized && (
         <form onSubmit={handleAddTask} className="bg-slate-900/90 border border-emerald-500/30 rounded-2xl p-5 shadow-xl space-y-4 text-xs">
           <h3 className="font-bold text-white text-sm flex items-center gap-2">
             <Plus className="w-4 h-4 text-emerald-400" />
             {lang === 'it' ? `Aggiungi Task allo Schema: ${activeSuite.name}` : `Add Validation Task to: ${activeSuite.name}`}
           </h3>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <input
               type="text"
               required
-              placeholder="Task Name (e.g. Extract Telemetry JSON)"
+              placeholder="Task Name"
               value={newTaskName}
               onChange={(e) => setNewTaskName(e.target.value)}
               className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
@@ -618,14 +1003,27 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
             />
             <select
+              value={newTaskDifficulty}
+              onChange={(e) => setNewTaskDifficulty(e.target.value as TaskDifficulty)}
+              className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-semibold"
+            >
+              <option value="easy">Difficulty: Easy</option>
+              <option value="medium">Difficulty: Medium</option>
+              <option value="hard">Difficulty: Hard</option>
+            </select>
+            <select
               value={newTaskMode}
               onChange={(e) => setNewTaskMode(e.target.value as SchemaValidationMode)}
               className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-semibold"
             >
               <option value="json_keys">JSON Required Keys</option>
+              <option value="json_exact">JSON Exact Value/Type</option>
+              <option value="numeric">Numeric Tolerance</option>
+              <option value="exact_normalized">Exact Normalized</option>
+              <option value="exact">Exact Strict Match</option>
               <option value="regex">Regex Pattern Match</option>
               <option value="substring">Contains Substring</option>
-              <option value="non_empty">Non-Empty Minimum Length</option>
+              <option value="non_empty">Non-Empty Min Length</option>
             </select>
           </div>
 
@@ -648,10 +1046,39 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                 className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-teal-300 font-mono"
               />
             )}
+            {newTaskMode === 'numeric' && (
+              <div className="flex-1 flex gap-2">
+                <input
+                  type="number"
+                  step="any"
+                  placeholder="Expected number"
+                  value={newTaskNumExpected}
+                  onChange={(e) => setNewTaskNumExpected(e.target.value)}
+                  className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-teal-300 font-mono"
+                />
+                <input
+                  type="number"
+                  step="any"
+                  placeholder="Abs tolerance"
+                  value={newTaskNumTol}
+                  onChange={(e) => setNewTaskNumTol(e.target.value)}
+                  className="w-32 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-teal-300 font-mono"
+                />
+              </div>
+            )}
+            {(newTaskMode === 'exact' || newTaskMode === 'exact_normalized' || newTaskMode === 'json_exact') && (
+              <input
+                type="text"
+                placeholder={newTaskMode === 'json_exact' ? 'Expected JSON e.g. {"status":"open","priority":2}' : 'Expected exact ground truth'}
+                value={newTaskExpected}
+                onChange={(e) => setNewTaskExpected(e.target.value)}
+                className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-teal-300 font-mono"
+              />
+            )}
             {newTaskMode === 'regex' && (
               <input
                 type="text"
-                placeholder="Regex pattern (e.g. \\b(valid|ok)\\b)"
+                placeholder="Regex pattern (e.g. ^CODICE-AX19$)"
                 value={newTaskRegex}
                 onChange={(e) => setNewTaskRegex(e.target.value)}
                 className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-teal-300 font-mono"
@@ -686,6 +1113,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           const isCurrent = currentTaskIndex === idx;
           const item = evaluatedItems[idx];
           const isDone = !!item;
+          const verdict = item?.result.evaluation?.correctnessVerdict;
 
           return (
             <div
@@ -694,20 +1122,39 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                 isCurrent
                   ? 'border-amber-500 ring-2 ring-amber-500/20'
                   : isDone
-                    ? 'border-emerald-500/40'
+                    ? verdict === 'correct'
+                      ? 'border-emerald-500/40'
+                      : verdict === 'incorrect'
+                        ? 'border-rose-500/40'
+                        : 'border-amber-500/40'
                     : 'border-slate-800'
               }`}
             >
               <div className="flex items-start justify-between gap-3 mb-2">
                 <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
-                    Task 0{idx + 1} • {lang === 'it' ? task.categoryIt : task.category} • {task.validationMode}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                      #{String(idx + 1).padStart(2, '0')} • {lang === 'it' ? task.categoryIt : task.category}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[9px] font-mono text-slate-300">
+                      {task.validationMode}
+                    </span>
+                    {task.difficulty && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[9px] font-mono text-amber-300 uppercase">
+                        {task.difficulty}
+                      </span>
+                    )}
+                    {task.evaluationMode && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[9px] font-mono text-teal-300">
+                        {task.evaluationMode}
+                      </span>
+                    )}
+                  </div>
                   <h3 className="font-bold text-white text-sm">{task.name}</h3>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {activeSuite.tasks.length > 1 && !isRunning && (
+                <div className="flex items-center gap-2 shrink-0">
+                  {!isSuiteStandardized && activeSuite.tasks.length > 1 && !isRunning && (
                     <button
                       type="button"
                       onClick={() => handleRemoveTask(task.id)}
@@ -727,29 +1174,25 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                         {item.result.evaluation?.complianceStatus === 'pass' ? 'RULES: PASS' : 'RULES: FAIL'}
                       </span>
                       <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border ${
-                        item.result.evaluation?.correctnessVerdict === 'correct'
+                        verdict === 'correct'
                           ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                          : item.result.evaluation?.correctnessVerdict === 'incorrect'
+                          : verdict === 'incorrect'
                             ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
                             : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                       }`}>
-                        {item.result.evaluation?.correctnessVerdict === 'correct'
-                          ? 'CORRECT'
-                          : item.result.evaluation?.correctnessVerdict === 'incorrect'
-                            ? 'INCORRECT'
-                            : 'UNVERIFIED'}
+                        {verdict ? verdict.toUpperCase() : 'UNVERIFIED'}
                       </span>
                     </div>
                   )}
                   {isCurrent ? (
                     <RefreshCw className="w-5 h-5 text-amber-400 animate-spin" />
                   ) : isDone ? (
-                    item.result.evaluation?.correctnessVerdict === 'correct' ? (
+                    verdict === 'correct' ? (
                       <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                    ) : item.result.evaluation?.correctnessVerdict === 'incorrect' ? (
+                    ) : verdict === 'incorrect' ? (
                       <XCircle className="w-5 h-5 text-rose-400" />
                     ) : (
-                      <CheckCircle2 className="w-5 h-5 text-amber-400" />
+                      <ShieldAlert className="w-5 h-5 text-amber-400" />
                     )
                   ) : (
                     <Clock className="w-5 h-5 text-slate-600" />
@@ -795,11 +1238,26 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                       <span className="font-bold text-purple-300">{item.judgeEnergyJ !== null ? `${item.judgeEnergyJ} J` : 'N/A'}</span>
                     </div>
                   </div>
-                  <p className="text-[11px] font-mono text-slate-400">{item.validationReason}</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+                    <span>{item.validationReason}</span>
+                    {typeof item.outcome.testsTotal === 'number' && (
+                      <span className="text-emerald-300">
+                        Unit tests: {item.outcome.testsPassed ?? 0}/{item.outcome.testsTotal}
+                      </span>
+                    )}
+                    {typeof item.outcome.posteriorMae === 'number' && (
+                      <span className="text-teal-300">
+                        MAE: {item.outcome.posteriorMae.toFixed(4)} • RMSE: {item.outcome.posteriorRmse?.toFixed(4)}
+                      </span>
+                    )}
+                  </div>
                 </div>
               ) : (
-                <div className="text-[11px] text-slate-500 font-mono">
-                  {isCurrent ? 'Acquiring inference + telemetry...' : 'Pending execution'}
+                <div className="text-[11px] text-slate-500 font-mono flex items-center justify-between">
+                  <span>{isCurrent ? 'Acquiring inference + telemetry...' : 'Pending execution'}</span>
+                  {task.tags && task.tags.length > 0 && (
+                    <span className="text-[10px] text-slate-500">{task.tags.slice(0, 3).join(' • ')}</span>
+                  )}
                 </div>
               )}
             </div>
@@ -807,7 +1265,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         })}
       </div>
 
-      {/* Aggregate ECPC & Isolation Scorecard */}
+      {/* Aggregate ECPC & Scorecard */}
       {evaluatedItems.length > 0 && evaluatedItems.length === activeSuite.tasks.length && (
         <div className="bg-gradient-to-tr from-slate-900 via-slate-900 to-emerald-950/40 border border-emerald-500/40 rounded-2xl p-6 shadow-2xl space-y-5">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
@@ -817,7 +1275,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               </div>
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
-                  ECPC, EPCL &amp; SCHEMA SCORECARD
+                  ECPC, EPCL &amp; SCHEMA SCORECARD {isBayesianSuite ? `• ${bayesianMode.toUpperCase()}` : ''}
                 </span>
                 <h3 className="text-lg font-bold text-white">
                   {effectiveModel.name} — {activeSuite.name}
@@ -857,7 +1315,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               <span className="text-[10px] text-slate-400 font-mono">
                 {verifiedCount > 0
                   ? `CI [${(wilsonCI[0] * 100).toFixed(0)}%, ${(wilsonCI[1] * 100).toFixed(0)}%] (${correctCount}/${verifiedCount})`
-                  : lang === 'it' ? 'Nessun ground truth' : 'No ground truth'}
+                  : lang === 'it' ? 'Nessun task verificato' : 'No verified ground truth'}
               </span>
             </div>
 
@@ -869,7 +1327,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               <span className="text-[10px] text-slate-400 font-mono">
                 {correctCount > 0
                   ? `${correctCount} ${lang === 'it' ? 'corrette verificate' : 'verified correct'}`
-                  : lang === 'it' ? 'Indefinito (0 corrette verificate)' : 'Undefined (0 verified correct)'}
+                  : lang === 'it' ? 'Indefinito (0 corrette)' : 'Undefined (0 correct)'}
               </span>
             </div>
 
@@ -884,7 +1342,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                 {epclJPerToken !== null ? `${epclJPerToken.toFixed(3)} J/t` : 'UNDEFINED'}
               </span>
               <span className="text-[10px] text-slate-400 font-mono">
-                {lang === 'it' ? 'Euristico sui token generati' : 'Heuristic on output tokens'}
+                {lang === 'it' ? 'Euristico sui token' : 'Output token heuristic'}
               </span>
             </div>
 
@@ -898,22 +1356,96 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
               <span className="text-slate-400 block text-[10px] uppercase font-bold">
-                {lang === 'it' ? 'Similarità Reference' : 'Reference Similarity'}
+                {lang === 'it' ? 'Unverified / Indet.' : 'Unverified / Indet.'}
               </span>
-              <span className="text-xl font-bold font-mono text-teal-400 mt-1 block">
-                {meanSimilarity !== null ? `${(meanSimilarity * 100).toFixed(0)}%` : 'N/A'}
+              <span className="text-xl font-bold font-mono text-amber-300 mt-1 block">
+                {unverifiedOrIndeterminateCount}
               </span>
               <span className="text-[10px] text-slate-400 font-mono">
-                {lang === 'it' ? 'Indicatore separato' : 'Separate indicator'}
+                {lang === 'it' ? 'Esclusi dal denominatore' : 'Excluded from accuracy'}
               </span>
             </div>
           </div>
+
+          {/* Bayesian Network Specific Metrics */}
+          {bayesianSummary && (
+            <div className="bg-slate-950/90 border border-teal-500/30 rounded-xl p-4 space-y-2">
+              <div className="text-[11px] font-bold uppercase text-teal-300 flex items-center gap-1.5">
+                <Network className="w-3.5 h-3.5" />
+                {lang === 'it'
+                  ? `Metriche Inferenza Bayesiana (${bayesianMode})`
+                  : `Bayesian Network Inference Metrics (${bayesianMode})`}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Valid Distribution Rate</span>
+                  <span className="text-sm font-bold text-white">{(bayesianSummary.validRate * 100).toFixed(1)}%</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Top-State Accuracy</span>
+                  <span className="text-sm font-bold text-emerald-300">{(bayesianSummary.topStateAcc * 100).toFixed(1)}%</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Mean Posterior MAE</span>
+                  <span className="text-sm font-bold text-teal-300">
+                    {bayesianSummary.meanMae !== null ? bayesianSummary.meanMae.toFixed(5) : 'N/A'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Mean Posterior RMSE</span>
+                  <span className="text-sm font-bold text-purple-300">
+                    {bayesianSummary.meanRmse !== null ? bayesianSummary.meanRmse.toFixed(5) : 'N/A'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Category Breakdown Table */}
+          {categoryBreakdown.length > 1 && (
+            <div className="bg-slate-950/80 border border-slate-800 rounded-xl overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-slate-800 text-[11px] font-bold uppercase text-slate-300 flex items-center gap-1.5">
+                <CheckSquare className="w-3.5 h-3.5 text-emerald-400" />
+                {lang === 'it' ? 'Accuratezza & ECPC per Categoria' : 'Per-Category Accuracy & ECPC Breakdown'}
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs font-mono">
+                  <thead className="bg-slate-900/80 text-[10px] uppercase text-slate-400">
+                    <tr>
+                      <th className="px-4 py-2">Category</th>
+                      <th className="px-4 py-2">Correct / Verified</th>
+                      <th className="px-4 py-2">Unverified</th>
+                      <th className="px-4 py-2">Accuracy</th>
+                      <th className="px-4 py-2">Energy (J)</th>
+                      <th className="px-4 py-2">ECPC (J/Correct)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {categoryBreakdown.map(row => {
+                      const acc = row.verified > 0 ? `${((row.correct / row.verified) * 100).toFixed(0)}%` : 'UNVERIFIED';
+                      const catEcpc = row.correct > 0 ? `${(row.totalJ / row.correct).toFixed(1)} J` : 'UNDEFINED';
+                      return (
+                        <tr key={row.label} className="hover:bg-slate-900/40">
+                          <td className="px-4 py-2 font-sans font-semibold text-white">{row.label}</td>
+                          <td className="px-4 py-2 text-slate-300">{row.correct}/{row.verified}</td>
+                          <td className="px-4 py-2 text-amber-300">{row.unverified}</td>
+                          <td className="px-4 py-2 text-emerald-400 font-bold">{acc}</td>
+                          <td className="px-4 py-2 text-rose-300">{row.totalJ.toFixed(1)} J</td>
+                          <td className="px-4 py-2 text-emerald-300">{catEcpc}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {ecpcJoules === null && (
             <div className="flex items-center gap-2 text-xs text-amber-300 bg-amber-950/40 border border-amber-500/30 p-3 rounded-xl">
               <ShieldAlert className="w-4 h-4 shrink-0" />
               <span>
-                ECPC and EPCL are explicitly undefined when accuracy is 0% (never returns 0 J for a failed model).
+                ECPC and EPCL are explicitly undefined when accuracy is 0% or unverified (never returns 0 J for failed answers).
               </span>
             </div>
           )}
@@ -922,40 +1454,3 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     </div>
   );
 };
-
-function normalizeImportedTask(obj: any, idx: number): TestTaskItem {
-  const rules = Array.isArray(obj.validation_rules) ? obj.validation_rules : [];
-  const firstRule = rules[0] || {};
-  let validationMode: SchemaValidationMode = 'non_empty';
-  let requiredJsonKeys: string[] | undefined;
-  let regexPattern: string | undefined;
-  let expectedSubstring: string | undefined;
-
-  if (obj.validationMode) {
-    validationMode = obj.validationMode;
-    requiredJsonKeys = obj.requiredJsonKeys;
-    regexPattern = obj.regexPattern;
-    expectedSubstring = obj.expectedSubstring;
-  } else if (firstRule.kind === 'json_keys') {
-    validationMode = 'json_keys';
-    requiredJsonKeys = String(firstRule.value || '').split(',').map((s: string) => s.trim()).filter(Boolean);
-  } else if (firstRule.kind === 'regex') {
-    validationMode = 'regex';
-    regexPattern = String(firstRule.value || '');
-  } else if (firstRule.kind === 'substring') {
-    validationMode = 'substring';
-    expectedSubstring = String(firstRule.value || '');
-  }
-
-  return {
-    id: String(obj.id || obj.task_id || `imp-${idx + 1}`),
-    category: String(obj.category || 'Imported'),
-    categoryIt: String(obj.categoryIt || obj.category || 'Importato'),
-    name: String(obj.name || obj.task_id || `Imported Task ${idx + 1}`),
-    prompt: String(obj.prompt || ''),
-    validationMode,
-    requiredJsonKeys,
-    regexPattern,
-    expectedSubstring
-  };
-}

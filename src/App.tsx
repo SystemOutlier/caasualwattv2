@@ -21,7 +21,7 @@ import {
 } from './types';
 import { HARDWARE_PROFILES } from './data/hardware';
 import { DEFAULT_TEST_SUITES, CLOUD_MODELS } from './data/models';
-import { QUANTIZATION_LEVELS } from './data/quantization';
+import { resolveQuantForModel } from './data/quantization';
 import { CARBON_GRID_REGIONS } from './data/carbonIntensity';
 import { OllamaService } from './services/ollamaService';
 import { Zap, X } from 'lucide-react';
@@ -73,7 +73,7 @@ export function App() {
     return EMPTY_LOCAL_MODEL_PLACEHOLDER;
   });
 
-  const [selectedQuant, setSelectedQuant] = useState<QuantizationLevel>(QUANTIZATION_LEVELS[1]);
+  const [selectedQuant, setSelectedQuant] = useState<QuantizationLevel>(() => resolveQuantForModel(selectedModel));
   const [selectedRegion, setSelectedRegion] = useState<CarbonGridRegion>(CARBON_GRID_REGIONS[0]);
 
   const [customProfiles, setCustomProfiles] = useState<HardwareProfile[]>(() => {
@@ -89,7 +89,33 @@ export function App() {
     try {
       const saved = localStorage.getItem('casualwatt_test_suites');
       const parsed = saved ? JSON.parse(saved) : null;
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_TEST_SUITES;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const normalizedSaved: TestSchemaSuite[] = parsed.map((s: TestSchemaSuite) => ({
+          ...s,
+          name:
+            s.id === 'suite-ghda-core' || s.name.includes('G-H-D-A') || s.name.includes('Standard Metrology Core')
+              ? 'Metrology Core (4 Tasks)'
+              : s.name
+        }));
+        const savedMap = new Map(normalizedSaved.map(s => [s.id, s]));
+        // Ensure standardized library suites stay up-to-date and new built-in suites are always added
+        const merged: TestSchemaSuite[] = [];
+        for (const std of DEFAULT_TEST_SUITES) {
+          if (std.isStandardized) {
+            merged.push(std);
+          } else {
+            merged.push(savedMap.get(std.id) || std);
+          }
+        }
+        const defaultIds = new Set(DEFAULT_TEST_SUITES.map(d => d.id));
+        for (const custom of normalizedSaved) {
+          if (!defaultIds.has(custom.id)) {
+            merged.push(custom);
+          }
+        }
+        return merged;
+      }
+      return DEFAULT_TEST_SUITES;
     } catch {
       return DEFAULT_TEST_SUITES;
     }
@@ -141,6 +167,7 @@ export function App() {
   }, [selectedHardware]);
 
   useEffect(() => {
+    setSelectedQuant(resolveQuantForModel(selectedModel));
     if (selectedModel.id !== 'local:none') {
       localStorage.setItem('casualwatt_model', selectedModel.id);
     }
@@ -254,6 +281,7 @@ export function App() {
             selectedHardware={selectedHardware}
             hostHardware={hostHardware}
             onRedetectHardware={detectAndApplyHardware}
+            onRefreshModels={() => checkConnections(serverConfig.host, serverConfig.sensorBridgeHost)}
             selectedModel={selectedModel}
             setSelectedModel={setSelectedModel}
             selectedQuant={selectedQuant}

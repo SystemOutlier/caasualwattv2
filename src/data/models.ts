@@ -1,4 +1,5 @@
 import { OllamaModelInfo, TestSchemaSuite } from '../types';
+import { STANDARD_BENCHMARK_SUITES } from './benchmarkLibrary';
 
 export const OLLAMA_MODELS: OllamaModelInfo[] = [
   {
@@ -384,7 +385,7 @@ export const CLOUD_MODELS: OllamaModelInfo[] = [
 export const DEFAULT_TEST_SUITES: TestSchemaSuite[] = [
   {
     id: 'suite-ghda-core',
-    name: 'Standard Metrology Core (4 Tasks)',
+    name: 'Metrology Core (4 Tasks)',
     description: 'Default paired evaluation suite covering code synthesis, Bayesian logic, sustainability synthesis, and strict JSON extraction.',
     createdAtUtc: '2026-01-01T00:00:00Z',
     tasks: [
@@ -460,5 +461,6 @@ export const DEFAULT_TEST_SUITES: TestSchemaSuite[] = [
         requiredJsonKeys: ['local_domain', 'cloud_domain', 'network_domain']
       }
     ]
-  }
+  },
+  ...STANDARD_BENCHMARK_SUITES
 ];

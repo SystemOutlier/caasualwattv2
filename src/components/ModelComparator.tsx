@@ -28,7 +28,8 @@ import {
   ComparisonExperimentReport
 } from '../types';
 import { CLOUD_MODELS } from '../data/models';
-import { QUANTIZATION_LEVELS } from '../data/quantization';
+import { QUANTIZATION_LEVELS, resolveQuantForModel } from '../data/quantization';
+import { ExecutionTerminal, TerminalLogEntry } from './ExecutionTerminal';
 import {
   calculateModelMemoryGB,
   estimateTokenSpeed,
@@ -36,8 +37,7 @@ import {
   estimateCloudServerModelledEnergy,
   computeParetoFrontier,
   wilsonScoreInterval95,
-  evaluateTaskValidation,
-  evaluateTaskOutcome,
+  evaluateTaskOutcomeAsync,
   computeEcpcAndEpcl
 } from '../utils/energyCalculator';
 import { OllamaService } from '../services/ollamaService';
@@ -56,7 +56,6 @@ interface ModelComparatorProps {
 interface ComparisonSlot {
   id: string;
   model: OllamaModelInfo;
-  quant: QuantizationLevel;
   estimatedAccuracy: number;
   coverage: number;
 }
@@ -79,6 +78,12 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
   const [liveReport, setLiveReport] = useState<ComparisonExperimentReport | null>(null);
   const [savedFileNotice, setSavedFileNotice] = useState<string | null>(null);
 
+  const [terminalLogs, setTerminalLogs] = useState<TerminalLogEntry[]>([]);
+  const addLog = (level: TerminalLogEntry['level'], message: string, detail?: string) => {
+    const timestamp = new Date().toTimeString().split(' ')[0] + '.' + String(Date.now() % 1000).padStart(3, '0');
+    setTerminalLogs(prev => [...prev, { id: Math.random().toString(36).slice(2, 9), timestamp, level, message, detail }]);
+  };
+
   const installedModels = useMemo(
     () => OllamaService.mapInstalledModels(serverConfig.modelDetails || []),
     [serverConfig.modelDetails]
@@ -96,7 +101,6 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
     return initialModels.map((model, idx) => ({
       id: `slot-${idx + 1}`,
       model,
-      quant: QUANTIZATION_LEVELS.find(q => q.id === 'Q4_K_M') || QUANTIZATION_LEVELS[1],
       estimatedAccuracy: model.isCloud ? 0.91 : Number(Math.min(0.95, 0.58 + model.parameterSizeB * 0.02).toFixed(2)),
       coverage: 1.0
     }));
@@ -112,7 +116,6 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       const localSlot: ComparisonSlot = {
         id: 'slot-local-1',
         model: firstLocal,
-        quant: QUANTIZATION_LEVELS.find(q => q.id === 'Q4_K_M') || QUANTIZATION_LEVELS[1],
         estimatedAccuracy: Number(Math.min(0.95, 0.58 + firstLocal.parameterSizeB * 0.02).toFixed(2)),
         coverage: 1.0
       };
@@ -131,7 +134,6 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       {
         id: `slot-${Date.now()}`,
         model: remaining,
-        quant: QUANTIZATION_LEVELS[1],
         estimatedAccuracy: Number(baseAcc.toFixed(2)),
         coverage: 1.0
       }
@@ -153,6 +155,8 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
     setLiveReport(null);
     setSavedFileNotice(null);
 
+    addLog('info', `Starting Pareto multi-model comparison suite: ${activeSuite.name}`, `Candidates: ${slots.length}, Replicates: ${replicates}`);
+
     const allRuns: BenchmarkResult[] = [];
     const bySlot = new Map<string, BenchmarkResult[]>();
     slots.forEach(s => bySlot.set(s.id, []));
@@ -166,11 +170,13 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
           step++;
           setProgressText(`Rep ${rep}/${replicates} • ${task.name} • ${slot.model.name} (${step}/${totalSteps})`);
 
+          const q = resolveQuantForModel(slot.model);
+          addLog('info', `[${step}/${totalSteps}] Avvio task "${task.name}" su ${slot.model.name}`, `Replicate ${rep}/${replicates} • Quant: ${q.id}`);
           const res = await OllamaService.runInference({
             prompt: task.prompt,
             model: slot.model,
             hardware: selectedHardware,
-            quant: slot.quant,
+            quant: q,
             gridRegion: selectedRegion,
             baselineProtocol: 'baseline_v2',
             envMode: 'quiet_lab',
@@ -182,11 +188,17 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
             callbacks: {
               onToken: () => {},
               onPowerTick: () => {},
-              onPhaseChange: () => {}
+              onPhaseChange: (newPhase) => {
+                addLog('phase', `[${slot.model.name}] Fase → ${newPhase}`);
+              }
             }
           });
 
-          const outcome = evaluateTaskOutcome(res.responseSnippet, task);
+          addLog('success', `[${task.id}] ${slot.model.name} completato: ${res.totalJoules.toFixed(1)} J`, `Tokens: ${res.completionTokens}, Status: ${res.rawStatus}`);
+
+          const outcome = await evaluateTaskOutcomeAsync(res.responseSnippet, task, {
+            sandboxRunner: (p) => OllamaService.evaluateCodeInSandbox(p)
+          });
           const { ecpcJ, epclJPerToken } = computeEcpcAndEpcl({
             totalJoules: res.totalJoules,
             isCorrect: outcome.isCorrect,
@@ -206,7 +218,13 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
               correctnessReason: outcome.correctnessReason,
               judgeEnergyJ: null,
               ecpcJ,
-              epclJPerToken
+              epclJPerToken,
+              posteriorMae: outcome.posteriorMae,
+              posteriorRmse: outcome.posteriorRmse,
+              topStateMatch: outcome.topStateMatch,
+              distributionValid: outcome.distributionValid,
+              testsPassed: outcome.testsPassed,
+              testsTotal: outcome.testsTotal
             }
           };
 
@@ -220,11 +238,17 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
     const rawCandidates: Omit<ComparisonCandidateSummary, 'isOnFrontier'>[] = slots.map((slot) => {
       const slotRuns = bySlot.get(slot.id) || [];
       const eligible = slotRuns.filter(r => r.rawStatus !== 'INVALID');
-      const correctRuns = eligible.filter(r => r.evaluation?.isCorrect === true);
+      const verifiedRuns = eligible.filter(
+        r =>
+          r.evaluation?.correctnessVerdict === 'correct' ||
+          r.evaluation?.correctnessVerdict === 'incorrect'
+      );
+      const correctRuns = eligible.filter(r => r.evaluation?.correctnessVerdict === 'correct');
       const correctCount = correctRuns.length;
+      const verifiedCount = verifiedRuns.length;
       const correctOutputTokens = correctRuns.reduce((a, b) => a + b.completionTokens, 0);
       const totalAttempts = slotRuns.length;
-      const accuracyScored = eligible.length > 0 ? Number((correctCount / eligible.length).toFixed(4)) : 0;
+      const accuracyScored = verifiedCount > 0 ? Number((correctCount / verifiedCount).toFixed(4)) : 0;
       const coverage = totalAttempts > 0 ? Number((eligible.length / totalAttempts).toFixed(4)) : 0;
       const totalEnergyJ = eligible.reduce((a, b) => a + b.totalJoules, 0);
       const meanEnergyPerAttemptJ = eligible.length > 0 ? Number((totalEnergyJ / eligible.length).toFixed(2)) : 0;
@@ -247,12 +271,13 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         ? Number((netRuns.reduce((a, b) => a + (b.networkEnergy?.joules ?? 0), 0) / netRuns.length).toFixed(4))
         : null;
 
+      const q = resolveQuantForModel(slot.model);
       return {
         id: slot.id,
-        label: slot.model.isCloud ? slot.model.name : `${slot.model.name} (${slot.quant.id})`,
+        label: slot.model.isCloud ? slot.model.name : `${slot.model.name} (${q.id})`,
         executionTarget: slot.model.isCloud ? 'cloud_model' : 'local_ollama',
         modelTag: slot.model.tag,
-        quantization: slot.quant.name,
+        quantization: q.name,
         cloudProvider: slot.model.cloudProviderId,
         replicates,
         totalAttempts,
@@ -262,7 +287,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         energyPerCorrectJ,
         epclJPerToken,
         meanEnergyPerAttemptJ,
-        ci95Accuracy: wilsonScoreInterval95(correctCount, eligible.length),
+        ci95Accuracy: verifiedCount > 0 ? wilsonScoreInterval95(correctCount, verifiedCount) : [0, 0],
         domain: slotRuns[0]?.grossEnergy.domain || (slot.model.isCloud ? 'cloud_server' : 'simulated_physics'),
         rawStatus: slotRuns[0]?.rawStatus || 'QUALIFIED',
         qualityBadge: slotRuns[0]?.qualityBadge || 'UNCERTAIN',
@@ -312,6 +337,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       setSavedFileNotice(`Saved ${saved.fileId}.json & .csv`);
     }
 
+    addLog('success', `Confronto multi-modello completato (${candidates.length} modelli). Frontiera di Pareto aggiornata.`);
     setLiveReport(report);
     setProgressText('');
     setIsRunningComparison(false);
@@ -319,10 +345,11 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
 
   const evaluatedSlots = useMemo(() => {
     return slots.map(slot => {
+      const q = resolveQuantForModel(slot.model);
       const liveCand = liveReport?.candidates.find(c => c.id === slot.id);
-      const memoryGB = calculateModelMemoryGB(slot.model, slot.quant);
-      const speeds = estimateTokenSpeed(slot.model, selectedHardware, slot.quant, 'quiet_lab');
-      const decodePowerWatts = calculatePowerDrawWatts(selectedHardware, 'decode', slot.model, slot.quant, 'quiet_lab');
+      const memoryGB = calculateModelMemoryGB(slot.model, q);
+      const speeds = estimateTokenSpeed(slot.model, selectedHardware, q, 'quiet_lab');
+      const decodePowerWatts = calculatePowerDrawWatts(selectedHardware, 'decode', slot.model, q, 'quiet_lab');
 
       const secondsPerToken = 1 / Math.max(0.1, liveCand?.meanTokensPerSec || speeds.genTokensPerSec);
       const joulesPerToken = slot.model.isCloud
@@ -380,7 +407,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
     return computeParetoFrontier(
       evaluatedSlots.map(s => ({
         id: s.id,
-        label: s.model.isCloud ? s.model.name : `${s.model.name} (${s.quant.id})`,
+        label: s.model.isCloud ? s.model.name : `${s.model.name} (${resolveQuantForModel(s.model).id})`,
         executionTarget: s.model.isCloud ? 'cloud_model' : 'local_ollama',
         accuracyScored: s.estimatedAccuracy,
         coverage: s.coverage,
@@ -536,6 +563,16 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         </div>
       </div>
 
+      <div className="mb-6">
+        <ExecutionTerminal
+          title="casualwatt-metrology ~ pareto multi-model comparison execution stream"
+          logs={terminalLogs}
+          isRunning={isRunningComparison}
+          onClear={() => setTerminalLogs([])}
+          maxHeight="max-h-60"
+        />
+      </div>
+
       {/* Side-by-Side Model Cards (Local + Cloud mixable) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {evaluatedSlots.map((slot) => {
@@ -615,21 +652,6 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                         <option key={m.id} value={m.id}>{m.name}</option>
                       ))}
                     </optgroup>
-                  </select>
-
-                  <select
-                    value={slot.quant.id}
-                    disabled={isRunningComparison || Boolean(slot.model.isCloud)}
-                    onChange={(e) => {
-                      const found = QUANTIZATION_LEVELS.find(q => q.id === e.target.value);
-                      if (found) handleUpdateSlot(slot.id, { quant: found });
-                    }}
-                    aria-label={t.bench.quantLabel}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-semibold focus:outline-none focus:border-emerald-500 disabled:opacity-50"
-                  >
-                    {QUANTIZATION_LEVELS.map(q => (
-                      <option key={q.id} value={q.id}>{q.name}</option>
-                    ))}
                   </select>
 
                   <div className="bg-slate-950/60 p-2 rounded-xl border border-slate-800/80 text-[11px] tabular-nums">
@@ -813,7 +835,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
               <div key={slot.id} className="space-y-1">
                 <div className="flex justify-between text-xs font-semibold">
                   <span className="text-slate-300">
-                    {slot.model.name} <span className="text-slate-500">({slot.model.isCloud ? 'cloud_server' : slot.quant.name})</span>
+                    {slot.model.name} <span className="text-slate-500">({slot.model.isCloud ? 'cloud_server' : resolveQuantForModel(slot.model).name})</span>
                   </span>
                   <span className="font-mono text-slate-200">
                     {slot.joulesPerToken} J/token ({slot.totalKWh} kWh / {(projectedTokens / 1_000_000).toFixed(1)}M)

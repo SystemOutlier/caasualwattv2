@@ -50,3 +50,35 @@ export const QUANTIZATION_LEVELS: QuantizationLevel[] = [
     description: 'Modello senza metadati di quantizzazione espliciti o gestito direttamente dal demone.'
   }
 ];
+
+export function resolveQuantForModel(model?: {
+  quantization?: string;
+  defaultQuantization?: string;
+  id?: string;
+  isCloud?: boolean;
+} | null): QuantizationLevel {
+  const noneQuant = QUANTIZATION_LEVELS.find(q => q.id === 'none') || QUANTIZATION_LEVELS[QUANTIZATION_LEVELS.length - 1];
+  if (!model || model.id === 'local:none' || model.isCloud) {
+    return noneQuant;
+  }
+  const rawQ = (model.quantization || model.defaultQuantization || '').trim();
+  if (!rawQ || rawQ.toLowerCase() === 'none' || rawQ.toLowerCase() === 'n/a') {
+    return noneQuant;
+  }
+  const cleanQ = rawQ.toLowerCase();
+  const match = QUANTIZATION_LEVELS.find(
+    q => q.id.toLowerCase() === cleanQ ||
+         cleanQ.includes(q.id.toLowerCase()) ||
+         q.name.toLowerCase().includes(cleanQ)
+  );
+  if (match) return match;
+  return {
+    id: rawQ,
+    name: rawQ,
+    bitsPerWeight: 4.5,
+    memoryMultiplier: 0.32,
+    computePenaltyMultiplier: 1.0,
+    description: `Livello quantizzazione nativo: ${rawQ}`
+  };
+}
+

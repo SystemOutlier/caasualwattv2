@@ -632,7 +632,10 @@ async function probeWindowsVideoController(): Promise<{ name: string; vramGB: nu
 
 async function detectHostHardware() {
   const cpus = os.cpus();
-  const cpuModel = (cpus[0]?.model || `${os.arch()} CPU`).trim().replace(/\s+/g, ' ');
+  const rawCpuModel = (cpus[0]?.model || '').trim().replace(/\s+/g, ' ');
+  const cpuModel = !rawCpuModel || /^unknown$/i.test(rawCpuModel)
+    ? `${os.platform()}/${os.arch()} CPU`
+    : rawCpuModel;
   const cpuCores = Math.max(1, cpus.length || 1);
   const ramGB = Math.max(1, Math.round(os.totalmem() / (1024 ** 3)));
   const platform = os.platform();
@@ -722,6 +725,210 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', service: 'casualwatt-web-server' });
+  });
+
+  app.post('/api/evaluate/code', async (req: Request, res: Response) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const language = typeof body.language === 'string' ? body.language.toLowerCase() : 'python';
+    if (language !== 'python') {
+      res.status(400).json({ executed: false, indeterminate: true, error: 'Only python sandbox evaluation is supported.' });
+      return;
+    }
+
+    const rawCode = typeof body.code === 'string' ? body.code : '';
+    if (!rawCode.trim() || rawCode.length > 32_000) {
+      res.status(400).json({ executed: false, indeterminate: false, passed: false, passedCount: 0, totalCount: 0, error: 'Invalid or oversized code payload.' });
+      return;
+    }
+
+    const entryPoint = typeof body.entryPoint === 'string' ? body.entryPoint.trim() : '';
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(entryPoint)) {
+      res.status(400).json({ executed: false, indeterminate: true, error: 'Invalid entryPoint identifier.' });
+      return;
+    }
+
+    const tests = Array.isArray(body.tests) ? body.tests : [];
+    if (tests.length === 0 || tests.length > 25) {
+      res.status(400).json({ executed: false, indeterminate: true, error: 'Tests array must contain 1 to 25 test cases.' });
+      return;
+    }
+
+    const timeoutSeconds = typeof body.timeoutSeconds === 'number' && Number.isFinite(body.timeoutSeconds)
+      ? Math.min(10, Math.max(1, Math.round(body.timeoutSeconds)))
+      : 3;
+
+    const fencedMatch = rawCode.match(/```(?:python|py)?\s*\r?\n([\s\S]*?)```/i);
+    const candidateSource = (fencedMatch ? fencedMatch[1] : rawCode).trim();
+
+    if (!candidateSource) {
+      res.json({
+        executed: true,
+        indeterminate: false,
+        passed: false,
+        passedCount: 0,
+        totalCount: tests.length,
+        details: [],
+        error: 'Empty Python candidate source'
+      });
+      return;
+    }
+
+    let sandboxDir: string | null = null;
+    try {
+      sandboxDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cw-py-sandbox-'));
+      const resolveInSandbox = (filename: string): string => {
+        const resolved = path.resolve(sandboxDir!, filename);
+        if (!resolved.startsWith(sandboxDir! + path.sep)) {
+          throw new Error('Sandbox path escape detected');
+        }
+        return resolved;
+      };
+
+      const runnerScript = `
+import copy
+import json
+import os
+import sys
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(BASE_DIR, "tests.json"), "r", encoding="utf-8") as fh:
+    spec = json.load(fh)
+
+try:
+    import resource
+    resource.setrlimit(resource.RLIMIT_CPU, (${timeoutSeconds}, ${timeoutSeconds}))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+except Exception:
+    pass
+
+# Block network, dynamic native loading, and subprocess modules in candidate execution
+for blocked in ("socket", "ssl", "http", "urllib", "subprocess", "shutil", "ctypes", "multiprocessing", "ftplib", "smtplib"):
+    sys.modules[blocked] = None
+
+def strict_equal(a, b):
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is bool and type(b) is bool and a == b
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(strict_equal(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return set(a.keys()) == set(b.keys()) and all(strict_equal(a[k], b[k]) for k in a)
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(float(a) - float(b)) <= 1e-9
+    return type(a) is type(b) and a == b
+
+ns = {"__name__": "candidate_module"}
+with open(os.path.join(BASE_DIR, "candidate.py"), "r", encoding="utf-8") as fh:
+    src = fh.read()
+
+entry_name = spec["entry_point"]
+test_cases = spec["tests"]
+results = []
+
+try:
+    code_obj = compile(src, "candidate.py", "exec")
+    exec(code_obj, ns, ns)
+except Exception as exc:
+    print(json.dumps({
+        "executed": True,
+        "passed": False,
+        "passedCount": 0,
+        "totalCount": len(test_cases),
+        "details": [],
+        "error": f"Compile/Import error: {type(exc).__name__}: {exc}"
+    }))
+    sys.exit(0)
+
+fn = ns.get(entry_name)
+if not callable(fn):
+    print(json.dumps({
+        "executed": True,
+        "passed": False,
+        "passedCount": 0,
+        "totalCount": len(test_cases),
+        "details": [],
+        "error": f"Function '{entry_name}' not defined"
+    }))
+    sys.exit(0)
+
+passed_count = 0
+for idx, tc in enumerate(test_cases):
+    args = copy.deepcopy(tc.get("input", []))
+    args_snapshot = copy.deepcopy(args)
+    expected_exc = tc.get("expectedException")
+    expected_out = tc.get("expectedOutput")
+    try:
+        actual = fn(*args)
+        if expected_exc:
+            results.append({"index": idx, "passed": False, "error": f"Expected exception {expected_exc}, got {repr(actual)}"})
+        elif strict_equal(actual, expected_out):
+            passed_count += 1
+            results.append({"index": idx, "passed": True})
+        else:
+            results.append({"index": idx, "passed": False, "error": f"Expected {repr(expected_out)}, got {repr(actual)}"})
+    except Exception as exc:
+        if expected_exc and type(exc).__name__ == expected_exc:
+            passed_count += 1
+            results.append({"index": idx, "passed": True})
+        else:
+            results.append({"index": idx, "passed": False, "error": f"Raised {type(exc).__name__}: {exc}"})
+
+print(json.dumps({
+    "executed": True,
+    "passed": passed_count == len(test_cases),
+    "passedCount": passed_count,
+    "totalCount": len(test_cases),
+    "details": results,
+    "error": None
+}))
+`.trimStart();
+
+      const runnerPath = resolveInSandbox('runner.py');
+      await Promise.all([
+        fs.writeFile(resolveInSandbox('candidate.py'), candidateSource, 'utf8'),
+        fs.writeFile(resolveInSandbox('tests.json'), JSON.stringify({ entry_point: entryPoint, tests }), 'utf8'),
+        fs.writeFile(runnerPath, runnerScript, 'utf8')
+      ]);
+
+      const { stdout } = await execFileAsync('python3', ['-I', '-B', runnerPath], {
+        cwd: sandboxDir,
+        timeout: timeoutSeconds * 1000 + 500,
+        maxBuffer: 256 * 1024,
+        env: {
+          PATH: '/usr/bin:/bin:/usr/local/bin',
+          PYTHONDONTWRITEBYTECODE: '1',
+          PYTHONNOUSERSITE: '1',
+          LC_ALL: 'C.UTF-8'
+        }
+      });
+
+      const parsed = JSON.parse(stdout.trim() || '{}') as Record<string, unknown>;
+      res.json({
+        executed: Boolean(parsed.executed),
+        indeterminate: false,
+        passed: Boolean(parsed.passed),
+        passedCount: Number(parsed.passedCount || 0),
+        totalCount: Number(parsed.totalCount || tests.length),
+        details: Array.isArray(parsed.details) ? parsed.details : [],
+        error: typeof parsed.error === 'string' ? parsed.error : null
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Sandbox execution failed';
+      const isMissingRuntime = /ENOENT/i.test(msg);
+      const isTimeout = /ETIMEDOUT|killed/i.test(msg);
+      res.json({
+        executed: !isMissingRuntime,
+        indeterminate: isMissingRuntime,
+        passed: false,
+        passedCount: 0,
+        totalCount: tests.length,
+        details: [],
+        error: isTimeout ? `Execution timed out after ${timeoutSeconds}s` : msg
+      });
+    } finally {
+      if (sandboxDir) {
+        await fs.rm(sandboxDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
   });
 
   app.get('/api/system/hardware', async (_req: Request, res: Response) => {
@@ -817,8 +1024,9 @@ async function startServer() {
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Cloud generation failed';
-      res.status(502).json({
-        error_code: 'cloud_upstream_error',
+      const isKeyError = /API_KEY_INVALID|invalid api key|incorrect api key|unauthorized|authentication/i.test(message);
+      res.status(isKeyError ? 503 : 502).json({
+        error_code: isKeyError ? 'provider_key_invalid' : 'cloud_upstream_error',
         provider: spec.id,
         message
       });

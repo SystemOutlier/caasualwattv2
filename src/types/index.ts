@@ -247,6 +247,12 @@ export interface BenchmarkResult extends BenchmarkMetrics {
     judgeEnergyJ: number | null;
     ecpcJ?: number | null;
     epclJPerToken?: number | null;
+    posteriorMae?: number | null;
+    posteriorRmse?: number | null;
+    topStateMatch?: boolean | null;
+    distributionValid?: boolean | null;
+    testsPassed?: number;
+    testsTotal?: number;
   };
 }
 
@@ -316,20 +322,97 @@ export interface ParetoCandidateMetric {
   qualityBadge?: QualityBadge3;
 }
 
-export type SchemaValidationMode = 'non_empty' | 'json_keys' | 'regex' | 'substring' | 'exact_match';
+export type SchemaValidationMode =
+  | 'non_empty'
+  | 'json_keys'
+  | 'regex'
+  | 'substring'
+  | 'exact_match'
+  | 'code_execution'
+  | 'numeric'
+  | 'json_exact'
+  | 'exact_normalized'
+  | 'exact'
+  | 'bayesian_distribution';
+
+export type TaskDifficulty = 'easy' | 'medium' | 'hard';
+export type TaskEvaluationMode = 'ground_truth' | 'reference_free' | 'hybrid';
+export type SuiteDomainGroup =
+  | 'all'
+  | 'data'
+  | 'reasoning'
+  | 'coding'
+  | 'language'
+  | 'instruction'
+  | 'knowledge'
+  | 'bayesian';
+export type BayesianExperimentMode = 'bayesian_reasoning' | 'bayesian_tool_use';
+
+export interface CodeExecutionTestCase {
+  input: unknown[];
+  expectedOutput?: unknown;
+  expectedException?: string;
+}
+
+export interface CodeExecutionSpec {
+  language: 'python';
+  entryPoint: string;
+  tests: CodeExecutionTestCase[];
+}
+
+export interface NumericValidationSpec {
+  expected: number;
+  absoluteTolerance?: number;
+  relativeTolerance?: number;
+  unit?: string;
+}
+
+export interface JsonExactValidationSpec {
+  expected: unknown;
+  ignoreObjectKeyOrder?: boolean;
+  numericAbsoluteTolerance?: number;
+}
+
+export interface ExactNormalizedValidationSpec {
+  expected: string;
+  normalization: Array<'trim' | 'casefold' | 'collapse_whitespace' | 'line_endings'>;
+}
+
+export interface BayesianDistributionSpec {
+  variable: string;
+  states: string[];
+  expectedProbabilities: Record<string, number>;
+  tolerance?: number;
+  evidenceSummary?: string;
+  experimentalMode?: BayesianExperimentMode;
+  cptVerified?: boolean;
+}
 
 export interface TestTaskItem {
   id: string;
   category: string;
   categoryIt: string;
+  domainGroup?: SuiteDomainGroup;
+  difficulty?: TaskDifficulty;
+  language?: string;
+  evaluationMode?: TaskEvaluationMode;
+  tags?: string[];
   name: string;
   prompt: string;
   validationMode: SchemaValidationMode;
   requiredJsonKeys?: string[];
   regexPattern?: string;
+  regexFlags?: string;
   expectedSubstring?: string;
   expectedExact?: string;
   expectedGroundTruth?: string;
+  expectedOutput?: unknown;
+  numericSpec?: NumericValidationSpec;
+  jsonExactSpec?: JsonExactValidationSpec;
+  exactNormalizedSpec?: ExactNormalizedValidationSpec;
+  codeExecutionSpec?: CodeExecutionSpec;
+  bayesianSpec?: BayesianDistributionSpec;
+  referenceSolutionEvaluatorOnly?: string;
   minLength?: number;
 }
 
@@ -338,6 +421,16 @@ export interface TestSchemaSuite {
   name: string;
   description: string;
   createdAtUtc: string;
+  version?: string;
+  isStandardized?: boolean;
+  domainGroup?: SuiteDomainGroup;
+  evaluationMode?: TaskEvaluationMode;
+  bayesianExperimentMode?: BayesianExperimentMode;
+  executionConfig?: {
+    repetitions?: number;
+    temperature?: number;
+    timeoutSeconds?: number;
+  };
   tasks: TestTaskItem[];
 }
 

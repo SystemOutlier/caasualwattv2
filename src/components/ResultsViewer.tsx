@@ -397,18 +397,39 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                               <span className="text-white font-bold">{r.totalTokens ?? 0} @ {r.tokensPerSecond ?? 0} t/s</span>
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
-                              <span className="text-slate-400 block text-[10px]">Correttezza</span>
-                              <span className={`font-bold ${
-                                r.evaluation?.isCorrect === true
-                                  ? 'text-emerald-300'
-                                  : r.evaluation?.isCorrect === false
-                                    ? 'text-rose-300'
-                                    : 'text-slate-400'
-                              }`}>
-                                {r.evaluation
-                                  ? (r.evaluation.isCorrect === true ? 'PASS' : r.evaluation.isCorrect === false ? 'FAIL' : 'Unscored')
-                                  : 'Unscored'}
-                              </span>
+                              <span className="text-slate-400 block text-[10px]">Conformità &amp; Correttezza</span>
+                              {r.evaluation ? (
+                                <div className="space-y-0.5">
+                                  <span className={`font-bold block text-[10px] ${
+                                    r.evaluation.complianceStatus === 'pass'
+                                      ? 'text-teal-300'
+                                      : r.evaluation.complianceStatus === 'fail'
+                                        ? 'text-amber-300'
+                                        : 'text-slate-400'
+                                  }`}>
+                                    CONF: {(r.evaluation.complianceStatus || 'not_evaluated').toUpperCase()}
+                                  </span>
+                                  <span className={`font-bold block text-[10px] ${
+                                    r.evaluation.correctnessVerdict === 'correct' || r.evaluation.isCorrect === true
+                                      ? 'text-emerald-300'
+                                      : r.evaluation.correctnessVerdict === 'incorrect' || r.evaluation.isCorrect === false
+                                        ? 'text-rose-300'
+                                        : 'text-slate-300'
+                                  }`}>
+                                    VERDICT: {(
+                                      r.evaluation.correctnessVerdict ||
+                                      (r.evaluation.isCorrect === true ? 'correct' : r.evaluation.isCorrect === false ? 'incorrect' : 'unverified')
+                                    ).toUpperCase()}
+                                  </span>
+                                  {r.evaluation.semanticSimilarityScore !== null && r.evaluation.semanticSimilarityScore !== undefined && (
+                                    <span className="text-indigo-300 text-[10px] block">
+                                      SIM: {(r.evaluation.semanticSimilarityScore * 100).toFixed(0)}%
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="font-bold text-slate-400">Unscored</span>
+                              )}
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                               <span className="text-slate-400 block text-[10px]">ECPC / EPCL</span>

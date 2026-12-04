@@ -18,7 +18,9 @@ from casualwatt.domain import (
 from casualwatt.protocol.gating import (
     MetrologicalGateConfig,
     evaluate_quality_gate,
+    propagate_dual_incremental_uncertainty,
     propagate_incremental_uncertainty_j,
+    rectangular_semi_range_to_standard_u,
 )
 
 
@@ -79,6 +81,67 @@ class DomainAndGatingTests(unittest.TestCase):
             duration_s=2.0,
         )
         self.assertAlmostEqual(u or 0.0, 5.0, places=9)
+
+    def test_rectangular_semi_range_to_standard_u_opt_in_only(self) -> None:
+        from math import sqrt
+
+        self.assertAlmostEqual(
+            rectangular_semi_range_to_standard_u(1.2, documented_distribution="rectangular"),
+            1.2 / sqrt(3.0),
+            places=12,
+        )
+        with self.assertRaises(ValueError):
+            rectangular_semi_range_to_standard_u(1.2, documented_distribution="unknown")
+        with self.assertRaises(ValueError):
+            rectangular_semi_range_to_standard_u(-0.1, documented_distribution="rectangular")
+
+    def test_dual_incremental_uncertainty_channels_and_no_partial_promotion(self) -> None:
+        # 1. Both GUM-qualified (k=1) + independence assumed -> RSS exact; both bounds -> linear worst-case sum
+        both = propagate_dual_incremental_uncertainty(
+            duration_s=5.0,
+            gross_standard_uncertainty_j=1.5,
+            gross_qualified_for_gum=True,
+            baseline_standard_uncertainty_w=0.4,
+            baseline_qualified_for_gum=True,
+            gross_conservative_bound_j=2.0,
+            baseline_conservative_bound_w=0.5,
+            independence_assumed=True,
+        )
+        self.assertAlmostEqual(both.standard_uncertainty_j or 0.0, 2.5, places=9)
+        self.assertAlmostEqual(both.conservative_bound_j or 0.0, 4.5, places=9)
+        self.assertAlmostEqual(both.partial_baseline_standard_uncertainty_j or 0.0, 2.0, places=9)
+        self.assertAlmostEqual(both.partial_baseline_conservative_bound_j or 0.0, 2.5, places=9)
+
+        # 2. Independence not assumed -> GUM RSS must be None while conservative linear bound still valid
+        no_indep = propagate_dual_incremental_uncertainty(
+            duration_s=5.0,
+            gross_standard_uncertainty_j=1.5,
+            gross_qualified_for_gum=True,
+            baseline_standard_uncertainty_w=0.4,
+            baseline_qualified_for_gum=True,
+            gross_conservative_bound_j=2.0,
+            baseline_conservative_bound_w=0.5,
+            independence_assumed=False,
+        )
+        self.assertIsNone(no_indep.standard_uncertainty_j)
+        self.assertAlmostEqual(no_indep.conservative_bound_j or 0.0, 4.5, places=9)
+
+        # 3. Baseline-only bound + unqualified gross -> BOTH totals MUST be None; partial fields isolated
+        partial = propagate_dual_incremental_uncertainty(
+            duration_s=4.0,
+            gross_standard_uncertainty_j=None,
+            gross_qualified_for_gum=False,
+            baseline_standard_uncertainty_w=None,
+            baseline_qualified_for_gum=False,
+            gross_conservative_bound_j=None,
+            baseline_conservative_bound_w=0.6,
+            gross_unqualified_uncertainty_j=1.2,
+            independence_assumed=True,
+        )
+        self.assertIsNone(partial.standard_uncertainty_j)
+        self.assertIsNone(partial.conservative_bound_j)
+        self.assertAlmostEqual(partial.partial_baseline_conservative_bound_j or 0.0, 2.4, places=9)
+        self.assertAlmostEqual(partial.partial_gross_unqualified_uncertainty_j or 0.0, 1.2, places=9)
 
     def test_raw_status_mapping_to_three_ui_badges(self) -> None:
         self.assertEqual(map_raw_status_to_ui_badge(RawQualityStatus.VALID), QualityVerdict.VALID)
@@ -164,6 +227,63 @@ class DomainAndGatingTests(unittest.TestCase):
         )
         self.assertEqual(q_unavail.raw_status, RawQualityStatus.UNAVAILABLE)
         self.assertEqual(q_unavail.verdict, QualityVerdict.UNAVAILABLE)
+
+        # Modelled/estimated energy must NEVER be promoted to VALID
+        modelled_gross = EnergyQuantity(200.0, EnergyKind.MODELLED, "cloud_model", "cloud_server", 1.0)
+        modelled_inc = EnergyQuantity(100.0, EnergyKind.MODELLED, "gross_minus_session_baseline", "cloud_server", 2.0)
+        modelled_snap = BaselineSnapshot(
+            power_w=10.0,
+            method="cloud_model",
+            domain="cloud_server",
+            session_id="s1",
+            profile_id="p1",
+            uncertainty_w=0.2,
+            stability="stable",
+        )
+        q_modelled = evaluate_quality_gate(
+            gross_energy=modelled_gross,
+            incremental_energy=modelled_inc,
+            baseline=modelled_snap,
+            baseline_analysis=analysis_ok,
+            duration_s=10.0,
+            config=cfg,
+        )
+        self.assertEqual(q_modelled.raw_status, RawQualityStatus.QUALIFIED)
+        self.assertEqual(q_modelled.verdict, QualityVerdict.UNCERTAIN)
+
+        # Integrity gate: device identity / continuity / unit mismatch -> INVALID (UNCERTAIN)
+        q_unit = evaluate_quality_gate(
+            gross_energy=gross,
+            incremental_energy=inc_ok,
+            baseline=snap,
+            baseline_analysis=analysis_ok,
+            duration_s=10.0,
+            unit_verified=False,
+            anomaly_detected=True,
+            config=cfg,
+        )
+        self.assertEqual(q_unit.raw_status, RawQualityStatus.INVALID)
+        self.assertEqual(q_unit.verdict, QualityVerdict.UNCERTAIN)
+
+    def test_sum_non_overlapping_energies_prevents_double_counting(self) -> None:
+        from casualwatt.domain import sum_non_overlapping_energies
+
+        pkg = EnergyQuantity(50.0, EnergyKind.MEASURED, "linux-rapl", "cpu_package", 0.5)
+        dram = EnergyQuantity(12.0, EnergyKind.MEASURED, "linux-rapl", "dram", 0.2)
+        pp0 = EnergyQuantity(35.0, EnergyKind.MEASURED, "linux-rapl", "pp0", 0.3)
+        gpu = EnergyQuantity(80.0, EnergyKind.MEASURED, "nvml", "gpu_board", 1.0)
+
+        # Disjoint domains: package + DRAM + discrete GPU OK
+        total = sum_non_overlapping_energies([pkg, dram, gpu], hardware_topology="discrete")
+        self.assertAlmostEqual(total.joules, 142.0)
+
+        # Nested RAPL subdomains rejected
+        with self.assertRaises(ValueError):
+            sum_non_overlapping_energies([pkg, pp0])
+
+        # APU overlap rejected
+        with self.assertRaises(ValueError):
+            sum_non_overlapping_energies([pkg, gpu], hardware_topology="apu")
 
 
 if __name__ == "__main__":

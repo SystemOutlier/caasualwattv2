@@ -30,6 +30,7 @@ import {
 import { CLOUD_MODELS } from '../data/models';
 import { QUANTIZATION_LEVELS, resolveQuantForModel } from '../data/quantization';
 import { ExecutionTerminal, TerminalLogEntry } from './ExecutionTerminal';
+import { ExecutionModeAdvisory } from './ExecutionModeAdvisory';
 import {
   calculateModelMemoryGB,
   estimateTokenSpeed,
@@ -38,7 +39,11 @@ import {
   computeParetoFrontier,
   wilsonScoreInterval95,
   evaluateTaskOutcomeAsync,
-  computeEcpcAndEpcl
+  computeEcpcMetrics,
+  computeEcpcDistributionStats,
+  ALGORITHM_VERSION,
+  BASELINE_PROTOCOL_VERSION,
+  VALIDATOR_VERSION
 } from '../utils/energyCalculator';
 import { OllamaService } from '../services/ollamaService';
 import { TRANSLATIONS } from '../data/translations';
@@ -199,8 +204,14 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
           const outcome = await evaluateTaskOutcomeAsync(res.responseSnippet, task, {
             sandboxRunner: (p) => OllamaService.evaluateCodeInSandbox(p)
           });
-          const { ecpcJ, epclJPerToken } = computeEcpcAndEpcl({
+          const {
+            ecpcJ,
+            ecpcGrossJ,
+            ecpcIncrementalJ,
+            energyPerOutputTokenCorrectResponsesJ
+          } = computeEcpcMetrics({
             totalJoules: res.totalJoules,
+            incrementalJoules: res.incrementalJoules,
             isCorrect: outcome.isCorrect,
             completionTokens: res.completionTokens
           });
@@ -211,16 +222,20 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
               isCorrect: outcome.isCorrect,
               correctnessVerdict: outcome.correctnessVerdict,
               complianceStatus: outcome.complianceStatus,
-              semanticSimilarityScore: outcome.semanticSimilarityScore,
+              lexicalOverlapScore: outcome.lexicalOverlapScore,
+              lexicalOverlapMethod: outcome.lexicalOverlapMethod,
               scorerId: `schema-validator:${task.validationMode}`,
               validationReason: outcome.complianceReason,
               complianceReason: outcome.complianceReason,
               correctnessReason: outcome.correctnessReason,
               judgeEnergyJ: null,
               ecpcJ,
-              epclJPerToken,
+              ecpcGrossJ,
+              ecpcIncrementalJ,
+              energyPerOutputTokenCorrectResponsesJ,
               posteriorMae: outcome.posteriorMae,
               posteriorRmse: outcome.posteriorRmse,
+              evidenceConsistency: outcome.evidenceConsistency,
               topStateMatch: outcome.topStateMatch,
               distributionValid: outcome.distributionValid,
               testsPassed: outcome.testsPassed,
@@ -251,9 +266,20 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       const accuracyScored = verifiedCount > 0 ? Number((correctCount / verifiedCount).toFixed(4)) : 0;
       const coverage = totalAttempts > 0 ? Number((eligible.length / totalAttempts).toFixed(4)) : 0;
       const totalEnergyJ = eligible.reduce((a, b) => a + b.totalJoules, 0);
+      const incValues = eligible
+        .map(r => r.incrementalJoules)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+      const totalIncJ = incValues.length === eligible.length && eligible.length > 0
+        ? incValues.reduce((a, b) => a + b, 0)
+        : null;
       const meanEnergyPerAttemptJ = eligible.length > 0 ? Number((totalEnergyJ / eligible.length).toFixed(2)) : 0;
-      const energyPerCorrectJ = correctCount > 0 ? Number((totalEnergyJ / correctCount).toFixed(2)) : null;
-      const epclJPerToken =
+      const ecpcGrossJ = correctCount > 0 ? Number((totalEnergyJ / correctCount).toFixed(2)) : null;
+      const ecpcIncrementalJ = correctCount > 0 && totalIncJ !== null ? Number((totalIncJ / correctCount).toFixed(2)) : null;
+      const perCorrectEcpcs = correctRuns
+        .map(r => r.evaluation?.ecpcGrossJ ?? r.evaluation?.ecpcJ)
+        .filter((v): v is number => typeof v === 'number');
+      const ecpcDist = computeEcpcDistributionStats(perCorrectEcpcs);
+      const energyPerOutputTokenCorrectResponsesJ =
         correctCount > 0 && correctOutputTokens > 0
           ? Number((totalEnergyJ / correctOutputTokens).toFixed(4))
           : null;
@@ -284,8 +310,12 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         correctCount,
         accuracyScored,
         coverage,
-        energyPerCorrectJ,
-        epclJPerToken,
+        energyPerCorrectJ: ecpcGrossJ,
+        ecpcGrossJ,
+        ecpcIncrementalJ,
+        ecpcMedianJ: ecpcDist.median,
+        ecpcStdDevJ: ecpcDist.stdDev,
+        energyPerOutputTokenCorrectResponsesJ,
         meanEnergyPerAttemptJ,
         ci95Accuracy: verifiedCount > 0 ? wilsonScoreInterval95(correctCount, verifiedCount) : [0, 0],
         domain: slotRuns[0]?.grossEnergy.domain || (slot.model.isCloud ? 'cloud_server' : 'simulated_physics'),
@@ -325,6 +355,11 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       gridRegionName: selectedRegion.name,
       suiteName: activeSuite.name,
       replicates,
+      algorithmVersion: ALGORITHM_VERSION,
+      baselineProtocolVersion: BASELINE_PROTOCOL_VERSION,
+      validatorVersion: VALIDATOR_VERSION,
+      groundTruthSource: activeSuite.isStandardized ? `standardized:${activeSuite.id}` : `custom:${activeSuite.id}`,
+      energyCalculationMethod: allRuns[0]?.grossEnergy?.method || 'unspecified',
       candidates,
       runs: allRuns
     };
@@ -364,8 +399,9 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         : slot.estimatedAccuracy > 0
           ? Number((meanEnergyPerAttemptJ / slot.estimatedAccuracy).toFixed(1))
           : null;
-      const epclJPerToken = liveCand
-        ? (liveCand.epclJPerToken ?? null)
+      const ecpcIncrementalJ = liveCand?.ecpcIncrementalJ ?? null;
+      const energyPerOutputTokenCorrectResponsesJ = liveCand
+        ? (liveCand.energyPerOutputTokenCorrectResponsesJ ?? null)
         : slot.estimatedAccuracy > 0
           ? Number((joulesPerToken / slot.estimatedAccuracy).toFixed(4))
           : null;
@@ -392,7 +428,8 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         tokensPerWh: Math.round(tokensPerWh),
         meanEnergyPerAttemptJ,
         energyPerCorrectJ,
-        epclJPerToken,
+        ecpcIncrementalJ,
+        energyPerOutputTokenCorrectResponsesJ,
         cloudModelledJPerAttempt: liveCand ? liveCand.cloudModelledJPerAttempt : cloudForAttempt.joules,
         ci95,
         totalKWh: Number(totalKWh.toFixed(3)),
@@ -412,7 +449,9 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         accuracyScored: s.estimatedAccuracy,
         coverage: s.coverage,
         energyPerCorrectJ: s.energyPerCorrectJ,
-        epclJPerToken: s.epclJPerToken,
+        ecpcGrossJ: s.energyPerCorrectJ,
+        ecpcIncrementalJ: s.ecpcIncrementalJ,
+        energyPerOutputTokenCorrectResponsesJ: s.energyPerOutputTokenCorrectResponsesJ,
         meanEnergyPerAttemptJ: s.meanEnergyPerAttemptJ,
         ci95Accuracy: s.ci95,
         domain: s.liveCandidate?.domain || (s.model.isCloud ? 'cloud_server' : 'simulated_physics')
@@ -563,6 +602,17 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         </div>
       </div>
 
+      <div className="mb-4">
+        <ExecutionModeAdvisory
+          lang={lang}
+          context="comparator"
+          baselineProtocol="baseline_v2"
+          networkInfo={serverConfig.networkInfo}
+          bridgeConnected={serverConfig.sensorBridgeConnected}
+          headlessCommand="npm run benchmark:headless -- --no-ui --mode suite --spec path/to/suite_spec.json --baseline-protocol baseline-v2"
+        />
+      </div>
+
       <div className="mb-6">
         <ExecutionTerminal
           title="casualwatt-metrology ~ pareto multi-model comparison execution stream"
@@ -693,20 +743,21 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                   <div className="flex justify-between items-center">
                     <span className="text-slate-400 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-amber-400" />
-                      ECPC:
+                      ECPC (Gross / Inc):
                     </span>
                     <span className="font-mono font-bold text-emerald-400">
                       {slot.energyPerCorrectJ !== null ? `${slot.energyPerCorrectJ} J` : 'UNDEFINED'}
+                      {slot.ecpcIncrementalJ !== null ? ` / ${slot.ecpcIncrementalJ} J` : ''}
                     </span>
                   </div>
 
                   <div className="flex justify-between items-center">
                     <span className="text-slate-400 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-teal-400" />
-                      EPCL:
+                      J/tok (Correct Resp.):
                     </span>
                     <span className="font-mono font-bold text-teal-300">
-                      {slot.epclJPerToken !== null ? `${slot.epclJPerToken} J/tok` : 'UNDEFINED'}
+                      {slot.energyPerOutputTokenCorrectResponsesJ !== null ? `${slot.energyPerOutputTokenCorrectResponsesJ} J/tok` : 'UNDEFINED'}
                     </span>
                   </div>
 

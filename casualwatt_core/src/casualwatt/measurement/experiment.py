@@ -31,45 +31,213 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
+_SUPPORTED_VALIDATION_MODES = frozenset({
+    "non_empty",
+    "exact",
+    "exact_normalized",
+    "substring",
+    "regex",
+    "numeric",
+    "json_keys",
+    "json_exact",
+    "bayesian_distribution",
+})
+
+_NESTED_QUANTIFIER_RE = re.compile(r"\([^)]*[+*][^)]*\)[+*?{]")
+
+
+def _compile_safe_regex(pattern: str, *, case_sensitive: bool) -> re.Pattern[str]:
+    if len(pattern) > 512:
+        raise ValueError("regex_pattern exceeds maximum safe length of 512 characters")
+    if _NESTED_QUANTIFIER_RE.search(pattern):
+        raise ValueError("regex_pattern contains unsafe nested quantifiers")
+    flags = 0 if case_sensitive else re.IGNORECASE
+    try:
+        return re.compile(pattern, flags)
+    except re.error as exc:
+        raise ValueError(f"invalid regex_pattern: {exc}") from exc
+
+
+def _extract_json_candidate(cleaned: str) -> str:
+    fenced = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned, re.IGNORECASE)
+    if fenced:
+        return fenced.group(1).strip()
+    return cleaned
+
+
 @dataclass(frozen=True, slots=True)
 class ValidationRule:
-    """Declarative output validator for custom test data schemas."""
+    """Fail-closed declarative output validator for benchmark and schema suites."""
 
-    mode: str = "non_empty"  # non_empty | json_keys | regex | substring
+    mode: str = "non_empty"
     required_json_keys: tuple[str, ...] = ()
     regex_pattern: str | None = None
     expected_substring: str | None = None
+    expected_text: str | None = None
+    expected_number: float | None = None
+    abs_tol: float = 0.01
+    rel_tol: float = 0.005
+    require_integer: bool = False
+    precision_decimals: int | None = None
+    expected_json: Mapping[str, Any] | None = None
+    expected_distribution: Mapping[str, float] | None = None
+    distribution_tol: float = 0.02
     case_sensitive: bool = False
 
-    def evaluate(self, text: str) -> tuple[bool, str]:
+    def __post_init__(self) -> None:
+        if self.mode not in _SUPPORTED_VALIDATION_MODES:
+            raise ValueError(f"unsupported validation_rule.mode: {self.mode!r}")
+        if self.mode == "regex":
+            if not (self.regex_pattern and self.regex_pattern.strip()):
+                raise ValueError("regex mode requires a non-empty regex_pattern")
+            _compile_safe_regex(self.regex_pattern, case_sensitive=self.case_sensitive)
+        elif self.mode == "substring" and not (self.expected_substring and self.expected_substring.strip()):
+            raise ValueError("substring mode requires expected_substring")
+        elif self.mode in {"exact", "exact_normalized"} and not (self.expected_text and self.expected_text.strip()):
+            raise ValueError(f"{self.mode} mode requires expected_text")
+        elif self.mode == "numeric" and self.expected_number is None:
+            raise ValueError("numeric mode requires expected_number")
+        elif self.mode == "json_exact" and not isinstance(self.expected_json, Mapping):
+            raise ValueError("json_exact mode requires expected_json mapping")
+        elif self.mode == "bayesian_distribution" and not isinstance(self.expected_distribution, Mapping):
+            raise ValueError("bayesian_distribution mode requires expected_distribution mapping")
+
+    def evaluate_outcome(self, text: str) -> tuple[EvaluationOutcome, str]:
         cleaned = (text or "").strip()
         if not cleaned:
-            return False, "empty_output"
-        if self.mode == "json_keys":
-            candidate = cleaned
-            fenced = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned, re.IGNORECASE)
-            if fenced:
-                candidate = fenced.group(1).strip()
-            try:
-                parsed = json.loads(candidate)
-            except Exception as exc:
-                return False, f"invalid_json:{type(exc).__name__}"
-            if not isinstance(parsed, dict):
-                return False, "json_root_not_object"
-            missing = [k for k in self.required_json_keys if k not in parsed]
-            if missing:
-                return False, f"missing_json_keys:{','.join(missing)}"
-            return True, "json_schema_matched"
-        if self.mode == "regex" and self.regex_pattern:
-            flags = 0 if self.case_sensitive else re.IGNORECASE
-            matched = bool(re.search(self.regex_pattern, cleaned, flags))
-            return matched, "regex_matched" if matched else "regex_mismatch"
-        if self.mode == "substring" and self.expected_substring:
+            return EvaluationOutcome.INCORRECT, "empty_output"
+        if self.mode not in _SUPPORTED_VALIDATION_MODES:
+            return EvaluationOutcome.ABSTAINED, f"unsupported_validation_mode:{self.mode}"
+
+        if cleaned.upper() in {"ABSTAIN", "UNVERIFIED", "NOT_EVALUATED"} and self.mode != "non_empty":
+            return EvaluationOutcome.ABSTAINED, "explicit_abstention"
+
+        if self.mode == "non_empty":
+            return EvaluationOutcome.CORRECT, "non_empty_output"
+
+        if self.mode == "exact":
+            expected = (self.expected_text or "").strip()
+            matched = cleaned == expected if self.case_sensitive else cleaned.lower() == expected.lower()
+            return (
+                EvaluationOutcome.CORRECT if matched else EvaluationOutcome.INCORRECT,
+                "exact_matched" if matched else "exact_mismatch",
+            )
+
+        if self.mode == "exact_normalized":
+            norm_out = " ".join(cleaned.split())
+            norm_exp = " ".join((self.expected_text or "").strip().split())
+            matched = norm_out == norm_exp if self.case_sensitive else norm_out.lower() == norm_exp.lower()
+            return (
+                EvaluationOutcome.CORRECT if matched else EvaluationOutcome.INCORRECT,
+                "exact_normalized_matched" if matched else "exact_normalized_mismatch",
+            )
+
+        if self.mode == "substring":
+            if not self.expected_substring:
+                return EvaluationOutcome.ABSTAINED, "missing_expected_substring"
             haystack = cleaned if self.case_sensitive else cleaned.lower()
             needle = self.expected_substring if self.case_sensitive else self.expected_substring.lower()
             matched = needle in haystack
-            return matched, "substring_matched" if matched else "substring_mismatch"
-        return True, "non_empty_output"
+            return (
+                EvaluationOutcome.CORRECT if matched else EvaluationOutcome.INCORRECT,
+                "substring_matched" if matched else "substring_mismatch",
+            )
+
+        if self.mode == "regex":
+            if not self.regex_pattern:
+                return EvaluationOutcome.ABSTAINED, "missing_regex_pattern"
+            try:
+                compiled = _compile_safe_regex(self.regex_pattern, case_sensitive=self.case_sensitive)
+            except ValueError:
+                return EvaluationOutcome.ABSTAINED, "invalid_or_unsafe_regex_pattern"
+            matched = bool(compiled.search(cleaned))
+            return (
+                EvaluationOutcome.CORRECT if matched else EvaluationOutcome.INCORRECT,
+                "regex_matched" if matched else "regex_mismatch",
+            )
+
+        if self.mode == "numeric":
+            if self.expected_number is None:
+                return EvaluationOutcome.ABSTAINED, "missing_expected_number"
+            numbers = re.findall(r"[-+]?\d[\d,]*(?:\.\d+)?", cleaned)
+            if not numbers:
+                return EvaluationOutcome.INCORRECT, "numeric_not_found"
+            raw_num = numbers[-1].replace(",", "")
+            try:
+                measured = float(raw_num)
+            except ValueError:
+                return EvaluationOutcome.INCORRECT, "numeric_parse_failed"
+            if self.require_integer and not measured.is_integer():
+                return EvaluationOutcome.INCORRECT, "numeric_integer_required"
+            if self.precision_decimals is not None:
+                measured = round(measured, self.precision_decimals)
+            expected = float(self.expected_number)
+            tol = max(abs(self.abs_tol), abs(self.rel_tol) * abs(expected))
+            matched = abs(measured - expected) <= tol
+            return (
+                EvaluationOutcome.CORRECT if matched else EvaluationOutcome.INCORRECT,
+                "numeric_matched" if matched else "numeric_out_of_tolerance",
+            )
+
+        if self.mode == "json_keys":
+            candidate = _extract_json_candidate(cleaned)
+            try:
+                parsed = json.loads(candidate)
+            except Exception as exc:
+                return EvaluationOutcome.INCORRECT, f"invalid_json:{type(exc).__name__}"
+            if not isinstance(parsed, dict):
+                return EvaluationOutcome.INCORRECT, "json_root_not_object"
+            missing = [k for k in self.required_json_keys if k not in parsed]
+            if missing:
+                return EvaluationOutcome.INCORRECT, f"missing_json_keys:{','.join(missing)}"
+            return EvaluationOutcome.CORRECT, "json_schema_matched"
+
+        if self.mode == "json_exact":
+            if not isinstance(self.expected_json, Mapping):
+                return EvaluationOutcome.ABSTAINED, "missing_expected_json"
+            candidate = _extract_json_candidate(cleaned)
+            try:
+                parsed = json.loads(candidate)
+            except Exception as exc:
+                return EvaluationOutcome.INCORRECT, f"invalid_json:{type(exc).__name__}"
+            if not isinstance(parsed, dict):
+                return EvaluationOutcome.INCORRECT, "json_root_not_object"
+            if parsed == dict(self.expected_json):
+                return EvaluationOutcome.CORRECT, "json_exact_matched"
+            return EvaluationOutcome.INCORRECT, "json_exact_mismatch"
+
+        if self.mode == "bayesian_distribution":
+            if not isinstance(self.expected_distribution, Mapping):
+                return EvaluationOutcome.ABSTAINED, "missing_expected_distribution"
+            candidate = _extract_json_candidate(cleaned)
+            try:
+                parsed = json.loads(candidate)
+            except Exception as exc:
+                return EvaluationOutcome.INCORRECT, f"invalid_json:{type(exc).__name__}"
+            if not isinstance(parsed, dict):
+                return EvaluationOutcome.INCORRECT, "bayesian_root_not_object"
+            total_prob = 0.0
+            for key, expected_p in self.expected_distribution.items():
+                if key not in parsed:
+                    return EvaluationOutcome.INCORRECT, f"missing_distribution_state:{key}"
+                try:
+                    val = float(parsed[key])
+                except (TypeError, ValueError):
+                    return EvaluationOutcome.INCORRECT, f"non_numeric_probability:{key}"
+                if not (0.0 <= val <= 1.0):
+                    return EvaluationOutcome.INCORRECT, f"probability_out_of_bounds:{key}"
+                total_prob += val
+                if abs(val - float(expected_p)) > self.distribution_tol:
+                    return EvaluationOutcome.INCORRECT, f"posterior_mae_exceeded:{key}"
+            if abs(total_prob - 1.0) > max(self.distribution_tol, 0.02):
+                return EvaluationOutcome.INCORRECT, "distribution_sum_not_one"
+            return EvaluationOutcome.CORRECT, "bayesian_distribution_matched"
+
+        return EvaluationOutcome.ABSTAINED, f"unsupported_validation_mode:{self.mode}"
+
+    def evaluate(self, text: str) -> tuple[bool, str]:
+        outcome, reason = self.evaluate_outcome(text)
+        return outcome is EvaluationOutcome.CORRECT, reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,11 +497,11 @@ class PairedExperimentOrchestrator:
                     store.append_result(res)
 
                     output_text = str(captured.get("text") or "")
-                    passed, reason_code = task.validation_rule.evaluate(output_text)
+                    eval_outcome, reason_code = task.validation_rule.evaluate_outcome(output_text)
                     outcome = (
                         EvaluationOutcome.EXCLUDED
                         if res.status == MeasurementStatus.WORKLOAD_FAILED
-                        else (EvaluationOutcome.CORRECT if passed else EvaluationOutcome.INCORRECT)
+                        else eval_outcome
                     )
                     artifact_id = f"out-{cand.candidate_id}-{task.task_id}-{rep_id}"
                     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False) as tf:

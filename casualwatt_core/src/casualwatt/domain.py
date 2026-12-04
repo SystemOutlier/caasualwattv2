@@ -145,16 +145,97 @@ class EnergyQuantity:
     uncertainty_j: float | None = None
     inputs: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+    uncertainty_semantics: str | None = None
+    coverage_factor_k: float | None = None
+    qualified_for_gum: bool = False
+    standard_uncertainty_j: float | None = None
+    conservative_bound_j: float | None = None
+    partial_baseline_standard_uncertainty_j: float | None = None
+    partial_baseline_conservative_bound_j: float | None = None
+    partial_gross_uncertainty_j: float | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "joules", finite(self.joules, "joules"))
-        if self.uncertainty_j is not None:
-            u = finite(self.uncertainty_j, "uncertainty_j")
-            if u < 0:
-                raise ValueError("uncertainty_j must be non-negative")
-            object.__setattr__(self, "uncertainty_j", u)
+        for attr in (
+            "uncertainty_j",
+            "coverage_factor_k",
+            "standard_uncertainty_j",
+            "conservative_bound_j",
+            "partial_baseline_standard_uncertainty_j",
+            "partial_baseline_conservative_bound_j",
+            "partial_gross_uncertainty_j",
+        ):
+            raw = getattr(self, attr)
+            if raw is not None:
+                u = finite(raw, attr)
+                if u < 0:
+                    raise ValueError(f"{attr} must be non-negative")
+                object.__setattr__(self, attr, u)
         if not self.method.strip() or not self.domain.strip():
             raise ValueError("method and domain are required")
+
+
+_SUBDOMAIN_CONTAINERS: dict[str, frozenset[str]] = {
+    "psys": frozenset({"cpu_package", "cpu_core", "cpu_uncore", "pp0", "pp1", "dram", "igpu"}),
+    "platform": frozenset({"cpu_package", "cpu_core", "cpu_uncore", "pp0", "pp1", "dram", "igpu"}),
+    "cpu_package": frozenset({"cpu_core", "cpu_uncore", "pp0", "pp1", "igpu"}),
+}
+
+
+def sum_non_overlapping_energies(
+    quantities: tuple[EnergyQuantity, ...] | list[EnergyQuantity],
+    *,
+    hardware_topology: str = "discrete",
+) -> EnergyQuantity:
+    """Sum measured energy quantities only when their hardware domains are strictly disjoint.
+
+    Rejects duplicate domains, nested RAPL/EMI sub-domains (e.g. cpu_package + pp0/pp1/core),
+    and cpu_package + gpu_board on integrated/APU topologies where GPU sits inside package power.
+    """
+    if not quantities:
+        raise ValueError("at least one EnergyQuantity is required")
+    seen_domains: set[str] = set()
+    kinds: set[EnergyKind] = set()
+    for qty in quantities:
+        d = qty.domain.strip().lower()
+        kinds.add(qty.kind)
+        if d in seen_domains:
+            raise ValueError(f"duplicate energy domain cannot be summed: {d}")
+        seen_domains.add(d)
+
+    if len(kinds) > 1:
+        raise ValueError("cannot sum quantities with different EnergyKind provenances")
+
+    for parent, children in _SUBDOMAIN_CONTAINERS.items():
+        if parent in seen_domains:
+            overlap = seen_domains & children
+            if overlap:
+                raise ValueError(
+                    f"overlapping energy domains cannot be summed: {parent} already includes {sorted(overlap)}"
+                )
+
+    if hardware_topology.strip().lower() in {"apu", "integrated", "unified"}:
+        if "cpu_package" in seen_domains and seen_domains & {"gpu_board", "gpu", "gpu_apu"}:
+            raise ValueError(
+                "overlapping domains on APU/integrated topology: cpu_package already includes GPU power"
+            )
+
+    total_j = sum(q.joules for q in quantities)
+    uncertainties = [q.uncertainty_j for q in quantities]
+    total_u = (
+        math.hypot(*[float(u) for u in uncertainties])
+        if all(u is not None for u in uncertainties)
+        else None
+    )
+    return EnergyQuantity(
+        joules=total_j,
+        kind=next(iter(kinds)),
+        method="+".join(dict.fromkeys(q.method for q in quantities)),
+        domain="+".join(sorted(seen_domains)),
+        uncertainty_j=total_u,
+        inputs=tuple(f"{q.method}:{q.domain}" for q in quantities),
+        notes=(f"non_overlapping_topology={hardware_topology}",),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,17 +305,24 @@ class BaselineSnapshot:
     stability: str = "not_evaluated"
     protocol_version: str = "baseline-v2"
     baseline_type: str = "system_idle"  # "system_idle" | "resident_floor"
+    standard_uncertainty_w: float | None = None
+    standard_uncertainty_reason: str = "autocorrelation_unverified_iid_mad_se_not_gum_qualified"
+    conservative_bound_w: float | None = None
+    uncertainty_semantics: str = "conservative_bound_p412"
+    estimator_se_autocorrelation_accounted: bool = False
 
     def __post_init__(self) -> None:
         p = finite(self.power_w, "power_w")
         if p < 0:
             raise ValueError("baseline power must be non-negative")
         object.__setattr__(self, "power_w", p)
-        if self.uncertainty_w is not None:
-            u = finite(self.uncertainty_w, "uncertainty_w")
-            if u < 0:
-                raise ValueError("uncertainty_w must be non-negative")
-            object.__setattr__(self, "uncertainty_w", u)
+        for attr in ("uncertainty_w", "standard_uncertainty_w", "conservative_bound_w"):
+            raw = getattr(self, attr)
+            if raw is not None:
+                u = finite(raw, attr)
+                if u < 0:
+                    raise ValueError(f"{attr} must be non-negative")
+                object.__setattr__(self, attr, u)
         if not all(v.strip() for v in (
             self.method, self.domain, self.session_id, self.profile_id, self.protocol_version
         )):

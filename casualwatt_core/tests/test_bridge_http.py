@@ -96,6 +96,8 @@ class BridgeHttpTests(unittest.TestCase):
                 with urllib.request.urlopen(f"{base}/health", timeout=2.0) as resp:
                     self.assertEqual(resp.status, 200)
                     self.assertEqual(resp.headers.get("Access-Control-Allow-Private-Network"), "true")
+                    health_data = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(health_data["acquisition_policy"], "experiment_governed_only")
 
                 with urllib.request.urlopen(f"{base}/probe", timeout=2.0) as resp:
                     probe_data = json.loads(resp.read().decode("utf-8"))
@@ -109,7 +111,10 @@ class BridgeHttpTests(unittest.TestCase):
                     "min_samples": 3,
                     "min_duration_s": 0.4,
                     "sample_interval_s": 0.1,
-                    "record_curve": False,
+                    "record_curve": True,
+                    "curve_interval_s": 0.02,
+                    "execution_mode": "benchmark_headless",
+                    "web_server_active": False,
                 }).encode("utf-8")
                 req_begin = urllib.request.Request(
                     f"{base}/session/begin",
@@ -121,6 +126,11 @@ class BridgeHttpTests(unittest.TestCase):
                     begun = json.loads(resp.read().decode("utf-8"))
                 sid = begun["session_id"]
                 self.assertEqual(len(begun["pre_block_means"]), 3)
+                self.assertEqual(begun["execution_mode"], "benchmark_headless")
+                self.assertFalse(begun["web_server_active"])
+
+                import time as _t
+                _t.sleep(0.08)
 
                 req_finish = urllib.request.Request(
                     f"{base}/session/{sid}/finish", data=b"{}", method="POST"
@@ -133,6 +143,27 @@ class BridgeHttpTests(unittest.TestCase):
                 self.assertIn(finished["raw_status"], {"VALID", "QUALIFIED", "INCONCLUSIVE", "INVALID", "UNAVAILABLE"})
                 self.assertEqual(len(finished["post_block_means"]), 3)
                 self.assertIn("conservative_semi_range_w", finished)
+                self.assertEqual(finished["gross_uncertainty_semantics"], "sensor_reported_unqualified")
+                self.assertIsNone(finished["gross_uncertainty_coverage_k"])
+                self.assertFalse(finished["gross_uncertainty_qualified_for_gum"])
+                self.assertIsNone(finished["baseline_standard_uncertainty_w"])
+                self.assertFalse(finished["baseline_estimator_se_autocorrelation_accounted"])
+                self.assertIn("incremental_uncertainty_budget", finished)
+                budget = finished["incremental_uncertainty_budget"]
+                self.assertIsNone(budget["standard_uncertainty_j"])
+                self.assertIsNone(budget["conservative_bound_j"])
+                self.assertIsNotNone(budget["partial_baseline_conservative_bound_j"])
+                self.assertIsNotNone(budget["partial_gross_unqualified_uncertainty_j"])
+                self.assertEqual(finished["provenance"]["acquisition_policy"], "experiment_governed_only")
+                self.assertEqual(finished["provenance"]["execution_mode"], "benchmark_headless")
+                self.assertFalse(finished["provenance"]["web_server_active"])
+                self.assertIn("sampling_stats", finished)
+                if finished["samples"]:
+                    s0 = finished["samples"][0]
+                    self.assertIn("timestamp_utc", s0)
+                    self.assertIn("actual_interval_s", s0)
+                    self.assertEqual(s0["requested_interval_s"], 0.02)
+                    self.assertEqual(s0["counter_id"], "pkg0")
 
                 # Persist and retrieve a UI result file
                 save_req = urllib.request.Request(
@@ -169,6 +200,19 @@ class BridgeHttpTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+    def test_baseline_protocol_defaults_never_shortened(self) -> None:
+        from casualwatt.bridge.http_server import resolve_baseline_protocol_defaults
+
+        p13 = resolve_baseline_protocol_defaults("baseline_legacy_v1")
+        self.assertEqual(p13["blocks_per_phase"], 3)
+        self.assertEqual(p13["min_duration_s"], 30.0)
+        self.assertFalse(p13["capture_post"])
+
+        v2 = resolve_baseline_protocol_defaults("baseline_v2")
+        self.assertEqual(v2["blocks_per_phase"], 3)
+        self.assertEqual(v2["min_duration_s"], 3.0)
+        self.assertTrue(v2["capture_post"])
 
 
 if __name__ == "__main__":

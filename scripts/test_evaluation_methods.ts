@@ -3,7 +3,10 @@ import path from 'node:path';
 import {
   evaluateTaskOutcome,
   evaluateTaskOutcomeAsync,
-  computeEcpcAndEpcl,
+  computeEcpcMetrics,
+  computeEcpcDistributionStats,
+  exportCanonicalRunsToCsv,
+  buildStandaloneHtmlReport,
   wilsonScoreInterval95,
   computeParetoFrontier
 } from '../src/utils/energyCalculator';
@@ -97,35 +100,43 @@ async function runTests() {
   assert(outcomeNegation.correctnessVerdict === 'incorrect', '2.7 Negazione ambigua ("Not Paris") viene intercettata come incorrect');
 
   // -----------------------------------------------------------------
-  // TEST 3: Similarità Semantica come Indicatore Separato
+  // TEST 3: Lexical Overlap Score come Indicatore Separato
   // -----------------------------------------------------------------
-  console.log('\n--- TEST GROUP 3: Similarità Semantica come Indicatore Isolato ---');
+  console.log('\n--- TEST GROUP 3: Lexical Overlap come Indicatore Isolato ---');
 
   const partialSimilarityResponse = 'Sheep running away from farm';
   const outcomeSim = evaluateTaskOutcome(partialSimilarityResponse, mathTask);
 
-  assert(outcomeSim.semanticSimilarityScore !== null && outcomeSim.semanticSimilarityScore !== undefined, '3.1 Calcola un punteggio di similarità numerico separato');
-  assert(outcomeSim.semanticSimilarityScore! >= 0.0 && outcomeSim.semanticSimilarityScore! <= 1.0, '3.2 Il punteggio di similarità semantica è normalizzato tra 0.0 e 1.0');
-  assert(outcomeSim.correctnessVerdict !== 'correct', '3.3 La similarità parziale NON forza arbitrariamente l\'esito a "correct"');
+  assert(outcomeSim.lexicalOverlapScore !== null && outcomeSim.lexicalOverlapScore !== undefined, '3.1 Calcola un punteggio lexicalOverlapScore separato');
+  assert(outcomeSim.lexicalOverlapMethod === 'token_set_overlap', '3.2 Dichiara esplicitamente il metodo token_set_overlap');
+  assert(outcomeSim.lexicalOverlapScore! >= 0.0 && outcomeSim.lexicalOverlapScore! <= 1.0, '3.3 lexicalOverlapScore è normalizzato tra 0.0 e 1.0');
+  assert(outcomeSim.correctnessVerdict !== 'correct', '3.4 La sovrapposizione lessicale NON forza arbitrariamente l\'esito a "correct"');
 
   // -----------------------------------------------------------------
-  // TEST 4: Calcolo Rigoroso di ECPC ed EPCL
+  // TEST 4: Calcolo Rigoroso di ECPC (Gross & Signed Incremental) ed Energy per Token (Correct Responses)
   // -----------------------------------------------------------------
-  console.log('\n--- TEST GROUP 4: Metriche ECPC ed EPCL ---');
+  console.log('\n--- TEST GROUP 4: Metriche ECPC (Gross / Incremental) ed Energy per Output Token ---');
 
-  const ecpcValid = computeEcpcAndEpcl({ totalJoules: 150.0, isCorrect: true, completionTokens: 50 });
-  assert(ecpcValid.ecpcJ === 150.0, '4.1 Per risposta corretta, ECPC corrisponde ai Joule spesi (150.0 J)');
-  assert(ecpcValid.epclJPerToken === 3.0, '4.2 Per risposta corretta, EPCL = totalJoules / completionTokens (150 / 50 = 3.0 J/tok)');
+  const ecpcValid = computeEcpcMetrics({ totalJoules: 150.0, incrementalJoules: 95.0, isCorrect: true, completionTokens: 50 });
+  assert(ecpcValid.ecpcGrossJ === 150.0, '4.1 Per risposta corretta, ecpcGrossJ = 150.0 J');
+  assert(ecpcValid.ecpcIncrementalJ === 95.0, '4.2 Per risposta corretta, ecpcIncrementalJ = 95.0 J');
+  assert(ecpcValid.energyPerOutputTokenCorrectResponsesJ === 3.0, '4.3 J/tok (Correct Resp.) = totalJoules / completionTokens (150 / 50 = 3.0)');
 
-  const ecpcUnverified = computeEcpcAndEpcl({ totalJoules: 150.0, isCorrect: null, completionTokens: 50 });
-  assert(ecpcUnverified.ecpcJ === null, '4.3 Per risposta "unverified", ECPC deve essere NULL (UNDEFINED), mai 0 J o valore inventato');
-  assert(ecpcUnverified.epclJPerToken === null, '4.4 Per risposta "unverified", EPCL deve essere NULL (UNDEFINED)');
+  const ecpcSignedNegInc = computeEcpcMetrics({ totalJoules: 40.0, incrementalJoules: -12.5, isCorrect: true, completionTokens: 20 });
+  assert(ecpcSignedNegInc.ecpcIncrementalJ === -12.5, '4.4 ecpcIncrementalJ conserva il segno negativo (mai clamped a 0)');
 
-  const ecpcIncorrect = computeEcpcAndEpcl({ totalJoules: 150.0, isCorrect: false, completionTokens: 50 });
-  assert(ecpcIncorrect.ecpcJ === null, '4.5 Per risposta errata, ECPC deve essere NULL (UNDEFINED), non 0 J');
+  const ecpcUnverified = computeEcpcMetrics({ totalJoules: 150.0, incrementalJoules: 95.0, isCorrect: null, completionTokens: 50 });
+  assert(ecpcUnverified.ecpcGrossJ === null && ecpcUnverified.ecpcIncrementalJ === null, '4.5 Per risposta "unverified", ECPC è NULL (UNDEFINED), mai 0 J');
+  assert(ecpcUnverified.energyPerOutputTokenCorrectResponsesJ === null, '4.6 Per risposta "unverified", energyPerOutputTokenCorrectResponsesJ è NULL');
 
-  const ecpcInvalidEnergy = computeEcpcAndEpcl({ totalJoules: -10.0, isCorrect: true, completionTokens: 50 });
-  assert(ecpcInvalidEnergy.ecpcJ === null, '4.6 Energia non fisica/negativa non genera un ECPC valido');
+  const ecpcIncorrect = computeEcpcMetrics({ totalJoules: 150.0, incrementalJoules: 95.0, isCorrect: false, completionTokens: 50 });
+  assert(ecpcIncorrect.ecpcGrossJ === null, '4.7 Per risposta errata, ECPC è NULL (UNDEFINED), non 0 J');
+
+  const ecpcInvalidEnergy = computeEcpcMetrics({ totalJoules: -10.0, incrementalJoules: -10.0, isCorrect: true, completionTokens: 50 });
+  assert(ecpcInvalidEnergy.ecpcGrossJ === null, '4.8 Energia gross negativa non genera un ECPC valido');
+
+  const ecpcStats = computeEcpcDistributionStats([100, 120, 200]);
+  assert(ecpcStats.median === 120 && ecpcStats.count === 3, '4.9 computeEcpcDistributionStats calcola media, mediana e stdDev');
 
   // -----------------------------------------------------------------
   // TEST 5: Intervallo di Confidenza di Wilson al 95%
@@ -251,10 +262,34 @@ async function runTests() {
   const bn1Res = evaluateTaskOutcome('{"None": 0.70, "Mild": 0.20, "Moderate": 0.07, "Severe": 0.03}', bn1);
   assert(bn1Res.isCorrect === true, '9.1 BN001 distribuzione esatta passa validazione entro tolleranza');
   assert(bn1Res.distributionValid === true && bn1Res.topStateMatch === true, '9.2 BN001 valida somma=1.0 e top_state_accuracy');
-  assert(bn1Res.posteriorMae === 0 && bn1Res.posteriorRmse === 0, '9.3 BN001 MAE e RMSE pari a 0 su distribuzione esatta');
+  assert(bn1Res.posteriorMae === 0 && bn1Res.posteriorRmse === 0 && bn1Res.evidenceConsistency === 1, '9.3 BN001 MAE=0, RMSE=0 e evidenceConsistency=1');
 
   const bnInvalidSum = evaluateTaskOutcome('{"None": 0.70, "Mild": 0.30, "Moderate": 0.30, "Severe": 0.03}', bn1);
-  assert(bnInvalidSum.distributionValid === false && bnInvalidSum.isCorrect === false, '9.4 BN rifiuta distribuzioni la cui somma != 1.0');
+  assert(bnInvalidSum.distributionValid === false && bnInvalidSum.isCorrect === false && bnInvalidSum.evidenceConsistency === 0, '9.4 BN rifiuta distribuzioni la cui somma != 1.0');
+
+  const intTask: TestTaskItem = {
+    id: 'int-1',
+    category: 'Mathematical Reasoning',
+    categoryIt: 'Ragionamento Matematico',
+    name: 'Integer constraint',
+    prompt: '...',
+    validationMode: 'numeric',
+    numericSpec: { expected: 42, absoluteTolerance: 0, requireInteger: true }
+  };
+  assert(evaluateTaskOutcome('42.0', intTask).isCorrect === true, '9.5 Integer scalar check');
+  assert(evaluateTaskOutcome('42.5', intTask).isCorrect === false, '9.6 Non-integer rejected when requireInteger=true');
+
+  const redosTask: TestTaskItem = {
+    id: 'redos-1',
+    category: 'Instruction',
+    categoryIt: 'Istruzioni',
+    name: 'ReDoS guard',
+    prompt: '...',
+    validationMode: 'regex',
+    regexPattern: '^(a+)+$'
+  };
+  const redosOutcome = evaluateTaskOutcome('aaaaaaaaaaaaaaaaaaaa!', redosTask);
+  assert(redosOutcome.complianceStatus === 'fail' && /ReDoS/i.test(redosOutcome.complianceReason), '9.7 Nested quantifier regex rejected cleanly by ReDoS guard');
 
   // -----------------------------------------------------------------
   // TEST 10: Code Execution Async (Sandbox Contract + Graceful Indeterminate Fallback)
@@ -309,6 +344,23 @@ async function runTests() {
     !firstCodeTask?.prompt.includes('raise ValueError'),
     '11.3 Reference solution rimane lato evaluator e NON viene mai iniettata nel prompt'
   );
+
+  // -----------------------------------------------------------------
+  // TEST 12: Export Canonici CSV & HTML Report
+  // -----------------------------------------------------------------
+  console.log('\n--- TEST GROUP 12: Export Formats (CSV & Standalone HTML) ---');
+  const csvSample = exportCanonicalRunsToCsv([]);
+  assert(
+    csvSample.includes('algorithm_version') &&
+      csvSample.includes('baseline_protocol_version') &&
+      csvSample.includes('validator_version') &&
+      csvSample.includes('ecpc_gross_j') &&
+      csvSample.includes('ecpc_incremental_j') &&
+      csvSample.includes('energy_per_output_token_correct_responses_j'),
+    '12.1 Canonical CSV header includes provenance versions, ECPC Gross/Inc, and J/tok (Correct Resp.)'
+  );
+  const htmlSample = buildStandaloneHtmlReport({ title: 'CI Smoke Report', runs: [], candidates: [] });
+  assert(htmlSample.includes('<!doctype html>') && htmlSample.includes('Algorithm:'), '12.2 Standalone HTML report renders valid markup with provenance metadata');
 
   console.log('\n====================================================');
   console.log('🎉 TUTTI I TEST UNITARI DEI METODI SONO STATI SUPERATI!');

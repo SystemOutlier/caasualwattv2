@@ -152,6 +152,29 @@ class ExperimentOrchestratorTests(unittest.TestCase):
             self.assertIn("raw_status", rows[0])
             self.assertIn("quality_verdict", rows[0])
 
+    def test_validation_rule_fails_closed_and_guards_redos(self) -> None:
+        from casualwatt.evaluation.records import EvaluationOutcome
+
+        with self.assertRaises(ValueError):
+            ValidationRule(mode="non_existent_mode")
+        with self.assertRaises(ValueError):
+            ValidationRule(mode="regex", regex_pattern="(a+)+b")
+        with self.assertRaises(ValueError):
+            ValidationRule(mode="regex", regex_pattern="")
+
+        num_rule = ValidationRule(mode="numeric", expected_number=100.0, abs_tol=0.01, rel_tol=0.01)
+        self.assertEqual(num_rule.evaluate("Result is 100.8")[0], True)
+        self.assertEqual(num_rule.evaluate("Result is 105.0")[0], False)
+
+        bayes_rule = ValidationRule(
+            mode="bayesian_distribution",
+            expected_distribution={"Direct": 0.42, "Comprehensive": 0.58},
+            distribution_tol=0.02,
+        )
+        self.assertEqual(bayes_rule.evaluate('{"Direct": 0.42, "Comprehensive": 0.58}')[0], True)
+        self.assertEqual(bayes_rule.evaluate('{"Direct": 0.80, "Comprehensive": 0.20}')[0], False)
+        self.assertEqual(bayes_rule.evaluate_outcome("ABSTAIN")[0], EvaluationOutcome.ABSTAINED)
+
 
 if __name__ == "__main__":
     unittest.main()

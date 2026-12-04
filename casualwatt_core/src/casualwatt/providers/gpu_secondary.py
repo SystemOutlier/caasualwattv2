@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 from datetime import datetime, timezone
+from math import isfinite
 from pathlib import Path
 from platform import system
 from time import monotonic
@@ -181,12 +182,15 @@ class WindowsAdlEnergySource(EnergySource):
         power_w = fn() if callable(fn) else None
         if power_w is None:
             raise EnergySourceUnavailable(f"{self.method}: ADL power sample unavailable")
-        now = self._clock()
+        now = float(self._clock())
         pw = float(power_w)
+        if not isfinite(pw) or pw < 0:
+            raise EnergySourceUnavailable(f"{self.method}: invalid ADL power reading ({pw})")
         if self._last_t is not None and self._last_power_w is not None:
             dt = now - self._last_t
-            if dt > 0:
-                self._energy_j += (self._last_power_w + pw) / 2.0 * dt
+            if dt <= 0:
+                raise EnergySourceUnavailable(f"{self.method}: monotonic clock did not advance (dt={dt})")
+            self._energy_j += (self._last_power_w + pw) / 2.0 * dt
         self._last_power_w, self._last_t = pw, now
         return EnergyReading(
             value_j=self._energy_j,
@@ -333,20 +337,23 @@ class NvidiaDcgmEnergySource(EnergySource):
                 f"{self.method} unavailable: {getattr(self._backend, 'error', None) or 'DCGM unavailable'}"
             )
         mode = self.selected_mode
-        now = self._clock()
+        now = float(self._clock())
         if mode == "nvml_cumulative_mj":
             fn = getattr(self._backend, "read_energy_mj", None)
             mj = fn() if callable(fn) else None
             if mj is None:
                 raise EnergySourceUnavailable(f"{self.method}: DCGM cumulative energy returned None")
+            raw_mj = float(mj)
+            if not isfinite(raw_mj) or raw_mj < 0:
+                raise EnergySourceUnavailable(f"{self.method}: invalid DCGM energy reading ({raw_mj})")
             return EnergyReading(
-                value_j=float(mj) * 1e-3,
+                value_j=raw_mj * 1e-3,
                 monotonic_s=now,
                 method=self.method,
                 domain=self.domain,
                 counter_id=self.counter_id,
                 uncertainty_j=None,
-                raw_value=float(mj),
+                raw_value=raw_mj,
                 raw_unit="mJ",
                 backend_version=f"{self.method}/2",
                 wall_time_utc=self._wall_clock(),
@@ -356,10 +363,13 @@ class NvidiaDcgmEnergySource(EnergySource):
         if power_w is None:
             raise EnergySourceUnavailable(f"{self.method}: DCGM power draw returned None")
         pw = float(power_w)
+        if not isfinite(pw) or pw < 0:
+            raise EnergySourceUnavailable(f"{self.method}: invalid DCGM power reading ({pw})")
         if self._last_t is not None and self._last_power_w is not None:
             dt = now - self._last_t
-            if dt > 0:
-                self._energy_j += (self._last_power_w + pw) / 2.0 * dt
+            if dt <= 0:
+                raise EnergySourceUnavailable(f"{self.method}: monotonic clock did not advance (dt={dt})")
+            self._energy_j += (self._last_power_w + pw) / 2.0 * dt
         self._last_power_w, self._last_t = pw, now
         return EnergyReading(
             value_j=self._energy_j,

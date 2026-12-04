@@ -66,6 +66,15 @@ class BaselineProtocolTests(unittest.TestCase):
         # Semi-range = |21.0 - 20.2| / 2 = 0.40 W; must be >= estimator SE
         self.assertAlmostEqual(res.conservative_semi_range_w or 0.0, 0.4, places=6)
         self.assertGreaterEqual(res.snapshot.uncertainty_w or 0.0, 0.4)
+        # Rev. 3 autocorrelation audit: MAD SE assumes i.i.d. -> standard_uncertainty_w MUST be None
+        self.assertIsNone(res.snapshot.standard_uncertainty_w)
+        self.assertEqual(
+            res.snapshot.standard_uncertainty_reason,
+            "autocorrelation_unverified_iid_mad_se_not_gum_qualified",
+        )
+        self.assertFalse(res.snapshot.estimator_se_autocorrelation_accounted)
+        self.assertAlmostEqual(res.snapshot.conservative_bound_w or 0.0, res.snapshot.uncertainty_w or 0.0, places=9)
+        self.assertEqual(res.snapshot.uncertainty_semantics, "conservative_bound_p412")
 
     def test_session_workflow_adaptive_blocks_stop_when_stable(self) -> None:
         clk = _FakeClock()
@@ -122,6 +131,36 @@ class BaselineProtocolTests(unittest.TestCase):
         )
         self.assertEqual(report.mode, ExecutionEnvironmentMode.REAL_WORLD)
         self.assertTrue(bool(report.os_name))
+
+    def test_compare_baseline_protocols_detects_thermal_drift_missed_by_legacy_v1(self) -> None:
+        from casualwatt.protocol.baseline import compare_baseline_protocols
+
+        cfg_v2 = BaselineProtocolConfig(
+            protocol_version="baseline-v2",
+            min_samples_per_window=4,
+            min_window_duration_s=1.0,
+            max_pre_post_drift_percent=15.0,
+        )
+        cfg_v1 = BaselineProtocolConfig(
+            protocol_version="baseline-legacy-v1",
+            min_samples_per_window=4,
+            min_window_duration_s=1.0,
+        )
+        pre = (_window("pre1", 0.0, [10.0, 10.0, 10.0, 10.0]),)
+        post = (_window("post1", 20.0, [13.5, 13.5, 13.5, 13.5]),)  # +29.8% thermal drift
+        cmp = compare_baseline_protocols(
+            pre=pre,
+            post=post,
+            method="linux-rapl",
+            domain="cpu_package",
+            session_id="sess-cmp",
+            profile_id="prof-cmp",
+            v2_config=cfg_v2,
+            legacy_config=cfg_v1,
+        )
+        self.assertEqual(cmp["v1_stability"], "stable")  # blind to post drift
+        self.assertEqual(cmp["v2_stability"], "unstable")  # catches thermal drift
+        self.assertGreater(cmp["power_delta_w"], 1.5)
 
 
 if __name__ == "__main__":

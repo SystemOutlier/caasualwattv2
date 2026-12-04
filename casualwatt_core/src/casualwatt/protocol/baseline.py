@@ -19,6 +19,8 @@ class PowerObservation:
     power_w: float
     counter_start: EnergyReading | None = None
     counter_end: EnergyReading | None = None
+    timestamp_utc: str | None = None
+    requested_interval_s: float | None = None
 
     def __post_init__(self) -> None:
         if not isfinite(float(self.monotonic_s)):
@@ -42,6 +44,12 @@ class PowerObservation:
                 raise ValueError("counter interval timestamps must increase")
             if self.counter_end.value_j < self.counter_start.value_j:
                 raise ValueError("counter interval energy must not decrease")
+
+    @property
+    def actual_interval_s(self) -> float | None:
+        if self.counter_start is None or self.counter_end is None:
+            return None
+        return self.counter_end.monotonic_s - self.counter_start.monotonic_s
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,6 +221,11 @@ class SessionBaselineAnalyzer:
             stability=stability,
             protocol_version=cfg.protocol_version,
             baseline_type=cfg.baseline_type,
+            standard_uncertainty_w=None,
+            standard_uncertainty_reason="autocorrelation_unverified_iid_mad_se_not_gum_qualified",
+            conservative_bound_w=semi_range,
+            uncertainty_semantics="conservative_bound_p412" if len(centers) <= 3 else "iid_mad_se_uncorrected",
+            estimator_se_autocorrelation_accounted=False,
         )
         return BaselineAnalysis(
             snapshot=snapshot,
@@ -328,6 +341,15 @@ class SessionBaselineAnalyzer:
             stability=stability,
             protocol_version=cfg.protocol_version,
             baseline_type=cfg.baseline_type,
+            standard_uncertainty_w=None,
+            standard_uncertainty_reason="autocorrelation_unverified_iid_mad_se_not_gum_qualified",
+            conservative_bound_w=conservative_semi_range,
+            uncertainty_semantics=(
+                "conservative_bound_p412"
+                if (len(pre) <= 3 or len(post) <= 3)
+                else "iid_mad_se_uncorrected"
+            ),
+            estimator_se_autocorrelation_accounted=False,
         )
         return BaselineAnalysis(
             snapshot=snapshot,
@@ -361,3 +383,51 @@ class SessionBaselineAnalyzer:
             mean = sum(centers) / len(centers)
             cv = stdev(centers) / mean * 100.0 if mean > 0 else None
         return cv is not None and cv <= cfg.max_cv_percent
+
+
+def compare_baseline_protocols(
+    *,
+    pre: tuple[BaselineWindow, ...],
+    post: tuple[BaselineWindow, ...],
+    method: str,
+    domain: str,
+    session_id: str,
+    profile_id: str,
+    baseline_type: str = "system_idle",
+    v2_config: BaselineProtocolConfig | None = None,
+    legacy_config: BaselineProtocolConfig | None = None,
+) -> dict[str, object]:
+    """Compare bracketed pre/post baseline-v2 against legacy pre-only baseline-legacy-v1."""
+    v2_cfg = v2_config or BaselineProtocolConfig(protocol_version="baseline-v2", baseline_type=baseline_type)
+    v1_cfg = legacy_config or BaselineProtocolConfig(protocol_version="baseline-legacy-v1", baseline_type=baseline_type)
+    v2 = SessionBaselineAnalyzer(v2_cfg).analyze_blocks(
+        pre=pre,
+        post=post,
+        method=method,
+        domain=domain,
+        session_id=session_id,
+        profile_id=profile_id,
+    )
+    v1 = SessionBaselineAnalyzer(v1_cfg).analyze_pre_only(
+        pre=pre,
+        method=method,
+        domain=domain,
+        session_id=session_id,
+        profile_id=profile_id,
+    )
+    return {
+        "session_id": session_id,
+        "method": method,
+        "domain": domain,
+        "baseline_type": baseline_type,
+        "v2_power_w": v2.snapshot.power_w,
+        "v1_power_w": v1.snapshot.power_w,
+        "power_delta_w": v2.snapshot.power_w - v1.snapshot.power_w,
+        "v2_stability": v2.snapshot.stability,
+        "v1_stability": v1.snapshot.stability,
+        "v2_uncertainty_w": v2.snapshot.uncertainty_w,
+        "v1_uncertainty_w": v1.snapshot.uncertainty_w,
+        "pre_post_drift_percent": v2.pre_post_drift_percent,
+        "v2_reasons": list(v2.reasons),
+        "v1_reasons": list(v1.reasons),
+    }

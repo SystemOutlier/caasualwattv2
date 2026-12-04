@@ -41,7 +41,20 @@ export type BaselineProtocolId = 'baseline_v2' | 'baseline_legacy_v1';
 
 export type ExecutionEnvironmentMode = 'quiet_lab' | 'real_world';
 
+export type ExecutionMode = 'benchmark_headless' | 'live_interactive';
+
 export type SafetyControlMode = 'observe' | 'guided' | 'dedicated' | 'controlled';
+
+export interface ServerNetworkInfo {
+  host: string;
+  port: number;
+  bindOrigin: 'cli' | 'env' | 'auto-container' | 'auto-local' | string;
+  dockerOrLabDetected: boolean;
+  webServerActive: boolean;
+  executionModeDefault: ExecutionMode;
+  proxyBridgePath: string;
+  bridgeConfiguredTarget: string | null;
+}
 
 export interface HardwareProfile {
   id: string;
@@ -118,6 +131,10 @@ export interface RawSample {
   seq: number;
   monotonicMs: number;
   wallTimeUtc: string;
+  timestampUtc?: string;
+  actualIntervalS?: number | null;
+  requestedIntervalS?: number | null;
+  counterId?: string;
   watts: number | null;
   phase: 'baseline_pre' | 'cold_load' | 'warmup' | 'prefill' | 'decoding' | 'baseline_post' | 'judge';
   domain: EnergyDomain;
@@ -132,6 +149,53 @@ export interface BaselineBlock {
   energyJ: number;
 }
 
+export type NetworkProfileId =
+  | 'disabled'
+  | 'aslan_2018_fixed_2015'
+  | 'baliga_2011_public_cloud'
+  | 'custom_explicit';
+
+export interface NetworkProfileDescriptor {
+  profileId: NetworkProfileId;
+  version: string;
+  label: string;
+  joulesPerByte: number | null;
+  originalValue: string | null;
+  sourceCitation: string | null;
+  doi: string | null;
+  publicationYear: number | null;
+  dataReferenceYear: string | null;
+  pagesOrSection: string | null;
+  networkTechnology: string;
+  includedBoundary: string[];
+  excludedComponents: string[];
+  applicabilityLimits: string[];
+  nonInterchangeableWith: NetworkProfileId[];
+  experimentallyValidated: boolean;
+}
+
+export type UncertaintySemantics =
+  | 'gum_standard_k1'
+  | 'conservative_bound_p412'
+  | 'sensor_reported_unqualified'
+  | 'heuristic_assumed_percent'
+  | 'partial_or_unqualified'
+  | 'unavailable';
+
+export interface IncrementalUncertaintyBudget {
+  standardUncertaintyJ: number | null;
+  conservativeBoundJ: number | null;
+  partialBaselineStandardUncertaintyJ: number | null;
+  partialBaselineConservativeBoundJ: number | null;
+  partialGrossStandardUncertaintyJ: number | null;
+  partialGrossConservativeBoundJ: number | null;
+  partialGrossUnqualifiedUncertaintyJ: number | null;
+  independenceAssumed: boolean;
+  gumPropagationMethod: string;
+  boundPropagationMethod: string;
+  reasons: string[];
+}
+
 export interface BaselineSessionEvidence {
   protocol: BaselineProtocolId;
   blocks: BaselineBlock[];
@@ -141,6 +205,11 @@ export interface BaselineSessionEvidence {
   driftWatts: number | null;
   uncertaintyWatts: number;
   uncertaintyMethod: 'semi_range_n3' | 'bounded_adaptive' | 'legacy_median_pre';
+  standardUncertaintyW?: number | null;
+  standardUncertaintyReason?: string;
+  conservativeBoundW?: number | null;
+  uncertaintySemantics?: UncertaintySemantics;
+  estimatorSeAutocorrelationAccounted?: boolean;
   isStable: boolean;
   statusReason?: string;
 }
@@ -152,6 +221,24 @@ export interface TypedEnergyEstimand {
   joules: number | null;
   uncertaintyJ: number | null;
   status: QualityStatus;
+  uncertaintySemantics?: UncertaintySemantics;
+  coverageFactorK?: number | null;
+  qualifiedForGum?: boolean;
+  uncertaintyMethod?: string;
+  standardUncertaintyJ?: number | null;
+  conservativeBoundJ?: number | null;
+  partialBaselineStandardUncertaintyJ?: number | null;
+  partialBaselineConservativeBoundJ?: number | null;
+  partialGrossUncertaintyJ?: number | null;
+  uncertaintyBudget?: IncrementalUncertaintyBudget | null;
+  networkProfile?: {
+    profileId: NetworkProfileId;
+    version: string;
+    doi: string | null;
+    joulesPerByte: number | null;
+    sourceCitation: string | null;
+    scopeNote?: string;
+  };
 }
 
 export interface QualityMetricsSnapshot {
@@ -182,9 +269,13 @@ export interface BenchmarkMetrics {
 
   totalJoules: number;
   incrementalJoules: number | null;
+  edpJS?: number;
+  ed2pJS2?: number;
   totalWattHours: number;
   whPerToken: number;
   joulesPerToken: number;
+  joulesPerTotalToken?: number | null;
+  joulesPerOutputToken?: number | null;
   cost: number;
   co2Grams: number;
   equivalencies: EnergyEquivalencies;
@@ -234,21 +325,37 @@ export interface BenchmarkResult extends BenchmarkMetrics {
   rawSamples: RawSample[];
   powerHistory: { timestamp: number; watts: number; tokens: number }[];
   savedFileId?: string;
+  operationalProvenance?: {
+    executionMode: ExecutionMode;
+    webServerActive: boolean;
+    uiActive: boolean;
+    environmentMode: ExecutionEnvironmentMode;
+    baselineProtocol: BaselineProtocolId;
+    bridgeSamplingStats?: {
+      sampleCount: number;
+      requestedIntervalS: number | null;
+      actualIntervalMedianS: number | null;
+    };
+  };
   evaluation?: {
     taskId?: string;
     isCorrect: boolean | null;
     correctnessVerdict: 'correct' | 'incorrect' | 'indeterminate' | 'unverified';
     complianceStatus: 'pass' | 'fail' | 'not_evaluated';
-    semanticSimilarityScore?: number | null;
+    lexicalOverlapScore?: number | null;
+    lexicalOverlapMethod?: 'token_set_overlap';
     scorerId: string;
     validationReason?: string;
     complianceReason?: string;
     correctnessReason?: string;
     judgeEnergyJ: number | null;
     ecpcJ?: number | null;
-    epclJPerToken?: number | null;
+    ecpcGrossJ?: number | null;
+    ecpcIncrementalJ?: number | null;
+    energyPerOutputTokenCorrectResponsesJ?: number | null;
     posteriorMae?: number | null;
     posteriorRmse?: number | null;
+    evidenceConsistency?: number | null;
     topStateMatch?: boolean | null;
     distributionValid?: boolean | null;
     testsPassed?: number;
@@ -304,6 +411,7 @@ export interface OllamaServerConfig {
   sensorBridgeProvider?: string;
   bridgeCapabilities?: Record<string, BridgeCapabilityInfo>;
   bridgeQuiescence?: QuiescenceReport | null;
+  networkInfo?: ServerNetworkInfo | null;
 }
 
 export interface ParetoCandidateMetric {
@@ -313,7 +421,11 @@ export interface ParetoCandidateMetric {
   accuracyScored: number;
   coverage: number;
   energyPerCorrectJ: number | null;
-  epclJPerToken?: number | null;
+  ecpcGrossJ?: number | null;
+  ecpcIncrementalJ?: number | null;
+  ecpcMedianJ?: number | null;
+  ecpcStdDevJ?: number | null;
+  energyPerOutputTokenCorrectResponsesJ?: number | null;
   meanEnergyPerAttemptJ: number;
   ci95Accuracy: [number, number];
   isOnFrontier: boolean;
@@ -364,6 +476,8 @@ export interface NumericValidationSpec {
   expected: number;
   absoluteTolerance?: number;
   relativeTolerance?: number;
+  requireInteger?: boolean;
+  precisionDecimals?: number;
   unit?: string;
 }
 
@@ -457,6 +571,11 @@ export interface ComparisonExperimentReport {
   gridRegionName: string;
   suiteName: string;
   replicates: number;
+  algorithmVersion?: string;
+  baselineProtocolVersion?: string;
+  validatorVersion?: string;
+  groundTruthSource?: string;
+  energyCalculationMethod?: string;
   candidates: ComparisonCandidateSummary[];
   runs: BenchmarkResult[];
 }

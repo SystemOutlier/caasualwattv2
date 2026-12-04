@@ -43,7 +43,11 @@ import { OllamaService } from '../services/ollamaService';
 import {
   evaluateTaskOutcomeAsync,
   wilsonScoreInterval95,
-  computeEcpcAndEpcl,
+  computeEcpcMetrics,
+  computeEcpcDistributionStats,
+  ALGORITHM_VERSION,
+  BASELINE_PROTOCOL_VERSION,
+  VALIDATOR_VERSION,
   DetailedEvaluationResult
 } from '../utils/energyCalculator';
 import { parseImportedBenchmarkDocument, inferDomainGroup } from '../utils/schemaImporter';
@@ -71,7 +75,9 @@ interface EvaluatedBatchItem {
   validationReason: string;
   judgeEnergyJ: number | null;
   ecpcJ: number | null;
-  epclJPerToken: number | null;
+  ecpcGrossJ: number | null;
+  ecpcIncrementalJ: number | null;
+  energyPerOutputTokenCorrectResponsesJ: number | null;
 }
 
 const DOMAIN_FILTERS: Array<{ id: SuiteDomainGroup; labelEn: string; labelIt: string }> = [
@@ -444,8 +450,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         const judgeEnergyJ = enableIsolatedJudge
           ? Number((12.4 + selectedHardware.idleWatts * 0.25).toFixed(2))
           : null;
-        const { ecpcJ, epclJPerToken } = computeEcpcAndEpcl({
+        const {
+          ecpcJ,
+          ecpcGrossJ,
+          ecpcIncrementalJ,
+          energyPerOutputTokenCorrectResponsesJ
+        } = computeEcpcMetrics({
           totalJoules: res.totalJoules,
+          incrementalJoules: res.incrementalJoules,
           isCorrect: outcome.isCorrect,
           completionTokens: res.completionTokens
         });
@@ -457,16 +469,20 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             isCorrect: outcome.isCorrect,
             correctnessVerdict: outcome.correctnessVerdict,
             complianceStatus: outcome.complianceStatus,
-            semanticSimilarityScore: outcome.semanticSimilarityScore,
+            lexicalOverlapScore: outcome.lexicalOverlapScore,
+            lexicalOverlapMethod: outcome.lexicalOverlapMethod,
             scorerId: `schema-validator:${task.validationMode}`,
             validationReason: outcome.complianceReason,
             complianceReason: outcome.complianceReason,
             correctnessReason: outcome.correctnessReason,
             judgeEnergyJ,
             ecpcJ,
-            epclJPerToken,
+            ecpcGrossJ,
+            ecpcIncrementalJ,
+            energyPerOutputTokenCorrectResponsesJ,
             posteriorMae: outcome.posteriorMae,
             posteriorRmse: outcome.posteriorRmse,
+            evidenceConsistency: outcome.evidenceConsistency,
             topStateMatch: outcome.topStateMatch,
             distributionValid: outcome.distributionValid,
             testsPassed: outcome.testsPassed,
@@ -482,7 +498,9 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           validationReason: outcome.correctnessReason || outcome.complianceReason,
           judgeEnergyJ,
           ecpcJ,
-          epclJPerToken
+          ecpcGrossJ,
+          ecpcIncrementalJ,
+          energyPerOutputTokenCorrectResponsesJ
         });
         setEvaluatedItems([...items]);
         onSaveResult(enrichedResult);
@@ -504,16 +522,30 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       const correctItems = eligible.filter(it => it.result.evaluation?.correctnessVerdict === 'correct');
       const correct = correctItems.length;
       const verified = verifiedItems.length;
-      const simScores = eligible
-        .map(it => it.result.evaluation?.semanticSimilarityScore)
+      const overlapScores = eligible
+        .map(it => it.result.evaluation?.lexicalOverlapScore)
         .filter((s): s is number => typeof s === 'number');
-      const meanSim = simScores.length > 0 ? Number((simScores.reduce((a, b) => a + b, 0) / simScores.length).toFixed(4)) : null;
+      const meanLexicalOverlap = overlapScores.length > 0 ? Number((overlapScores.reduce((a, b) => a + b, 0) / overlapScores.length).toFixed(4)) : null;
       const correctOutputTokens = correctItems.reduce((a, b) => a + b.result.completionTokens, 0);
       const totalE = eligible.reduce((a, b) => a + b.result.totalJoules, 0);
+      const incValues = eligible
+        .map(it => it.result.incrementalJoules)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+      const totalInc = incValues.length === eligible.length ? incValues.reduce((a, b) => a + b, 0) : null;
+      const ecpcStats = computeEcpcDistributionStats(
+        correctItems
+          .map(it => it.ecpcGrossJ)
+          .filter((v): v is number => typeof v === 'number')
+      );
       const batchId = `batch_${Date.now().toString(36)}`;
       const reportPayload = {
         schemaVersion: 'casualwatt.evaluation-scorecard/2.0',
         reportKind: 'batch',
+        algorithmVersion: ALGORITHM_VERSION,
+        baselineProtocolVersion: BASELINE_PROTOCOL_VERSION,
+        validatorVersion: VALIDATOR_VERSION,
+        groundTruthSource: activeSuite.isStandardized ? `standardized:${activeSuite.id}` : `custom:${activeSuite.id}`,
+        energyCalculationMethod: items[0]?.result.grossEnergy?.method || 'unspecified',
         fileId: batchId,
         title: `${activeSuite.name} — ${effectiveModel.name}`,
         wallTimeUtc: new Date().toISOString(),
@@ -531,10 +563,15 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         totalEvaluated: eligible.length,
         accuracyScored: verified > 0 ? Number((correct / verified).toFixed(4)) : null,
         wilsonCI95: verified > 0 ? wilsonScoreInterval95(correct, verified) : [0, 0],
-        meanSemanticSimilarity: meanSim,
+        meanLexicalOverlap,
+        lexicalOverlapMethod: 'token_set_overlap',
         endToEndEnergyJ: Number(totalE.toFixed(3)),
-        ecpcJoulesPerCorrect: correct > 0 ? Number((totalE / correct).toFixed(3)) : null,
-        epclJPerToken: correct > 0 && correctOutputTokens > 0 ? Number((totalE / correctOutputTokens).toFixed(4)) : null,
+        ecpcGrossJ: correct > 0 ? Number((totalE / correct).toFixed(3)) : null,
+        ecpcIncrementalJ: correct > 0 && totalInc !== null ? Number((totalInc / correct).toFixed(3)) : null,
+        ecpcMeanPerCorrectJ: ecpcStats.mean,
+        ecpcMedianPerCorrectJ: ecpcStats.median,
+        ecpcStdDevJ: ecpcStats.stdDev,
+        energyPerOutputTokenCorrectResponsesJ: correct > 0 && correctOutputTokens > 0 ? Number((totalE / correctOutputTokens).toFixed(4)) : null,
         runs: items.map(it => it.result)
       };
       const saved = await OllamaService.persistResultFile(
@@ -569,16 +606,33 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
 
   const correctOutputTokens = correctItems.reduce((acc, it) => acc + it.result.completionTokens, 0);
   const totalEndToEndJoules = eligibleItems.reduce((acc, it) => acc + it.result.totalJoules, 0);
+  const incVals = eligibleItems
+    .map(it => it.result.incrementalJoules)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const totalIncrementalJoules = incVals.length === eligibleItems.length && eligibleItems.length > 0
+    ? incVals.reduce((a, b) => a + b, 0)
+    : null;
   const totalJudgeJoules = eligibleItems.reduce((acc, it) => acc + (it.judgeEnergyJ ?? 0), 0);
   const ecpcJoules: number | null = correctCount > 0 ? totalEndToEndJoules / correctCount : null;
-  const epclJPerToken: number | null =
+  const ecpcIncrementalJoules: number | null =
+    correctCount > 0 && totalIncrementalJoules !== null ? totalIncrementalJoules / correctCount : null;
+  const ecpcDistStats = useMemo(
+    () =>
+      computeEcpcDistributionStats(
+        correctItems
+          .map(it => it.ecpcGrossJ)
+          .filter((v): v is number => typeof v === 'number')
+      ),
+    [correctItems]
+  );
+  const energyPerOutputTokenCorrectResponsesJ: number | null =
     correctCount > 0 && correctOutputTokens > 0 ? totalEndToEndJoules / correctOutputTokens : null;
 
-  const similarityScores = eligibleItems
-    .map(it => it.result.evaluation?.semanticSimilarityScore)
+  const overlapScores = eligibleItems
+    .map(it => it.result.evaluation?.lexicalOverlapScore)
     .filter((s): s is number => typeof s === 'number');
-  const meanSimilarity = similarityScores.length > 0
-    ? similarityScores.reduce((a, b) => a + b, 0) / similarityScores.length
+  const meanLexicalOverlap = overlapScores.length > 0
+    ? overlapScores.reduce((a, b) => a + b, 0) / overlapScores.length
     : null;
 
   // Category-level Breakdown
@@ -621,12 +675,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     const topMatches = bnItems.filter(it => it.outcome.topStateMatch === true).length;
     const maes = bnItems.map(it => it.outcome.posteriorMae).filter((v): v is number => typeof v === 'number');
     const rmses = bnItems.map(it => it.outcome.posteriorRmse).filter((v): v is number => typeof v === 'number');
+    const evCons = bnItems.map(it => it.outcome.evidenceConsistency).filter((v): v is number => typeof v === 'number');
     return {
       count: bnItems.length,
       validRate: validDistCount / bnItems.length,
       topStateAcc: topMatches / bnItems.length,
       meanMae: maes.length > 0 ? maes.reduce((a, b) => a + b, 0) / maes.length : null,
-      meanRmse: rmses.length > 0 ? rmses.reduce((a, b) => a + b, 0) / rmses.length : null
+      meanRmse: rmses.length > 0 ? rmses.reduce((a, b) => a + b, 0) / rmses.length : null,
+      meanEvidenceConsistency: evCons.length > 0 ? evCons.reduce((a, b) => a + b, 0) / evCons.length : null
     };
   }, [eligibleItems]);
 
@@ -638,6 +694,11 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     const report = {
       schemaVersion: 'casualwatt.evaluation-scorecard/2.0',
       reportKind: 'batch',
+      algorithmVersion: ALGORITHM_VERSION,
+      baselineProtocolVersion: BASELINE_PROTOCOL_VERSION,
+      validatorVersion: VALIDATOR_VERSION,
+      groundTruthSource: activeSuite.isStandardized ? `standardized:${activeSuite.id}` : `custom:${activeSuite.id}`,
+      energyCalculationMethod: evaluatedItems[0]?.result.grossEnergy?.method || 'unspecified',
       suiteName: activeSuite.name,
       suiteVersion: activeSuite.version || '1.0.0',
       isStandardizedSuite: isSuiteStandardized,
@@ -652,11 +713,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       verifiedCount,
       unverifiedOrIndeterminateCount,
       totalEvaluated,
-      meanSemanticSimilarity: meanSimilarity !== null ? Number(meanSimilarity.toFixed(4)) : null,
+      meanLexicalOverlap: meanLexicalOverlap !== null ? Number(meanLexicalOverlap.toFixed(4)) : null,
+      lexicalOverlapMethod: 'token_set_overlap',
       coverage: totalEvaluated / Math.max(1, activeSuite.tasks.length),
       endToEndEnergyJ: Number(totalEndToEndJoules.toFixed(3)),
-      ecpcJoulesPerCorrect: ecpcJoules !== null ? Number(ecpcJoules.toFixed(3)) : null,
-      epclJPerToken: epclJPerToken !== null ? Number(epclJPerToken.toFixed(4)) : null,
+      ecpcGrossJ: ecpcJoules !== null ? Number(ecpcJoules.toFixed(3)) : null,
+      ecpcIncrementalJ: ecpcIncrementalJoules !== null ? Number(ecpcIncrementalJoules.toFixed(3)) : null,
+      ecpcDistributionStats: ecpcDistStats,
+      energyPerOutputTokenCorrectResponsesJ: energyPerOutputTokenCorrectResponsesJ !== null ? Number(energyPerOutputTokenCorrectResponsesJ.toFixed(4)) : null,
       isolatedJudgeEnergyJ: enableIsolatedJudge ? Number(totalJudgeJoules.toFixed(3)) : null,
       categoryBreakdown,
       bayesianSummary,
@@ -1222,15 +1286,18 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 block">ECPC</span>
+                      <span className="text-[10px] text-slate-400 block">ECPC (Gross / Inc)</span>
                       <span className="font-bold text-emerald-300">
-                        {item.ecpcJ !== null ? `${item.ecpcJ.toFixed(1)} J` : 'UNDEF'}
+                        {item.ecpcGrossJ !== null ? `${item.ecpcGrossJ.toFixed(1)} J` : 'UNDEF'}
                       </span>
+                      {item.ecpcIncrementalJ !== null && (
+                        <span className="text-[10px] text-slate-400 block">inc {item.ecpcIncrementalJ.toFixed(1)} J</span>
+                      )}
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 block">EPCL</span>
+                      <span className="text-[10px] text-slate-400 block">J/tok (Correct)</span>
                       <span className="font-bold text-teal-300">
-                        {item.epclJPerToken !== null ? `${item.epclJPerToken.toFixed(3)} J/t` : 'UNDEF'}
+                        {item.energyPerOutputTokenCorrectResponsesJ !== null ? `${item.energyPerOutputTokenCorrectResponsesJ.toFixed(3)} J/t` : 'UNDEF'}
                       </span>
                     </div>
                     <div>
@@ -1275,7 +1342,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               </div>
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
-                  ECPC, EPCL &amp; SCHEMA SCORECARD {isBayesianSuite ? `• ${bayesianMode.toUpperCase()}` : ''}
+                  ECPC (GROSS / INC) &amp; SCHEMA SCORECARD {isBayesianSuite ? `• ${bayesianMode.toUpperCase()}` : ''}
                 </span>
                 <h3 className="text-lg font-bold text-white">
                   {effectiveModel.name} — {activeSuite.name}
@@ -1320,29 +1387,34 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             </div>
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-emerald-500/30">
-              <span className="text-emerald-400 block text-[10px] uppercase font-bold">ECPC (J / Correct)</span>
+              <span className="text-emerald-400 block text-[10px] uppercase font-bold">ECPC Gross / Inc</span>
               <span className="text-xl font-bold font-mono text-emerald-300 mt-1 block">
                 {ecpcJoules !== null ? `${ecpcJoules.toFixed(1)} J` : 'UNDEFINED'}
               </span>
-              <span className="text-[10px] text-slate-400 font-mono">
+              <span className="text-[10px] text-slate-400 font-mono block">
                 {correctCount > 0
-                  ? `${correctCount} ${lang === 'it' ? 'corrette verificate' : 'verified correct'}`
+                  ? `${correctCount} ok • Inc: ${ecpcIncrementalJoules !== null ? `${ecpcIncrementalJoules.toFixed(1)} J` : 'N/A'}`
                   : lang === 'it' ? 'Indefinito (0 corrette)' : 'Undefined (0 correct)'}
               </span>
+              {ecpcDistStats.count > 0 && (
+                <span className="text-[10px] text-slate-400 font-mono block">
+                  Med {ecpcDistStats.median?.toFixed(1)}J • SD {ecpcDistStats.stdDev?.toFixed(1)}J
+                </span>
+              )}
             </div>
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-teal-500/30">
               <div className="flex items-center justify-between">
-                <span className="text-teal-400 block text-[10px] uppercase font-bold">EPCL (J / Tok)</span>
+                <span className="text-teal-400 block text-[10px] uppercase font-bold">J/tok (Correct Resp.)</span>
                 <span className="text-[9px] px-1 rounded bg-teal-500/10 text-teal-400 font-mono">
-                  {lang === 'it' ? 'Sperimentale' : 'Experimental'}
+                  {lang === 'it' ? 'Euristica' : 'Heuristic'}
                 </span>
               </div>
               <span className="text-xl font-bold font-mono text-teal-300 mt-1 block">
-                {epclJPerToken !== null ? `${epclJPerToken.toFixed(3)} J/t` : 'UNDEFINED'}
+                {energyPerOutputTokenCorrectResponsesJ !== null ? `${energyPerOutputTokenCorrectResponsesJ.toFixed(3)} J/t` : 'UNDEFINED'}
               </span>
               <span className="text-[10px] text-slate-400 font-mono">
-                {lang === 'it' ? 'Euristico sui token' : 'Output token heuristic'}
+                {lang === 'it' ? 'Token emessi su corrette' : 'Output tokens on correct'}
               </span>
             </div>
 
@@ -1445,7 +1517,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             <div className="flex items-center gap-2 text-xs text-amber-300 bg-amber-950/40 border border-amber-500/30 p-3 rounded-xl">
               <ShieldAlert className="w-4 h-4 shrink-0" />
               <span>
-                ECPC and EPCL are explicitly undefined when accuracy is 0% or unverified (never returns 0 J for failed answers).
+                ECPC (Gross/Incremental) and Energy per Output Token across Correct Responses are explicitly undefined when accuracy is 0% or unverified (never returns 0 J for failed answers).
               </span>
             </div>
           )}

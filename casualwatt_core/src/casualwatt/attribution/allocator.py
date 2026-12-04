@@ -45,6 +45,15 @@ def allocate_by_cpu_busy_time(
         reasons.append("workload_cpu_time_exceeds_system_busy_cpu_time")
         return None
     share = w / busy
+    is_gpu_domain = "gpu" in incremental.domain.lower()
+    notes = [
+        "allocation proxy, not direct process-level energy measurement",
+        "model uncertainty not quantified",
+        f"inputs: workload_cpu_s={w:.6f}, system_busy_cpu_s={busy:.6f}, share={share:.6f}",
+        f"process_identity={usage.process_identity or 'unknown'}, usage_provenance={usage.provenance}",
+    ]
+    if is_gpu_domain:
+        notes.append("warning: CPU busy-time ratio does not directly measure GPU SM/memory execution share")
     allocated = EnergyQuantity(
         incremental.joules * share,
         EnergyKind.ATTRIBUTED,
@@ -52,14 +61,14 @@ def allocate_by_cpu_busy_time(
         incremental.domain,
         None,
         ("incremental_energy", "workload_cpu_s", "system_busy_cpu_s"),
-        (
-            "allocation proxy, not direct process-level energy measurement",
-            "model uncertainty not quantified",
-        ),
+        tuple(notes),
     )
     return Attribution(
         allocated,
         share,
         "workload_cpu_s/system_busy_cpu_s",
-        "Assumes energy share is proportional to CPU busy-time share.",
+        (
+            "Assumes energy share is proportional to CPU busy-time share; complete worker child tree "
+            "verified when status=observed, and GPU execution is not captured by CPU busy-time."
+        ),
     )

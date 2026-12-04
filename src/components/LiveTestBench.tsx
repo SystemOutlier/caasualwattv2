@@ -46,7 +46,8 @@ import {
   QualityBadge3,
   RawQualityStatus,
   SchemaValidationMode,
-  TestTaskItem
+  TestTaskItem,
+  NetworkProfileId
 } from '../types';
 import { CLOUD_MODELS } from '../data/models';
 import { QUANTIZATION_LEVELS, resolveQuantForModel } from '../data/quantization';
@@ -58,11 +59,14 @@ import {
   exportCanonicalRunsToCsv,
   evaluateTaskValidation,
   evaluateTaskOutcome,
-  computeEcpcAndEpcl
+  computeEcpcMetrics,
+  DEFAULT_NETWORK_PROFILE_ID,
+  VERIFIED_NETWORK_PROFILES
 } from '../utils/energyCalculator';
 import { OllamaService } from '../services/ollamaService';
 import { TRANSLATIONS } from '../data/translations';
 import { ExecutionTerminal, TerminalLogEntry } from './ExecutionTerminal';
+import { ExecutionModeAdvisory } from './ExecutionModeAdvisory';
 
 interface LiveTestBenchProps {
   lang: Language;
@@ -175,6 +179,9 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   const [baselineProtocol, setBaselineProtocol] = useState<BaselineProtocolId>('baseline_v2');
   const [envMode, setEnvMode] = useState<ExecutionEnvironmentMode>('quiet_lab');
   const [isColdStart, setIsColdStart] = useState<boolean>(true);
+  const [networkProfileId, setNetworkProfileId] = useState<NetworkProfileId>(DEFAULT_NETWORK_PROFILE_ID);
+  const [customNetworkJPerByte, setCustomNetworkJPerByte] = useState<string>('');
+  const [customNetworkCitation, setCustomNetworkCitation] = useState<string>('');
 
   const [currentWatts, setCurrentWatts] = useState<number>(selectedHardware.idleWatts);
   const [tokensCount, setTokensCount] = useState<number>(0);
@@ -291,6 +298,22 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
 
     addLog('info', `Avvio inferenza su modello: ${selectedModel.name}`, `Target: ${executionTarget}, Hardware: ${selectedHardware.name}, Quant: ${selectedQuant.name}`);
 
+    const parsedCustomJPerByte =
+      networkProfileId === 'custom_explicit' ? Number(customNetworkJPerByte) : undefined;
+    if (
+      executionTarget === 'cloud_model' &&
+      networkProfileId === 'custom_explicit' &&
+      (parsedCustomJPerByte === undefined || !Number.isFinite(parsedCustomJPerByte) || parsedCustomJPerByte < 0)
+    ) {
+      setRunError(
+        lang === 'it'
+          ? 'Inserisci un coefficiente J/byte valido (finito e ≥ 0) per il profilo rete personalizzato.'
+          : 'Enter a valid finite non-negative J/byte coefficient for the custom network profile.'
+      );
+      setIsRunning(false);
+      return;
+    }
+
     try {
       const result = await OllamaService.runInference({
         prompt: promptText,
@@ -307,6 +330,9 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
         bridgeHost: serverConfig.sensorBridgeHost,
         forceSimulation: executionTarget === 'local_ollama' ? !serverConfig.isConnected : false,
         allowCloudSimulatorFallback: allowCloudSimFallback,
+        networkProfileId: executionTarget === 'cloud_model' ? networkProfileId : 'disabled',
+        customNetworkJoulesPerByte: parsedCustomJPerByte,
+        customNetworkCitation: customNetworkCitation.trim() || undefined,
         callbacks: {
           onToken: (_token, accumulated) => {
             setStreamedText(accumulated);
@@ -350,8 +376,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
         validationTask,
         groundTruthReference.trim() || (validationMode === 'exact_match' ? expectedRuleValue.trim() : undefined)
       );
-      const { ecpcJ, epclJPerToken } = computeEcpcAndEpcl({
+      const {
+        ecpcJ,
+        ecpcGrossJ,
+        ecpcIncrementalJ,
+        energyPerOutputTokenCorrectResponsesJ
+      } = computeEcpcMetrics({
         totalJoules: result.totalJoules,
+        incrementalJoules: result.incrementalJoules,
         isCorrect: outcome.isCorrect,
         completionTokens: result.completionTokens
       });
@@ -363,14 +395,17 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
           isCorrect: outcome.isCorrect,
           correctnessVerdict: outcome.correctnessVerdict,
           complianceStatus: outcome.complianceStatus,
-          semanticSimilarityScore: outcome.semanticSimilarityScore,
+          lexicalOverlapScore: outcome.lexicalOverlapScore,
+          lexicalOverlapMethod: outcome.lexicalOverlapMethod,
           scorerId: `schema-validator:${validationMode}`,
           validationReason: outcome.complianceReason,
           complianceReason: outcome.complianceReason,
           correctnessReason: outcome.correctnessReason,
           judgeEnergyJ: 0,
           ecpcJ,
-          epclJPerToken
+          ecpcGrossJ,
+          ecpcIncrementalJ,
+          energyPerOutputTokenCorrectResponsesJ
         }
       };
 
@@ -778,11 +813,100 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               </span>
             ) : (
               <span className="text-purple-300 font-semibold">
-                Boundary: cloud_server + network_nic (Isolated)
+                Boundary: cloud_server {networkProfileId === 'disabled' ? '(network_nic: disabled)' : `+ network_nic (${networkProfileId})`}
               </span>
             )}
           </div>
         </div>
+
+        {executionTarget === 'cloud_model' && (
+          <div className="mt-3 pt-3 border-t border-slate-800/80 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-teal-300 flex items-center gap-1.5">
+                <Wifi className="w-3.5 h-3.5" />
+                {lang === 'it' ? 'Profilo Rete WAN (Opt-in):' : 'WAN Network Profile (Opt-in):'}
+              </label>
+              <select
+                disabled={isRunning}
+                value={networkProfileId}
+                onChange={(e) => setNetworkProfileId(e.target.value as NetworkProfileId)}
+                className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-teal-500"
+              >
+                <option value="disabled">{VERIFIED_NETWORK_PROFILES.disabled.label}</option>
+                <option value="aslan_2018_fixed_2015">{VERIFIED_NETWORK_PROFILES.aslan_2018_fixed_2015.label}</option>
+                <option value="baliga_2011_public_cloud">{VERIFIED_NETWORK_PROFILES.baliga_2011_public_cloud.label}</option>
+                <option value="custom_explicit">
+                  {lang === 'it' ? 'Custom Esplicito (J/byte + fonte utente)' : 'Custom Explicit (Caller J/byte + source)'}
+                </option>
+              </select>
+            </div>
+
+            {networkProfileId === 'custom_explicit' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  disabled={isRunning}
+                  value={customNetworkJPerByte}
+                  onChange={(e) => setCustomNetworkJPerByte(e.target.value)}
+                  placeholder="J/byte (es. 0.000216)"
+                  className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-white"
+                />
+                <input
+                  type="text"
+                  disabled={isRunning}
+                  value={customNetworkCitation}
+                  onChange={(e) => setCustomNetworkCitation(e.target.value)}
+                  placeholder={lang === 'it' ? 'Fonte / perimetro energetico (es. DOI, anno, tecnologia)' : 'Source citation & system boundary'}
+                  className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-white"
+                />
+              </div>
+            ) : (
+              <div className="text-[11px] font-mono text-slate-400 bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
+                {networkProfileId === 'disabled' ? (
+                  <p>
+                    {lang === 'it'
+                      ? 'Stima di rete disabilitata (default): il consumo di trasporto WAN è marcato non stimato / escluso dal perimetro, mai come 0 J fisici.'
+                      : 'Network estimation disabled (default): WAN transport energy is marked unestimated / excluded from boundary, never as 0 J physical consumption.'}
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-slate-200">
+                      {VERIFIED_NETWORK_PROFILES[networkProfileId].originalValue} →{' '}
+                      <strong>{VERIFIED_NETWORK_PROFILES[networkProfileId].joulesPerByte} J/byte</strong> • DOI:{' '}
+                      {VERIFIED_NETWORK_PROFILES[networkProfileId].doi} ({VERIFIED_NETWORK_PROFILES[networkProfileId].pagesOrSection}, dati{' '}
+                      {VERIFIED_NETWORK_PROFILES[networkProfileId].dataReferenceYear})
+                    </p>
+                    <p>
+                      Incluso: {VERIFIED_NETWORK_PROFILES[networkProfileId].includedBoundary.join(', ')} | Escluso:{' '}
+                      {VERIFIED_NETWORK_PROFILES[networkProfileId].excludedComponents.join(', ')}
+                    </p>
+                    <p className="text-amber-300/90">
+                      {VERIFIED_NETWORK_PROFILES[networkProfileId].applicabilityLimits[0]} Non intercambiabile con:{' '}
+                      {VERIFIED_NETWORK_PROFILES[networkProfileId].nonInterchangeableWith.join(', ')}.
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="mb-4">
+        <ExecutionModeAdvisory
+          lang={lang}
+          context="bench"
+          baselineProtocol={baselineProtocol}
+          networkInfo={serverConfig.networkInfo}
+          bridgeConnected={serverConfig.sensorBridgeConnected}
+          headlessCommand={`npm run benchmark:headless -- --no-ui --mode single --model ${
+            !selectedModel.isCloud && selectedModel.tag !== 'none' ? selectedModel.tag : 'llama3.2:1b'
+          } --baseline-protocol ${
+            baselineProtocol === 'baseline_legacy_v1' ? 'p1.3' : 'baseline-v2'
+          }`}
+        />
       </div>
 
       <div className="mb-6">
@@ -1249,20 +1373,20 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 </div>
               </div>
 
-              {/* Auxiliary Pillar: Semantic Similarity Score */}
-              {lastResult.evaluation.semanticSimilarityScore !== undefined && lastResult.evaluation.semanticSimilarityScore !== null && (
+              {/* Auxiliary Pillar: Lexical Overlap Score */}
+              {lastResult.evaluation.lexicalOverlapScore !== undefined && lastResult.evaluation.lexicalOverlapScore !== null && (
                 <div className="flex items-center justify-between bg-slate-950/50 px-3 py-1.5 rounded-lg border border-slate-800/80 text-[11px]">
                   <span className="text-slate-400">
                     {lang === 'it'
-                      ? 'Similarità semantica/lessicale con reference:'
-                      : 'Semantic/lexical similarity to reference:'}
+                      ? 'Sovrapposizione lessicale (Token Set Overlap):'
+                      : 'Lexical overlap with reference (token_set_overlap):'}
                   </span>
                   <div className="flex items-center gap-2">
                     <span className="font-mono font-bold text-teal-300">
-                      {(lastResult.evaluation.semanticSimilarityScore * 100).toFixed(0)}%
+                      {(lastResult.evaluation.lexicalOverlapScore * 100).toFixed(0)}%
                     </span>
                     <span className="text-[10px] text-slate-500 italic">
-                      ({lang === 'it' ? 'indicatore separato, non prova di correttezza' : 'separate indicator, not proof of correctness'})
+                      ({lang === 'it' ? 'indicatore lessicale separato, non prova di correttezza' : 'lexical indicator only, not proof of correctness'})
                     </span>
                   </div>
                 </div>
@@ -1272,16 +1396,18 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
                 <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-3">
                   <span className="text-[10px] font-bold uppercase text-emerald-400 block">
-                    ECPC (Energy / Correct Answer)
+                    ECPC (Gross / Incremental)
                   </span>
                   <span className="text-lg font-black font-mono text-white mt-0.5 block">
-                    {lastResult.evaluation.ecpcJ !== null && lastResult.evaluation.ecpcJ !== undefined
-                      ? `${lastResult.evaluation.ecpcJ} J`
-                      : 'UNDEFINED'}
+                    {lastResult.evaluation.ecpcGrossJ !== null && lastResult.evaluation.ecpcGrossJ !== undefined
+                      ? `${lastResult.evaluation.ecpcGrossJ} J`
+                      : lastResult.evaluation.ecpcJ !== null && lastResult.evaluation.ecpcJ !== undefined
+                        ? `${lastResult.evaluation.ecpcJ} J`
+                        : 'UNDEFINED'}
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono">
                     {lastResult.evaluation.correctnessVerdict === 'correct'
-                      ? '1 corretta verificata — judge esclusa'
+                      ? `1 corretta — E_inc: ${lastResult.evaluation.ecpcIncrementalJ !== null && lastResult.evaluation.ecpcIncrementalJ !== undefined ? `${lastResult.evaluation.ecpcIncrementalJ} J` : 'N/A'}`
                       : lastResult.evaluation.correctnessVerdict === 'unverified'
                         ? 'Indefinito: risposta unverified (mai 0 J)'
                         : 'Indefinito su risposta errata'}
@@ -1291,15 +1417,15 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-3">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] font-bold uppercase text-teal-400 block">
-                      EPCL (J / Token)
+                      J/tok (Correct Resp.)
                     </span>
                     <span className="text-[9px] px-1 rounded bg-teal-500/10 text-teal-400 font-mono">
-                      {lang === 'it' ? 'Sperimentale' : 'Experimental'}
+                      {lang === 'it' ? 'Euristica' : 'Heuristic'}
                     </span>
                   </div>
                   <span className="text-lg font-black font-mono text-teal-300 mt-0.5 block">
-                    {lastResult.evaluation.epclJPerToken !== null && lastResult.evaluation.epclJPerToken !== undefined
-                      ? `${lastResult.evaluation.epclJPerToken} J/tok`
+                    {lastResult.evaluation.energyPerOutputTokenCorrectResponsesJ !== null && lastResult.evaluation.energyPerOutputTokenCorrectResponsesJ !== undefined
+                      ? `${lastResult.evaluation.energyPerOutputTokenCorrectResponsesJ} J/tok`
                       : 'UNDEFINED'}
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono">
@@ -1317,7 +1443,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                     {(lastResult.evaluation.judgeEnergyJ ?? 0).toFixed(3)} J
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono">
-                    Deterministico locale • Mai in ECPC/EPCL
+                    Deterministico locale • Mai in ECPC
                   </span>
                 </div>
               </div>
@@ -1363,8 +1489,12 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 <span className="text-xl font-bold font-mono text-white block">
                   {lastResult.grossEnergy.joules ?? 'UNAVAILABLE'} J
                 </span>
-                <span className="text-[10px] text-slate-400 font-mono">
-                  ±{lastResult.grossEnergy.uncertaintyJ} J • {lastResult.grossEnergy.method}
+                <span className="text-[10px] text-slate-400 font-mono block">
+                  ±{lastResult.grossEnergy.uncertaintyJ ?? 'N/A'} J • {lastResult.grossEnergy.uncertaintySemantics || lastResult.grossEnergy.method}
+                </span>
+                <span className="text-[10px] text-slate-500 font-mono block mt-0.5">
+                  J/tot: {lastResult.joulesPerTotalToken !== null && lastResult.joulesPerTotalToken !== undefined ? lastResult.joulesPerTotalToken.toFixed(4) : 'N/A'} • J/out:{' '}
+                  {lastResult.joulesPerOutputToken !== null && lastResult.joulesPerOutputToken !== undefined ? lastResult.joulesPerOutputToken.toFixed(4) : 'N/A'}
                 </span>
               </div>
 
@@ -1378,24 +1508,36 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                     ? `${lastResult.incrementalEnergy.joules >= 0 ? '+' : ''}${lastResult.incrementalEnergy.joules} J`
                     : 'N/A (Cloud)'}
                 </span>
-                <span className="text-[10px] text-slate-400 font-mono">
-                  {lastResult.incrementalEnergy.uncertaintyJ !== null ? `±${lastResult.incrementalEnergy.uncertaintyJ} J • zero-clamp disabled` : 'Remote server'}
+                <span className="text-[10px] text-slate-400 font-mono block">
+                  {lastResult.incrementalEnergy.joules !== null
+                    ? `GUM k=1: ${lastResult.incrementalEnergy.standardUncertaintyJ !== null && lastResult.incrementalEnergy.standardUncertaintyJ !== undefined ? `±${lastResult.incrementalEnergy.standardUncertaintyJ} J` : 'N/A (non qualif.)'}`
+                    : 'Remote server'}
                 </span>
+                {lastResult.incrementalEnergy.partialBaselineConservativeBoundJ !== null &&
+                  lastResult.incrementalEnergy.partialBaselineConservativeBoundJ !== undefined && (
+                    <span className="text-[10px] text-amber-300/80 font-mono block mt-0.5">
+                      Bound parziale baseline: ±{lastResult.incrementalEnergy.partialBaselineConservativeBoundJ} J (non totale)
+                    </span>
+                  )}
               </div>
 
-              {lastResult.networkEnergy ? (
+              {lastResult.executionTarget === 'cloud_model' || lastResult.networkEnergy ? (
                 <div className="bg-slate-950/80 border border-teal-500/30 p-3.5 rounded-xl">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[10px] font-bold uppercase text-teal-300 flex items-center gap-1">
                       <Wifi className="w-3 h-3" /> Network WAN
                     </span>
-                    <span className="text-[10px] font-mono text-teal-400">{lastResult.networkEnergy.domain}</span>
+                    <span className="text-[10px] font-mono text-teal-400">
+                      {lastResult.networkEnergy ? lastResult.networkEnergy.domain : 'excluded'}
+                    </span>
                   </div>
                   <span className="text-xl font-bold font-mono text-teal-300 block">
-                    {lastResult.networkEnergy.joules} J
+                    {lastResult.networkEnergy ? `${lastResult.networkEnergy.joules} J` : 'N/A (non stimata)'}
                   </span>
-                  <span className="text-[10px] text-slate-400 font-mono">
-                    ±{lastResult.networkEnergy.uncertaintyJ} J • Separate boundary
+                  <span className="text-[10px] text-slate-400 font-mono block">
+                    {lastResult.networkEnergy
+                      ? `${lastResult.networkEnergy.networkProfile?.profileId || lastResult.networkEnergy.method}${lastResult.networkEnergy.networkProfile?.doi ? ` • DOI ${lastResult.networkEnergy.networkProfile.doi}` : ''} (modello non validato)`
+                      : 'Esclusa dal perimetro (≠ 0 J fisici)'}
                   </span>
                 </div>
               ) : (
@@ -1424,7 +1566,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   {lastResult.cloudModelledEnergy?.joules ?? 'UNAVAILABLE'} J
                 </span>
                 <span className="text-[10px] text-slate-400 font-mono">
-                  ±{lastResult.cloudModelledEnergy?.uncertaintyJ} J • Separate boundary
+                  ±{lastResult.cloudModelledEnergy?.uncertaintyJ} J • heuristic_assumed_percent
                 </span>
               </div>
             </div>

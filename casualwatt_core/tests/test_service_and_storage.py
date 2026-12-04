@@ -173,6 +173,8 @@ class ServiceAndStorageTests(unittest.TestCase):
             self.assertTrue(all(replay["matches_recorded"].values()))
             csv_data = store.export_csv("run1")
             self.assertIn("res1", csv_data)
+            self.assertIn("edp_j_s,ed2p_j_s2", csv_data)
+            self.assertIn(",160.0,320.0,", csv_data)
 
     def test_compare_counter_intervals(self) -> None:
         a0 = EnergyReading(10.0, 1.0, "windows-emi", "cpu_package", "pkg0", 0.1)

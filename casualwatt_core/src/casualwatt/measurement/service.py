@@ -24,6 +24,7 @@ from ..ports import BaselineProvider, EnergySource, WorkloadObserver
 from ..protocol.gating import (
     MetrologicalGateConfig,
     evaluate_quality_gate,
+    propagate_dual_incremental_uncertainty,
     propagate_incremental_uncertainty_j,
 )
 from ..protocol.session import BaselineSessionWorkflow
@@ -182,12 +183,24 @@ class MeasurementService:
             start.counter_id == end.counter_id
             and start.method == end.method
             and start.domain == end.domain
-            and (start.method, start.domain) == (request.method, request.domain)
+        )
+        domain_ok = (start.method, start.domain) == (request.method, request.domain)
+        unit_ok = (
+            start.raw_unit is None
+            and end.raw_unit is None
+        ) or (
+            bool(start.raw_unit)
+            and bool(end.raw_unit)
+            and start.raw_unit == end.raw_unit
         )
         monotonic_ok = end.value_j >= start.value_j and end.monotonic_s > start.monotonic_s
-        if not identity_ok or not monotonic_ok:
+        if not identity_ok or not domain_ok or not unit_ok or not monotonic_ok:
             if not identity_ok:
                 reasons.append("counter_identity_changed")
+            if not domain_ok:
+                reasons.append("counter_method_or_domain_mismatch")
+            if not unit_ok:
+                reasons.append("counter_raw_unit_mismatch")
             if not monotonic_ok:
                 reasons.append("counter_reset_or_nonmonotonic")
             quality = evaluate_quality_gate(
@@ -198,6 +211,10 @@ class MeasurementService:
                 duration_s=None,
                 has_interference=has_interference,
                 uses_heuristic_fallback=uses_heuristic_fallback,
+                device_identity_verified=identity_ok,
+                counter_continuity_verified=monotonic_ok,
+                domain_consistent=domain_ok,
+                unit_verified=unit_ok,
                 config=self._gate_config,
             )
             return self._identify(
@@ -230,13 +247,27 @@ class MeasurementService:
             if start.uncertainty_j is not None and end.uncertainty_j is not None
             else None
         )
+        is_modelled_source = any(
+            token in start.method.lower() or token in str(metadata.get("provenance", "")).lower()
+            for token in ("modelled", "simulated", "heuristic", "estimated")
+        )
+        gross_semantics = "sensor_reported_unqualified" if gross_u is not None else "unavailable"
         gross = EnergyQuantity(
             end.value_j - start.value_j,
-            EnergyKind.MEASURED,
+            EnergyKind.MODELLED if is_modelled_source else EnergyKind.MEASURED,
             start.method,
             start.domain,
             gross_u,
             ("counter_start", "counter_end"),
+            (
+                "raw sensor uncertainty lacks explicit k=1 GUM certificate; marked unqualified"
+                if gross_u is not None
+                else "sensor provider reported no gross energy uncertainty",
+            ),
+            uncertainty_semantics=gross_semantics,
+            coverage_factor_k=None,
+            qualified_for_gum=False,
+            partial_gross_uncertainty_j=gross_u,
         )
 
         if baseline_session is None:
@@ -298,17 +329,45 @@ class MeasurementService:
                 baseline_uncertainty_w=usable_baseline.uncertainty_w,
                 duration_s=interval.duration_s,
             )
+            dual_budget = propagate_dual_incremental_uncertainty(
+                duration_s=interval.duration_s,
+                gross_standard_uncertainty_j=None,
+                gross_qualified_for_gum=False,
+                baseline_standard_uncertainty_w=usable_baseline.standard_uncertainty_w,
+                baseline_qualified_for_gum=usable_baseline.standard_uncertainty_w is not None,
+                gross_conservative_bound_j=None,
+                baseline_conservative_bound_w=usable_baseline.conservative_bound_w,
+                gross_unqualified_uncertainty_j=gross_u,
+                independence_assumed=True,
+            )
             incremental = EnergyQuantity(
                 gross.joules - baseline_j,
-                EnergyKind.DERIVED,
+                EnergyKind.MODELLED if is_modelled_source else EnergyKind.DERIVED,
                 "gross_minus_session_baseline",
                 start.domain,
                 incremental_u,
                 ("gross_energy", "baseline_energy"),
-                ("signed value retained; uncertainty assumes independent inputs",),
+                (
+                    "signed value retained; total GUM and total conservative bound remain None when any component is missing/unqualified",
+                    *dual_budget.reasons,
+                ),
+                uncertainty_semantics=(
+                    "gum_standard_k1"
+                    if dual_budget.standard_uncertainty_j is not None
+                    else "partial_or_unqualified"
+                ),
+                coverage_factor_k=1.0 if dual_budget.standard_uncertainty_j is not None else None,
+                qualified_for_gum=dual_budget.standard_uncertainty_j is not None,
+                standard_uncertainty_j=dual_budget.standard_uncertainty_j,
+                conservative_bound_j=dual_budget.conservative_bound_j,
+                partial_baseline_standard_uncertainty_j=dual_budget.partial_baseline_standard_uncertainty_j,
+                partial_baseline_conservative_bound_j=dual_budget.partial_baseline_conservative_bound_j,
+                partial_gross_uncertainty_j=dual_budget.partial_gross_unqualified_uncertainty_j,
             )
 
         attribution = allocate_by_cpu_busy_time(incremental, usage, reasons)
+        anomaly_detected = bool(metadata.get("anomaly_detected", False))
+        sample_interval_valid = bool(metadata.get("sample_interval_valid", True))
         quality: QualityAssessment = evaluate_quality_gate(
             gross_energy=gross,
             incremental_energy=incremental,
@@ -317,6 +376,12 @@ class MeasurementService:
             duration_s=interval.duration_s,
             has_interference=has_interference,
             uses_heuristic_fallback=uses_heuristic_fallback,
+            device_identity_verified=identity_ok,
+            counter_continuity_verified=monotonic_ok,
+            domain_consistent=domain_ok,
+            unit_verified=unit_ok,
+            sample_interval_valid=sample_interval_valid,
+            anomaly_detected=anomaly_detected,
             config=self._gate_config,
         )
         status = (

@@ -120,13 +120,13 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
 
           <div className="sm:col-span-5">
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-              CasualWatt Sensor Bridge (:8765)
+              CasualWatt Sensor Bridge (/api/bridge proxy)
             </label>
             <input
               type="text"
               value={testBridgeHost}
               onChange={(e) => setTestBridgeHost(e.target.value)}
-              placeholder="http://localhost:8765"
+              placeholder="/api/bridge"
               className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-teal-500"
             />
           </div>
@@ -283,35 +283,74 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
         </div>
       </div>
 
-      {/* Sensor Bridge CLI & PNA HTTP Contract */}
+      {/* Network Bind, Proxy /api/bridge & Headless Benchmark Mode */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h3 className="text-base font-bold text-white flex items-center gap-2">
             <Activity className="w-4 h-4 text-teal-400" />
-            {lang === 'it' ? 'Avvio Sensor Bridge & Private Network Access (PNA)' : 'Sensor Bridge Launch & Private Network Access (PNA)'}
+            {lang === 'it'
+              ? 'Rete Local-First (127.0.0.1), Proxy /api/bridge e Modalità Headless'
+              : 'Local-First Bind (127.0.0.1), /api/bridge Proxy & Headless Mode'}
           </h3>
-          <button
-            type="button"
-            onClick={() => copyToClipboard('PYTHONPATH=casualwatt_core/src python3 -m casualwatt.cli bridge --port 8765', 'bridge-cli')}
-            className="text-slate-300 hover:text-white flex items-center gap-1.5 px-3 py-1 bg-slate-950 rounded-lg border border-slate-800 font-mono text-[11px]"
-          >
-            {copiedCmd === 'bridge-cli' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-            {copiedCmd === 'bridge-cli' ? 'Copied' : 'Copy Bridge CLI'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => copyToClipboard('PYTHONPATH=casualwatt_core/src python3 -m casualwatt.cli bridge --host 127.0.0.1 --port 8765', 'bridge-cli')}
+              className="text-slate-300 hover:text-white flex items-center gap-1.5 px-3 py-1 bg-slate-950 rounded-lg border border-slate-800 font-mono text-[11px]"
+            >
+              {copiedCmd === 'bridge-cli' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedCmd === 'bridge-cli' ? 'Copied' : 'Copy Bridge CLI'}
+            </button>
+            <button
+              type="button"
+              onClick={() => copyToClipboard('npm run benchmark:headless -- --no-ui --mode single --model llama3.2:1b --baseline-protocol baseline-v2', 'headless-cli')}
+              className="text-emerald-300 hover:text-white flex items-center gap-1.5 px-3 py-1 bg-slate-950 rounded-lg border border-emerald-500/40 font-mono text-[11px]"
+            >
+              {copiedCmd === 'headless-cli' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedCmd === 'headless-cli' ? 'Copied' : 'Copy --no-ui CLI'}
+            </button>
+          </div>
         </div>
+
+        {serverConfig.networkInfo && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+              <span className="text-slate-400 block text-[10px]">Express Bind</span>
+              <span className="text-white font-bold">
+                {serverConfig.networkInfo.host}:{serverConfig.networkInfo.port} ({serverConfig.networkInfo.bindOrigin})
+              </span>
+            </div>
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+              <span className="text-slate-400 block text-[10px]">Reverse Proxy Path</span>
+              <span className="text-teal-300 font-bold">
+                {serverConfig.networkInfo.proxyBridgePath} → {serverConfig.networkInfo.bridgeConfiguredTarget || 'blocked'}
+              </span>
+            </div>
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+              <span className="text-slate-400 block text-[10px]">Runtime Context</span>
+              <span className="text-slate-200 font-bold">
+                {serverConfig.networkInfo.dockerOrLabDetected ? 'Container / Cloud Managed' : 'Local Workstation'}
+              </span>
+            </div>
+          </div>
+        )}
+
         <p className="text-xs text-slate-300 leading-relaxed">
           {lang === 'it'
-            ? 'Il Sensor Bridge risponde con header CORS e Chrome Private Network Access (Access-Control-Allow-Private-Network: true), espone i 5 stati raw_status mappati nei 3 badge UI e salva i report su disco:'
-            : 'The Python Sensor Bridge emits CORS and Chrome Private Network Access headers (Access-Control-Allow-Private-Network: true), exposes all 5 granular raw_status states alongside the 3-badge verdict, and stores report files:'}
+            ? 'In locale Express e Vite ascoltano su 127.0.0.1 per default; in Docker/laboratorio usa --host 0.0.0.0 o HOST=0.0.0.0 (ascolto su tutte le interfacce: dal browser collegati sempre a http://127.0.0.1:3000 o all’IP del server, mai a 0.0.0.0). Il browser interroga il Sensor Bridge tramite /api/bridge senza triggerare letture hardware durante il refresh grafico; i protocolli Baseline v2 e P1.3 (3×30s) restano invariabili.'
+            : 'Locally Express and Vite bind to 127.0.0.1 by default; in Docker or lab servers pass --host 0.0.0.0 or HOST=0.0.0.0 (listen-only across all interfaces; open http://127.0.0.1:3000 or the host LAN IP in your browser). The UI talks to Python Sensor Bridge via /api/bridge without polling hardware on UI refreshes, while Baseline v2 and P1.3 (3x30s) durations stay locked.'}
         </p>
 
         <pre className="bg-slate-950 p-4 rounded-xl border border-slate-800 text-[11px] font-mono text-teal-300 overflow-x-auto leading-relaxed">
-{`PYTHONPATH=casualwatt_core/src python3 -m casualwatt.cli bridge --host 127.0.0.1 --port 8765
+{`# 1. Start Sensor Bridge on localhost (experiment-governed sampling + timestamps/actual_interval_s)
+PYTHONPATH=casualwatt_core/src python3 -m casualwatt.cli bridge --host 127.0.0.1 --port 8765
 
-GET  /probe                  -> capabilities matrix + quiescence audit
-POST /session/begin          -> pre-baseline blocks + continuous curve sampler
-POST /session/{id}/finish    -> gross_energy_j, incremental_energy_j, raw_status, quality_verdict, snr, drift_percent
-GET  /results | POST /results | GET /results/{id}`}
+# 2. Optional: expose Web UI in Docker / lab network (listen on 0.0.0.0)
+HOST=0.0.0.0 npm run dev -- --host 0.0.0.0
+
+# 3. Benchmark Headless Mode (--no-ui): zero chart updates, P1.3 (3x30s) or Baseline v2
+npm run benchmark:headless -- --no-ui --mode single --model llama3.2:1b --baseline-protocol baseline-v2
+npm run benchmark:headless -- --no-ui --mode single --model llama3.2:1b --baseline-protocol p1.3`}
         </pre>
       </div>
 

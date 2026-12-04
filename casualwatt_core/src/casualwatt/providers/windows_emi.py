@@ -402,6 +402,8 @@ class WindowsEMIEnergySource(EnergySource):
         self._backend = backend
         self._clock = clock
         self._wall_clock = wall_clock or _utc_now
+        self._last_raw_pwh: int | None = None
+        self._last_ts_100ns: int | None = None
 
     @property
     def available(self) -> bool:
@@ -414,12 +416,13 @@ class WindowsEMIEnergySource(EnergySource):
             method=self.method,
             domain=self.domain,
             available=self.available,
-            unit=str(unit) if unit is not None else "pWh",
+            unit="pWh" if unit == UNIT_PWH else (str(unit) if unit is not None else "pWh"),
+            resolution=PWH_TO_J,
             provenance=f"emi-reader/2; counter_id={self.counter_id}",
             limits=(
-                "cumulative counter; delta between two reads",
-                "driver timestamp is 100-ns units (not mapped to wall clock)",
-                "package-level, not per-process; do not sum PP0/PP1 with PKG",
+                "cumulative counter; delta between two reads (1 pWh = 3.6e-9 J)",
+                "driver timestamp is 100-ns units (monotonic delta verified; not mapped to wall clock)",
+                "package-level CPU counter, not per-process; do not sum PP0/PP1 with PKG",
             ),
             reason=None if self.available else (getattr(self._backend, "last_error", None) or "backend unavailable"),
         )
@@ -432,7 +435,15 @@ class WindowsEMIEnergySource(EnergySource):
         if channel is None or metadata is None or not device:
             return "emi:identity-unavailable"
         return "|".join(
-            ("emi-v2", str(device), str(metadata.hardware_oem), str(metadata.hardware_model), str(channel.name), str(channel.unit))
+            (
+                "emi-v2",
+                str(device),
+                str(metadata.hardware_oem),
+                str(metadata.hardware_model),
+                f"rev={getattr(metadata, 'hardware_revision', 'unknown')}",
+                f"ch={channel.index}:{channel.name}",
+                f"unit={channel.unit}",
+            )
         )
 
     def read(self) -> EnergyReading:
@@ -443,7 +454,19 @@ class WindowsEMIEnergySource(EnergySource):
         if domains is None or "pkg" not in domains:
             reason = getattr(self._backend, "last_error", None) or "PKG domain absent"
             raise EnergySourceUnavailable(f"Windows EMI PKG read failed: {reason}")
-        cumulative_j, _ts_100ns, raw_pwh = domains["pkg"]
+        cumulative_j, ts_100ns, raw_pwh = domains["pkg"]
+        if raw_pwh < 0:
+            raise EnergySourceUnavailable(f"Windows EMI anomaly: negative raw counter ({raw_pwh} pWh)")
+        if self._last_raw_pwh is not None and raw_pwh < self._last_raw_pwh:
+            raise EnergySourceUnavailable(
+                f"Windows EMI counter reset/non-monotonic ({raw_pwh} < {self._last_raw_pwh})"
+            )
+        if self._last_ts_100ns is not None and ts_100ns < self._last_ts_100ns:
+            raise EnergySourceUnavailable(
+                f"Windows EMI driver timestamp regressed ({ts_100ns} < {self._last_ts_100ns})"
+            )
+        self._last_raw_pwh = int(raw_pwh)
+        self._last_ts_100ns = int(ts_100ns)
         return EnergyReading(
             value_j=cumulative_j,
             monotonic_s=self._clock(),
@@ -456,6 +479,28 @@ class WindowsEMIEnergySource(EnergySource):
             backend_version=READER_VERSION,
             wall_time_utc=self._wall_clock(),
         )
+
+    def read_auxiliary_domains(self) -> Dict[str, object]:
+        """Expose non-overlapping DRAM alongside PKG while isolating nested PP0/PP1 sub-domains."""
+        if not self.available:
+            reason = getattr(self._backend, "last_error", None) or "backend unavailable"
+            raise EnergySourceUnavailable(f"Windows EMI source unavailable: {reason}")
+        domains = self._backend.read_domains()
+        if domains is None:
+            raise EnergySourceUnavailable("Windows EMI domains unavailable")
+        result: Dict[str, object] = {
+            "counter_id": self.counter_id,
+            "additive_independent_domains": {},
+            "non_additive_pkg_subdomains": {},
+        }
+        if "pkg" in domains:
+            result["additive_independent_domains"]["cpu_package_j"] = float(domains["pkg"][0])
+        if "dram" in domains:
+            result["additive_independent_domains"]["dram_j"] = float(domains["dram"][0])
+        for sub in ("pp0", "pp1"):
+            if sub in domains:
+                result["non_additive_pkg_subdomains"][sub] = float(domains[sub][0])
+        return result
 
     def close(self) -> None:
         close = getattr(self._backend, "close", None)

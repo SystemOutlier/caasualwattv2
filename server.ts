@@ -1,4 +1,5 @@
 import express, { Request, Response } from 'express';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
@@ -198,6 +199,116 @@ function validateServerEndpointUrl(raw: string | undefined, requireHttps: boolea
   }
 }
 
+interface ResolvedNetworkConfig {
+  host: string;
+  port: number;
+  bindOrigin: 'cli' | 'env' | 'auto-container' | 'auto-local';
+  dockerOrLabDetected: boolean;
+}
+
+function detectContainerOrCloudRuntime(): boolean {
+  return Boolean(
+    process.env.K_SERVICE ||
+      process.env.CLOUD_RUN ||
+      process.env.CODESPACES ||
+      process.env.DOCKER_CONTAINER ||
+      process.env.KUBERNETES_SERVICE_HOST ||
+      fsSync.existsSync('/.dockerenv')
+  );
+}
+
+function parseCliNetworkFlag(argv: string[], flag: string): string | undefined {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === flag && i + 1 < argv.length && argv[i + 1]) {
+      return argv[i + 1].trim();
+    }
+    if (arg.startsWith(`${flag}=`)) {
+      const value = arg.slice(flag.length + 1).trim();
+      if (value) return value;
+    }
+  }
+  return undefined;
+}
+
+function resolveNetworkConfig(argv: string[] = process.argv.slice(2)): ResolvedNetworkConfig {
+  const dockerOrLabDetected = detectContainerOrCloudRuntime();
+  const cliHost = parseCliNetworkFlag(argv, '--host');
+  const envHost = typeof process.env.HOST === 'string' && process.env.HOST.trim() ? process.env.HOST.trim() : undefined;
+
+  let host: string;
+  let bindOrigin: ResolvedNetworkConfig['bindOrigin'];
+  if (cliHost) {
+    host = cliHost;
+    bindOrigin = 'cli';
+  } else if (envHost) {
+    host = envHost;
+    bindOrigin = 'env';
+  } else if (dockerOrLabDetected) {
+    host = '0.0.0.0';
+    bindOrigin = 'auto-container';
+  } else {
+    host = '127.0.0.1';
+    bindOrigin = 'auto-local';
+  }
+
+  if (!/^[A-Za-z0-9.:[\]-]{1,128}$/.test(host)) {
+    throw new Error(`Invalid bind host: ${host}`);
+  }
+
+  const cliPortRaw = parseCliNetworkFlag(argv, '--port');
+  const parsedPort = Number(cliPortRaw || process.env.PORT || 3000);
+  const port = Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 3000;
+
+  return { host, port, bindOrigin, dockerOrLabDetected };
+}
+
+function resolveValidatedBridgeTarget(): { targetUrl: string | null; error?: string } {
+  const raw = (process.env.CASUALWATT_BRIDGE_URL || 'http://127.0.0.1:8765').trim();
+  const allowedEnv = (process.env.CASUALWATT_BRIDGE_ALLOWED_HOSTS || '127.0.0.1,localhost,::1,[::1]')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  const allowedHosts = new Set<string>(allowedEnv);
+
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username || parsed.password) {
+      return { targetUrl: null, error: 'Bridge URL must not include embedded credentials.' };
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { targetUrl: null, error: 'Bridge URL scheme must be http or https.' };
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    if (hostname === '169.254.169.254' || hostname === 'metadata.google.internal' || hostname.startsWith('169.254.')) {
+      return { targetUrl: null, error: 'Bridge URL cannot point to link-local metadata endpoints.' };
+    }
+    if (!allowedHosts.has(hostname)) {
+      return {
+        targetUrl: null,
+        error: `Bridge host "${hostname}" is not in CASUALWATT_BRIDGE_ALLOWED_HOSTS.`
+      };
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    return { targetUrl: `${parsed.origin}${cleanPath}` };
+  } catch {
+    return { targetUrl: null, error: 'Invalid CASUALWATT_BRIDGE_URL format.' };
+  }
+}
+
+function isAllowedBridgeSubpath(subpath: string): boolean {
+  if (subpath === '/health' || subpath === '/probe' || subpath === '/session/begin' || subpath === '/results') {
+    return true;
+  }
+  if (/^\/session\/[A-Za-z0-9._-]{1,120}\/finish$/.test(subpath)) {
+    return true;
+  }
+  if (/^\/results\/[A-Za-z0-9._-]{1,120}$/.test(subpath)) {
+    return true;
+  }
+  return false;
+}
+
 function getProviderConfig(spec: ProviderSpec): { configured: boolean; apiKey: string | null; endpointUrl: string | null } {
   if (spec.capability === 'video_impacts') {
     return { configured: true, apiKey: null, endpointUrl: null };
@@ -218,6 +329,11 @@ function getProviderConfig(spec: ProviderSpec): { configured: boolean; apiKey: s
 
 function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
   const headers = [
+    'algorithm_version',
+    'baseline_protocol_version',
+    'validator_version',
+    'ground_truth_source',
+    'energy_calculation_method',
     'report_kind',
     'file_id',
     'run_id',
@@ -241,14 +357,28 @@ function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
     'avg_power_w',
     'gross_energy_j',
     'incremental_energy_j_signed',
+    'edp_j_s',
+    'ed2p_j_s2',
     'cloud_c5_modelled_j',
     'network_energy_j',
     'isolated_judge_energy_j',
+    'lexical_overlap_score',
+    'lexical_overlap_method',
     'is_correct',
-    'ecpc_j',
-    'epcl_j_per_token',
+    'ecpc_gross_j',
+    'ecpc_incremental_j',
+    'energy_per_output_token_correct_responses_j',
     'cost',
-    'co2_grams'
+    'co2_grams',
+    'joules_per_total_token',
+    'joules_per_output_token',
+    'gross_uncertainty_semantics',
+    'gross_uncertainty_qualified_for_gum',
+    'incremental_standard_uncertainty_j',
+    'incremental_conservative_bound_j',
+    'partial_baseline_conservative_bound_j',
+    'network_profile_id',
+    'network_source_doi'
   ];
 
   const escapeCsv = (val: unknown): string => {
@@ -284,7 +414,53 @@ function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
     const qm = (r.qualityMetrics && typeof r.qualityMetrics === 'object' ? (r.qualityMetrics as Record<string, unknown>) : null);
     const durationMs = typeof r.totalDurationMs === 'number' ? r.totalDurationMs : 0;
 
+    const durationS = durationMs > 0 ? durationMs / 1000 : null;
+    const grossJ =
+      typeof r.totalJoules === 'number'
+        ? r.totalJoules
+        : typeof gross?.joules === 'number'
+          ? gross.joules
+          : typeof r.meanEnergyPerAttemptJ === 'number'
+            ? r.meanEnergyPerAttemptJ
+            : null;
+    const edpJS =
+      typeof r.edpJS === 'number'
+        ? r.edpJS
+        : grossJ !== null && durationS !== null
+          ? Number((grossJ * durationS).toFixed(6))
+          : '';
+    const ed2pJS2 =
+      typeof r.ed2pJS2 === 'number'
+        ? r.ed2pJS2
+        : grossJ !== null && durationS !== null
+          ? Number((grossJ * durationS * durationS).toFixed(6))
+          : '';
+
+    const protocolObj = (r.protocolRecord && typeof r.protocolRecord === 'object' ? (r.protocolRecord as Record<string, unknown>) : null);
+    const totalTokNum = typeof r.totalTokens === 'number' && r.totalTokens > 0 ? r.totalTokens : null;
+    const outTokNum = typeof r.completionTokens === 'number' && r.completionTokens > 0 ? r.completionTokens : null;
+    const jPerTotalTok =
+      typeof r.joulesPerTotalToken === 'number'
+        ? r.joulesPerTotalToken
+        : grossJ !== null && totalTokNum !== null
+          ? Number((grossJ / totalTokNum).toFixed(9))
+          : '';
+    const jPerOutTok =
+      typeof r.joulesPerOutputToken === 'number'
+        ? r.joulesPerOutputToken
+        : grossJ !== null && outTokNum !== null
+          ? Number((grossJ / outTokNum).toFixed(9))
+          : '';
+    const netProf = (net?.networkProfile && typeof net.networkProfile === 'object'
+      ? (net.networkProfile as Record<string, unknown>)
+      : null);
+
     const row = [
+      payload.algorithmVersion ?? 'casualwatt-core/3.1.0',
+      payload.baselineProtocolVersion ?? protocolObj?.baselineProtocol ?? 'baseline-v2',
+      payload.validatorVersion ?? 'deterministic-validator/3.1.0',
+      payload.groundTruthSource ?? evalObj?.scorerId ?? 'unverified',
+      payload.energyCalculationMethod ?? gross?.method ?? 'unspecified',
       payload.reportKind ?? r.reportKind ?? 'single_run',
       payload.fileId ?? r.fileId ?? '',
       r.runId ?? r.id ?? '',
@@ -303,19 +479,33 @@ function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
       r.promptTokens ?? '',
       r.completionTokens ?? '',
       r.totalTokens ?? '',
-      durationMs > 0 ? (durationMs / 1000).toFixed(3) : '',
+      durationS !== null ? durationS.toFixed(3) : '',
       r.tokensPerSecond ?? '',
       r.avgPowerWatts ?? '',
-      r.totalJoules ?? gross?.joules ?? r.meanEnergyPerAttemptJ ?? '',
+      grossJ ?? '',
       r.incrementalJoules ?? inc?.joules ?? '',
+      edpJS,
+      ed2pJS2,
       cloud?.joules ?? r.cloudModelledJPerAttempt ?? '',
       net?.joules ?? '',
       evalObj?.judgeEnergyJ ?? '',
+      evalObj?.lexicalOverlapScore ?? evalObj?.semanticSimilarityScore ?? '',
+      evalObj?.lexicalOverlapMethod ?? '',
       evalObj?.isCorrect ?? '',
-      evalObj?.ecpcJ ?? r.energyPerCorrectJ ?? '',
-      evalObj?.epclJPerToken ?? r.epclJPerToken ?? '',
+      evalObj?.ecpcGrossJ ?? evalObj?.ecpcJ ?? r.ecpcGrossJ ?? r.energyPerCorrectJ ?? '',
+      evalObj?.ecpcIncrementalJ ?? r.ecpcIncrementalJ ?? '',
+      evalObj?.energyPerOutputTokenCorrectResponsesJ ?? evalObj?.epclJPerToken ?? r.energyPerOutputTokenCorrectResponsesJ ?? r.epclJPerToken ?? '',
       r.cost ?? '',
-      r.co2Grams ?? ''
+      r.co2Grams ?? '',
+      jPerTotalTok,
+      jPerOutTok,
+      gross?.uncertaintySemantics ?? '',
+      gross?.qualifiedForGum !== undefined ? String(gross.qualifiedForGum) : '',
+      inc?.standardUncertaintyJ ?? '',
+      inc?.conservativeBoundJ ?? '',
+      inc?.partialBaselineConservativeBoundJ ?? '',
+      netProf?.profileId ?? 'disabled',
+      netProf?.doi ?? ''
     ];
     lines.push(row.map(escapeCsv).join(','));
   }
@@ -720,11 +910,99 @@ async function detectHostHardware() {
 
 async function startServer() {
   await loadLocalEnvFiles();
+  const netCfg = resolveNetworkConfig();
   const app = express();
   app.use(express.json({ limit: '5mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', service: 'casualwatt-web-server' });
+  });
+
+  app.get('/api/system/network-info', (_req: Request, res: Response) => {
+    const bridgeCfg = resolveValidatedBridgeTarget();
+    res.json({
+      host: netCfg.host,
+      port: netCfg.port,
+      bindOrigin: netCfg.bindOrigin,
+      dockerOrLabDetected: netCfg.dockerOrLabDetected,
+      webServerActive: true,
+      executionModeDefault: 'live_interactive',
+      proxyBridgePath: '/api/bridge',
+      bridgeConfiguredTarget: bridgeCfg.targetUrl
+    });
+  });
+
+  const handleBridgeProxy = async (req: Request, res: Response) => {
+    const subpath = req.path.replace(/^\/api\/bridge/, '') || '/';
+    if (!isAllowedBridgeSubpath(subpath)) {
+      res.status(404).json({ error: `Unsupported bridge endpoint: ${subpath}` });
+      return;
+    }
+
+    const { targetUrl, error } = resolveValidatedBridgeTarget();
+    if (!targetUrl) {
+      res.status(400).json({ error: error || 'Sensor Bridge target is not validly configured.' });
+      return;
+    }
+
+    const isSessionOp = subpath.startsWith('/session/');
+    const timeoutMs = isSessionOp ? 300_000 : 4_000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const upstreamUrl = `${targetUrl}${subpath}`;
+      const method = req.method.toUpperCase();
+      const headers: Record<string, string> = {};
+      let body: string | undefined;
+
+      if (method === 'POST') {
+        headers['Content-Type'] = 'application/json';
+        body = JSON.stringify(req.body && typeof req.body === 'object' ? req.body : {});
+      }
+
+      const upstreamRes = await fetch(upstreamUrl, {
+        method,
+        headers,
+        body,
+        signal: controller.signal
+      });
+      const text = await upstreamRes.text();
+      let jsonBody: unknown = null;
+      try {
+        jsonBody = text ? JSON.parse(text) : {};
+      } catch {
+        jsonBody = { error: 'Non-JSON response from Sensor Bridge', detail: text.slice(0, 240) };
+      }
+
+      res.status(upstreamRes.status).json(jsonBody);
+    } catch (err) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      res.status(isAbort ? 504 : 502).json({
+        available: false,
+        unavailable: true,
+        error: isAbort
+          ? 'Sensor Bridge request timed out.'
+          : 'CasualWatt Python Sensor Bridge is offline or unreachable at configured backend target.'
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  app.get('/api/bridge', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'Specify a Sensor Bridge route such as /api/bridge/probe' });
+  });
+  app.use('/api/bridge', (req: Request, res: Response, next) => {
+    if (req.method === 'GET' || req.method === 'POST') {
+      void handleBridgeProxy(req, res);
+      return;
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
   });
 
   app.post('/api/evaluate/code', async (req: Request, res: Response) => {
@@ -1165,9 +1443,14 @@ print(json.dumps({
     });
   }
 
-  const port = Number(process.env.PORT) || 3000;
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`CasualWatt server listening on http://0.0.0.0:${port}`);
+  app.listen(netCfg.port, netCfg.host, () => {
+    if (netCfg.host === '0.0.0.0' || netCfg.host === '::') {
+      console.log(
+        `CasualWatt server listening on ${netCfg.host}:${netCfg.port} [${netCfg.bindOrigin}] (all interfaces; connect locally via http://127.0.0.1:${netCfg.port})`
+      );
+    } else {
+      console.log(`CasualWatt server listening on http://${netCfg.host}:${netCfg.port} [${netCfg.bindOrigin}]`);
+    }
   });
 }
 

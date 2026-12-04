@@ -92,7 +92,11 @@ class RAPLBackend:
             raw_max = self._read_text(max_path) if max_path.exists() else None
             if raw_max is not None:
                 try:
-                    max_uj = int(raw_max)
+                    parsed_max = int(raw_max)
+                    if parsed_max > 0:
+                        max_uj = parsed_max
+                    else:
+                        self.notes.append(f"RAPL zone {name}: ignored non-positive max_energy_range_uj={parsed_max}")
                 except ValueError:
                     max_uj = None
             seen[name] = entry.name
@@ -101,6 +105,12 @@ class RAPLBackend:
 
     def _zone_cumulative_j(self, zone: _Zone) -> float:
         current = int((zone.path / "energy_uj").read_text(encoding="utf-8").strip())
+        if current < 0:
+            raise _Unreliable(f"counter {zone.name} reported negative uJ ({current})")
+        if zone.max_uj is not None and current > zone.max_uj:
+            raise _Unreliable(
+                f"counter {zone.name} exceeded max_energy_range_uj ({current} > {zone.max_uj})"
+            )
         if current < zone.last_uj:
             if zone.max_uj is None:
                 raise _Unreliable(f"counter {zone.name} wrapped without max_energy_range_uj")
@@ -130,6 +140,8 @@ class RAPLBackend:
                 {"name": z.name, "path": str(z.path), "max_energy_uj": z.max_uj, "wraps": z.wraps}
                 for z in self._zones
             ],
+            "skipped_non_package_zones": list(self._skipped),
+            "zone_nesting_policy": "Only package-* zones aggregated; core/uncore/psys excluded to prevent double counting; dram tracked separately.",
             "notes": list(self.notes),
         }
 
@@ -204,8 +216,8 @@ class LinuxRAPLEnergySource(EnergySource):
             domain=self.domain,
             counter_id=identity,
             uncertainty_j=None,
-            raw_value=None,
-            raw_unit=None,
+            raw_value=cumulative_j * 1e6,
+            raw_unit="uJ",
             backend_version="rapl-powercap/2",
             wall_time_utc=self._wall_clock(),
         )

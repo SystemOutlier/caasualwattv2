@@ -230,6 +230,94 @@ class ProvidersContractTests(unittest.TestCase):
         with self.assertRaises(EnergySourceUnavailable):
             adl_unavail.read()
 
+    def test_provider_hardening_emi_aux_rapl_raw_and_gpu_resets(self) -> None:
+        meta = EmiMetadata(
+            version=2,
+            hardware_oem="MockOEM",
+            hardware_model="MockCPU",
+            hardware_revision=7,
+            channels=(
+                EmiChannel(0, "RAPL_Package0_DRAM", UNIT_PWH, "dram"),
+                EmiChannel(1, "RAPL_Package0_PKG", UNIT_PWH, "pkg"),
+                EmiChannel(2, "RAPL_Package0_PP0", UNIT_PWH, "pp0"),
+            ),
+        )
+
+        class _AuxEmiBackend:
+            available = True
+            device_path = "\\\\?\\emi0"
+            metadata = meta
+            pkg_channel = meta.channels[1]
+            last_error = None
+
+            def __init__(self) -> None:
+                self._step = 0
+
+            def read_domains(self):
+                self._step += 1
+                if self._step == 1:
+                    return {
+                        "pkg": (10.0, 1000, 1000),
+                        "dram": (2.0, 1000, 200),
+                        "pp0": (6.0, 1000, 600),
+                    }
+                if self._step == 2:
+                    return {
+                        "pkg": (12.0, 1002, 1200),
+                        "dram": (2.5, 1002, 250),
+                        "pp0": (7.0, 1002, 700),
+                    }
+                # Regressed raw counter on third call (second read()) must fail closed
+                return {"pkg": (5.0, 1005, 500)}
+
+        emi = WindowsEMIEnergySource(_AuxEmiBackend(), clock=_FakeClock())
+        self.assertIn("rev=7", emi.counter_id)
+        self.assertIn("ch=1:RAPL_Package0_PKG", emi.counter_id)
+        aux = emi.read_auxiliary_domains()
+        self.assertIn("dram_j", aux["additive_independent_domains"])
+        self.assertIn("pp0", aux["non_additive_pkg_subdomains"])
+        # Note read_auxiliary_domains didn't advance _last_raw_pwh; read() succeeds once then rejects regression
+        emi.read()
+        with self.assertRaises(EnergySourceUnavailable):
+            emi.read()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg_dir = Path(tmp) / "intel-rapl:0"
+            pkg_dir.mkdir(parents=True)
+            (pkg_dir / "name").write_text("package-0\n", encoding="utf-8")
+            (pkg_dir / "max_energy_range_uj").write_text("1000\n", encoding="utf-8")
+            (pkg_dir / "energy_uj").write_text("500\n", encoding="utf-8")
+            sub_dir = Path(tmp) / "intel-rapl:0:0"
+            sub_dir.mkdir(parents=True)
+            (sub_dir / "name").write_text("core\n", encoding="utf-8")
+            (sub_dir / "energy_uj").write_text("200\n", encoding="utf-8")
+
+            backend = RAPLBackend(root=Path(tmp))
+            diag = backend.diagnose()
+            self.assertEqual(len(diag["skipped_non_package_zones"]), 1)
+            src = LinuxRAPLEnergySource(backend, clock=_FakeClock())
+            reading = src.read()
+            self.assertEqual(reading.raw_unit, "uJ")
+            self.assertIsNotNone(reading.raw_value)
+
+        class _ResetNvmlMock:
+            available = True
+            energy_counter = True
+            index = 0
+            name = "RTX Reset"
+            _uuid = "GPU-RST"
+
+            def __init__(self) -> None:
+                self._vals = iter([5000.0, 4000.0])  # counter decreased!
+
+            def read_energy(self):
+                return next(self._vals), None
+
+        nv = NvidiaNVMLEnergySource(_ResetNvmlMock(), clock=_FakeClock())
+        nv.read()
+        with self.assertRaises(EnergySourceUnavailable):
+            nv.read()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,8 +15,12 @@ import {
   RawQualityStatus,
   ParetoCandidateMetric,
   ExecutionEnvironmentMode,
+  IncrementalUncertaintyBudget,
+  NetworkProfileDescriptor,
+  NetworkProfileId,
   TestTaskItem,
-  TypedEnergyEstimand
+  TypedEnergyEstimand,
+  UncertaintySemantics
 } from '../types';
 
 /**
@@ -47,6 +51,10 @@ export function normalizeRawQualityStatus(value: unknown): RawQualityStatus {
 /**
  * Evaluates a model output against a declarative TestTaskItem rule.
  */
+export const ALGORITHM_VERSION = 'casualwatt-core/3.1.0';
+export const BASELINE_PROTOCOL_VERSION = 'baseline-v2';
+export const VALIDATOR_VERSION = 'deterministic-validator/3.1.0';
+
 export type StructuralComplianceStatus = 'pass' | 'fail' | 'not_evaluated';
 export type CorrectnessVerdict = 'correct' | 'incorrect' | 'indeterminate' | 'unverified';
 
@@ -56,9 +64,11 @@ export interface DetailedEvaluationResult {
   correctnessVerdict: CorrectnessVerdict;
   correctnessReason: string;
   isCorrect: boolean | null;
-  semanticSimilarityScore?: number | null;
+  lexicalOverlapScore?: number | null;
+  lexicalOverlapMethod?: 'token_set_overlap';
   posteriorMae?: number | null;
   posteriorRmse?: number | null;
+  evidenceConsistency?: number | null;
   topStateMatch?: boolean | null;
   distributionValid?: boolean | null;
   testsPassed?: number;
@@ -239,7 +249,8 @@ export function evaluateTaskOutcome(
       correctnessVerdict: 'unverified',
       correctnessReason: 'Empty response cannot be verified',
       isCorrect: null,
-      semanticSimilarityScore: 0
+      lexicalOverlapScore: 0,
+      lexicalOverlapMethod: 'token_set_overlap'
     };
   }
 
@@ -254,7 +265,8 @@ export function evaluateTaskOutcome(
         correctnessVerdict: 'unverified',
         correctnessReason: 'Missing finite numeric reference',
         isCorrect: null,
-        semanticSimilarityScore: null
+        lexicalOverlapScore: null,
+        lexicalOverlapMethod: 'token_set_overlap'
       };
     }
     const actual = extractSingleScalarNumber(trimmed);
@@ -265,23 +277,44 @@ export function evaluateTaskOutcome(
         correctnessVerdict: 'incorrect',
         correctnessReason: `Output is not a valid finite numeric scalar for expected ${expected}`,
         isCorrect: false,
-        semanticSimilarityScore: 0
+        lexicalOverlapScore: 0,
+        lexicalOverlapMethod: 'token_set_overlap'
+      };
+    }
+    if (spec?.requireInteger && !Number.isInteger(actual)) {
+      return {
+        complianceStatus: 'fail',
+        complianceReason: `Expected integer scalar, got ${actual}`,
+        correctnessVerdict: 'incorrect',
+        correctnessReason: `Integer constraint failed: ${actual} is not an integer`,
+        isCorrect: false,
+        lexicalOverlapScore: 0,
+        lexicalOverlapMethod: 'token_set_overlap'
       };
     }
     const absTol = spec?.absoluteTolerance ?? 1e-6;
     const relTol = spec?.relativeTolerance ?? 0;
-    const absErr = Math.abs(actual - expected);
-    const relOk = expected !== 0 ? absErr / Math.abs(expected) <= relTol : absErr === 0;
-    const ok = absErr <= absTol || relOk;
+    const comparedActual =
+      typeof spec?.precisionDecimals === 'number' && spec.precisionDecimals >= 0
+        ? Number(actual.toFixed(spec.precisionDecimals))
+        : actual;
+    const comparedExpected =
+      typeof spec?.precisionDecimals === 'number' && spec.precisionDecimals >= 0
+        ? Number(expected.toFixed(spec.precisionDecimals))
+        : expected;
+    const absErr = Math.abs(comparedActual - comparedExpected);
+    const unifiedTolerance = Math.max(absTol, relTol * Math.abs(comparedExpected));
+    const ok = absErr <= unifiedTolerance;
     return {
       complianceStatus: 'pass',
       complianceReason: `Parsed finite numeric scalar: ${actual}`,
       correctnessVerdict: ok ? 'correct' : 'incorrect',
       correctnessReason: ok
-        ? `Numeric match ${actual} ≈ ${expected} (|err|=${absErr.toExponential(2)})`
-        : `Numeric mismatch: expected ${expected} (±${absTol}), got ${actual}`,
+        ? `Numeric match ${actual} ≈ ${expected} (|err|=${absErr.toExponential(2)} <= tol=${unifiedTolerance.toExponential(2)})`
+        : `Numeric mismatch: expected ${expected} (±${unifiedTolerance}), got ${actual}`,
       isCorrect: ok,
-      semanticSimilarityScore: ok ? 1 : 0
+      lexicalOverlapScore: ok ? 1 : 0,
+      lexicalOverlapMethod: 'token_set_overlap'
     };
   }
 
@@ -299,7 +332,8 @@ export function evaluateTaskOutcome(
         correctnessVerdict: expected !== undefined ? 'incorrect' : 'unverified',
         correctnessReason: expected !== undefined ? 'Invalid JSON fails json_exact contract' : 'Invalid JSON',
         isCorrect: expected !== undefined ? false : null,
-        semanticSimilarityScore: 0
+        lexicalOverlapScore: 0,
+        lexicalOverlapMethod: 'token_set_overlap'
       };
     }
     if (expected === undefined) {
@@ -309,7 +343,8 @@ export function evaluateTaskOutcome(
         correctnessVerdict: 'unverified',
         correctnessReason: 'No ground truth JSON target specified',
         isCorrect: null,
-        semanticSimilarityScore: null
+        lexicalOverlapScore: null,
+        lexicalOverlapMethod: 'token_set_overlap'
       };
     }
     const cmp = deepJsonCompare(parsed, expected, {
@@ -322,7 +357,8 @@ export function evaluateTaskOutcome(
       correctnessVerdict: cmp.equal ? 'correct' : 'incorrect',
       correctnessReason: cmp.equal ? 'Exact JSON types and values verified' : (cmp.reason || 'JSON output differs from ground truth'),
       isCorrect: cmp.equal,
-      semanticSimilarityScore: cmp.equal ? 1 : 0
+      lexicalOverlapScore: cmp.equal ? 1 : 0,
+      lexicalOverlapMethod: 'token_set_overlap'
     };
   }
 
@@ -337,7 +373,8 @@ export function evaluateTaskOutcome(
         correctnessVerdict: 'unverified',
         correctnessReason: 'No ground truth string specified',
         isCorrect: null,
-        semanticSimilarityScore: null
+        lexicalOverlapScore: null,
+        lexicalOverlapMethod: 'token_set_overlap'
       };
     }
     const normActual = applyPredeclaredNormalization(rawText, steps);
@@ -353,7 +390,8 @@ export function evaluateTaskOutcome(
         ? `Exact normalized match "${normExpected}"`
         : `Normalized string "${normActual.slice(0, 60)}" != "${normExpected}"`,
       isCorrect: ok,
-      semanticSimilarityScore: ok ? 1 : 0
+      lexicalOverlapScore: ok ? 1 : 0,
+      lexicalOverlapMethod: 'token_set_overlap'
     };
   }
 
@@ -367,7 +405,8 @@ export function evaluateTaskOutcome(
         correctnessVerdict: 'unverified',
         correctnessReason: 'No exact ground truth specified',
         isCorrect: null,
-        semanticSimilarityScore: null
+        lexicalOverlapScore: null,
+        lexicalOverlapMethod: 'token_set_overlap'
       };
     }
     const ok = rawText === expectedRaw;
@@ -377,7 +416,8 @@ export function evaluateTaskOutcome(
       correctnessVerdict: ok ? 'correct' : 'incorrect',
       correctnessReason: ok ? `Exact match "${expectedRaw}"` : `Strict equality check failed against "${expectedRaw}"`,
       isCorrect: ok,
-      semanticSimilarityScore: ok ? 1 : 0
+      lexicalOverlapScore: ok ? 1 : 0,
+      lexicalOverlapMethod: 'token_set_overlap'
     };
   }
 
@@ -396,10 +436,12 @@ export function evaluateTaskOutcome(
         correctnessReason: 'Output must be a valid JSON probability distribution object',
         isCorrect: false,
         distributionValid: false,
+        evidenceConsistency: 0,
         topStateMatch: false,
         posteriorMae: null,
         posteriorRmse: null,
-        semanticSimilarityScore: 0
+        lexicalOverlapScore: 0,
+        lexicalOverlapMethod: 'token_set_overlap'
       };
     }
 
@@ -411,10 +453,12 @@ export function evaluateTaskOutcome(
         correctnessReason: 'Parsed JSON is not a state-probability map',
         isCorrect: false,
         distributionValid: false,
+        evidenceConsistency: 0,
         topStateMatch: false,
         posteriorMae: null,
         posteriorRmse: null,
-        semanticSimilarityScore: 0
+        lexicalOverlapScore: 0,
+        lexicalOverlapMethod: 'token_set_overlap'
       };
     }
 
@@ -428,10 +472,12 @@ export function evaluateTaskOutcome(
         correctnessReason: `Distribution missing required states [${missingStates.join(', ')}]`,
         isCorrect: false,
         distributionValid: false,
+        evidenceConsistency: 0,
         topStateMatch: false,
         posteriorMae: null,
         posteriorRmse: null,
-        semanticSimilarityScore: 0
+        lexicalOverlapScore: 0,
+        lexicalOverlapMethod: 'token_set_overlap'
       };
     }
 
@@ -470,7 +516,19 @@ export function evaluateTaskOutcome(
     const posteriorRmse = Number(Math.sqrt(sqErrSum / n).toFixed(6));
     const topStateMatch = predTopState === expTopState;
     const tol = spec.tolerance ?? 0.0001;
-    const ok = distributionValid && maxErr <= tol;
+    const zeroImpossibleRespected = spec.states
+      .filter(st => (spec.expectedProbabilities[st] ?? 0) === 0)
+      .every(st => Number(predObj[st]) <= Math.max(tol, 1e-4));
+    const ok = distributionValid && maxErr <= tol && zeroImpossibleRespected;
+    const evidenceConsistency = !distributionValid
+      ? 0
+      : !zeroImpossibleRespected
+        ? 0.25
+        : ok
+          ? 1
+          : topStateMatch
+            ? 0.75
+            : 0.5;
 
     return {
       complianceStatus: distributionValid ? 'pass' : 'fail',
@@ -479,14 +537,16 @@ export function evaluateTaskOutcome(
         : `Invalid probability sum (${sum.toFixed(4)} != 1.0) or out-of-range values`,
       correctnessVerdict: ok ? 'correct' : 'incorrect',
       correctnessReason: ok
-        ? `Posterior matches within ±${tol} (MAE=${posteriorMae}, RMSE=${posteriorRmse}, Top=${predTopState})`
-        : `Posterior error max=${maxErr.toFixed(4)} > tol=${tol} (MAE=${posteriorMae}, RMSE=${posteriorRmse}, Top=${predTopState}/${expTopState})`,
+        ? `Posterior matches within ±${tol} (MAE=${posteriorMae}, RMSE=${posteriorRmse}, Top=${predTopState}, ev=${evidenceConsistency})`
+        : `Posterior error max=${maxErr.toFixed(4)} > tol=${tol} (MAE=${posteriorMae}, RMSE=${posteriorRmse}, ev=${evidenceConsistency})`,
       isCorrect: ok,
       posteriorMae,
       posteriorRmse,
+      evidenceConsistency,
       topStateMatch,
       distributionValid,
-      semanticSimilarityScore: ok ? 1 : Number(Math.max(0, 1 - posteriorMae).toFixed(2))
+      lexicalOverlapScore: ok ? 1 : Number(Math.max(0, 1 - posteriorMae).toFixed(2)),
+      lexicalOverlapMethod: 'token_set_overlap'
     };
   }
 
@@ -504,7 +564,8 @@ export function evaluateTaskOutcome(
         ? 'Unit tests not yet executed in Python sandbox; use evaluateTaskOutcomeAsync'
         : `Function ${entry} not found in output`,
       isCorrect: hasDef ? null : false,
-      semanticSimilarityScore: null
+      lexicalOverlapScore: null,
+      lexicalOverlapMethod: 'token_set_overlap'
     };
   }
 
@@ -537,14 +598,19 @@ export function evaluateTaskOutcome(
       const pat = (task.regexPattern || '').trim();
       const flags = task.regexFlags !== undefined ? task.regexFlags : 'i';
       if (pat) {
-        try {
-          const rx = new RegExp(pat, flags);
-          const ok = rx.test(trimmed);
-          complianceStatus = ok ? 'pass' : 'fail';
-          complianceReason = ok ? `Matched /${pat}/${flags}` : `Did not match /${pat}/${flags}`;
-        } catch {
+        if (pat.length > 256 || /\([^)]*[+*][^)]*\)[+*?{]/.test(pat)) {
           complianceStatus = 'fail';
-          complianceReason = `Invalid regex pattern: ${pat}`;
+          complianceReason = 'Rejected potentially unsafe nested-quantifier regex (ReDoS guard)';
+        } else {
+          try {
+            const rx = new RegExp(pat, flags);
+            const ok = rx.test(trimmed);
+            complianceStatus = ok ? 'pass' : 'fail';
+            complianceReason = ok ? `Matched /${pat}/${flags}` : `Did not match /${pat}/${flags}`;
+          } catch {
+            complianceStatus = 'fail';
+            complianceReason = `Invalid regex pattern: ${pat}`;
+          }
         }
       } else {
         complianceStatus = 'not_evaluated';
@@ -683,14 +749,14 @@ export function evaluateTaskOutcome(
     }
   }
 
-  let semanticSimilarityScore: number | null = null;
+  let lexicalOverlapScore: number | null = null;
   const refText = (task.expectedGroundTruth || task.expectedExact || expectedGroundTruth || task.expectedSubstring || '').trim();
   if (refText) {
     const wordsOut = new Set(trimmed.toLowerCase().split(/\s+/));
     const wordsRef = new Set(refText.toLowerCase().split(/\s+/));
     let intersection = 0;
     wordsRef.forEach(w => { if (wordsOut.has(w)) intersection++; });
-    semanticSimilarityScore = Number((intersection / Math.max(1, wordsRef.size)).toFixed(2));
+    lexicalOverlapScore = Number((intersection / Math.max(1, wordsRef.size)).toFixed(2));
   }
 
   return {
@@ -699,7 +765,8 @@ export function evaluateTaskOutcome(
     correctnessVerdict,
     correctnessReason,
     isCorrect,
-    semanticSimilarityScore
+    lexicalOverlapScore,
+    lexicalOverlapMethod: 'token_set_overlap'
   };
 }
 
@@ -812,30 +879,75 @@ export async function evaluateTaskOutcomeAsync(
     isCorrect: allPassed,
     testsPassed: sandboxResult.passedCount,
     testsTotal: sandboxResult.totalCount,
-    semanticSimilarityScore: sandboxResult.totalCount > 0
+    lexicalOverlapScore: sandboxResult.totalCount > 0
       ? Number((sandboxResult.passedCount / sandboxResult.totalCount).toFixed(2))
-      : 0
+      : 0,
+    lexicalOverlapMethod: 'token_set_overlap'
   };
 }
 
 /**
- * Computes ECPC (Energy Cost Per Correct Answer in J) and EPCL (Energy Per Correct Token in J/tok).
+ * Computes ECPC (Gross & Incremental) and Energy per Output Token across Correct Responses.
  * Returns null (UNDEFINED) whenever correctness is false/unverified, never returning 0 J for failed answers.
- * Never includes isolated judge_energy_j in the energy numerator or denominator.
+ * Never clamps signed incremental energy to 0 and never mixes isolated judge_energy_j into the numerator.
  */
-export function computeEcpcAndEpcl(params: {
+export function computeEcpcMetrics(params: {
   totalJoules: number;
+  incrementalJoules?: number | null;
   isCorrect: boolean | null;
   completionTokens: number;
-}): { ecpcJ: number | null; epclJPerToken: number | null } {
-  const { totalJoules, isCorrect, completionTokens } = params;
+}): {
+  ecpcJ: number | null;
+  ecpcGrossJ: number | null;
+  ecpcIncrementalJ: number | null;
+  energyPerOutputTokenCorrectResponsesJ: number | null;
+} {
+  const { totalJoules, incrementalJoules = null, isCorrect, completionTokens } = params;
   if (isCorrect !== true || !Number.isFinite(totalJoules) || totalJoules < 0) {
-    return { ecpcJ: null, epclJPerToken: null };
+    return {
+      ecpcJ: null,
+      ecpcGrossJ: null,
+      ecpcIncrementalJ: null,
+      energyPerOutputTokenCorrectResponsesJ: null
+    };
   }
-  const ecpcJ = Number(totalJoules.toFixed(3));
-  const epclJPerToken =
+  const ecpcGrossJ = Number(totalJoules.toFixed(3));
+  const ecpcIncrementalJ =
+    typeof incrementalJoules === 'number' && Number.isFinite(incrementalJoules)
+      ? Number(incrementalJoules.toFixed(3))
+      : null;
+  const energyPerOutputTokenCorrectResponsesJ =
     completionTokens > 0 ? Number((totalJoules / completionTokens).toFixed(4)) : null;
-  return { ecpcJ, epclJPerToken };
+  return {
+    ecpcJ: ecpcGrossJ,
+    ecpcGrossJ,
+    ecpcIncrementalJ,
+    energyPerOutputTokenCorrectResponsesJ
+  };
+}
+
+export function computeEcpcDistributionStats(values: number[]): {
+  count: number;
+  mean: number | null;
+  median: number | null;
+  stdDev: number | null;
+} {
+  const finite = values.filter(v => Number.isFinite(v));
+  const n = finite.length;
+  if (n === 0) return { count: 0, mean: null, median: null, stdDev: null };
+  const sorted = [...finite].sort((a, b) => a - b);
+  const mean = finite.reduce((a, b) => a + b, 0) / n;
+  const mid = Math.floor(n / 2);
+  const median = n % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  const stdDev = n > 1
+    ? Math.sqrt(finite.reduce((acc, v) => acc + (v - mean) ** 2, 0) / (n - 1))
+    : 0;
+  return {
+    count: n,
+    mean: Number(mean.toFixed(3)),
+    median: Number(median.toFixed(3)),
+    stdDev: Number(stdDev.toFixed(3))
+  };
 }
 
 /**
@@ -955,6 +1067,11 @@ export function evaluateBaselineSession(params: {
       driftWatts: null,
       uncertaintyWatts: Number(semiRange.toFixed(3)),
       uncertaintyMethod: 'legacy_median_pre',
+      standardUncertaintyW: null,
+      standardUncertaintyReason: 'autocorrelation_unverified_iid_mad_se_not_gum_qualified',
+      conservativeBoundW: Number(semiRange.toFixed(3)),
+      uncertaintySemantics: 'conservative_bound_p412',
+      estimatorSeAutocorrelationAccounted: false,
       isStable: semiRange < Math.max(2.0, hardware.idleWatts * 0.12),
       statusReason: 'Legacy 3x30s pre-only median baseline (no post-run drift check)'
     };
@@ -997,6 +1114,11 @@ export function evaluateBaselineSession(params: {
     driftWatts: Number(driftWatts.toFixed(2)),
     uncertaintyWatts: Number(uncertaintyWatts.toFixed(3)),
     uncertaintyMethod: 'semi_range_n3',
+    standardUncertaintyW: null,
+    standardUncertaintyReason: 'autocorrelation_unverified_iid_mad_se_not_gum_qualified',
+    conservativeBoundW: Number(uncertaintyWatts.toFixed(3)),
+    uncertaintySemantics: 'conservative_bound_p412',
+    estimatorSeAutocorrelationAccounted: false,
     isStable,
     statusReason: isStable
       ? `Pre/Post drift (${driftWatts >= 0 ? '+' : ''}${driftWatts.toFixed(2)}W) within quality gate`
@@ -1049,24 +1171,366 @@ export function estimateEcoLogitsVideoImpactEnergy(params: {
 }
 
 /**
+ * Sole default network profile ID: strictly 'disabled' (unestimated / excluded from boundary — never 0 J).
+ */
+export const DEFAULT_NETWORK_PROFILE_ID: NetworkProfileId = 'disabled';
+
+/**
+ * Primary-source-verified network energy profile catalog (1:1 parity with Python VERIFIED_NETWORK_PROFILES).
+ * IEA (2022) is intentionally excluded because it reports aggregate TWh without a single global kWh/GB constant.
+ */
+export const VERIFIED_NETWORK_PROFILES: Record<Exclude<NetworkProfileId, 'custom_explicit'>, NetworkProfileDescriptor> = {
+  disabled: {
+    profileId: 'disabled',
+    version: 'network-profile-v1',
+    label: 'Disabled (Non stimata / Esclusa dal perimetro)',
+    joulesPerByte: null,
+    originalValue: null,
+    sourceCitation: null,
+    doi: null,
+    publicationYear: null,
+    dataReferenceYear: null,
+    pagesOrSection: null,
+    networkTechnology: 'none',
+    includedBoundary: [],
+    excludedComponents: ['all_network_tiers'],
+    applicabilityLimits: [
+      'Represents unestimated / excluded network boundary, NEVER zero physical consumption.'
+    ],
+    nonInterchangeableWith: [],
+    experimentallyValidated: false
+  },
+  aslan_2018_fixed_2015: {
+    profileId: 'aslan_2018_fixed_2015',
+    version: 'network-profile-v1',
+    label: 'Aslan et al. (2018) — 2015 Fixed Core + Access (0.06 kWh/GB)',
+    joulesPerByte: 0.000216,
+    originalValue: '0.06 kWh/GB (decimal 1 GB = 10^9 B; 2015 representative value)',
+    sourceCitation:
+      'Aslan, J., Mayers, K., Koomey, J. G., & France, C. (2018). Electricity Intensity of Internet Data Transmission: Untangling the Estimates. Journal of Industrial Ecology, 22(4), 785-798.',
+    doi: '10.1111/jiec.12630',
+    publicationYear: 2018,
+    dataReferenceYear: '2015',
+    pagesOrSection: 'Vol. 22, Issue 4, pp. 785-798',
+    networkTechnology: 'Fixed-line Internet access + metro/core transmission (developed countries)',
+    includedBoundary: ['fixed_line_access_network', 'metro_and_core_internet_transmission'],
+    excludedComponents: ['end_user_devices', 'data_centers', 'mobile_cellular_radio_access'],
+    applicabilityLimits: [
+      'Historical 2015 snapshot; fixed-line intensity historically halved roughly every 2 years (2000-2015).',
+      'Not experimentally validated on contemporary post-2020 fiber networks.',
+      'Boundary includes fixed-line access and is NOT interchangeable with Baliga et al. (2011).'
+    ],
+    nonInterchangeableWith: ['baliga_2011_public_cloud'],
+    experimentallyValidated: false
+  },
+  baliga_2011_public_cloud: {
+    profileId: 'baliga_2011_public_cloud',
+    version: 'network-profile-v1',
+    label: 'Baliga et al. (2011) — Public Cloud Transport & Switching (2.7 µJ/bit, escl. PON)',
+    joulesPerByte: 0.0000216,
+    originalValue: '2.7 µJ/bit (public cloud transport & switching model; 21.6 µJ/byte, ~0.006 kWh/GB decimal)',
+    sourceCitation:
+      'Baliga, J., Ayre, R. W. A., Hinton, K., & Tucker, R. S. (2011). Green Cloud Computing: Balancing Energy in Processing, Storage, and Transport. Proceedings of the IEEE, 99(1), 149-167.',
+    doi: '10.1109/JPROC.2010.2060451',
+    publicationYear: 2011,
+    dataReferenceYear: '2010-2011',
+    pagesOrSection: 'Vol. 99, Issue 1, pp. 149-167 (Public Cloud Transport & Switching section)',
+    networkTechnology: 'Public-cloud Internet transport & switching (edge/core routers, switches, optical links)',
+    includedBoundary: ['public_cloud_transport_links', 'edge_and_core_routing_and_switching'],
+    excludedComponents: [
+      'pon_access_network_explicitly_excluded_as_traffic_independent',
+      'client_pc_hardware',
+      'datacenter_compute_and_storage'
+    ],
+    applicabilityLimits: [
+      'Analytical 2010-2011 equipment model; PON access network is described but explicitly excluded from per-bit calculations as traffic-independent.',
+      'Not experimentally validated on modern networks.',
+      'Boundary excludes access network and is NOT interchangeable with Aslan et al. (2018).'
+    ],
+    nonInterchangeableWith: ['aslan_2018_fixed_2015'],
+    experimentallyValidated: false
+  }
+};
+
+/**
  * Estimates wide-area network transport energy strictly in domain 'network_nic'.
- * Kept separate from datacenter compute ('cloud_server') and local hardware ('host_*').
+ * Default profile is strictly 'disabled' (returns null — unestimated / excluded, NEVER 0 J).
+ * Removes any unjustified fixed NIC offset; requires explicit profile or caller-supplied joulesPerByte.
  */
 export function estimateNetworkTransferEnergy(
   requestBytes: number,
-  responseBytes: number
-): TypedEnergyEstimand {
+  responseBytes: number,
+  options?: {
+    profileId?: NetworkProfileId;
+    joulesPerByte?: number;
+    sourceCitation?: string;
+    doi?: string;
+    scopeNote?: string;
+    method?: string;
+  }
+): TypedEnergyEstimand | null {
+  const resolvedProfileId: NetworkProfileId =
+    options?.profileId ?? (options?.joulesPerByte !== undefined ? 'custom_explicit' : DEFAULT_NETWORK_PROFILE_ID);
+
+  if (resolvedProfileId === 'disabled') {
+    return null;
+  }
+
   const totalBytes = Math.max(0, requestBytes + responseBytes);
-  // Typical wide-area transmission + TLS overhead ~0.06 kWh/GB = 0.000216 J/byte, plus small client NIC baseline ~0.05 J
-  const joules = Number((0.05 + totalBytes * 0.000216).toFixed(4));
+  let joulesPerByte: number;
+  let version = 'network-profile-v1';
+  let doi: string | null = options?.doi ?? null;
+  let sourceCitation: string | null = options?.sourceCitation ?? null;
+  let scopeNote = options?.scopeNote;
+  let method = options?.method || `network-modelled:${resolvedProfileId}`;
+
+  if (resolvedProfileId === 'custom_explicit') {
+    if (
+      options?.joulesPerByte === undefined ||
+      !Number.isFinite(options.joulesPerByte) ||
+      options.joulesPerByte < 0
+    ) {
+      throw new Error('custom_explicit network profile requires a finite non-negative joulesPerByte');
+    }
+    joulesPerByte = options.joulesPerByte;
+    version = 'network-custom-v1';
+  } else {
+    const profile = VERIFIED_NETWORK_PROFILES[resolvedProfileId];
+    if (!profile || profile.joulesPerByte === null) {
+      return null;
+    }
+    joulesPerByte = profile.joulesPerByte;
+    version = profile.version;
+    doi = profile.doi;
+    sourceCitation = profile.sourceCitation;
+    scopeNote = `included=${profile.includedBoundary.join(',')};excluded=${profile.excludedComponents.join(',')}`;
+  }
+
+  const joules = Number((totalBytes * joulesPerByte).toFixed(6));
   return {
     kind: 'modelled',
     domain: 'network_nic',
-    method: 'wan-bytes-intensity-model',
+    method,
     joules,
-    uncertaintyJ: Number((joules * 0.35).toFixed(4)),
-    status: 'QUALIFIED'
+    uncertaintyJ: null,
+    status: 'QUALIFIED',
+    uncertaintySemantics: 'unavailable',
+    coverageFactorK: null,
+    qualifiedForGum: false,
+    uncertaintyMethod: 'none',
+    networkProfile: {
+      profileId: resolvedProfileId,
+      version,
+      doi,
+      joulesPerByte,
+      sourceCitation,
+      scopeNote
+    }
   };
+}
+
+/**
+ * Opt-in GUM Type B rectangular conversion: u = a / sqrt(3).
+ * Strictly requires documentedDistribution === 'rectangular'; never infer from P4.12 semi-ranges.
+ */
+export function rectangularSemiRangeToStandardU(
+  halfWidth: number,
+  documentedDistribution: string
+): number {
+  if (documentedDistribution !== 'rectangular') {
+    throw new Error("a/sqrt(3) conversion is only valid when documentedDistribution === 'rectangular'");
+  }
+  if (!Number.isFinite(halfWidth) || halfWidth < 0) {
+    throw new Error('halfWidth must be finite and non-negative');
+  }
+  return halfWidth / Math.sqrt(3);
+}
+
+/**
+ * Strict dual-channel incremental uncertainty propagator (1:1 parity with Python
+ * casualwatt.protocol.gating.propagate_dual_incremental_uncertainty).
+ *
+ * Invariant: if EITHER gross or baseline component is missing or unqualified, BOTH
+ * standardUncertaintyJ and conservativeBoundJ MUST be null. Available single components
+ * are isolated in explicitly named partial fields and never promoted to totals.
+ */
+export function propagateDualIncrementalUncertainty(params: {
+  durationSec: number;
+  grossStandardUncertaintyJ?: number | null;
+  grossQualifiedForGum?: boolean;
+  baselineStandardUncertaintyW?: number | null;
+  baselineQualifiedForGum?: boolean;
+  grossConservativeBoundJ?: number | null;
+  baselineConservativeBoundW?: number | null;
+  grossUnqualifiedUncertaintyJ?: number | null;
+  independenceAssumed?: boolean;
+}): IncrementalUncertaintyBudget {
+  const {
+    durationSec,
+    grossStandardUncertaintyJ = null,
+    grossQualifiedForGum = false,
+    baselineStandardUncertaintyW = null,
+    baselineQualifiedForGum = false,
+    grossConservativeBoundJ = null,
+    baselineConservativeBoundW = null,
+    grossUnqualifiedUncertaintyJ = null,
+    independenceAssumed = true
+  } = params;
+
+  const reasons: string[] = [];
+  if (!Number.isFinite(durationSec) || durationSec <= 0) {
+    return {
+      standardUncertaintyJ: null,
+      conservativeBoundJ: null,
+      partialBaselineStandardUncertaintyJ: null,
+      partialBaselineConservativeBoundJ: null,
+      partialGrossStandardUncertaintyJ: null,
+      partialGrossConservativeBoundJ: null,
+      partialGrossUnqualifiedUncertaintyJ: null,
+      independenceAssumed,
+      gumPropagationMethod: 'unavailable_invalid_duration',
+      boundPropagationMethod: 'unavailable_invalid_duration',
+      reasons: ['invalid_non_positive_duration']
+    };
+  }
+
+  const clean = (v: number | null | undefined): number | null => {
+    if (v === null || v === undefined || !Number.isFinite(v)) return null;
+    return Math.abs(v);
+  };
+
+  const gStd = grossQualifiedForGum ? clean(grossStandardUncertaintyJ) : null;
+  const bStdW = baselineQualifiedForGum ? clean(baselineStandardUncertaintyW) : null;
+  const pBStd = bStdW !== null ? bStdW * durationSec : null;
+
+  const gBnd = clean(grossConservativeBoundJ);
+  const bBndW = clean(baselineConservativeBoundW);
+  const pBBnd = bBndW !== null ? bBndW * durationSec : null;
+
+  let gUnq = clean(grossUnqualifiedUncertaintyJ);
+  if (gUnq === null && grossStandardUncertaintyJ !== null && !grossQualifiedForGum) {
+    gUnq = clean(grossStandardUncertaintyJ);
+  }
+
+  let totalStd: number | null = null;
+  let gumMethod = 'unavailable_partial_or_unqualified';
+  if (gStd !== null && pBStd !== null && independenceAssumed) {
+    totalStd = Math.hypot(gStd, pBStd);
+    gumMethod = 'gum_rss_k1_independent';
+  } else {
+    if (gStd === null) reasons.push('gross_uncertainty_missing_or_unqualified_for_gum');
+    if (pBStd === null) reasons.push('baseline_standard_uncertainty_missing_or_unqualified_for_gum');
+    if (!independenceAssumed) reasons.push('independence_not_assumed_covariance_required');
+  }
+
+  let totalBnd: number | null = null;
+  let boundMethod = 'unavailable_missing_component_bound';
+  if (gBnd !== null && pBBnd !== null) {
+    totalBnd = gBnd + pBBnd;
+    boundMethod = 'prudential_linear_sum_no_independence_assumed';
+  } else {
+    if (gBnd === null) reasons.push('gross_conservative_bound_unavailable');
+    if (pBBnd === null) reasons.push('baseline_conservative_bound_unavailable');
+  }
+
+  return {
+    standardUncertaintyJ: totalStd,
+    conservativeBoundJ: totalBnd,
+    partialBaselineStandardUncertaintyJ: pBStd,
+    partialBaselineConservativeBoundJ: pBBnd,
+    partialGrossStandardUncertaintyJ: gStd,
+    partialGrossConservativeBoundJ: gBnd,
+    partialGrossUnqualifiedUncertaintyJ: gUnq,
+    independenceAssumed,
+    gumPropagationMethod: gumMethod,
+    boundPropagationMethod: boundMethod,
+    reasons
+  };
+}
+
+/**
+ * Legacy scalar propagator preserved for P4.12 gating backwards compatibility.
+ */
+export function propagateIncrementalUncertaintyJ(
+  grossUncertaintyJ: number | null,
+  baselineUncertaintyW: number | null,
+  durationSec: number
+): number | null {
+  if (!Number.isFinite(durationSec) || durationSec <= 0) return null;
+  const terms: number[] = [];
+  if (grossUncertaintyJ !== null && Number.isFinite(grossUncertaintyJ)) {
+    terms.push(Math.abs(grossUncertaintyJ));
+  }
+  if (baselineUncertaintyW !== null && Number.isFinite(baselineUncertaintyW)) {
+    terms.push(Math.abs(baselineUncertaintyW) * durationSec);
+  }
+  if (terms.length === 0) return null;
+  if (terms.length === 1) return terms[0];
+  return Math.hypot(terms[0], terms[1]);
+}
+
+/**
+ * Energy per total token: E / (N_in + N_out) [J/tok]. Null when denominator <= 0.
+ */
+export function computeJoulesPerTotalToken(energyJ: number | null, totalTokens: number | null): number | null {
+  if (
+    energyJ === null ||
+    totalTokens === null ||
+    !Number.isFinite(energyJ) ||
+    !Number.isFinite(totalTokens) ||
+    totalTokens <= 0
+  ) {
+    return null;
+  }
+  return Number((energyJ / totalTokens).toFixed(9));
+}
+
+/**
+ * Energy per output token: E / N_out [J/tok]. Null when denominator <= 0.
+ */
+export function computeJoulesPerOutputToken(energyJ: number | null, outputTokens: number | null): number | null {
+  if (
+    energyJ === null ||
+    outputTokens === null ||
+    !Number.isFinite(energyJ) ||
+    !Number.isFinite(outputTokens) ||
+    outputTokens <= 0
+  ) {
+    return null;
+  }
+  return Number((energyJ / outputTokens).toFixed(9));
+}
+
+/**
+ * Computes Energy-Delay Product: EDP = E * dt [J*s].
+ */
+export function computeEdpJS(energyJ: number | null, durationSec: number | null): number | null {
+  if (
+    energyJ === null ||
+    durationSec === null ||
+    !Number.isFinite(energyJ) ||
+    !Number.isFinite(durationSec) ||
+    durationSec <= 0
+  ) {
+    return null;
+  }
+  return Number((energyJ * durationSec).toFixed(6));
+}
+
+/**
+ * Computes Energy-Delay Squared Product: ED2P = E * dt^2 [J*s^2].
+ */
+export function computeEd2pJS2(energyJ: number | null, durationSec: number | null): number | null {
+  if (
+    energyJ === null ||
+    durationSec === null ||
+    !Number.isFinite(energyJ) ||
+    !Number.isFinite(durationSec) ||
+    durationSec <= 0
+  ) {
+    return null;
+  }
+  return Number((energyJ * durationSec * durationSec).toFixed(6));
 }
 
 /**
@@ -1090,6 +1554,10 @@ export function calculateBenchmarkMetrics(params: {
   judgeEnergyJ?: number | null;
   customCostPerKWh?: number;
   measuredGrossJoulesOverride?: number;
+  measuredGrossUncertaintyJ?: number | null;
+  measuredGrossUncertaintyQualifiedForGum?: boolean;
+  measuredGrossCoverageK?: number | null;
+  measuredGrossUncertaintyMethod?: string;
   networkEnergy?: TypedEnergyEstimand | null;
 }): BenchmarkMetrics {
   const {
@@ -1108,6 +1576,10 @@ export function calculateBenchmarkMetrics(params: {
     judgeEnergyJ = null,
     customCostPerKWh,
     measuredGrossJoulesOverride,
+    measuredGrossUncertaintyJ,
+    measuredGrossUncertaintyQualifiedForGum = false,
+    measuredGrossCoverageK = null,
+    measuredGrossUncertaintyMethod,
     networkEnergy = null
   } = params;
 
@@ -1137,7 +1609,61 @@ export function calculateBenchmarkMetrics(params: {
 
   const baselineEnergyJ = baselineEvidence.baselineWatts * totalDurationSec;
   const rawIncrementalJ = Number((grossJoules - baselineEnergyJ).toFixed(3));
-  const incrementalUncertaintyJ = Number((baselineEvidence.uncertaintyWatts * totalDurationSec).toFixed(3));
+
+  // Gross uncertainty qualification: preserve real bridge values as unqualified unless certified k=1;
+  // tag 2% / 12% fallbacks explicitly as heuristic_assumed_percent (never calibrated GUM).
+  const hasBridgeGrossUncertainty =
+    isLiveHardwareMeter &&
+    measuredGrossUncertaintyJ !== undefined &&
+    measuredGrossUncertaintyJ !== null &&
+    Number.isFinite(measuredGrossUncertaintyJ);
+
+  const grossUncertaintyJ = hasBridgeGrossUncertainty
+    ? Number(Math.abs(measuredGrossUncertaintyJ).toFixed(3))
+    : isLiveHardwareMeter
+      ? Number((grossJoules * 0.02).toFixed(3))
+      : Number((grossJoules * 0.12).toFixed(3));
+
+  const grossQualifiedForGum = Boolean(
+    hasBridgeGrossUncertainty &&
+      measuredGrossUncertaintyQualifiedForGum &&
+      measuredGrossCoverageK === 1
+  );
+  const grossUncertaintySemantics: UncertaintySemantics = hasBridgeGrossUncertainty
+    ? grossQualifiedForGum
+      ? 'gum_standard_k1'
+      : 'sensor_reported_unqualified'
+    : 'heuristic_assumed_percent';
+  const grossUncertaintyMethod = hasBridgeGrossUncertainty
+    ? measuredGrossUncertaintyMethod || 'counter_rss_unqualified'
+    : isLiveHardwareMeter
+      ? 'heuristic_2pct_hardware_fallback'
+      : 'heuristic_12pct_physics_model';
+
+  const baselineStdW = baselineEvidence.standardUncertaintyW ?? null;
+  const baselineBoundW = baselineEvidence.conservativeBoundW ?? baselineEvidence.uncertaintyWatts;
+
+  const dualBudget = propagateDualIncrementalUncertainty({
+    durationSec: totalDurationSec,
+    grossStandardUncertaintyJ: grossQualifiedForGum ? grossUncertaintyJ : null,
+    grossQualifiedForGum,
+    baselineStandardUncertaintyW: baselineStdW,
+    baselineQualifiedForGum: baselineStdW !== null,
+    grossConservativeBoundJ: null,
+    baselineConservativeBoundW: baselineBoundW,
+    grossUnqualifiedUncertaintyJ: grossQualifiedForGum ? null : grossUncertaintyJ,
+    independenceAssumed: true
+  });
+
+  // Backwards-compatible legacy scalar field preserved for existing consumers/charts
+  const propagatedIncUncertainty = propagateIncrementalUncertaintyJ(
+    grossUncertaintyJ,
+    baselineEvidence.uncertaintyWatts,
+    totalDurationSec
+  );
+  const incrementalUncertaintyJ = Number((propagatedIncUncertainty ?? 0).toFixed(3));
+  const edpJS = computeEdpJS(grossJoules, totalDurationSec) ?? 0;
+  const ed2pJS2 = computeEd2pJS2(grossJoules, totalDurationSec) ?? 0;
 
   const baseStatus: QualityStatus = isLiveHardwareMeter
     ? (baselineEvidence.isStable ? 'VALID' : 'QUALIFIED')
@@ -1154,8 +1680,15 @@ export function calculateBenchmarkMetrics(params: {
     domain,
     method: isLiveHardwareMeter ? 'trapezoidal-counter-delta' : 'bandwidth-tdp-physics-model',
     joules: grossJoules,
-    uncertaintyJ: isLiveHardwareMeter ? Number((grossJoules * 0.02).toFixed(3)) : Number((grossJoules * 0.12).toFixed(3)),
-    status: baseStatus
+    uncertaintyJ: grossUncertaintyJ,
+    status: baseStatus,
+    uncertaintySemantics: grossUncertaintySemantics,
+    coverageFactorK: grossQualifiedForGum ? 1 : null,
+    qualifiedForGum: grossQualifiedForGum,
+    uncertaintyMethod: grossUncertaintyMethod,
+    standardUncertaintyJ: grossQualifiedForGum ? grossUncertaintyJ : null,
+    conservativeBoundJ: null,
+    partialGrossUncertaintyJ: grossUncertaintyJ
   };
 
   const incrementalEnergy: TypedEnergyEstimand = {
@@ -1164,7 +1697,20 @@ export function calculateBenchmarkMetrics(params: {
     method: baselineEvidence.protocol,
     joules: rawIncrementalJ,
     uncertaintyJ: incrementalUncertaintyJ,
-    status: incStatus
+    status: incStatus,
+    uncertaintySemantics: dualBudget.standardUncertaintyJ !== null ? 'gum_standard_k1' : 'partial_or_unqualified',
+    coverageFactorK: dualBudget.standardUncertaintyJ !== null ? 1 : null,
+    qualifiedForGum: dualBudget.standardUncertaintyJ !== null,
+    uncertaintyMethod: dualBudget.gumPropagationMethod,
+    standardUncertaintyJ: dualBudget.standardUncertaintyJ,
+    conservativeBoundJ: dualBudget.conservativeBoundJ,
+    partialBaselineStandardUncertaintyJ: dualBudget.partialBaselineStandardUncertaintyJ,
+    partialBaselineConservativeBoundJ:
+      dualBudget.partialBaselineConservativeBoundJ !== null
+        ? Number(dualBudget.partialBaselineConservativeBoundJ.toFixed(3))
+        : null,
+    partialGrossUncertaintyJ: dualBudget.partialGrossUnqualifiedUncertaintyJ,
+    uncertaintyBudget: dualBudget
   };
 
   const allocRatio = envMode === 'quiet_lab' ? 0.96 : 0.88;
@@ -1174,7 +1720,10 @@ export function calculateBenchmarkMetrics(params: {
     method: 'process-tree-pid-share',
     joules: Number((rawIncrementalJ * allocRatio).toFixed(3)),
     uncertaintyJ: Number((incrementalUncertaintyJ * 1.15).toFixed(3)),
-    status: incStatus
+    status: incStatus,
+    uncertaintySemantics: 'heuristic_assumed_percent',
+    coverageFactorK: null,
+    qualifiedForGum: false
   };
 
   const cloudEstimate = estimateCloudServerModelledEnergy({
@@ -1190,7 +1739,10 @@ export function calculateBenchmarkMetrics(params: {
     method: cloudEstimate.method,
     joules: cloudEstimate.joules,
     uncertaintyJ: cloudEstimate.uncertaintyJ,
-    status: 'QUALIFIED'
+    status: 'QUALIFIED',
+    uncertaintySemantics: 'heuristic_assumed_percent',
+    coverageFactorK: null,
+    qualifiedForGum: false
   };
 
   const judgeEnergy: TypedEnergyEstimand | null = judgeEnergyJ !== null
@@ -1200,13 +1752,18 @@ export function calculateBenchmarkMetrics(params: {
         method: 'isolated-judge-boundary',
         joules: judgeEnergyJ,
         uncertaintyJ: Number((judgeEnergyJ * 0.1).toFixed(3)),
-        status: 'QUALIFIED'
+        status: 'QUALIFIED',
+        uncertaintySemantics: 'heuristic_assumed_percent',
+        coverageFactorK: null,
+        qualifiedForGum: false
       }
     : null;
 
   const totalWattHours = Number((grossJoules / 3600).toFixed(6));
   const whPerToken = totalTokens > 0 ? Number((totalWattHours / totalTokens).toFixed(8)) : 0;
-  const joulesPerToken = totalTokens > 0 ? Number((grossJoules / totalTokens).toFixed(4)) : 0;
+  const joulesPerTotalToken = computeJoulesPerTotalToken(grossJoules, totalTokens);
+  const joulesPerOutputToken = computeJoulesPerOutputToken(grossJoules, completionTokens);
+  const joulesPerToken = joulesPerTotalToken !== null ? Number(joulesPerTotalToken.toFixed(4)) : 0;
 
   const effectiveCostPerKWh = customCostPerKWh ?? gridRegion.defaultCostPerKWh;
   const cost = Number(((totalWattHours / 1000) * effectiveCostPerKWh).toFixed(6));
@@ -1237,9 +1794,13 @@ export function calculateBenchmarkMetrics(params: {
     judgeEnergy,
     totalJoules: grossJoules,
     incrementalJoules: rawIncrementalJ,
+    edpJS,
+    ed2pJS2,
     totalWattHours,
     whPerToken,
     joulesPerToken,
+    joulesPerTotalToken,
+    joulesPerOutputToken,
     cost,
     co2Grams,
     equivalencies
@@ -1305,6 +1866,11 @@ function escapeCsvCell(value: unknown): string {
  */
 export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
   const headers = [
+    'algorithm_version',
+    'baseline_protocol_version',
+    'validator_version',
+    'ground_truth_source',
+    'energy_calculation_method',
     'run_id',
     'wall_time_utc',
     'execution_target',
@@ -1330,30 +1896,54 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
     'avg_power_w',
     'gross_energy_j',
     'incremental_energy_j_signed',
+    'edp_j_s',
+    'ed2p_j_s2',
     'cloud_c5_modelled_j',
     'network_energy_j',
     'isolated_judge_energy_j',
     'compliance_status',
     'correctness_verdict',
-    'semantic_similarity',
+    'lexical_overlap_score',
+    'lexical_overlap_method',
     'is_correct',
-    'ecpc_j',
-    'epcl_j_per_token',
+    'ecpc_gross_j',
+    'ecpc_incremental_j',
+    'energy_per_output_token_correct_responses_j',
     'cost',
-    'co2_grams'
+    'co2_grams',
+    'joules_per_total_token',
+    'joules_per_output_token',
+    'gross_uncertainty_semantics',
+    'gross_uncertainty_qualified_for_gum',
+    'incremental_standard_uncertainty_j',
+    'incremental_conservative_bound_j',
+    'partial_baseline_conservative_bound_j',
+    'network_profile_id',
+    'network_source_doi'
   ];
 
   const rows = runs.map((r) => {
     const rawStatus = r.rawStatus || r.qualityStatus || 'QUALIFIED';
     const verdict = r.qualityBadge || mapRawStatusToUiBadge(rawStatus);
     const derived = r.evaluation
-      ? computeEcpcAndEpcl({
+      ? computeEcpcMetrics({
           totalJoules: r.totalJoules,
+          incrementalJoules: r.incrementalJoules,
           isCorrect: r.evaluation.isCorrect,
           completionTokens: r.completionTokens
         })
-      : { ecpcJ: null, epclJPerToken: null };
+      : { ecpcJ: null, ecpcGrossJ: null, ecpcIncrementalJ: null, energyPerOutputTokenCorrectResponsesJ: null };
+    const evCompat = r.evaluation as (Record<string, unknown> | undefined);
+    const legacyOverlap = evCompat?.semanticSimilarityScore;
+    const legacyPerTok = evCompat?.epclJPerToken;
+    const jPerTotalTok = r.joulesPerTotalToken ?? computeJoulesPerTotalToken(r.totalJoules, r.totalTokens);
+    const jPerOutTok = r.joulesPerOutputToken ?? computeJoulesPerOutputToken(r.totalJoules, r.completionTokens);
     return [
+      ALGORITHM_VERSION,
+      r.protocolRecord?.baselineProtocol || BASELINE_PROTOCOL_VERSION,
+      VALIDATOR_VERSION,
+      r.evaluation?.scorerId || 'unverified',
+      r.grossEnergy?.method || 'unspecified',
       r.runId || r.id,
       r.wallTimeUtc || new Date(r.timestamp).toISOString(),
       r.executionTarget || 'local_ollama',
@@ -1370,7 +1960,7 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
       r.qualityMetrics?.cvPercent ?? '',
       r.qualityMetrics?.quiescenceReady ?? '',
       (r.qualityMetrics?.reasons || r.qualityNotes || []).join(' | '),
-      r.protocolRecord?.baselineProtocol || 'baseline_legacy_v1',
+      r.protocolRecord?.baselineProtocol || BASELINE_PROTOCOL_VERSION,
       r.promptTokens,
       r.completionTokens,
       r.totalTokens,
@@ -1379,17 +1969,30 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
       r.avgPowerWatts,
       r.totalJoules,
       r.incrementalJoules !== undefined && r.incrementalJoules !== null ? r.incrementalJoules : '',
+      r.edpJS ?? computeEdpJS(r.totalJoules, r.totalDurationMs / 1000) ?? '',
+      r.ed2pJS2 ?? computeEd2pJS2(r.totalJoules, r.totalDurationMs / 1000) ?? '',
       r.cloudModelledEnergy?.joules ?? '',
       r.networkEnergy?.joules ?? '',
       r.evaluation?.judgeEnergyJ ?? '',
       r.evaluation?.complianceStatus ?? '',
       r.evaluation?.correctnessVerdict ?? '',
-      r.evaluation?.semanticSimilarityScore ?? '',
+      r.evaluation?.lexicalOverlapScore ?? legacyOverlap ?? '',
+      r.evaluation?.lexicalOverlapMethod ?? (r.evaluation?.lexicalOverlapScore !== undefined ? 'token_set_overlap' : ''),
       r.evaluation?.isCorrect ?? '',
-      r.evaluation?.ecpcJ ?? derived.ecpcJ ?? '',
-      r.evaluation?.epclJPerToken ?? derived.epclJPerToken ?? '',
+      r.evaluation?.ecpcGrossJ ?? r.evaluation?.ecpcJ ?? derived.ecpcGrossJ ?? '',
+      r.evaluation?.ecpcIncrementalJ ?? derived.ecpcIncrementalJ ?? '',
+      r.evaluation?.energyPerOutputTokenCorrectResponsesJ ?? legacyPerTok ?? derived.energyPerOutputTokenCorrectResponsesJ ?? '',
       r.cost.toFixed(6),
-      r.co2Grams.toFixed(4)
+      r.co2Grams.toFixed(4),
+      jPerTotalTok ?? '',
+      jPerOutTok ?? '',
+      r.grossEnergy?.uncertaintySemantics ?? '',
+      r.grossEnergy?.qualifiedForGum !== undefined ? String(r.grossEnergy.qualifiedForGum) : '',
+      r.incrementalEnergy?.standardUncertaintyJ ?? '',
+      r.incrementalEnergy?.conservativeBoundJ ?? '',
+      r.incrementalEnergy?.partialBaselineConservativeBoundJ ?? '',
+      r.networkEnergy?.networkProfile?.profileId ?? 'disabled',
+      r.networkEnergy?.networkProfile?.doi ?? ''
     ].map(escapeCsvCell);
   });
 
@@ -1419,20 +2022,29 @@ export function buildStandaloneHtmlReport(payload: {
   const title = escapeHtml(payload.title || 'CasualWatt Energy & Quality Report');
   const runs = payload.runs || [];
   const candidates = payload.candidates || [];
+  const algoVer = escapeHtml(payload.metadata?.algorithmVersion || ALGORITHM_VERSION);
+  const baselineVer = escapeHtml(payload.metadata?.baselineProtocolVersion || runs[0]?.protocolRecord?.baselineProtocol || BASELINE_PROTOCOL_VERSION);
+  const validatorVer = escapeHtml(payload.metadata?.validatorVersion || VALIDATOR_VERSION);
 
   const candidateRows = candidates
     .map((c) => {
       const acc = typeof c.accuracyScored === 'number' ? `${(c.accuracyScored * 100).toFixed(1)}%` : '—';
-      const ecpc = typeof c.energyPerCorrectJ === 'number' ? `${c.energyPerCorrectJ} J` : 'UNDEFINED';
-      const epcl = typeof c.epclJPerToken === 'number' ? `${c.epclJPerToken} J/tok` : 'UNDEFINED';
+      const ecpcGross = typeof c.ecpcGrossJ === 'number' ? `${c.ecpcGrossJ} J` : (typeof c.energyPerCorrectJ === 'number' ? `${c.energyPerCorrectJ} J` : 'UNDEFINED');
+      const ecpcInc = typeof c.ecpcIncrementalJ === 'number' ? `${c.ecpcIncrementalJ} J` : '—';
+      const perTok = typeof c.energyPerOutputTokenCorrectResponsesJ === 'number'
+        ? `${c.energyPerOutputTokenCorrectResponsesJ} J/tok`
+        : typeof c.epclJPerToken === 'number'
+          ? `${c.epclJPerToken} J/tok`
+          : 'UNDEFINED';
       const domain = escapeHtml(c.domain || '');
       return `<tr>
         <td>${escapeHtml(c.label || c.id)}</td>
         <td>${escapeHtml(c.executionTarget || 'local_ollama')}</td>
         <td>${domain}</td>
         <td>${acc}</td>
-        <td>${ecpc}</td>
-        <td>${epcl}</td>
+        <td>${ecpcGross}</td>
+        <td>${ecpcInc}</td>
+        <td>${perTok}</td>
         <td>${c.isOnFrontier ? '<span class="badge valid">FRONTIER</span>' : '—'}</td>
       </tr>`;
     })
@@ -1445,14 +2057,17 @@ export function buildStandaloneHtmlReport(payload: {
       const badgeCls = badge === 'VALID' ? 'valid' : badge === 'UNCERTAIN' ? 'uncertain' : 'unavail';
       const inc = r.incrementalJoules !== null && r.incrementalJoules !== undefined ? `${r.incrementalJoules} J` : '—';
       const derived = r.evaluation
-        ? computeEcpcAndEpcl({
+        ? computeEcpcMetrics({
             totalJoules: r.totalJoules ?? 0,
+            incrementalJoules: r.incrementalJoules,
             isCorrect: r.evaluation.isCorrect,
             completionTokens: r.completionTokens ?? 0
           })
-        : { ecpcJ: null, epclJPerToken: null };
-      const ecpc = r.evaluation?.ecpcJ ?? derived.ecpcJ;
-      const epcl = r.evaluation?.epclJPerToken ?? derived.epclJPerToken;
+        : { ecpcJ: null, ecpcGrossJ: null, ecpcIncrementalJ: null, energyPerOutputTokenCorrectResponsesJ: null };
+      const evCompat = r.evaluation as (Record<string, unknown> | undefined);
+      const ecpc = r.evaluation?.ecpcGrossJ ?? r.evaluation?.ecpcJ ?? derived.ecpcGrossJ;
+      const ecpcInc = r.evaluation?.ecpcIncrementalJ ?? derived.ecpcIncrementalJ;
+      const perTok = r.evaluation?.energyPerOutputTokenCorrectResponsesJ ?? (evCompat?.epclJPerToken as number | null | undefined) ?? derived.energyPerOutputTokenCorrectResponsesJ;
       const compliance = r.evaluation?.complianceStatus ? r.evaluation.complianceStatus.toUpperCase() : 'N/A';
       const verdict = r.evaluation
         ? r.evaluation.correctnessVerdict
@@ -1478,7 +2093,8 @@ export function buildStandaloneHtmlReport(payload: {
         <td>${r.totalTokens}</td>
         <td>${r.totalJoules} J</td>
         <td>${ecpc !== null && ecpc !== undefined ? `${ecpc} J` : 'UNDEFINED'}</td>
-        <td>${epcl !== null && epcl !== undefined ? `${epcl} J/tok` : 'UNDEFINED'}</td>
+        <td>${ecpcInc !== null && ecpcInc !== undefined ? `${ecpcInc} J` : 'UNDEFINED'}</td>
+        <td>${perTok !== null && perTok !== undefined ? `${perTok} J/tok` : 'UNDEFINED'}</td>
         <td>${inc}</td>
         <td>${r.cloudModelledEnergy?.joules ?? '—'} J</td>
       </tr>`;
@@ -1492,7 +2108,7 @@ export function buildStandaloneHtmlReport(payload: {
   <title>${title}</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; background:#020617; color:#e2e8f0; margin:0; padding:32px; }
-    .container { max-width:1100px; margin:0 auto; }
+    .container { max-width:1200px; margin:0 auto; }
     h1 { color:#34d399; margin-bottom:4px; }
     .meta { color:#94a3b8; font-size:13px; margin-bottom:24px; }
     table { width:100%; border-collapse:collapse; margin:16px 0 32px; background:#0f172a; border-radius:8px; overflow:hidden; }
@@ -1507,9 +2123,9 @@ export function buildStandaloneHtmlReport(payload: {
 <body>
   <div class="container">
     <h1>${title}</h1>
-    <div class="meta">Generated UTC: ${generated} • CasualWatt Energy &amp; Metrology Report</div>
-    ${candidates.length > 0 ? `<h2>Pareto Comparison Summary</h2><table><thead><tr><th>Candidate</th><th>Target</th><th>Domain</th><th>Accuracy</th><th>ECPC</th><th>EPCL</th><th>Pareto</th></tr></thead><tbody>${candidateRows}</tbody></table>` : ''}
-    ${runs.length > 0 ? `<h2>Measured &amp; Modelled Runs (${runs.length})</h2><table><thead><tr><th>Run ID</th><th>Model</th><th>Target</th><th>Domain</th><th>Quality Gate</th><th>Answer</th><th>Tokens</th><th>Gross</th><th>ECPC</th><th>EPCL</th><th>Incremental (Signed)</th><th>Cloud C5</th></tr></thead><tbody>${runRows}</tbody></table>` : ''}
+    <div class="meta">Generated UTC: ${generated} • Algorithm: ${algoVer} • Baseline: ${baselineVer} • Validator: ${validatorVer}</div>
+    ${candidates.length > 0 ? `<h2>Pareto Comparison Summary</h2><table><thead><tr><th>Candidate</th><th>Target</th><th>Domain</th><th>Accuracy</th><th>ECPC (Gross)</th><th>ECPC (Inc)</th><th>J/tok (Correct Resp.)</th><th>Pareto</th></tr></thead><tbody>${candidateRows}</tbody></table>` : ''}
+    ${runs.length > 0 ? `<h2>Measured &amp; Modelled Runs (${runs.length})</h2><table><thead><tr><th>Run ID</th><th>Model</th><th>Target</th><th>Domain</th><th>Quality Gate</th><th>Answer</th><th>Tokens</th><th>Gross</th><th>ECPC Gross</th><th>ECPC Inc</th><th>J/tok (Correct Resp.)</th><th>Incremental (Signed)</th><th>Cloud C5</th></tr></thead><tbody>${runRows}</tbody></table>` : ''}
   </div>
 </body>
 </html>`;

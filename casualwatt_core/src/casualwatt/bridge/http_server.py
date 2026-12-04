@@ -42,11 +42,48 @@ from ..protocol.baseline import BaselineProtocolConfig, SessionBaselineAnalyzer
 from ..protocol.gating import (
     MetrologicalGateConfig,
     evaluate_quality_gate,
+    propagate_dual_incremental_uncertainty,
     propagate_incremental_uncertainty_j,
 )
 from ..protocol.quiescence import EnvironmentQuiescenceProbe, ExecutionEnvironmentMode
 from ..protocol.session import BaselineSessionResult, BaselineSessionWorkflow
 from ..providers.factory import create_energy_source, probe_capabilities
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def resolve_baseline_protocol_defaults(baseline_protocol: str) -> dict[str, Any]:
+    """Return non-shortened protocol defaults for V3 baseline-v2 and P1.3 legacy 3x30s."""
+    normalized = baseline_protocol.strip().lower()
+    if normalized in {"baseline_legacy_v1", "baseline-legacy-v1", "p1.3", "p1_3"}:
+        return {
+            "protocol_id": "baseline_legacy_v1",
+            "protocol_version": "baseline-legacy-v1",
+            "capture_post": False,
+            "blocks_per_phase": 3,
+            "max_blocks_per_phase": 6,
+            "min_samples": 15,
+            "sample_interval_s": 1.0,
+            "min_duration_s": 30.0,
+            "max_duration_s": 45.0,
+            "max_cv_percent": 10.0,
+            "max_drift_percent": 15.0,
+        }
+    return {
+        "protocol_id": "baseline_v2",
+        "protocol_version": "baseline-v2",
+        "capture_post": True,
+        "blocks_per_phase": 3,
+        "max_blocks_per_phase": 8,
+        "min_samples": 6,
+        "sample_interval_s": 0.5,
+        "min_duration_s": 3.0,
+        "max_duration_s": 15.0,
+        "max_cv_percent": 10.0,
+        "max_drift_percent": 15.0,
+    }
 
 
 @dataclass
@@ -59,7 +96,14 @@ class _ActiveBridgeSession:
     start_reading: EnergyReading
     recorder: ContinuousPowerRecorder | None
     baseline_protocol: str
+    protocol_version: str
+    protocol_params: dict[str, Any]
     environment_mode: ExecutionEnvironmentMode
+    execution_mode: str
+    web_server_active: bool
+    ui_active: bool
+    started_at_utc: str
+    pre_quiescence: dict[str, Any]
     created_monotonic_s: float = field(default_factory=time.monotonic)
 
 
@@ -131,8 +175,12 @@ class BridgeCoordinator:
         opts = payload or {}
         session_id = str(opts.get("session_id") or f"cw-{uuid4().hex[:12]}")
         profile_id = str(opts.get("profile_id") or "bridge-default")
-        baseline_protocol = str(opts.get("baseline_protocol") or "baseline_v2")
-        capture_post = baseline_protocol != "baseline_legacy_v1"
+        raw_proto = str(opts.get("baseline_protocol") or "baseline_v2")
+        proto_defaults = resolve_baseline_protocol_defaults(raw_proto)
+        baseline_protocol = str(proto_defaults["protocol_id"])
+        capture_post = bool(
+            opts["capture_post"] if "capture_post" in opts else proto_defaults["capture_post"]
+        )
         baseline_type = str(opts.get("baseline_type") or "system_idle")
         if baseline_type not in {"system_idle", "resident_floor"}:
             baseline_type = "system_idle"
@@ -144,17 +192,35 @@ class BridgeCoordinator:
             else ExecutionEnvironmentMode.QUIET_LAB
         )
 
-        blocks_per_phase = int(opts.get("baseline_blocks") or 3)
-        max_blocks = max(blocks_per_phase, int(opts.get("baseline_max_blocks") or 8))
-        min_samples = int(opts.get("min_samples") or 6)
-        sample_interval_s = float(opts.get("sample_interval_s") or 0.5)
-        min_duration_s = float(opts.get("min_duration_s") or 3.0)
-        max_duration_s = max(min_duration_s, float(opts.get("max_duration_s") or 15.0))
+        raw_exec_mode = str(opts.get("execution_mode") or "live_interactive")
+        execution_mode = (
+            raw_exec_mode
+            if raw_exec_mode in {"benchmark_headless", "live_interactive"}
+            else "live_interactive"
+        )
+        ui_active = bool(opts.get("ui_active", execution_mode != "benchmark_headless"))
+        web_server_active = bool(opts.get("web_server_active", ui_active))
+
+        blocks_per_phase = int(opts.get("baseline_blocks") or proto_defaults["blocks_per_phase"])
+        max_blocks = max(
+            blocks_per_phase,
+            int(opts.get("baseline_max_blocks") or proto_defaults["max_blocks_per_phase"]),
+        )
+        min_samples = int(opts.get("min_samples") or proto_defaults["min_samples"])
+        sample_interval_s = float(opts.get("sample_interval_s") or proto_defaults["sample_interval_s"])
+        min_duration_s = float(opts.get("min_duration_s") or proto_defaults["min_duration_s"])
+        max_duration_s = max(
+            min_duration_s,
+            float(opts.get("max_duration_s") or proto_defaults["max_duration_s"]),
+        )
+        max_cv_percent = float(opts.get("max_cv_percent") or proto_defaults["max_cv_percent"])
+        max_drift_percent = float(opts.get("max_drift_percent") or proto_defaults["max_drift_percent"])
         cooldown_s = float(opts.get("cooldown_s") or 0.0)
         record_curve = bool(opts.get("record_curve", True))
         curve_interval_s = max(0.01, float(opts.get("curve_interval_s") or 0.05))
 
         quiescence = self._quiescence_probe.check(mode=env_mode, sample_cpu_s=0.05)
+        started_at_utc = _utc_now_iso()
 
         source = self._source_factory()
         try:
@@ -169,17 +235,17 @@ class BridgeCoordinator:
                 sample_interval_s=sample_interval_s,
                 min_samples=min_samples,
                 stability_tail_samples=min(min_samples, 3),
-                max_tail_cv_percent=float(opts.get("max_cv_percent") or 10.0),
+                max_tail_cv_percent=max_cv_percent,
             )
             collector = AdaptiveBaselineWindowCollector(
                 sampler, acq_cfg, clock=self._clock, sleeper=self._sleeper
             )
             proto_cfg = BaselineProtocolConfig(
-                protocol_version="baseline-legacy-v1" if not capture_post else "baseline-v2",
+                protocol_version=str(proto_defaults["protocol_version"]),
                 min_samples_per_window=min_samples,
                 min_window_duration_s=min_duration_s,
-                max_cv_percent=float(opts.get("max_cv_percent") or 10.0),
-                max_pre_post_drift_percent=float(opts.get("max_drift_percent") or 15.0),
+                max_cv_percent=max_cv_percent,
+                max_pre_post_drift_percent=max_drift_percent,
                 baseline_type=baseline_type,
             )
             analyzer = SessionBaselineAnalyzer(proto_cfg)
@@ -217,6 +283,21 @@ class BridgeCoordinator:
                 close()
             raise
 
+        protocol_params = {
+            "baseline_protocol": baseline_protocol,
+            "protocol_version": proto_cfg.protocol_version,
+            "baseline_type": baseline_type,
+            "blocks_per_phase": blocks_per_phase,
+            "max_blocks_per_phase": max_blocks,
+            "min_samples": min_samples,
+            "sample_interval_s": sample_interval_s,
+            "min_duration_s": min_duration_s,
+            "max_duration_s": max_duration_s,
+            "max_cv_percent": max_cv_percent,
+            "max_drift_percent": max_drift_percent,
+            "capture_post": capture_post,
+            "curve_interval_s": curve_interval_s if record_curve else None,
+        }
         active = _ActiveBridgeSession(
             session_id=session_id,
             profile_id=profile_id,
@@ -226,7 +307,14 @@ class BridgeCoordinator:
             start_reading=start_reading,
             recorder=recorder,
             baseline_protocol=baseline_protocol,
+            protocol_version=proto_cfg.protocol_version,
+            protocol_params=protocol_params,
             environment_mode=env_mode,
+            execution_mode=execution_mode,
+            web_server_active=web_server_active,
+            ui_active=ui_active,
+            started_at_utc=started_at_utc,
+            pre_quiescence=quiescence.as_dict(),
         )
         with self._lock:
             self._sessions[session_id] = active
@@ -238,7 +326,13 @@ class BridgeCoordinator:
             "domain": start_reading.domain,
             "counter_id": start_reading.counter_id,
             "baseline_protocol": baseline_protocol,
+            "protocol_version": proto_cfg.protocol_version,
+            "protocol": protocol_params,
             "baseline_type": baseline_type,
+            "execution_mode": execution_mode,
+            "web_server_active": web_server_active,
+            "ui_active": ui_active,
+            "started_at_utc": started_at_utc,
             "pre_block_means": pre_means,
             "pre_median_w": round(float(median(pre_means)), 4) if pre_means else None,
             "quiescence": quiescence.as_dict(),
@@ -292,15 +386,60 @@ class BridgeCoordinator:
             if snapshot is not None
             else None
         )
+        dual_budget = (
+            propagate_dual_incremental_uncertainty(
+                duration_s=duration_s,
+                gross_standard_uncertainty_j=None,
+                gross_qualified_for_gum=False,
+                baseline_standard_uncertainty_w=snapshot.standard_uncertainty_w,
+                baseline_qualified_for_gum=snapshot.standard_uncertainty_w is not None,
+                gross_conservative_bound_j=None,
+                baseline_conservative_bound_w=snapshot.conservative_bound_w,
+                gross_unqualified_uncertainty_j=gross_u,
+                independence_assumed=True,
+            )
+            if snapshot is not None
+            else None
+        )
+        gross_semantics = "sensor_reported_unqualified" if gross_u is not None else "unavailable"
+        gross_method = "counter_rss_unqualified" if gross_u is not None else "none"
 
         gross_q = (
-            EnergyQuantity(gross_j, EnergyKind.MEASURED, end_reading.method, end_reading.domain, gross_u)
+            EnergyQuantity(
+                gross_j,
+                EnergyKind.MEASURED,
+                end_reading.method,
+                end_reading.domain,
+                gross_u,
+                uncertainty_semantics=gross_semantics,
+                coverage_factor_k=None,
+                qualified_for_gum=False,
+                partial_gross_uncertainty_j=gross_u,
+            )
             if duration_s > 0
             else None
         )
         inc_q = (
             EnergyQuantity(
-                incremental_j, EnergyKind.DERIVED, "gross_minus_session_baseline", end_reading.domain, inc_u
+                incremental_j,
+                EnergyKind.DERIVED,
+                "gross_minus_session_baseline",
+                end_reading.domain,
+                inc_u,
+                uncertainty_semantics="partial_or_unqualified",
+                coverage_factor_k=None,
+                qualified_for_gum=False,
+                standard_uncertainty_j=dual_budget.standard_uncertainty_j if dual_budget else None,
+                conservative_bound_j=dual_budget.conservative_bound_j if dual_budget else None,
+                partial_baseline_standard_uncertainty_j=(
+                    dual_budget.partial_baseline_standard_uncertainty_j if dual_budget else None
+                ),
+                partial_baseline_conservative_bound_j=(
+                    dual_budget.partial_baseline_conservative_bound_j if dual_budget else None
+                ),
+                partial_gross_uncertainty_j=(
+                    dual_budget.partial_gross_unqualified_uncertainty_j if dual_budget else None
+                ),
             )
             if incremental_j is not None
             else None
@@ -328,6 +467,44 @@ class BridgeCoordinator:
             config=self._gate_config,
         )
 
+        post_quiescence = self._quiescence_probe.check(mode=active.environment_mode, sample_cpu_s=0.05)
+        finished_at_utc = _utc_now_iso()
+
+        actual_intervals = [
+            float(s.actual_interval_s)
+            for s in recorder_samples
+            if s.actual_interval_s is not None
+        ]
+        sampling_stats = {
+            "sample_count": len(recorder_samples),
+            "requested_interval_s": (
+                active.recorder.requested_interval_s if active.recorder is not None else None
+            ),
+            "actual_interval_min_s": (round(min(actual_intervals), 6) if actual_intervals else None),
+            "actual_interval_median_s": (
+                round(float(median(actual_intervals)), 6) if actual_intervals else None
+            ),
+            "actual_interval_max_s": (round(max(actual_intervals), 6) if actual_intervals else None),
+            "recorder_errors": list(active.recorder.errors) if active.recorder is not None else [],
+        }
+
+        sample_rows = [
+            {
+                "seq": idx,
+                "monotonic_s": s.monotonic_s,
+                "timestamp_utc": s.timestamp_utc,
+                "actual_interval_s": (
+                    round(float(s.actual_interval_s), 6) if s.actual_interval_s is not None else None
+                ),
+                "requested_interval_s": s.requested_interval_s,
+                "power_w": s.power_w,
+                "counter_id": s.counter_end.counter_id if s.counter_end else end_reading.counter_id,
+                "domain": s.counter_end.domain if s.counter_end else end_reading.domain,
+                "method": s.counter_end.method if s.counter_end else end_reading.method,
+            }
+            for idx, s in enumerate(recorder_samples)
+        ]
+
         return {
             "session_id": session_id,
             "method": end_reading.method,
@@ -336,13 +513,26 @@ class BridgeCoordinator:
             "duration_s": duration_s,
             "gross_energy_j": gross_j,
             "gross_uncertainty_j": gross_u,
+            "gross_uncertainty_semantics": gross_semantics,
+            "gross_uncertainty_coverage_k": None,
+            "gross_uncertainty_qualified_for_gum": False,
+            "gross_uncertainty_method": gross_method,
             "baseline_power_w": snapshot.power_w if snapshot else None,
             "baseline_uncertainty_w": snapshot.uncertainty_w if snapshot else None,
+            "baseline_standard_uncertainty_w": snapshot.standard_uncertainty_w if snapshot else None,
+            "baseline_standard_uncertainty_reason": (
+                snapshot.standard_uncertainty_reason if snapshot else "baseline_unavailable"
+            ),
+            "baseline_conservative_bound_w": snapshot.conservative_bound_w if snapshot else None,
+            "baseline_estimator_se_autocorrelation_accounted": (
+                snapshot.estimator_se_autocorrelation_accounted if snapshot else False
+            ),
             "baseline_stability": snapshot.stability if snapshot else "unavailable",
             "baseline_type": snapshot.baseline_type if snapshot else None,
             "baseline_energy_j": baseline_j,
             "incremental_energy_j": incremental_j,
             "incremental_uncertainty_j": inc_u,
+            "incremental_uncertainty_budget": dual_budget.as_dict() if dual_budget else None,
             "conservative_semi_range_w": analysis.conservative_semi_range_w if analysis else None,
             "pre_block_means": active.pre_block_means,
             "post_block_means": post_means,
@@ -355,10 +545,21 @@ class BridgeCoordinator:
             "raw_status": (quality.raw_status.value if quality.raw_status else "UNAVAILABLE"),
             "quality_verdict": quality.verdict.value,
             "reasons": list(quality.reasons),
-            "samples": [
-                {"monotonic_s": s.monotonic_s, "power_w": s.power_w}
-                for s in recorder_samples
-            ],
+            "protocol": active.protocol_params,
+            "sampling_stats": sampling_stats,
+            "provenance": {
+                "acquisition_policy": "experiment_governed_only",
+                "execution_mode": active.execution_mode,
+                "web_server_active": active.web_server_active,
+                "ui_active": active.ui_active,
+                "environment_mode": active.environment_mode.value,
+                "started_at_utc": active.started_at_utc,
+                "finished_at_utc": finished_at_utc,
+                "pre_quiescence": active.pre_quiescence,
+                "post_quiescence": post_quiescence.as_dict(),
+                "bridge_pid": os.getpid(),
+            },
+            "samples": sample_rows,
         }
 
     def _safe_result_path(self, result_id: str) -> Path:
@@ -466,7 +667,17 @@ def create_bridge_server(
         def do_GET(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
             if path == "/health":
-                self._send_json(200, {"status": "ok", "service": "casualwatt-sensor-bridge"})
+                with coord._lock:
+                    active_sessions = len(coord._sessions)
+                self._send_json(
+                    200,
+                    {
+                        "status": "ok",
+                        "service": "casualwatt-sensor-bridge",
+                        "acquisition_policy": "experiment_governed_only",
+                        "active_sessions": active_sessions,
+                    },
+                )
                 return
             if path == "/probe":
                 self._send_json(200, coord.probe())

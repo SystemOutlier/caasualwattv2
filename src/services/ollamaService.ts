@@ -6,7 +6,9 @@ import {
   BenchmarkResult,
   BaselineProtocolId,
   ExecutionEnvironmentMode,
+  ExecutionMode,
   SafetyControlMode,
+  ServerNetworkInfo,
   RawSample,
   EnergyDomain,
   ExperimentProtocolRecord,
@@ -16,11 +18,17 @@ import {
   CloudProviderId,
   CloudProviderInfo,
   SavedResultSummary,
-  HostHardwareDetection
+  HostHardwareDetection,
+  NetworkProfileId
 } from '../types';
 import {
   calculateBenchmarkMetrics,
   calculatePowerDrawWatts,
+  computeEd2pJS2,
+  computeEdpJS,
+  computeJoulesPerOutputToken,
+  computeJoulesPerTotalToken,
+  DEFAULT_NETWORK_PROFILE_ID,
   estimateTokenSpeed,
   evaluateBaselineSession,
   estimateCloudServerModelledEnergy,
@@ -47,7 +55,21 @@ export interface InstalledOllamaTag {
 
 export class OllamaService {
   private static defaultHost = 'http://localhost:11434';
-  private static defaultBridgeHost = 'http://localhost:8765';
+  private static defaultBridgeHost = '/api/bridge';
+
+  static async fetchNetworkInfo(): Promise<ServerNetworkInfo | null> {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 1800);
+      const res = await fetch('/api/system/network-info', { signal: controller.signal });
+      clearTimeout(timeoutId);
+      if (!res.ok) return null;
+      const parsed = await this.parseJsonResponse<ServerNetworkInfo>(res);
+      return parsed.okJson && parsed.data ? parsed.data : null;
+    } catch {
+      return null;
+    }
+  }
 
   /**
    * Tests connection to local Ollama instance and parses installed models from /api/tags
@@ -346,6 +368,9 @@ export class OllamaService {
     bridgeHost?: string;
     forceSimulation?: boolean;
     allowCloudSimulatorFallback?: boolean;
+    networkProfileId?: NetworkProfileId;
+    customNetworkJoulesPerByte?: number;
+    customNetworkCitation?: string;
     callbacks: StreamProgressCallback;
   }): Promise<BenchmarkResult> {
     const {
@@ -364,6 +389,9 @@ export class OllamaService {
       bridgeHost = this.defaultBridgeHost,
       forceSimulation = false,
       allowCloudSimulatorFallback = false,
+      networkProfileId = DEFAULT_NETWORK_PROFILE_ID,
+      customNetworkJoulesPerByte,
+      customNetworkCitation,
       callbacks
     } = params;
 
@@ -390,6 +418,9 @@ export class OllamaService {
         protocolRecord,
         forceCloudSimulator: forceSimulation,
         allowSimulatorFallback: allowCloudSimulatorFallback,
+        networkProfileId,
+        customNetworkJoulesPerByte,
+        customNetworkCitation,
         callbacks
       });
     }
@@ -441,6 +472,9 @@ export class OllamaService {
     protocolRecord: ExperimentProtocolRecord;
     forceCloudSimulator: boolean;
     allowSimulatorFallback: boolean;
+    networkProfileId?: NetworkProfileId;
+    customNetworkJoulesPerByte?: number;
+    customNetworkCitation?: string;
     callbacks: StreamProgressCallback;
   }): Promise<BenchmarkResult> {
     const {
@@ -452,6 +486,9 @@ export class OllamaService {
       protocolRecord,
       forceCloudSimulator,
       allowSimulatorFallback,
+      networkProfileId = DEFAULT_NETWORK_PROFILE_ID,
+      customNetworkJoulesPerByte,
+      customNetworkCitation,
       callbacks
     } = params;
     const provider: CloudProviderId = model.cloudProviderId || 'gemini';
@@ -575,7 +612,11 @@ export class OllamaService {
       completionTokens,
       region: gridRegion
     });
-    const networkEnergy = estimateNetworkTransferEnergy(requestBytes, responseBytes);
+    const networkEnergy = estimateNetworkTransferEnergy(requestBytes, responseBytes, {
+      profileId: networkProfileId,
+      joulesPerByte: customNetworkJoulesPerByte,
+      sourceCitation: customNetworkCitation
+    });
 
     const baselineEvidence = evaluateBaselineSession({
       protocol: protocolRecord.baselineProtocol,
@@ -593,6 +634,13 @@ export class OllamaService {
     const co2Grams = Number(((totalWattHours / 1000) * gridRegion.gCO2PerKWh).toFixed(4));
     const now = Date.now();
     const evalDurationSec = Math.max(0.05, latencyMs / 1000);
+    const joulesPerTotalToken = computeJoulesPerTotalToken(grossEnergyJ, totalTokens);
+    const joulesPerOutputToken = computeJoulesPerOutputToken(grossEnergyJ, completionTokens);
+    const edpJS = computeEdpJS(grossEnergyJ, evalDurationSec) ?? 0;
+    const ed2pJS2 = computeEd2pJS2(grossEnergyJ, evalDurationSec) ?? 0;
+    const netSummary = networkEnergy
+      ? `Network WAN transfer energy (${networkEnergy.joules} J, profile=${networkEnergy.networkProfile?.profileId}) isolated in domain network_nic (modelled, not experimentally validated).`
+      : 'Network WAN energy: disabled (not estimated / excluded from boundary — never treated as 0 J physical consumption).';
 
     return {
       id: `cloud-${now}-${Math.random().toString(36).slice(2, 7)}`,
@@ -623,7 +671,7 @@ export class OllamaService {
             : isSimulated
               ? `Cloud Physics Simulator (${provider}): upstream key missing or simulation selected.`
               : `Live Cloud API response measured via server proxy (${provider}/${cloudModelId}); server energy analytically modelled (C5).`,
-          `Network WAN transfer energy (${networkEnergy.joules} J) isolated in domain network_nic.`
+          netSummary
         ]
       },
       qualityNotes: [
@@ -632,7 +680,7 @@ export class OllamaService {
           : isSimulated
             ? `Cloud Simulator mode (${provider}/${cloudModelId}).`
             : `Live Cloud API (${provider}/${cloudModelId}) executed server-side in ${latencyMs} ms.`,
-        `Datacenter energy (${cloudEstimate.joules} J) in domain cloud_server; network (${networkEnergy.joules} J) in domain network_nic.`
+        `Datacenter energy (${cloudEstimate.joules} J) in domain cloud_server; ${netSummary}`
       ],
       protocolRecord,
       baselineEvidence,
@@ -675,7 +723,10 @@ export class OllamaService {
         method: cloudEstimate.method,
         joules: grossEnergyJ,
         uncertaintyJ: cloudEstimate.uncertaintyJ,
-        status: rawStatus
+        status: rawStatus,
+        uncertaintySemantics: 'heuristic_assumed_percent',
+        coverageFactorK: null,
+        qualifiedForGum: false
       },
       incrementalEnergy: {
         kind: 'derived',
@@ -683,7 +734,12 @@ export class OllamaService {
         method: 'not_applicable_remote_cloud',
         joules: null,
         uncertaintyJ: null,
-        status: 'UNAVAILABLE'
+        status: 'UNAVAILABLE',
+        uncertaintySemantics: 'unavailable',
+        coverageFactorK: null,
+        qualifiedForGum: false,
+        standardUncertaintyJ: null,
+        conservativeBoundJ: null
       },
       allocatedEnergy: {
         kind: 'allocated',
@@ -691,7 +747,10 @@ export class OllamaService {
         method: 'not_applicable_remote_cloud',
         joules: null,
         uncertaintyJ: null,
-        status: 'UNAVAILABLE'
+        status: 'UNAVAILABLE',
+        uncertaintySemantics: 'unavailable',
+        coverageFactorK: null,
+        qualifiedForGum: false
       },
       cloudModelledEnergy: {
         kind: 'modelled',
@@ -699,15 +758,22 @@ export class OllamaService {
         method: cloudEstimate.method,
         joules: cloudEstimate.joules,
         uncertaintyJ: cloudEstimate.uncertaintyJ,
-        status: rawStatus
+        status: rawStatus,
+        uncertaintySemantics: 'heuristic_assumed_percent',
+        coverageFactorK: null,
+        qualifiedForGum: false
       },
       networkEnergy,
       judgeEnergy: null,
       totalJoules: grossEnergyJ,
       incrementalJoules: null,
+      edpJS,
+      ed2pJS2,
       totalWattHours,
       whPerToken: totalTokens > 0 ? Number((totalWattHours / totalTokens).toFixed(8)) : 0,
-      joulesPerToken: totalTokens > 0 ? Number((grossEnergyJ / totalTokens).toFixed(4)) : 0,
+      joulesPerToken: joulesPerTotalToken !== null ? Number(joulesPerTotalToken.toFixed(4)) : 0,
+      joulesPerTotalToken,
+      joulesPerOutputToken,
       cost,
       co2Grams,
       equivalencies: {
@@ -756,10 +822,9 @@ export class OllamaService {
           body: JSON.stringify({
             baseline_protocol: protocolRecord.baselineProtocol,
             environment_mode: protocolRecord.environmentMode,
-            baseline_blocks: 3,
-            min_samples: 3,
-            min_duration_s: 0.6,
-            sample_interval_s: 0.2,
+            execution_mode: 'live_interactive' as ExecutionMode,
+            ui_active: true,
+            web_server_active: true,
             record_curve: true
           })
         });
@@ -879,6 +944,10 @@ export class OllamaService {
 
     let postMeans: number[] | undefined;
     let measuredGrossJ: number | undefined;
+    let measuredGrossUncertaintyJ: number | null | undefined;
+    let measuredGrossQualifiedForGum = false;
+    let measuredGrossCoverageK: number | null = null;
+    let measuredGrossUncertaintyMethod: string | undefined;
     let bridgeRawStatus: RawQualityStatus | undefined;
     let bridgeSnr: number | null = null;
     let bridgeDriftPct: number | null = null;
@@ -889,6 +958,10 @@ export class OllamaService {
       callbacks.onPhaseChange('baseline_post');
     }
 
+    let bridgeSamplingStats:
+      | { sampleCount: number; requestedIntervalS: number | null; actualIntervalMedianS: number | null }
+      | undefined;
+
     if (bridgeSessionId) {
       try {
         const finRes = await fetch(`${bridgeHost.replace(/\/$/, '')}/session/${bridgeSessionId}/finish`, {
@@ -898,6 +971,18 @@ export class OllamaService {
           const finData = await finRes.json();
           if (typeof finData.gross_energy_j === 'number') {
             measuredGrossJ = finData.gross_energy_j;
+          }
+          if (typeof finData.gross_uncertainty_j === 'number') {
+            measuredGrossUncertaintyJ = finData.gross_uncertainty_j;
+          }
+          if (typeof finData.gross_uncertainty_qualified_for_gum === 'boolean') {
+            measuredGrossQualifiedForGum = finData.gross_uncertainty_qualified_for_gum;
+          }
+          if (typeof finData.gross_uncertainty_coverage_k === 'number') {
+            measuredGrossCoverageK = finData.gross_uncertainty_coverage_k;
+          }
+          if (typeof finData.gross_uncertainty_method === 'string') {
+            measuredGrossUncertaintyMethod = finData.gross_uncertainty_method;
           }
           if (Array.isArray(finData.post_block_means) && finData.post_block_means.length > 0) {
             postMeans = finData.post_block_means.filter((v: unknown): v is number => typeof v === 'number');
@@ -918,6 +1003,39 @@ export class OllamaService {
           }
           if (Array.isArray(finData.reasons)) {
             bridgeReasons = finData.reasons.map(String);
+          }
+          if (finData.sampling_stats && typeof finData.sampling_stats === 'object') {
+            bridgeSamplingStats = {
+              sampleCount: Number(finData.sampling_stats.sample_count || 0),
+              requestedIntervalS:
+                typeof finData.sampling_stats.requested_interval_s === 'number'
+                  ? finData.sampling_stats.requested_interval_s
+                  : null,
+              actualIntervalMedianS:
+                typeof finData.sampling_stats.actual_interval_median_s === 'number'
+                  ? finData.sampling_stats.actual_interval_median_s
+                  : null
+            };
+          }
+          if (Array.isArray(finData.samples) && finData.samples.length > 0) {
+            for (const item of finData.samples) {
+              if (item && typeof item === 'object') {
+                rawSamples.push({
+                  seq: seq++,
+                  monotonicMs: Math.round(Number(item.monotonic_s || 0) * 1000),
+                  wallTimeUtc: String(item.timestamp_utc || new Date().toISOString()),
+                  timestampUtc: typeof item.timestamp_utc === 'string' ? item.timestamp_utc : undefined,
+                  actualIntervalS: typeof item.actual_interval_s === 'number' ? item.actual_interval_s : null,
+                  requestedIntervalS:
+                    typeof item.requested_interval_s === 'number' ? item.requested_interval_s : null,
+                  counterId: typeof item.counter_id === 'string' ? item.counter_id : undefined,
+                  watts: typeof item.power_w === 'number' ? item.power_w : null,
+                  phase: 'decoding',
+                  domain: this.mapBridgeDomain(item.method, item.domain),
+                  tokensSoFar: finalStats?.eval_count || tokenCount
+                });
+              }
+            }
           }
         }
       } catch {
@@ -968,7 +1086,11 @@ export class OllamaService {
       domain,
       isLiveHardwareMeter: isLiveMeter,
       envMode: protocolRecord.environmentMode,
-      measuredGrossJoulesOverride: measuredGrossJ
+      measuredGrossJoulesOverride: measuredGrossJ,
+      measuredGrossUncertaintyJ,
+      measuredGrossUncertaintyQualifiedForGum: measuredGrossQualifiedForGum,
+      measuredGrossCoverageK,
+      measuredGrossUncertaintyMethod
     });
 
     const qualityNotes: string[] = [
@@ -1018,6 +1140,14 @@ export class OllamaService {
       baselineEvidence,
       rawSamples,
       powerHistory,
+      operationalProvenance: {
+        executionMode: 'live_interactive',
+        webServerActive: true,
+        uiActive: true,
+        environmentMode: protocolRecord.environmentMode,
+        baselineProtocol: protocolRecord.baselineProtocol,
+        bridgeSamplingStats
+      },
       ...metrics
     };
   }

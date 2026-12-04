@@ -22,7 +22,7 @@ import {
   exportCanonicalRunsToCsv,
   mapRawStatusToUiBadge,
   normalizeRawQualityStatus,
-  computeEcpcAndEpcl
+  computeEcpcMetrics
 } from '../utils/energyCalculator';
 
 interface ResultsViewerProps {
@@ -303,14 +303,16 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                           <th className="px-3 py-2">Target / Domain</th>
                           <th className="px-3 py-2">Accuracy (Wilson CI)</th>
                           <th className="px-3 py-2">Mean Energy</th>
-                          <th className="px-3 py-2">ECPC</th>
-                          <th className="px-3 py-2">EPCL</th>
+                          <th className="px-3 py-2">ECPC (Gross / Inc)</th>
+                          <th className="px-3 py-2">J/tok (Correct Resp.)</th>
                           <th className="px-3 py-2">Pareto</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/70 font-mono">
                         {candidates.map((c, idx) => {
                           const ci = Array.isArray(c.ci95Accuracy) ? c.ci95Accuracy : [0, 0];
+                          const cPerTok = c.energyPerOutputTokenCorrectResponsesJ ?? c.epclJPerToken;
+                          const cEcpcGross = c.ecpcGrossJ ?? c.energyPerCorrectJ;
                           return (
                             <tr key={idx} className="bg-slate-950/40">
                               <td className="px-3 py-2 font-sans font-bold text-white">{String(c.label || c.id)}</td>
@@ -320,10 +322,11 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                               </td>
                               <td className="px-3 py-2 text-rose-300">{c.meanEnergyPerAttemptJ ?? '—'} J</td>
                               <td className="px-3 py-2 text-emerald-300 font-bold">
-                                {c.energyPerCorrectJ !== null && c.energyPerCorrectJ !== undefined ? `${c.energyPerCorrectJ} J` : 'UNDEFINED'}
+                                {cEcpcGross !== null && cEcpcGross !== undefined ? `${cEcpcGross} J` : 'UNDEFINED'}
+                                {c.ecpcIncrementalJ !== null && c.ecpcIncrementalJ !== undefined ? ` / ${c.ecpcIncrementalJ} J` : ''}
                               </td>
                               <td className="px-3 py-2 text-teal-300 font-bold">
-                                {c.epclJPerToken !== null && c.epclJPerToken !== undefined ? `${c.epclJPerToken} J/tok` : 'UNDEFINED'}
+                                {cPerTok !== null && cPerTok !== undefined ? `${cPerTok} J/tok` : 'UNDEFINED'}
                               </td>
                               <td className="px-3 py-2">
                                 {c.isOnFrontier ? <span className="text-emerald-400 font-bold">FRONTIER</span> : '—'}
@@ -350,14 +353,23 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                       const rawStatus = normalizeRawQualityStatus(r.rawStatus || r.qualityStatus);
                       const badge = r.qualityBadge || mapRawStatusToUiBadge(rawStatus);
                       const derived = r.evaluation
-                        ? computeEcpcAndEpcl({
+                        ? computeEcpcMetrics({
                             totalJoules: r.totalJoules ?? r.grossEnergy?.joules ?? 0,
+                            incrementalJoules: r.incrementalJoules,
                             isCorrect: r.evaluation.isCorrect,
                             completionTokens: r.completionTokens ?? 0
                           })
-                        : { ecpcJ: null, epclJPerToken: null };
-                      const ecpcVal = r.evaluation?.ecpcJ ?? derived.ecpcJ;
-                      const epclVal = r.evaluation?.epclJPerToken ?? derived.epclJPerToken;
+                        : { ecpcJ: null, ecpcGrossJ: null, ecpcIncrementalJ: null, energyPerOutputTokenCorrectResponsesJ: null };
+                      const evCompat = r.evaluation as (Record<string, unknown> | undefined);
+                      const ecpcVal = r.evaluation?.ecpcGrossJ ?? r.evaluation?.ecpcJ ?? derived.ecpcGrossJ;
+                      const ecpcIncVal = r.evaluation?.ecpcIncrementalJ ?? derived.ecpcIncrementalJ;
+                      const perTokVal =
+                        r.evaluation?.energyPerOutputTokenCorrectResponsesJ ??
+                        (evCompat?.epclJPerToken as number | null | undefined) ??
+                        derived.energyPerOutputTokenCorrectResponsesJ;
+                      const overlapVal =
+                        r.evaluation?.lexicalOverlapScore ??
+                        (evCompat?.semanticSimilarityScore as number | null | undefined);
                       return (
                         <div key={r.id || r.runId || i} className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -390,11 +402,19 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                               <span className="text-slate-400 block text-[10px]">Network NIC</span>
-                              <span className="text-teal-300 font-bold">{r.networkEnergy?.joules ?? '—'} J</span>
+                              <span className="text-teal-300 font-bold">
+                                {r.networkEnergy?.joules !== null && r.networkEnergy?.joules !== undefined
+                                  ? `${r.networkEnergy.joules} J`
+                                  : 'N/A (non stimata)'}
+                              </span>
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
-                              <span className="text-slate-400 block text-[10px]">Tokens / Speed</span>
-                              <span className="text-white font-bold">{r.totalTokens ?? 0} @ {r.tokensPerSecond ?? 0} t/s</span>
+                              <span className="text-slate-400 block text-[10px]">Tokens / J·tok</span>
+                              <span className="text-white font-bold block">{r.totalTokens ?? 0} @ {r.tokensPerSecond ?? 0} t/s</span>
+                              <span className="text-slate-400 text-[10px]">
+                                J/tot: {r.joulesPerTotalToken !== null && r.joulesPerTotalToken !== undefined ? r.joulesPerTotalToken.toFixed(4) : '—'} | J/out:{' '}
+                                {r.joulesPerOutputToken !== null && r.joulesPerOutputToken !== undefined ? r.joulesPerOutputToken.toFixed(4) : '—'}
+                              </span>
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                               <span className="text-slate-400 block text-[10px]">Conformità &amp; Correttezza</span>
@@ -421,9 +441,9 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                                       (r.evaluation.isCorrect === true ? 'correct' : r.evaluation.isCorrect === false ? 'incorrect' : 'unverified')
                                     ).toUpperCase()}
                                   </span>
-                                  {r.evaluation.semanticSimilarityScore !== null && r.evaluation.semanticSimilarityScore !== undefined && (
+                                  {overlapVal !== null && overlapVal !== undefined && (
                                     <span className="text-indigo-300 text-[10px] block">
-                                      SIM: {(r.evaluation.semanticSimilarityScore * 100).toFixed(0)}%
+                                      LEX OVERLAP: {(overlapVal * 100).toFixed(0)}%
                                     </span>
                                   )}
                                 </div>
@@ -432,12 +452,13 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                               )}
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
-                              <span className="text-slate-400 block text-[10px]">ECPC / EPCL</span>
+                              <span className="text-slate-400 block text-[10px]">ECPC / J·tok⁻¹</span>
                               <span className="text-emerald-300 font-bold block">
                                 {ecpcVal !== null && ecpcVal !== undefined ? `${ecpcVal} J` : 'UNDEF'}
+                                {ecpcIncVal !== null && ecpcIncVal !== undefined ? ` (${ecpcIncVal} inc)` : ''}
                               </span>
                               <span className="text-teal-300 text-[10px] block">
-                                {epclVal !== null && epclVal !== undefined ? `${epclVal} J/tok` : 'UNDEF'}
+                                {perTokVal !== null && perTokVal !== undefined ? `${perTokVal} J/tok` : 'UNDEF'}
                               </span>
                             </div>
                           </div>

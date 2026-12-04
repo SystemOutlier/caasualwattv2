@@ -133,7 +133,13 @@ export function App() {
 
   const [serverConfig, setServerConfig] = useState<OllamaServerConfig>(() => {
     const savedHost = localStorage.getItem('casualwatt_ollama_host') || 'http://localhost:11434';
-    const savedBridge = localStorage.getItem('casualwatt_bridge_host') || 'http://127.0.0.1:8765';
+    const rawSavedBridge = localStorage.getItem('casualwatt_bridge_host');
+    const savedBridge =
+      !rawSavedBridge ||
+      rawSavedBridge === 'http://127.0.0.1:8765' ||
+      rawSavedBridge === 'http://localhost:8765'
+        ? '/api/bridge'
+        : rawSavedBridge;
     return {
       host: savedHost,
       isConnected: false,
@@ -144,7 +150,8 @@ export function App() {
       sensorBridgeHost: savedBridge,
       sensorBridgeConnected: false,
       bridgeCapabilities: undefined,
-      bridgeQuiescence: null
+      bridgeQuiescence: null,
+      networkInfo: null
     };
   });
 
@@ -193,9 +200,10 @@ export function App() {
 
   const checkConnections = async (host: string, bridgeHost: string) => {
     setServerConfig(prev => ({ ...prev, isChecking: true }));
-    const [res, bridge] = await Promise.all([
+    const [res, bridge, networkInfo] = await Promise.all([
       OllamaService.checkConnection(host),
-      OllamaService.checkSensorBridge(bridgeHost)
+      OllamaService.checkSensorBridge(bridgeHost),
+      OllamaService.fetchNetworkInfo()
     ]);
     setServerConfig({
       host,
@@ -210,7 +218,8 @@ export function App() {
       sensorBridgeConnected: bridge.ok,
       sensorBridgeProvider: bridge.provider,
       bridgeCapabilities: bridge.capabilities,
-      bridgeQuiescence: bridge.quiescence ?? null
+      bridgeQuiescence: bridge.quiescence ?? null,
+      networkInfo
     });
 
     const installed = OllamaService.mapInstalledModels(res.modelDetails || []);

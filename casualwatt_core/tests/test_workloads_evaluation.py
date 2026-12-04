@@ -11,25 +11,35 @@ from casualwatt.domain import (
     MeasurementStatus,
 )
 from casualwatt.estimators import (
+    DEFAULT_NETWORK_PROFILE_ID,
+    VERIFIED_NETWORK_PROFILES,
     AnalyticalCloudEstimator,
     AnalyticalParams,
     CarbonIntensityResolver,
     EcoloCloudEstimator,
     NetworkEnergyEstimator,
     NetworkParams,
+    energy_delay_product_j_s,
+    energy_delay_squared_product_j_s2,
     energy_per_correct_answer_j,
     energy_per_output_token_j,
     energy_per_total_token_j,
+    get_network_profile,
     kwh_per_million_tokens,
     tokens_per_joule,
 )
 from casualwatt.evaluation import (
+    INSURANCE_CORE_BIF,
     EvaluationOutcome,
     EvaluationRecord,
+    MetrologicalValidationSample,
     PairedTaskObservation,
     ParetoCandidate,
     RobustAnswerScorer,
     compare_paired_candidates,
+    compute_canonical_insurance_queries,
+    evaluate_bayesian_prediction,
+    evaluate_metrological_validation,
     mean_ci_t,
     pareto_frontier,
     summarize_evaluations,
@@ -79,6 +89,10 @@ class WorkloadsAndEvaluationTests(unittest.TestCase):
         self.assertAlmostEqual(tokens_per_joule(100.0, 50) or 0.0, 0.5)
         self.assertIsNotNone(kwh_per_million_tokens(100.0, 50))
         self.assertIsNone(energy_per_correct_answer_j(100.0, 0))
+        self.assertAlmostEqual(energy_delay_product_j_s(50.0, 2.5) or 0.0, 125.0)
+        self.assertAlmostEqual(energy_delay_squared_product_j_s2(50.0, 2.5) or 0.0, 312.5)
+        self.assertIsNone(energy_delay_product_j_s(50.0, 0.0))
+        self.assertIsNone(energy_delay_squared_product_j_s2(None, 2.0))
 
         cloud = AnalyticalCloudEstimator().estimate(
             AnalyticalParams(500.0, 200.0, 0.5, 2.0, pue=1.2)
@@ -97,6 +111,33 @@ class WorkloadsAndEvaluationTests(unittest.TestCase):
         net = NetworkEnergyEstimator().estimate(NetworkParams(bytes_transferred=1000, joules_per_byte=0.001))
         self.assertAlmostEqual(net.joules, 1.0)
         self.assertEqual(net.domain, "network")
+
+        # Rev. 3 verified network profiles: default is strictly 'disabled' -> None (never 0.0 J)
+        self.assertEqual(DEFAULT_NETWORK_PROFILE_ID, "disabled")
+        self.assertIsNone(NetworkEnergyEstimator().estimate_with_profile(100_000))
+        self.assertNotIn("iea_2022", VERIFIED_NETWORK_PROFILES)
+
+        aslan = get_network_profile("aslan_2018_fixed_2015")
+        self.assertAlmostEqual(aslan.joules_per_byte or 0.0, 0.000216, places=12)
+        self.assertEqual(aslan.doi, "10.1111/jiec.12630")
+        self.assertIn("baliga_2011_public_cloud", aslan.non_interchangeable_with)
+        aslan_q = NetworkEnergyEstimator().estimate_with_profile(100_000, profile_id="aslan_2018_fixed_2015")
+        self.assertIsNotNone(aslan_q)
+        assert aslan_q is not None
+        self.assertAlmostEqual(aslan_q.joules, 21.6, places=9)
+
+        baliga = get_network_profile("baliga_2011_public_cloud")
+        self.assertAlmostEqual(baliga.joules_per_byte or 0.0, 0.0000216, places=12)
+        self.assertEqual(baliga.doi, "10.1109/JPROC.2010.2060451")
+        self.assertIn(
+            "pon_access_network_explicitly_excluded_as_traffic_independent",
+            baliga.excluded_components,
+        )
+        self.assertIn("aslan_2018_fixed_2015", baliga.non_interchangeable_with)
+        baliga_q = NetworkEnergyEstimator().estimate_with_profile(100_000, profile_id="baliga_2011_public_cloud")
+        self.assertIsNotNone(baliga_q)
+        assert baliga_q is not None
+        self.assertAlmostEqual(baliga_q.joules, 2.16, places=9)
 
         carbon = CarbonIntensityResolver().resolve("IT")
         self.assertGreater(carbon.gco2eq_per_kwh, 0.0)
@@ -151,6 +192,43 @@ class WorkloadsAndEvaluationTests(unittest.TestCase):
             resamples=200,
         )
         self.assertLess(paired.mean_energy_difference_j, 0.0)
+
+    def test_bayesian_insurance_bif_and_metrology_validation(self) -> None:
+        self.assertIn("network \"Insurance_Core_CasualWatt\"", INSURANCE_CORE_BIF)
+        queries = compute_canonical_insurance_queries()
+        self.assertEqual(len(queries), 6)
+        self.assertAlmostEqual(queries["bn_002_diag_age_goodstudent"]["Adolescent"], 0.6522, places=3)
+        self.assertAlmostEqual(queries["bn_004_backward_medcost"]["None"], 0.0, places=6)
+
+        res_ok = evaluate_bayesian_prediction(
+            "bn_004_backward_medcost",
+            {"None": 0.0, "Mild": 0.2353, "Moderate": 0.4118, "Severe": 0.3529},
+            queries["bn_004_backward_medcost"],
+            experimental_mode="bayesian_reasoning",
+        )
+        self.assertTrue(res_ok.passed)
+        self.assertEqual(res_ok.evidence_consistency, 1.0)
+        self.assertEqual(res_ok.top_state_accuracy, 1.0)
+
+        # Violating impossible state under MedCost=HundredThou lowers evidence_consistency
+        res_bad_ev = evaluate_bayesian_prediction(
+            "bn_004_backward_medcost",
+            {"None": 0.25, "Mild": 0.25, "Moderate": 0.25, "Severe": 0.25},
+            queries["bn_004_backward_medcost"],
+            experimental_mode="bayesian_tool_use",
+        )
+        self.assertFalse(res_bad_ev.passed)
+        self.assertLess(res_bad_ev.evidence_consistency, 0.5)
+
+        val_report = evaluate_metrological_validation(
+            [
+                MetrologicalValidationSample("r1", 102.0, 100.0),
+                MetrologicalValidationSample("r2", 196.0, 200.0),
+            ]
+        )
+        self.assertAlmostEqual(val_report.mean_relative_error_percent, 2.0, places=4)
+        self.assertAlmostEqual(val_report.signed_bias_j, -1.0, places=6)
+        self.assertGreater(val_report.rmse_j, 0.0)
 
 
 if __name__ == "__main__":

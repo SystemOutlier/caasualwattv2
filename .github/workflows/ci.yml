@@ -8,7 +8,7 @@ on:
 
 jobs:
   python-core:
-    name: Python Core & Sensor Bridge Tests
+    name: Python Core, Metrology & Bayesian Verification
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,24 +18,48 @@ jobs:
           python-version: '3.12'
       - name: Run Python unit tests
         run: PYTHONPATH=casualwatt_core/src python3 -m unittest discover -s casualwatt_core/tests -v
-      - name: CLI probe and baseline smoke checks
+      - name: CLI probe, baseline, Bayesian BIF, and export checks
         run: |
           PYTHONPATH=casualwatt_core/src python3 -m casualwatt.cli probe
           PYTHONPATH=casualwatt_core/src python3 -m casualwatt.cli baseline-check --mode real_world
+          PYTHONPATH=casualwatt_core/src python3 -c "from casualwatt.evaluation import compute_canonical_insurance_queries, evaluate_metrological_validation, MetrologicalValidationSample; q = compute_canonical_insurance_queries(); assert len(q) == 6; r = evaluate_metrological_validation([MetrologicalValidationSample('ci', 101.0, 100.0)]); assert r.mean_relative_error_percent == 1.0"
 
   web-ui-and-server:
-    name: Web UI & Express Server Typecheck + Build
+    name: Web UI, Server, Exports & Python-TS Contracts (Bun)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          node-version: '22'
-          cache: 'npm'
-      - name: Install dependencies
-        run: npm ci
+          bun-version: latest
+      - name: Set up Python 3.12 (for sandbox & Python-TS contract tests)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies cleanly with bun.lock
+        run: bun install --frozen-lockfile
       - name: TypeScript typecheck
-        run: npm run lint
+        run: bun run lint
       - name: Production Vite build
-        run: npm run build
+        run: bun run build
+      - name: Evaluation methods & export format tests
+        run: bun scripts/test_evaluation_methods.ts
+      - name: Server integration & Python-TS contract tests
+        run: bun scripts/test_server_and_contracts.ts
+
+  windows-emi:
+    name: Windows 11 EMI Metrology & Contracts
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run Python metrology & EMI contract tests on Windows
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = "casualwatt_core/src"
+          python -m unittest discover -s casualwatt_core/tests -v
+          python -m casualwatt.cli probe

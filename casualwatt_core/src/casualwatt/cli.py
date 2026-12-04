@@ -144,17 +144,75 @@ def _add_baseline_flags(p: argparse.ArgumentParser) -> None:
     group = p.add_mutually_exclusive_group()
     group.add_argument("--baseline", dest="baseline", action="store_true", default=True)
     group.add_argument("--no-baseline", dest="baseline", action="store_false")
+    p.add_argument(
+        "--baseline-protocol",
+        default="baseline-v2",
+        choices=("baseline-v2", "baseline-legacy-v1", "p1.3"),
+        help="Scientific baseline protocol preset (baseline-v2 3s+ pre/post, or p1.3/baseline-legacy-v1 3x30s)",
+    )
     p.add_argument("--baseline-type", default="system_idle", choices=("system_idle", "resident_floor"))
     p.add_argument("--baseline-blocks", type=int, default=3)
     p.add_argument("--baseline-max-blocks", type=int, default=8)
-    p.add_argument("--baseline-min-samples", type=int, default=6)
-    p.add_argument("--baseline-min-duration", type=float, default=3.0)
-    p.add_argument("--baseline-max-duration", type=float, default=15.0)
-    p.add_argument("--baseline-sample-interval", type=float, default=0.5)
+    p.add_argument("--baseline-min-samples", type=int, default=None)
+    p.add_argument("--baseline-min-duration", type=float, default=None)
+    p.add_argument("--baseline-max-duration", type=float, default=None)
+    p.add_argument("--baseline-sample-interval", type=float, default=None)
     p.add_argument("--baseline-max-cv", type=float, default=10.0)
     p.add_argument("--baseline-max-drift", type=float, default=15.0)
     p.add_argument("--baseline-drift-floor", type=float, default=1.0)
     p.add_argument("--cooldown", type=float, default=0.0)
+    p.add_argument(
+        "--execution-mode",
+        default="benchmark_headless",
+        choices=("benchmark_headless", "live_interactive"),
+    )
+    p.add_argument(
+        "--web-server-active",
+        action="store_true",
+        default=False,
+        help="Declare explicitly if the Express web server is running on the same host during benchmark execution",
+    )
+
+
+def _resolve_cli_baseline_params(args: argparse.Namespace) -> dict[str, object]:
+    from .bridge.http_server import resolve_baseline_protocol_defaults
+
+    defaults = resolve_baseline_protocol_defaults(args.baseline_protocol)
+    min_dur = (
+        float(args.baseline_min_duration)
+        if args.baseline_min_duration is not None
+        else float(defaults["min_duration_s"])
+    )
+    max_dur = (
+        float(args.baseline_max_duration)
+        if args.baseline_max_duration is not None
+        else max(min_dur, float(defaults["max_duration_s"]))
+    )
+    min_samples = (
+        int(args.baseline_min_samples)
+        if args.baseline_min_samples is not None
+        else int(defaults["min_samples"])
+    )
+    sample_interval = (
+        float(args.baseline_sample_interval)
+        if args.baseline_sample_interval is not None
+        else float(defaults["sample_interval_s"])
+    )
+    return {
+        "protocol_version": str(defaults["protocol_version"]),
+        "capture_post_phase": bool(defaults["capture_post"]),
+        "blocks": int(args.baseline_blocks),
+        "max_blocks": max(int(args.baseline_blocks), int(args.baseline_max_blocks)),
+        "min_samples": min_samples,
+        "min_duration": min_dur,
+        "max_duration": max_dur,
+        "sample_interval": sample_interval,
+        "max_cv": float(args.baseline_max_cv),
+        "max_drift": float(args.baseline_max_drift),
+        "drift_floor": float(args.baseline_drift_floor),
+        "baseline_type": str(args.baseline_type),
+        "cooldown_s": float(args.cooldown),
+    }
 
 
 def main(
@@ -279,22 +337,24 @@ def main(
             output_dir=args.output_dir,
         )
         factory = source_factory or (lambda: create_energy_source(platform_name=args.platform))
+        b_params = _resolve_cli_baseline_params(args) if args.baseline else None
         b_factory = (
             _build_baseline_factory(
                 run_id=exp_id,
-                blocks=args.baseline_blocks,
-                max_blocks=args.baseline_max_blocks,
-                min_samples=args.baseline_min_samples,
-                min_duration=args.baseline_min_duration,
-                max_duration=args.baseline_max_duration,
-                sample_interval=args.baseline_sample_interval,
-                max_cv=args.baseline_max_cv,
-                max_drift=args.baseline_max_drift,
-                drift_floor=args.baseline_drift_floor,
-                baseline_type=args.baseline_type,
-                cooldown_s=args.cooldown,
+                blocks=int(b_params["blocks"]),
+                max_blocks=int(b_params["max_blocks"]),
+                min_samples=int(b_params["min_samples"]),
+                min_duration=float(b_params["min_duration"]),
+                max_duration=float(b_params["max_duration"]),
+                sample_interval=float(b_params["sample_interval"]),
+                max_cv=float(b_params["max_cv"]),
+                max_drift=float(b_params["max_drift"]),
+                drift_floor=float(b_params["drift_floor"]),
+                baseline_type=str(b_params["baseline_type"]),
+                capture_post_phase=bool(b_params["capture_post_phase"]),
+                cooldown_s=float(b_params["cooldown_s"]),
             )
-            if args.baseline
+            if b_params is not None
             else None
         )
         orch = PairedExperimentOrchestrator(
@@ -303,7 +363,16 @@ def main(
             baseline_session_factory=b_factory,
         )
         summary = orch.run(cfg)
-        print(json.dumps(summary.as_dict(), indent=2))
+        summary_dict = summary.as_dict()
+        summary_dict["operational_provenance"] = {
+            "execution_mode": args.execution_mode,
+            "web_server_active": bool(args.web_server_active),
+            "baseline_protocol": b_params["protocol_version"] if b_params else "disabled",
+            "baseline_params": b_params,
+            "recorded_at_utc": _utc_now(),
+        }
+        Path(summary.summary_path).write_text(json.dumps(summary_dict, indent=2), encoding="utf-8")
+        print(json.dumps(summary_dict, indent=2))
         return 0
 
     run_id = args.run_id or f"run-{uuid4().hex[:12]}"
@@ -318,24 +387,33 @@ def main(
         return 2
 
     run_store = store or CanonicalRunStore(args.output_dir)
+    b_params = _resolve_cli_baseline_params(args) if args.baseline else None
     baseline_factory = (
         _build_baseline_factory(
             run_id=run_id,
-            blocks=args.baseline_blocks,
-            max_blocks=args.baseline_max_blocks,
-            min_samples=args.baseline_min_samples,
-            min_duration=args.baseline_min_duration,
-            max_duration=args.baseline_max_duration,
-            sample_interval=args.baseline_sample_interval,
-            max_cv=args.baseline_max_cv,
-            max_drift=args.baseline_max_drift,
-            drift_floor=args.baseline_drift_floor,
-            baseline_type=args.baseline_type,
-            cooldown_s=args.cooldown,
+            blocks=int(b_params["blocks"]),
+            max_blocks=int(b_params["max_blocks"]),
+            min_samples=int(b_params["min_samples"]),
+            min_duration=float(b_params["min_duration"]),
+            max_duration=float(b_params["max_duration"]),
+            sample_interval=float(b_params["sample_interval"]),
+            max_cv=float(b_params["max_cv"]),
+            max_drift=float(b_params["max_drift"]),
+            drift_floor=float(b_params["drift_floor"]),
+            baseline_type=str(b_params["baseline_type"]),
+            capture_post_phase=bool(b_params["capture_post_phase"]),
+            cooldown_s=float(b_params["cooldown_s"]),
         )
-        if args.baseline
+        if b_params is not None
         else None
     )
+    operational_meta = {
+        "execution_mode": args.execution_mode,
+        "web_server_active": bool(args.web_server_active),
+        "baseline_protocol": b_params["protocol_version"] if b_params else "disabled",
+        "baseline_min_duration_s": b_params["min_duration"] if b_params else None,
+        "recorded_at_utc": _utc_now(),
+    }
 
     if args.command == "measure-ollama":
         backend = inference or OllamaBackend(host=args.ollama_host, timeout_s=args.timeout)
@@ -346,7 +424,13 @@ def main(
             session_id=session_id,
             result_id=f"result-{uuid4().hex[:12]}",
             run_id=run_id,
-            configuration={"model": args.model, "temperature": args.temperature, "num_predict": args.num_predict},
+            metadata=operational_meta,
+            configuration={
+                "model": args.model,
+                "temperature": args.temperature,
+                "num_predict": args.num_predict,
+                **operational_meta,
+            },
         )
         runner = MeasurementRunner(
             observer=observer or _NoopObserver(),
@@ -390,7 +474,8 @@ def main(
             session_id=session_id,
             result_id=f"result-{uuid4().hex[:12]}",
             run_id=run_id,
-            configuration={"command": cmd_tokens},
+            metadata=operational_meta,
+            configuration={"command": cmd_tokens, **operational_meta},
         )
         runner = MeasurementRunner(
             observer=used_observer,
@@ -409,7 +494,7 @@ def main(
             experiment_id=args.experiment_id,
             protocol_version=req.protocol_version,
             source=source,
-            configuration={"command": cmd_tokens},
+            configuration=dict(req.configuration),
         )
 
     run_store.create_run(manifest)

@@ -9,6 +9,7 @@ Board-level energy is distinct from cpu_package and never summed on overlapping 
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from math import isfinite
 from time import monotonic
 from typing import Callable, Optional
 
@@ -179,6 +180,9 @@ class _GpuBoardEnergySource(EnergySource):
         self._backend = backend
         self._clock = clock
         self._wall_clock = wall_clock or _utc_now
+        self._last_raw_value: float | None = None
+        self._last_t: float | None = None
+        self.sample_intervals_s: list[float] = []
 
     @property
     def available(self) -> bool:
@@ -195,6 +199,7 @@ class _GpuBoardEnergySource(EnergySource):
                 "board-level energy, not per-process",
                 "cumulative counter; delta between two reads",
                 "do not use nvmlDeviceGetPowerUsage (<1s averaged) for sub-second intervals",
+                "on APU/unified-memory SoCs, board energy overlaps with CPU package",
             ),
             reason=None if self.available else (
                 getattr(self._backend, "energy_counter_reason", None)
@@ -223,14 +228,29 @@ class _GpuBoardEnergySource(EnergySource):
         value, _ = self._backend.read_energy()
         if value is None:
             raise EnergySourceUnavailable(f"{self.method} counter read returned no value")
+        raw = float(value)
+        if not isfinite(raw) or raw < 0:
+            raise EnergySourceUnavailable(f"{self.method} counter anomaly: invalid reading ({raw})")
+        now = float(self._clock())
+        if self._last_t is not None:
+            dt = now - self._last_t
+            if dt <= 0:
+                raise EnergySourceUnavailable(f"{self.method} monotonic clock did not advance (dt={dt})")
+            self.sample_intervals_s.append(dt)
+        if self._last_raw_value is not None and raw < self._last_raw_value:
+            raise EnergySourceUnavailable(
+                f"{self.method} counter reset or decreased ({raw} < {self._last_raw_value})"
+            )
+        self._last_raw_value = raw
+        self._last_t = now
         return EnergyReading(
-            value_j=float(value) * self._j_per_unit,
-            monotonic_s=self._clock(),
+            value_j=raw * self._j_per_unit,
+            monotonic_s=now,
             method=self.method,
             domain=self.domain,
             counter_id=self.counter_id,
             uncertainty_j=None,
-            raw_value=float(value),
+            raw_value=raw,
             raw_unit=self._native_unit,
             backend_version=f"{self.method}/2",
             wall_time_utc=self._wall_clock(),
@@ -347,12 +367,16 @@ class NvmlWindowedEnergySource(EnergySource):
             mw = mw_fn() if callable(mw_fn) else None
             if mw is None:
                 raise EnergySourceUnavailable(f"{self.method}: nvml power draw unavailable")
-            now = self._clock()
-            power_w = float(mw) / 1000.0
+            raw_mw = float(mw)
+            if not isfinite(raw_mw) or raw_mw < 0:
+                raise EnergySourceUnavailable(f"{self.method}: invalid nvml power reading ({raw_mw})")
+            now = float(self._clock())
+            power_w = raw_mw / 1000.0
             if self._last_t is not None and self._last_power_w is not None:
                 dt = now - self._last_t
-                if dt > 0:
-                    self._energy_j += (self._last_power_w + power_w) / 2.0 * dt
+                if dt <= 0:
+                    raise EnergySourceUnavailable(f"{self.method}: monotonic clock did not advance (dt={dt})")
+                self._energy_j += (self._last_power_w + power_w) / 2.0 * dt
             self._last_power_w, self._last_t = power_w, now
             return EnergyReading(
                 value_j=self._energy_j,
@@ -361,7 +385,7 @@ class NvmlWindowedEnergySource(EnergySource):
                 domain=self.domain,
                 counter_id=self.counter_id,
                 uncertainty_j=None,
-                raw_value=float(mw),
+                raw_value=raw_mw,
                 raw_unit="mW",
                 backend_version=f"{self.method}/2",
                 wall_time_utc=self._wall_clock(),
@@ -444,13 +468,14 @@ class AmdgpuHwmonEnergySource(EnergySource):
                 f"{self.method} unavailable: {getattr(self._backend, 'error', None) or 'no hwmon'}"
             )
         power_w = self._read_power_w()
-        now = self._clock()
-        if power_w is None:
-            raise EnergySourceUnavailable(f"{self.method}: power sample unavailable")
+        now = float(self._clock())
+        if power_w is None or not isfinite(power_w) or power_w < 0:
+            raise EnergySourceUnavailable(f"{self.method}: power sample unavailable or negative")
         if self._last_t is not None and self._last_power_w is not None:
             dt = now - self._last_t
-            if dt > 0:
-                self._energy_j += (self._last_power_w + power_w) / 2.0 * dt
+            if dt <= 0:
+                raise EnergySourceUnavailable(f"{self.method}: monotonic clock did not advance (dt={dt})")
+            self._energy_j += (self._last_power_w + power_w) / 2.0 * dt
         self._last_power_w, self._last_t = power_w, now
         return EnergyReading(
             value_j=self._energy_j,

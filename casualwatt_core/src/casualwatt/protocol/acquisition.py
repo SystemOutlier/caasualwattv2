@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from math import isfinite
 from statistics import stdev
 from threading import Event, Thread
@@ -10,6 +11,10 @@ from typing import Callable, Protocol
 
 from ..domain import EnergyReading
 from .baseline import BaselineWindow, PowerObservation
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 class PowerSampler(Protocol):
@@ -163,11 +168,26 @@ class AdaptiveBaselineWindowCollector:
                 if observations and sampled_at <= observations[-1].monotonic_s:
                     raise ValueError("monotonic clock did not advance between samples")
                 counter_interval = getattr(self._sampler, "last_interval", None)
+                ts_utc = _utc_now_iso()
                 if counter_interval is None:
-                    observations.append(PowerObservation(sampled_at, power))
+                    observations.append(
+                        PowerObservation(
+                            sampled_at,
+                            power,
+                            timestamp_utc=ts_utc,
+                            requested_interval_s=cfg.sample_interval_s,
+                        )
+                    )
                 else:
                     observations.append(
-                        PowerObservation(sampled_at, power, counter_interval[0], counter_interval[1])
+                        PowerObservation(
+                            sampled_at,
+                            power,
+                            counter_interval[0],
+                            counter_interval[1],
+                            timestamp_utc=ts_utc,
+                            requested_interval_s=cfg.sample_interval_s,
+                        )
                     )
                 elapsed = sampled_at - started
 
@@ -257,6 +277,10 @@ class ContinuousPowerRecorder:
         self.samples: list[PowerObservation] = []
         self.errors: list[str] = []
 
+    @property
+    def requested_interval_s(self) -> float:
+        return self._interval_s
+
     def start(self) -> None:
         self.samples.clear()
         self.errors.clear()
@@ -273,8 +297,20 @@ class ContinuousPowerRecorder:
                     w = self._sampler()
                     ci = self._sampler.last_interval
                     t = ci[1].monotonic_s if ci else monotonic()
+                    ts_utc = (
+                        ci[1].wall_time_utc
+                        if ci and getattr(ci[1], "wall_time_utc", None)
+                        else _utc_now_iso()
+                    )
                     self.samples.append(
-                        PowerObservation(t, w, ci[0] if ci else None, ci[1] if ci else None)
+                        PowerObservation(
+                            t,
+                            w,
+                            ci[0] if ci else None,
+                            ci[1] if ci else None,
+                            timestamp_utc=ts_utc,
+                            requested_interval_s=self._interval_s,
+                        )
                     )
                 except Exception as exc:
                     self.errors.append(f"{type(exc).__name__}: {exc}")

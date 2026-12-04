@@ -182,6 +182,9 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   const [networkProfileId, setNetworkProfileId] = useState<NetworkProfileId>(DEFAULT_NETWORK_PROFILE_ID);
   const [customNetworkJPerByte, setCustomNetworkJPerByte] = useState<string>('');
   const [customNetworkCitation, setCustomNetworkCitation] = useState<string>('');
+  const [powerModelBaseloadW, setPowerModelBaseloadW] = useState<string>('');
+  const [powerModelDynamicWPerMbps, setPowerModelDynamicWPerMbps] = useState<string>('0');
+  const [powerModelScopeNote, setPowerModelScopeNote] = useState<string>('');
 
   const [currentWatts, setCurrentWatts] = useState<number>(selectedHardware.idleWatts);
   const [tokensCount, setTokensCount] = useState<number>(0);
@@ -303,12 +306,43 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
     if (
       executionTarget === 'cloud_model' &&
       networkProfileId === 'custom_explicit' &&
-      (parsedCustomJPerByte === undefined || !Number.isFinite(parsedCustomJPerByte) || parsedCustomJPerByte < 0)
+      (customNetworkJPerByte.trim() === '' ||
+        parsedCustomJPerByte === undefined ||
+        !Number.isFinite(parsedCustomJPerByte) ||
+        parsedCustomJPerByte < 0)
     ) {
       setRunError(
         lang === 'it'
           ? 'Inserisci un coefficiente J/byte valido (finito e ≥ 0) per il profilo rete personalizzato.'
           : 'Enter a valid finite non-negative J/byte coefficient for the custom network profile.'
+      );
+      setIsRunning(false);
+      return;
+    }
+
+    const parsedBaseloadW =
+      networkProfileId === 'mytton_2024_power_model' ? Number(powerModelBaseloadW) : undefined;
+    const parsedDynamicWPerMbps =
+      networkProfileId === 'mytton_2024_power_model'
+        ? powerModelDynamicWPerMbps.trim() === ''
+          ? 0
+          : Number(powerModelDynamicWPerMbps)
+        : undefined;
+    if (
+      executionTarget === 'cloud_model' &&
+      networkProfileId === 'mytton_2024_power_model' &&
+      (powerModelBaseloadW.trim() === '' ||
+        parsedBaseloadW === undefined ||
+        !Number.isFinite(parsedBaseloadW) ||
+        parsedBaseloadW < 0 ||
+        parsedDynamicWPerMbps === undefined ||
+        !Number.isFinite(parsedDynamicWPerMbps) ||
+        parsedDynamicWPerMbps < 0)
+    ) {
+      setRunError(
+        lang === 'it'
+          ? 'Inserisci parametri validi (finiti e ≥ 0) per P_b [W] e P_u [W/Mbps] nel Power Model 2024.'
+          : 'Enter valid finite non-negative P_b [W] and P_u [W/Mbps] values for the 2024 Power Model.'
       );
       setIsRunning(false);
       return;
@@ -333,6 +367,16 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
         networkProfileId: executionTarget === 'cloud_model' ? networkProfileId : 'disabled',
         customNetworkJoulesPerByte: parsedCustomJPerByte,
         customNetworkCitation: customNetworkCitation.trim() || undefined,
+        networkPowerModel:
+          executionTarget === 'cloud_model' &&
+          networkProfileId === 'mytton_2024_power_model' &&
+          parsedBaseloadW !== undefined
+            ? {
+                baseloadPowerW: parsedBaseloadW,
+                dynamicWPerMbps: parsedDynamicWPerMbps ?? 0,
+                scopeNote: powerModelScopeNote.trim() || undefined
+              }
+            : undefined,
         callbacks: {
           onToken: (_token, accumulated) => {
             setStreamedText(accumulated);
@@ -352,7 +396,8 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
         }
       });
 
-      addLog('success', `Inferenza completata: ${result.totalJoules.toFixed(2)} J (${result.grossEnergy.domain})`, `Token generati: ${result.completionTokens}, Durata: ${result.totalDurationMs} ms, Status: ${result.rawStatus}`);
+      const completedEnergyStr = result.totalJoules !== null ? `${result.totalJoules.toFixed(2)} J` : 'UNAVAILABLE';
+      addLog('success', `Inferenza completata: ${completedEnergyStr} (${result.grossEnergy.domain})`, `Token generati: ${result.completionTokens}, Durata: ${result.totalDurationMs} ms, Status: ${result.rawStatus}`);
 
       const validationTask: TestTaskItem = {
         id: 'single-bench-check',
@@ -401,7 +446,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
           validationReason: outcome.complianceReason,
           complianceReason: outcome.complianceReason,
           correctnessReason: outcome.correctnessReason,
-          judgeEnergyJ: 0,
+          judgeEnergyJ: null,
           ecpcJ,
           ecpcGrossJ,
           ecpcIncrementalJ,
@@ -829,62 +874,146 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               <select
                 disabled={isRunning}
                 value={networkProfileId}
-                onChange={(e) => setNetworkProfileId(e.target.value as NetworkProfileId)}
-                className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-teal-500"
+                onChange={(e) => {
+                  setNetworkProfileId(e.target.value as NetworkProfileId);
+                  setRunError(null);
+                }}
+                className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-teal-500 max-w-full"
               >
-                <option value="disabled">{VERIFIED_NETWORK_PROFILES.disabled.label}</option>
-                <option value="aslan_2018_fixed_2015">{VERIFIED_NETWORK_PROFILES.aslan_2018_fixed_2015.label}</option>
-                <option value="baliga_2011_public_cloud">{VERIFIED_NETWORK_PROFILES.baliga_2011_public_cloud.label}</option>
-                <option value="custom_explicit">
-                  {lang === 'it' ? 'Custom Esplicito (J/byte + fonte utente)' : 'Custom Explicit (Caller J/byte + source)'}
-                </option>
+                <optgroup label={lang === 'it' ? 'Predefinito' : 'Default'}>
+                  <option value="disabled">{VERIFIED_NETWORK_PROFILES.disabled.label}</option>
+                </optgroup>
+                <optgroup label={lang === 'it' ? 'Post-2020 — Allocazione Media (kWh/GB)' : 'Post-2020 — Average Allocation (kWh/GB)'}>
+                  <option value="carbon_trust_2021_fixed">{VERIFIED_NETWORK_PROFILES.carbon_trust_2021_fixed.label}</option>
+                  <option value="carbon_trust_2021_mobile">{VERIFIED_NETWORK_PROFILES.carbon_trust_2021_mobile.label}</option>
+                  <option value="swdm_v4_2024_global_network">{VERIFIED_NETWORK_PROFILES.swdm_v4_2024_global_network.label}</option>
+                </optgroup>
+                <optgroup label={lang === 'it' ? '2024 — Modello di Potenza (Time-Based)' : '2024 — Power Model (Time-Based)'}>
+                  <option value="mytton_2024_power_model">{VERIFIED_NETWORK_PROFILES.mytton_2024_power_model.label}</option>
+                </optgroup>
+                <optgroup label={lang === 'it' ? 'Personalizzato & Storici / Legacy (pre-2020)' : 'Custom & Historical / Legacy (pre-2020)'}>
+                  <option value="custom_explicit">
+                    {lang === 'it' ? 'Custom Esplicito (J/byte + fonte utente)' : 'Custom Explicit (Caller J/byte + source)'}
+                  </option>
+                  <option value="aslan_2018_fixed_2015">{VERIFIED_NETWORK_PROFILES.aslan_2018_fixed_2015.label}</option>
+                  <option value="baliga_2011_public_cloud">{VERIFIED_NETWORK_PROFILES.baliga_2011_public_cloud.label}</option>
+                </optgroup>
               </select>
             </div>
 
             {networkProfileId === 'custom_explicit' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="number"
-                  step="any"
-                  min="0"
-                  disabled={isRunning}
-                  value={customNetworkJPerByte}
-                  onChange={(e) => setCustomNetworkJPerByte(e.target.value)}
-                  placeholder="J/byte (es. 0.000216)"
-                  className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-white"
-                />
-                <input
-                  type="text"
-                  disabled={isRunning}
-                  value={customNetworkCitation}
-                  onChange={(e) => setCustomNetworkCitation(e.target.value)}
-                  placeholder={lang === 'it' ? 'Fonte / perimetro energetico (es. DOI, anno, tecnologia)' : 'Source citation & system boundary'}
-                  className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-white"
-                />
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    disabled={isRunning}
+                    value={customNetworkJPerByte}
+                    onChange={(e) => setCustomNetworkJPerByte(e.target.value)}
+                    placeholder="J/byte (es. 0.0000234)"
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-white"
+                  />
+                  <input
+                    type="text"
+                    disabled={isRunning}
+                    value={customNetworkCitation}
+                    onChange={(e) => setCustomNetworkCitation(e.target.value)}
+                    placeholder={lang === 'it' ? 'Fonte / perimetro energetico (es. DOI, anno, tecnologia)' : 'Source citation & system boundary'}
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-white"
+                  />
+                </div>
+                <p className="text-[11px] font-mono text-slate-400">
+                  Modello, non validato su hardware (qualifiedForGum = false).
+                </p>
+              </div>
+            ) : networkProfileId === 'mytton_2024_power_model' ? (
+              <div className="bg-slate-950/80 border border-amber-500/30 rounded-lg p-2.5 space-y-2 text-[11px] font-mono">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-amber-300">
+                  <span className="font-bold">Modello, non validato su hardware • qualifiedForGum = false</span>
+                  <span className="text-slate-400">DOI: {VERIFIED_NETWORK_PROFILES.mytton_2024_power_model.doi}</span>
+                </div>
+                <p className="text-slate-300">
+                  Equazione: <strong>E_net = (P_b + P_u · R_Mbps) · Δt</strong> — decomposta in quota statica temporale (P_b · Δt) + quota dinamica (P_u · 8·B / 10⁶).
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    disabled={isRunning}
+                    value={powerModelBaseloadW}
+                    onChange={(e) => setPowerModelBaseloadW(e.target.value)}
+                    placeholder="P_b Baseload [W] (obblig.)"
+                    className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-white"
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    disabled={isRunning}
+                    value={powerModelDynamicWPerMbps}
+                    onChange={(e) => setPowerModelDynamicWPerMbps(e.target.value)}
+                    placeholder="P_u Dinamica [W/Mbps] (def. 0)"
+                    className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-white"
+                  />
+                  <input
+                    type="text"
+                    disabled={isRunning}
+                    value={powerModelScopeNote}
+                    onChange={(e) => setPowerModelScopeNote(e.target.value)}
+                    placeholder={lang === 'it' ? 'Perimetro (es. FTTH, CPE escluso)' : 'Boundary (e.g., FTTH, CPE excl.)'}
+                    className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-white"
+                  />
+                </div>
               </div>
             ) : (
               <div className="text-[11px] font-mono text-slate-400 bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
                 {networkProfileId === 'disabled' ? (
                   <p>
                     {lang === 'it'
-                      ? 'Stima di rete disabilitata (default): il consumo di trasporto WAN è marcato non stimato / escluso dal perimetro, mai come 0 J fisici.'
-                      : 'Network estimation disabled (default): WAN transport energy is marked unestimated / excluded from boundary, never as 0 J physical consumption.'}
+                      ? 'Stima di rete disabilitata (default): restituisce N/A (non stimata / esclusa dal perimetro), mai 0 J fisici.'
+                      : 'Network estimation disabled (default): returns N/A (unestimated / excluded from boundary), never 0 J physical consumption.'}
                   </p>
                 ) : (
                   <>
-                    <p className="text-slate-200">
-                      {VERIFIED_NETWORK_PROFILES[networkProfileId].originalValue} →{' '}
-                      <strong>{VERIFIED_NETWORK_PROFILES[networkProfileId].joulesPerByte} J/byte</strong> • DOI:{' '}
-                      {VERIFIED_NETWORK_PROFILES[networkProfileId].doi} ({VERIFIED_NETWORK_PROFILES[networkProfileId].pagesOrSection}, dati{' '}
-                      {VERIFIED_NETWORK_PROFILES[networkProfileId].dataReferenceYear})
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-slate-200">
+                        {VERIFIED_NETWORK_PROFILES[networkProfileId].originalValue} →{' '}
+                        <strong>{VERIFIED_NETWORK_PROFILES[networkProfileId].joulesPerByte} J/byte</strong>
+                        {VERIFIED_NETWORK_PROFILES[networkProfileId].doi
+                          ? ` • DOI: ${VERIFIED_NETWORK_PROFILES[networkProfileId].doi}`
+                          : ' • White Paper (no DOI)'}{' '}
+                        (dati {VERIFIED_NETWORK_PROFILES[networkProfileId].dataReferenceYear})
+                      </span>
+                      {VERIFIED_NETWORK_PROFILES[networkProfileId].temporalStatus === 'historical_legacy' && (
+                        <span className="px-1.5 py-0.5 border border-amber-500/40 bg-amber-950/60 text-amber-300 font-bold uppercase text-[10px]">
+                          historical_legacy
+                        </span>
+                      )}
+                      {!VERIFIED_NETWORK_PROFILES[networkProfileId].technologySpecific && (
+                        <span className="px-1.5 py-0.5 border border-rose-500/40 bg-rose-950/60 text-rose-300 font-bold uppercase text-[10px]">
+                          Media globale mista
+                        </span>
+                      )}
+                    </div>
                     <p>
                       Incluso: {VERIFIED_NETWORK_PROFILES[networkProfileId].includedBoundary.join(', ')} | Escluso:{' '}
                       {VERIFIED_NETWORK_PROFILES[networkProfileId].excludedComponents.join(', ')}
                     </p>
-                    <p className="text-amber-300/90">
-                      {VERIFIED_NETWORK_PROFILES[networkProfileId].applicabilityLimits[0]} Non intercambiabile con:{' '}
-                      {VERIFIED_NETWORK_PROFILES[networkProfileId].nonInterchangeableWith.join(', ')}.
+                    {VERIFIED_NETWORK_PROFILES[networkProfileId].usageWarning && (
+                      <p
+                        className={
+                          !VERIFIED_NETWORK_PROFILES[networkProfileId].technologySpecific
+                            ? 'text-rose-300 font-semibold'
+                            : 'text-amber-300/90'
+                        }
+                      >
+                        {VERIFIED_NETWORK_PROFILES[networkProfileId].usageWarning}
+                      </p>
+                    )}
+                    <p className="text-slate-400">
+                      Non intercambiabile con: {VERIFIED_NETWORK_PROFILES[networkProfileId].nonInterchangeableWith.join(', ')}.
                     </p>
                   </>
                 )}
@@ -1147,15 +1276,15 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               </div>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-2xl sm:text-3xl font-black font-mono tracking-tight text-rose-400">
-                  {lastResult ? lastResult.totalJoules : (tokensCount > 0 ? (currentWatts * 0.2 * tokensCount / 10).toFixed(1) : '0.00')}
+                  {lastResult ? (lastResult.totalJoules !== null ? lastResult.totalJoules : 'UNAVAILABLE') : (tokensCount > 0 ? (currentWatts * 0.2 * tokensCount / 10).toFixed(1) : '0.00')}
                 </span>
-                <span className="text-xs font-bold text-slate-400">J</span>
+                {(!lastResult || lastResult.totalJoules !== null) && <span className="text-xs font-bold text-slate-400">J</span>}
               </div>
               <p className="mt-2 text-[10px] text-slate-400 font-mono">
                 {lastResult
                   ? lastResult.incrementalJoules !== null
                     ? `E_inc: ${lastResult.incrementalJoules >= 0 ? '+' : ''}${lastResult.incrementalJoules} J`
-                    : 'Domain: cloud_server'
+                    : `Domain: ${lastResult.grossEnergy.domain}`
                   : 'Awaiting finish'}
               </p>
             </div>
@@ -1167,12 +1296,12 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               </div>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-2xl sm:text-3xl font-black font-mono tracking-tight text-emerald-400">
-                  {lastResult ? `${(lastResult.co2Grams * 1000).toFixed(2)}` : '0.00'}
+                  {lastResult ? (lastResult.co2Grams !== null ? `${(lastResult.co2Grams * 1000).toFixed(2)}` : 'N/A') : '0.00'}
                 </span>
-                <span className="text-xs font-bold text-slate-400">mg CO2</span>
+                {(!lastResult || lastResult.co2Grams !== null) && <span className="text-xs font-bold text-slate-400">mg CO2</span>}
               </div>
               <p className="mt-2 text-[10px] text-slate-400 font-mono">
-                {lastResult ? `${selectedRegion.currencySymbol}${(lastResult.cost * 100).toFixed(4)} ¢` : `${selectedRegion.currencySymbol}0.000 ¢`}
+                {lastResult ? (lastResult.cost !== null ? `${selectedRegion.currencySymbol}${(lastResult.cost * 100).toFixed(4)} ¢` : 'Energy N/A') : `${selectedRegion.currencySymbol}0.000 ¢`}
               </p>
             </div>
           </div>
@@ -1440,7 +1569,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                     Isolated Judge Energy
                   </span>
                   <span className="text-lg font-black font-mono text-purple-300 mt-0.5 block">
-                    {(lastResult.evaluation.judgeEnergyJ ?? 0).toFixed(3)} J
+                    {lastResult.evaluation.judgeEnergyJ !== null ? `${lastResult.evaluation.judgeEnergyJ.toFixed(3)} J` : 'N/A'}
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono">
                     Deterministico locale • Mai in ECPC
@@ -1532,13 +1661,56 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                     </span>
                   </div>
                   <span className="text-xl font-bold font-mono text-teal-300 block">
-                    {lastResult.networkEnergy ? `${lastResult.networkEnergy.joules} J` : 'N/A (non stimata)'}
+                    {lastResult.networkEnergy && lastResult.networkEnergy.joules !== null
+                      ? `${lastResult.networkEnergy.joules} J`
+                      : 'N/A (non stimata)'}
                   </span>
-                  <span className="text-[10px] text-slate-400 font-mono block">
-                    {lastResult.networkEnergy
-                      ? `${lastResult.networkEnergy.networkProfile?.profileId || lastResult.networkEnergy.method}${lastResult.networkEnergy.networkProfile?.doi ? ` • DOI ${lastResult.networkEnergy.networkProfile.doi}` : ''} (modello non validato)`
-                      : 'Esclusa dal perimetro (≠ 0 J fisici)'}
-                  </span>
+                  {lastResult.networkEnergy ? (
+                    <div className="space-y-0.5 mt-0.5">
+                      <span className="text-[10px] text-amber-300 font-mono block font-semibold">
+                        Modello, non validato su hardware (qualifiedForGum = false)
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-mono block">
+                        {lastResult.networkEnergy.networkProfile?.profileId || lastResult.networkEnergy.method}
+                        {lastResult.networkEnergy.networkProfile?.doi ? ` • DOI ${lastResult.networkEnergy.networkProfile.doi}` : ''}
+                      </span>
+                      {lastResult.networkEnergy.networkProfile?.modelFamily === 'power_model' && (
+                        <span className="text-[10px] text-teal-200/90 font-mono block">
+                          Baseload: {lastResult.networkEnergy.networkProfile.baseloadEnergyJ} J + Dinamica:{' '}
+                          {lastResult.networkEnergy.networkProfile.dynamicEnergyJ} J (R=
+                          {lastResult.networkEnergy.networkProfile.effectiveBitrateMbps} Mbps)
+                        </span>
+                      )}
+                      {lastResult.networkEnergy.networkProfile?.temporalStatus === 'historical_legacy' && (
+                        <span className="text-[10px] text-amber-400 font-mono block font-semibold">
+                          historical_legacy — profilo storico pre-2020
+                        </span>
+                      )}
+                      {lastResult.networkEnergy.networkProfile?.technologySpecific === false && (
+                        <span className="text-[10px] text-rose-300 font-mono block font-semibold">
+                          Media globale mista (non isola fibra o mobile)
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-[10px] text-slate-400 font-mono block">
+                      Esclusa dal perimetro (≠ 0 J fisici)
+                    </span>
+                  )}
+                  {lastResult.httpByteAttribution && (
+                    <span className="text-[10px] text-slate-400 font-mono block mt-1">
+                      HTTP payload: {lastResult.httpByteAttribution.uncompressedHttpPayloadBytes} B
+                      {lastResult.httpByteAttribution.compressedWireBytes !== null
+                        ? ` (wire: ${lastResult.httpByteAttribution.compressedWireBytes} B)`
+                        : ''}
+                      {lastResult.httpByteAttribution.headerBytes !== null
+                        ? ` • hdr: ${lastResult.httpByteAttribution.headerBytes} B`
+                        : ''}
+                      {lastResult.httpByteAttribution.sseFramingBytes > 0
+                        ? ` • SSE: ${lastResult.httpByteAttribution.sseFramingBytes} B`
+                        : ''}
+                    </span>
+                  )}
                 </div>
               ) : (
                 <div className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl">
@@ -1550,7 +1722,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                     {lastResult.allocatedEnergy.joules ?? 'UNAVAILABLE'} J
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono">
-                    ±{lastResult.allocatedEnergy.uncertaintyJ} J • {lastResult.allocatedEnergy.method}
+                    ±{lastResult.allocatedEnergy.uncertaintyJ ?? 'N/A'} J • {lastResult.allocatedEnergy.method}
                   </span>
                 </div>
               )}
@@ -1558,65 +1730,113 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               <div className="bg-slate-950/80 border border-purple-500/30 p-3.5 rounded-xl">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-[10px] font-bold uppercase text-purple-300 flex items-center gap-1">
-                    <Cloud className="w-3 h-3" /> Cloud C5 (Modelled)
+                    <Cloud className="w-3 h-3" /> Cloud Server (Modelled)
                   </span>
-                  <span className="text-[10px] font-mono text-purple-400">cloud_server</span>
+                  <span className="text-[10px] font-mono text-purple-400">
+                    {lastResult.cloudModelledEnergy?.tier || 'cloud_server'}
+                  </span>
                 </div>
                 <span className="text-xl font-bold font-mono text-purple-300 block">
-                  {lastResult.cloudModelledEnergy?.joules ?? 'UNAVAILABLE'} J
+                  {lastResult.cloudModelledEnergy?.joules !== null && lastResult.cloudModelledEnergy?.joules !== undefined
+                    ? `${lastResult.cloudModelledEnergy.joules} J`
+                    : 'UNAVAILABLE'}
                 </span>
-                <span className="text-[10px] text-slate-400 font-mono">
-                  ±{lastResult.cloudModelledEnergy?.uncertaintyJ} J • heuristic_assumed_percent
+                <span className="text-[10px] text-slate-400 font-mono block">
+                  {lastResult.cloudModelledEnergy?.uncertaintyJ !== null && lastResult.cloudModelledEnergy?.uncertaintyJ !== undefined
+                    ? `±${lastResult.cloudModelledEnergy.uncertaintyJ} J • `
+                    : '±N/A • '}
+                  {lastResult.cloudModelledEnergy?.uncertaintySemantics || lastResult.cloudModelledEnergy?.method || 'unavailable'}
                 </span>
+                {lastResult.cloudModelledEnergy?.itEnergyJ !== null &&
+                  lastResult.cloudModelledEnergy?.itEnergyJ !== undefined && (
+                    <span className="text-[10px] text-purple-200/90 font-mono block mt-0.5">
+                      IT: {lastResult.cloudModelledEnergy.itEnergyJ} J + PUE Overhead:{' '}
+                      {lastResult.cloudModelledEnergy.pueOverheadJ ?? 0} J (PUE {lastResult.cloudModelledEnergy.pue ?? '—'})
+                    </span>
+                  )}
+                {lastResult.cloudModelledEnergy?.prefillEnergyJ !== null &&
+                  lastResult.cloudModelledEnergy?.prefillEnergyJ !== undefined &&
+                  lastResult.cloudModelledEnergy?.decodeEnergyJ !== null &&
+                  lastResult.cloudModelledEnergy?.decodeEnergyJ !== undefined && (
+                    <span className="text-[10px] text-slate-300 font-mono block">
+                      Prefill: {lastResult.cloudModelledEnergy.prefillEnergyJ} J | Decode:{' '}
+                      {lastResult.cloudModelledEnergy.decodeEnergyJ} J
+                    </span>
+                  )}
+                {lastResult.cloudModelledEnergy?.rangeMinJ !== null &&
+                  lastResult.cloudModelledEnergy?.rangeMinJ !== undefined &&
+                  lastResult.cloudModelledEnergy?.rangeMaxJ !== null &&
+                  lastResult.cloudModelledEnergy?.rangeMaxJ !== undefined && (
+                    <span className="text-[10px] text-slate-400 font-mono block">
+                      Range: [{lastResult.cloudModelledEnergy.rangeMinJ}, {lastResult.cloudModelledEnergy.rangeMaxJ}] J
+                    </span>
+                  )}
+                {lastResult.cloudTiming && (
+                  <span className="text-[10px] text-cyan-300/90 font-mono block">
+                    {lastResult.cloudTiming.ttftE2eMs !== null
+                      ? `TTFT E2E: ${lastResult.cloudTiming.ttftE2eMs} ms | `
+                      : ''}
+                    {lastResult.cloudTiming.decodeTpsStream !== null
+                      ? `Decode: ${lastResult.cloudTiming.decodeTpsStream} tok/s`
+                      : `Total: ${lastResult.cloudTiming.totalLatencyMs} ms`}
+                  </span>
+                )}
+                {lastResult.cloudModelledEnergy?.unavailableReason && (
+                  <span className="text-[10px] text-amber-300/90 font-mono block mt-0.5">
+                    {lastResult.cloudModelledEnergy.unavailableReason}
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
           {/* Equivalencies */}
-          <div className="border-t border-slate-800/80 pt-4">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-              {t.bench.equivalencies}
-            </h4>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
-              <div className="flex items-center gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800/60">
-                <div className="p-2 rounded-lg bg-blue-500/10 text-blue-400">
-                  <Smartphone className="w-4 h-4" />
+          {lastResult.equivalencies && (
+            <div className="border-t border-slate-800/80 pt-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                {t.bench.equivalencies}
+              </h4>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
+                <div className="flex items-center gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800/60">
+                  <div className="p-2 rounded-lg bg-blue-500/10 text-blue-400">
+                    <Smartphone className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="font-bold text-slate-200 block">{(lastResult.equivalencies.smartphoneCharges * 100).toFixed(2)}%</span>
+                    <span className="text-[11px] text-slate-400">{lang === 'it' ? 'Ricarica telefono' : 'Phone charge'}</span>
+                  </div>
                 </div>
-                <div>
-                  <span className="font-bold text-slate-200 block">{(lastResult.equivalencies.smartphoneCharges * 100).toFixed(2)}%</span>
-                  <span className="text-[11px] text-slate-400">{lang === 'it' ? 'Ricarica telefono' : 'Phone charge'}</span>
+                <div className="flex items-center gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800/60">
+                  <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
+                    <Car className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="font-bold text-slate-200 block">{lastResult.equivalencies.electricCarMeters} m</span>
+                    <span className="text-[11px] text-slate-400">{lang === 'it' ? 'Auto elettrica' : 'EV distance'}</span>
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800/60">
-                <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
-                  <Car className="w-4 h-4" />
+                <div className="flex items-center gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800/60">
+                  <div className="p-2 rounded-lg bg-teal-500/10 text-teal-400">
+                    <Droplets className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="font-bold text-slate-200 block">{lastResult.equivalencies.boiledWaterMl} ml</span>
+                    <span className="text-[11px] text-slate-400">{lang === 'it' ? 'Acqua calda' : 'Water boiled'}</span>
+                  </div>
                 </div>
-                <div>
-                  <span className="font-bold text-slate-200 block">{lastResult.equivalencies.electricCarMeters} m</span>
-                  <span className="text-[11px] text-slate-400">{lang === 'it' ? 'Auto elettrica' : 'EV distance'}</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800/60">
-                <div className="p-2 rounded-lg bg-teal-500/10 text-teal-400">
-                  <Droplets className="w-4 h-4" />
-                </div>
-                <div>
-                  <span className="font-bold text-slate-200 block">{lastResult.equivalencies.boiledWaterMl} ml</span>
-                  <span className="text-[11px] text-slate-400">{lang === 'it' ? 'Acqua calda' : 'Water boiled'}</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800/60">
-                <div className="p-2 rounded-lg bg-amber-500/10 text-amber-400">
-                  <Lightbulb className="w-4 h-4" />
-                </div>
-                <div>
-                  <span className="font-bold text-slate-200 block">{lastResult.equivalencies.ledBulbMinutes} min</span>
-                  <span className="text-[11px] text-slate-400">{lang === 'it' ? 'LED 9W' : '9W LED'}</span>
+                <div className="flex items-center gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800/60">
+                  <div className="p-2 rounded-lg bg-amber-500/10 text-amber-400">
+                    <Lightbulb className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="font-bold text-slate-200 block">{lastResult.equivalencies.ledBulbMinutes} min</span>
+                    <span className="text-[11px] text-slate-400">{lang === 'it' ? 'LED 9W' : '9W LED'}</span>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>

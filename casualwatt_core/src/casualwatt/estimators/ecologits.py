@@ -1,11 +1,19 @@
 """EcoLogits cloud energy model adapter (domain=cloud_server, kind=modelled)."""
 from __future__ import annotations
 
-from typing import Callable, Optional
+from dataclasses import dataclass
+import math
+from typing import Any, Callable, Optional
 
 from ..domain import EnergyKind, EnergyQuantity
 
-__all__ = ["ECOLOGITS_SUPPORTED_PROVIDERS", "EcoloCloudEstimator"]
+__all__ = [
+    "ECOLOGITS_PROVIDER_ALIASES",
+    "ECOLOGITS_SUPPORTED_PROVIDERS",
+    "EcoLogitsEstimate",
+    "EcoloCloudEstimator",
+    "normalize_ecologits_provider",
+]
 
 ECOLOGITS_SUPPORTED_PROVIDERS = {
     "chat_completions": (
@@ -21,9 +29,65 @@ ECOLOGITS_SUPPORTED_PROVIDERS = {
     "video_impacts": ("bytedance", "kling_ai", "runway"),
 }
 
+ECOLOGITS_PROVIDER_ALIASES: dict[str, str] = {
+    "gemini": "google_genai",
+    "google": "google_genai",
+    "mistral": "mistralai",
+    "huggingface": "huggingface_hub",
+    "hf": "huggingface_hub",
+}
+
+_KWH_TO_JOULES = 3_600_000.0
+
+
+def normalize_ecologits_provider(provider: str) -> str:
+    cleaned = (provider or "").strip().lower()
+    return ECOLOGITS_PROVIDER_ALIASES.get(cleaned, cleaned)
+
+
+def _extract_kwh_bounds(val: Any) -> tuple[float, float | None, float | None] | None:
+    """Extract (mid_kwh, min_kwh, max_kwh) preserving RangeValue(min, max) cleanly."""
+    if val is None:
+        return None
+    if isinstance(val, dict) and "min" in val and "max" in val:
+        lo = float(val["min"])
+        hi = float(val["max"])
+    elif hasattr(val, "min") and hasattr(val, "max"):
+        lo = float(val.min)
+        hi = float(val.max)
+    else:
+        scalar = float(val)
+        if not math.isfinite(scalar) or scalar < 0.0:
+            return None
+        return scalar, None, None
+    if not (math.isfinite(lo) and math.isfinite(hi)) or lo < 0.0 or hi < lo:
+        return None
+    return 0.5 * (lo + hi), lo, hi
+
+
+@dataclass(frozen=True, slots=True)
+class EcoLogitsEstimate:
+    """Structured result from EcoLogits preserving range bounds, latency, and IT/PUE split."""
+
+    status: str  # ok | unavailable | unsupported | error
+    reason: str | None
+    energy: EnergyQuantity | None
+    total_energy_j: float | None
+    range_min_j: float | None
+    range_max_j: float | None
+    uncertainty_semi_width_j: float | None
+    it_energy_j: float | None
+    pue: float | None
+    pue_overhead_j: float | None
+    request_latency_used_s: float | None
+    provider: str
+    model_name: str
+    electricity_mix_zone: str
+    notes: tuple[str, ...] = ()
+
 
 class EcoloCloudEstimator:
-    """Wrap optional ``ecologits`` library or an injected backend; returns None if missing."""
+    """Wrap optional ``ecologits`` library or an injected backend; fail closed without proxy fallbacks."""
 
     method = "ecologits-modelled"
     domain = "cloud_server"
@@ -34,70 +98,358 @@ class EcoloCloudEstimator:
     def _default_backend(
         self,
         model_name: str,
-        prompt_tokens: int,
+        prompt_tokens: int | None,
         completion_tokens: int,
-        duration_s: float,
+        duration_s: float | None,
         provider: str,
         electricity_mix_zone: str | None,
-    ):
-        del prompt_tokens, duration_s
+    ) -> dict[str, Any]:
+        del prompt_tokens  # EcoLogits llm_impacts currently models energy from output tokens & request_latency
+        normalized_provider = normalize_ecologits_provider(provider)
+        if normalized_provider not in ECOLOGITS_SUPPORTED_PROVIDERS["chat_completions"]:
+            return {
+                "status": "unsupported",
+                "reason": f"unsupported_ecologits_provider:{provider}",
+            }
         try:
             from ecologits.tracers.utils import llm_impacts  # type: ignore[import-not-found]
-        except Exception:
-            return None
-        impacts = llm_impacts(
-            provider=provider,
-            model_name=model_name,
-            output_token_count=int(completion_tokens),
-            request_latency=1.0,
-            electricity_mix_zone=electricity_mix_zone or "WOR",
-        )
-        energy = getattr(impacts, "energy", None)
-        if energy is None:
-            return None
-        val = getattr(energy, "value", energy)
+        except ImportError:
+            return {
+                "status": "unavailable",
+                "reason": "ecologits_package_not_installed",
+            }
+        except Exception as exc:
+            return {
+                "status": "error",
+                "reason": f"ecologits_import_error:{type(exc).__name__}:{exc}",
+            }
+
+        zone = electricity_mix_zone or "WOR"
+        kwargs: dict[str, Any] = {
+            "provider": normalized_provider,
+            "model_name": model_name,
+            "output_token_count": int(completion_tokens),
+            "electricity_mix_zone": zone,
+        }
+        if duration_s is not None:
+            kwargs["request_latency"] = float(duration_s)
+
         try:
-            kwh = float(val.min + val.max) / 2.0 if hasattr(val, "min") and hasattr(val, "max") else float(val)
-        except Exception:
-            return None
-        return {"energy_j": kwh * 3_600_000.0, "notes": [f"zone={electricity_mix_zone or 'WOR'}"]}
+            impacts = llm_impacts(**kwargs)
+        except TypeError as exc:
+            # Compatibility if an older/custom llm_impacts signature requires explicit request_latency=None
+            if duration_s is None and "request_latency" not in kwargs:
+                try:
+                    impacts = llm_impacts(**kwargs, request_latency=None)
+                except Exception as inner_exc:
+                    return {
+                        "status": "error",
+                        "reason": f"ecologits_call_failed:{type(inner_exc).__name__}:{inner_exc}",
+                    }
+            else:
+                return {
+                    "status": "error",
+                    "reason": f"ecologits_call_failed:{type(exc).__name__}:{exc}",
+                }
+        except Exception as exc:
+            return {
+                "status": "error",
+                "reason": f"ecologits_call_failed:{type(exc).__name__}:{exc}",
+            }
+
+        if impacts is None:
+            return {
+                "status": "unsupported",
+                "reason": f"ecologits_returned_none_for:{normalized_provider}/{model_name}",
+            }
+
+        energy_obj = getattr(impacts, "energy", None)
+        if energy_obj is None:
+            usage = getattr(impacts, "usage", None)
+            energy_obj = getattr(usage, "energy", None) if usage is not None else None
+        if energy_obj is None:
+            return {
+                "status": "unsupported",
+                "reason": f"ecologits_missing_energy_attribute:{normalized_provider}/{model_name}",
+            }
+
+        val = getattr(energy_obj, "value", energy_obj)
+        bounds_kwh = _extract_kwh_bounds(val)
+        if bounds_kwh is None:
+            return {
+                "status": "error",
+                "reason": "ecologits_invalid_energy_value",
+            }
+        mid_kwh, min_kwh, max_kwh = bounds_kwh
+        total_energy_j = mid_kwh * _KWH_TO_JOULES
+        range_min_j = min_kwh * _KWH_TO_JOULES if min_kwh is not None else None
+        range_max_j = max_kwh * _KWH_TO_JOULES if max_kwh is not None else None
+
+        # Extract IT vs PUE only if explicitly exposed by EcoLogits impacts (never fabricate PUE)
+        pue_raw = getattr(impacts, "pue", None)
+        if pue_raw is None:
+            usage = getattr(impacts, "usage", None)
+            pue_raw = getattr(usage, "pue", None) if usage is not None else None
+        pue_val: float | None = None
+        if pue_raw is not None:
+            try:
+                pue_candidate = float(getattr(pue_raw, "value", pue_raw))
+                if math.isfinite(pue_candidate) and pue_candidate >= 1.0:
+                    pue_val = pue_candidate
+            except (TypeError, ValueError):
+                pue_val = None
+
+        it_energy_j: float | None = None
+        pue_overhead_j: float | None = None
+        if pue_val is not None and pue_val > 0.0:
+            it_energy_j = total_energy_j / pue_val
+            pue_overhead_j = total_energy_j - it_energy_j
+
+        notes = [f"zone={zone}", f"provider={normalized_provider}"]
+        if duration_s is not None:
+            notes.append(f"request_latency_s={float(duration_s):.6f}")
+        else:
+            notes.append("request_latency_s=unprovided_ecologits_internal")
+        if pue_val is None:
+            notes.append("it_pue_split=not_exposed_by_ecologits_impacts")
+        else:
+            notes.append(f"pue={pue_val:.4f}")
+
+        return {
+            "status": "ok",
+            "energy_j": total_energy_j,
+            "range_min_j": range_min_j,
+            "range_max_j": range_max_j,
+            "it_energy_j": it_energy_j,
+            "pue": pue_val,
+            "pue_overhead_j": pue_overhead_j,
+            "request_latency_used_s": float(duration_s) if duration_s is not None else None,
+            "notes": notes,
+        }
+
+    def estimate_detailed(
+        self,
+        *,
+        model_name: str,
+        prompt_tokens: int | None = None,
+        completion_tokens: int = 0,
+        duration_s: float | None = None,
+        provider: str = "openai",
+        electricity_mix_zone: Optional[str] = None,
+    ) -> EcoLogitsEstimate:
+        if not isinstance(model_name, str) or not model_name.strip():
+            raise ValueError("model_name is required")
+        if prompt_tokens is not None and int(prompt_tokens) < 0:
+            raise ValueError("prompt_tokens must be non-negative")
+        if int(completion_tokens) < 0:
+            raise ValueError("completion_tokens must be non-negative")
+        validated_duration: float | None = None
+        if duration_s is not None:
+            validated_duration = float(duration_s)
+            if not math.isfinite(validated_duration) or validated_duration <= 0.0:
+                raise ValueError("duration_s must be finite and > 0 when provided")
+
+        zone = electricity_mix_zone or "WOR"
+        norm_provider = normalize_ecologits_provider(provider)
+        runner = self._backend or self._default_backend
+
+        try:
+            result = runner(
+                model_name,
+                prompt_tokens,
+                int(completion_tokens),
+                validated_duration,
+                provider,
+                electricity_mix_zone,
+            )
+        except Exception as exc:
+            return EcoLogitsEstimate(
+                status="error",
+                reason=f"ecologits_backend_exception:{type(exc).__name__}:{exc}",
+                energy=None,
+                total_energy_j=None,
+                range_min_j=None,
+                range_max_j=None,
+                uncertainty_semi_width_j=None,
+                it_energy_j=None,
+                pue=None,
+                pue_overhead_j=None,
+                request_latency_used_s=validated_duration,
+                provider=norm_provider,
+                model_name=model_name,
+                electricity_mix_zone=zone,
+            )
+
+        if result is None:
+            return EcoLogitsEstimate(
+                status="unavailable",
+                reason="ecologits_backend_returned_none",
+                energy=None,
+                total_energy_j=None,
+                range_min_j=None,
+                range_max_j=None,
+                uncertainty_semi_width_j=None,
+                it_energy_j=None,
+                pue=None,
+                pue_overhead_j=None,
+                request_latency_used_s=validated_duration,
+                provider=norm_provider,
+                model_name=model_name,
+                electricity_mix_zone=zone,
+            )
+
+        def _get(field: str, default: Any = None) -> Any:
+            return result.get(field, default) if isinstance(result, dict) else getattr(result, field, default)
+
+        status = str(_get("status", "ok"))
+        reason = _get("reason", None)
+        energy_j_raw = _get("energy_j", None)
+        if status != "ok" or energy_j_raw is None:
+            return EcoLogitsEstimate(
+                status=status if status != "ok" else "unavailable",
+                reason=reason or "ecologits_energy_unavailable",
+                energy=None,
+                total_energy_j=None,
+                range_min_j=None,
+                range_max_j=None,
+                uncertainty_semi_width_j=None,
+                it_energy_j=None,
+                pue=None,
+                pue_overhead_j=None,
+                request_latency_used_s=_get("request_latency_used_s", validated_duration),
+                provider=norm_provider,
+                model_name=model_name,
+                electricity_mix_zone=zone,
+                notes=tuple(_get("notes", ()) or ()),
+            )
+
+        total_energy_j = float(energy_j_raw)
+        if not math.isfinite(total_energy_j) or total_energy_j < 0.0:
+            return EcoLogitsEstimate(
+                status="error",
+                reason="ecologits_non_finite_or_negative_energy",
+                energy=None,
+                total_energy_j=None,
+                range_min_j=None,
+                range_max_j=None,
+                uncertainty_semi_width_j=None,
+                it_energy_j=None,
+                pue=None,
+                pue_overhead_j=None,
+                request_latency_used_s=validated_duration,
+                provider=norm_provider,
+                model_name=model_name,
+                electricity_mix_zone=zone,
+            )
+
+        min_j_raw = _get("range_min_j", None)
+        max_j_raw = _get("range_max_j", None)
+        range_min_j = float(min_j_raw) if min_j_raw is not None else None
+        range_max_j = float(max_j_raw) if max_j_raw is not None else None
+        semi_width_j: float | None = None
+        if range_min_j is not None and range_max_j is not None:
+            if not (math.isfinite(range_min_j) and math.isfinite(range_max_j)) or range_max_j < range_min_j:
+                return EcoLogitsEstimate(
+                    status="error",
+                    reason="ecologits_invalid_range_bounds",
+                    energy=None,
+                    total_energy_j=None,
+                    range_min_j=None,
+                    range_max_j=None,
+                    uncertainty_semi_width_j=None,
+                    it_energy_j=None,
+                    pue=None,
+                    pue_overhead_j=None,
+                    request_latency_used_s=validated_duration,
+                    provider=norm_provider,
+                    model_name=model_name,
+                    electricity_mix_zone=zone,
+                )
+            total_energy_j = 0.5 * (range_min_j + range_max_j)
+            semi_width_j = 0.5 * (range_max_j - range_min_j)
+
+        it_raw = _get("it_energy_j", None)
+        pue_raw = _get("pue", None)
+        pue_ov_raw = _get("pue_overhead_j", None)
+        it_energy_j = float(it_raw) if it_raw is not None else None
+        pue_val = float(pue_raw) if pue_raw is not None else None
+        pue_overhead_j = float(pue_ov_raw) if pue_ov_raw is not None else None
+        if pue_overhead_j is None and it_energy_j is not None:
+            pue_overhead_j = max(0.0, total_energy_j - it_energy_j)
+
+        req_lat_used = _get("request_latency_used_s", validated_duration)
+        raw_notes = list(_get("notes", ()) or ())
+        if range_min_j is not None and range_max_j is not None:
+            raw_notes.append(f"range_min_j={range_min_j:.6f}")
+            raw_notes.append(f"range_max_j={range_max_j:.6f}")
+            raw_notes.append(f"uncertainty_semi_width_j={semi_width_j:.6f}")
+        if it_energy_j is not None:
+            raw_notes.append(f"it_energy_j={it_energy_j:.6f}")
+        if pue_overhead_j is not None:
+            raw_notes.append(f"pue_overhead_j={pue_overhead_j:.6f}")
+
+        notes = tuple(dict.fromkeys(str(n) for n in raw_notes))
+        inputs = ["model_name", "completion_tokens", "provider"]
+        if prompt_tokens is not None:
+            inputs.append("prompt_tokens")
+        if validated_duration is not None:
+            inputs.append("duration_s")
+
+        energy = EnergyQuantity(
+            joules=total_energy_j,
+            kind=EnergyKind.MODELLED,
+            method=self.method,
+            domain=self.domain,
+            uncertainty_j=semi_width_j,
+            conservative_bound_j=semi_width_j,
+            uncertainty_semantics=(
+                "modelled_range_interval_semi_width"
+                if semi_width_j is not None
+                else "unavailable"
+            ),
+            qualified_for_gum=False,
+            inputs=tuple(inputs),
+            notes=(
+                "modelled estimate from EcoLogits (datasheet-based, not a direct measurement)",
+                f"provider={norm_provider}",
+                *notes,
+            ),
+        )
+
+        return EcoLogitsEstimate(
+            status="ok",
+            reason=None,
+            energy=energy,
+            total_energy_j=total_energy_j,
+            range_min_j=range_min_j,
+            range_max_j=range_max_j,
+            uncertainty_semi_width_j=semi_width_j,
+            it_energy_j=it_energy_j,
+            pue=pue_val,
+            pue_overhead_j=pue_overhead_j,
+            request_latency_used_s=req_lat_used,
+            provider=norm_provider,
+            model_name=model_name,
+            electricity_mix_zone=zone,
+            notes=notes,
+        )
 
     def estimate(
         self,
         *,
         model_name: str,
-        prompt_tokens: int,
-        completion_tokens: int,
-        duration_s: float,
+        prompt_tokens: int | None = None,
+        completion_tokens: int = 0,
+        duration_s: float | None = None,
         provider: str = "openai",
         electricity_mix_zone: Optional[str] = None,
     ) -> Optional[EnergyQuantity]:
-        runner = self._backend or self._default_backend
-        result = runner(
-            model_name,
-            prompt_tokens,
-            completion_tokens,
-            duration_s,
-            provider,
-            electricity_mix_zone,
-        )
-        if result is None:
-            return None
-        energy_j = result.get("energy_j") if isinstance(result, dict) else getattr(result, "energy_j", None)
-        if energy_j is None:
-            return None
-        raw_notes = result.get("notes") if isinstance(result, dict) else getattr(result, "notes", ())
-        notes = tuple(raw_notes or ())
-        return EnergyQuantity(
-            joules=float(energy_j),
-            kind=EnergyKind.MODELLED,
-            method=self.method,
-            domain=self.domain,
-            uncertainty_j=None,
-            inputs=("model_name", "prompt_tokens", "completion_tokens", "duration_s", "provider"),
-            notes=(
-                "modelled estimate from EcoLogits (datasheet-based, not a direct measurement)",
-                f"provider={provider}",
-                *notes,
-            ),
-        )
+        return self.estimate_detailed(
+            model_name=model_name,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            duration_s=duration_s,
+            provider=provider,
+            electricity_mix_zone=electricity_mix_zone,
+        ).energy
+

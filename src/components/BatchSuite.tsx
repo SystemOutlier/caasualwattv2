@@ -447,9 +447,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         const outcome = await evaluateTaskOutcomeAsync(res.responseSnippet, task, {
           sandboxRunner: (p) => OllamaService.evaluateCodeInSandbox(p)
         });
-        const judgeEnergyJ = enableIsolatedJudge
-          ? Number((12.4 + selectedHardware.idleWatts * 0.25).toFixed(2))
-          : null;
+        const judgeEnergyJ: number | null = null;
         const {
           ecpcJ,
           ecpcGrossJ,
@@ -527,7 +525,12 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         .filter((s): s is number => typeof s === 'number');
       const meanLexicalOverlap = overlapScores.length > 0 ? Number((overlapScores.reduce((a, b) => a + b, 0) / overlapScores.length).toFixed(4)) : null;
       const correctOutputTokens = correctItems.reduce((a, b) => a + b.result.completionTokens, 0);
-      const totalE = eligible.reduce((a, b) => a + b.result.totalJoules, 0);
+      const energyVals = eligible
+        .map(it => it.result.totalJoules)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+      const totalE = energyVals.length === eligible.length && eligible.length > 0
+        ? energyVals.reduce((a, b) => a + b, 0)
+        : null;
       const incValues = eligible
         .map(it => it.result.incrementalJoules)
         .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
@@ -565,13 +568,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         wilsonCI95: verified > 0 ? wilsonScoreInterval95(correct, verified) : [0, 0],
         meanLexicalOverlap,
         lexicalOverlapMethod: 'token_set_overlap',
-        endToEndEnergyJ: Number(totalE.toFixed(3)),
-        ecpcGrossJ: correct > 0 ? Number((totalE / correct).toFixed(3)) : null,
+        endToEndEnergyJ: totalE !== null ? Number(totalE.toFixed(3)) : null,
+        ecpcGrossJ: correct > 0 && totalE !== null ? Number((totalE / correct).toFixed(3)) : null,
         ecpcIncrementalJ: correct > 0 && totalInc !== null ? Number((totalInc / correct).toFixed(3)) : null,
         ecpcMeanPerCorrectJ: ecpcStats.mean,
         ecpcMedianPerCorrectJ: ecpcStats.median,
         ecpcStdDevJ: ecpcStats.stdDev,
-        energyPerOutputTokenCorrectResponsesJ: correct > 0 && correctOutputTokens > 0 ? Number((totalE / correctOutputTokens).toFixed(4)) : null,
+        energyPerOutputTokenCorrectResponsesJ:
+          correct > 0 && totalE !== null && correctOutputTokens > 0 ? Number((totalE / correctOutputTokens).toFixed(4)) : null,
         runs: items.map(it => it.result)
       };
       const saved = await OllamaService.persistResultFile(
@@ -605,15 +609,26 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   const wilsonCI = verifiedCount > 0 ? wilsonScoreInterval95(correctCount, verifiedCount) : [0, 0];
 
   const correctOutputTokens = correctItems.reduce((acc, it) => acc + it.result.completionTokens, 0);
-  const totalEndToEndJoules = eligibleItems.reduce((acc, it) => acc + it.result.totalJoules, 0);
+  const grossVals = eligibleItems
+    .map(it => it.result.totalJoules)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const totalEndToEndJoules: number | null =
+    grossVals.length === eligibleItems.length && eligibleItems.length > 0
+      ? grossVals.reduce((acc, v) => acc + v, 0)
+      : null;
   const incVals = eligibleItems
     .map(it => it.result.incrementalJoules)
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
   const totalIncrementalJoules = incVals.length === eligibleItems.length && eligibleItems.length > 0
     ? incVals.reduce((a, b) => a + b, 0)
     : null;
-  const totalJudgeJoules = eligibleItems.reduce((acc, it) => acc + (it.judgeEnergyJ ?? 0), 0);
-  const ecpcJoules: number | null = correctCount > 0 ? totalEndToEndJoules / correctCount : null;
+  const meteredJudgeVals = eligibleItems
+    .map(it => it.judgeEnergyJ)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const totalJudgeJoules: number | null =
+    meteredJudgeVals.length > 0 ? meteredJudgeVals.reduce((a, b) => a + b, 0) : null;
+  const ecpcJoules: number | null =
+    correctCount > 0 && totalEndToEndJoules !== null ? totalEndToEndJoules / correctCount : null;
   const ecpcIncrementalJoules: number | null =
     correctCount > 0 && totalIncrementalJoules !== null ? totalIncrementalJoules / correctCount : null;
   const ecpcDistStats = useMemo(
@@ -626,7 +641,9 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     [correctItems]
   );
   const energyPerOutputTokenCorrectResponsesJ: number | null =
-    correctCount > 0 && correctOutputTokens > 0 ? totalEndToEndJoules / correctOutputTokens : null;
+    correctCount > 0 && totalEndToEndJoules !== null && correctOutputTokens > 0
+      ? totalEndToEndJoules / correctOutputTokens
+      : null;
 
   const overlapScores = eligibleItems
     .map(it => it.result.evaluation?.lexicalOverlapScore)
@@ -639,7 +656,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   const categoryBreakdown = useMemo(() => {
     const map = new Map<
       string,
-      { label: string; total: number; verified: number; correct: number; unverified: number; totalJ: number }
+      { label: string; total: number; verified: number; correct: number; unverified: number; totalJ: number | null; missingEnergy: boolean }
     >();
     for (const it of eligibleItems) {
       const catKey = it.task.category;
@@ -649,10 +666,16 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         verified: 0,
         correct: 0,
         unverified: 0,
-        totalJ: 0
+        totalJ: 0,
+        missingEnergy: false
       };
       cur.total += 1;
-      cur.totalJ += it.result.totalJoules;
+      if (typeof it.result.totalJoules === 'number' && Number.isFinite(it.result.totalJoules) && !cur.missingEnergy) {
+        cur.totalJ = (cur.totalJ ?? 0) + it.result.totalJoules;
+      } else {
+        cur.missingEnergy = true;
+        cur.totalJ = null;
+      }
       const verdict = it.result.evaluation?.correctnessVerdict;
       if (verdict === 'correct') {
         cur.verified += 1;
@@ -716,12 +739,12 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       meanLexicalOverlap: meanLexicalOverlap !== null ? Number(meanLexicalOverlap.toFixed(4)) : null,
       lexicalOverlapMethod: 'token_set_overlap',
       coverage: totalEvaluated / Math.max(1, activeSuite.tasks.length),
-      endToEndEnergyJ: Number(totalEndToEndJoules.toFixed(3)),
+      endToEndEnergyJ: totalEndToEndJoules !== null ? Number(totalEndToEndJoules.toFixed(3)) : null,
       ecpcGrossJ: ecpcJoules !== null ? Number(ecpcJoules.toFixed(3)) : null,
       ecpcIncrementalJ: ecpcIncrementalJoules !== null ? Number(ecpcIncrementalJoules.toFixed(3)) : null,
       ecpcDistributionStats: ecpcDistStats,
       energyPerOutputTokenCorrectResponsesJ: energyPerOutputTokenCorrectResponsesJ !== null ? Number(energyPerOutputTokenCorrectResponsesJ.toFixed(4)) : null,
-      isolatedJudgeEnergyJ: enableIsolatedJudge ? Number(totalJudgeJoules.toFixed(3)) : null,
+      isolatedJudgeEnergyJ: enableIsolatedJudge && totalJudgeJoules !== null ? Number(totalJudgeJoules.toFixed(3)) : null,
       categoryBreakdown,
       bayesianSummary,
       ecoGrade: grade,
@@ -1277,12 +1300,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 block">Energy</span>
-                      <span className="font-bold text-rose-400">{item.result.totalJoules} J</span>
+                      <span className="font-bold text-rose-400">
+                        {item.result.totalJoules !== null ? `${item.result.totalJoules} J` : 'UNAVAILABLE'}
+                      </span>
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 block">E_inc</span>
                       <span className="font-bold text-emerald-400">
-                        {item.result.incrementalJoules !== null ? `${item.result.incrementalJoules} J` : 'C5'}
+                        {item.result.incrementalJoules !== null ? `${item.result.incrementalJoules} J` : 'N/A'}
                       </span>
                     </div>
                     <div>
@@ -1421,9 +1446,13 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-purple-500/30">
               <span className="text-purple-300 block text-[10px] uppercase font-bold">Isolated Judge Energy</span>
               <span className="text-xl font-bold font-mono text-purple-300 mt-1 block">
-                {enableIsolatedJudge ? `${totalJudgeJoules.toFixed(1)} J` : 'DISABLED'}
+                {enableIsolatedJudge
+                  ? totalJudgeJoules !== null
+                    ? `${totalJudgeJoules.toFixed(1)} J`
+                    : 'N/A (Unmetered)'
+                  : 'DISABLED'}
               </span>
-              <span className="text-[10px] text-slate-400 font-mono">Separate boundary</span>
+              <span className="text-[10px] text-slate-400 font-mono">Separate boundary (not synthesized)</span>
             </div>
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
@@ -1495,14 +1524,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                   <tbody className="divide-y divide-slate-800/70">
                     {categoryBreakdown.map(row => {
                       const acc = row.verified > 0 ? `${((row.correct / row.verified) * 100).toFixed(0)}%` : 'UNVERIFIED';
-                      const catEcpc = row.correct > 0 ? `${(row.totalJ / row.correct).toFixed(1)} J` : 'UNDEFINED';
+                      const catEcpc = row.correct > 0 && row.totalJ !== null ? `${(row.totalJ / row.correct).toFixed(1)} J` : 'UNDEFINED';
                       return (
                         <tr key={row.label} className="hover:bg-slate-900/40">
                           <td className="px-4 py-2 font-sans font-semibold text-white">{row.label}</td>
                           <td className="px-4 py-2 text-slate-300">{row.correct}/{row.verified}</td>
                           <td className="px-4 py-2 text-amber-300">{row.unverified}</td>
                           <td className="px-4 py-2 text-emerald-400 font-bold">{acc}</td>
-                          <td className="px-4 py-2 text-rose-300">{row.totalJ.toFixed(1)} J</td>
+                          <td className="px-4 py-2 text-rose-300">{row.totalJ !== null ? `${row.totalJ.toFixed(1)} J` : 'UNAVAILABLE'}</td>
                           <td className="px-4 py-2 text-emerald-300">{catEcpc}</td>
                         </tr>
                       );

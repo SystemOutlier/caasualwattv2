@@ -19,7 +19,11 @@ import {
   CloudProviderInfo,
   SavedResultSummary,
   HostHardwareDetection,
-  NetworkProfileId
+  NetworkPowerModelParams,
+  NetworkProfileId,
+  UncertaintySemantics,
+  CloudTimingBreakdown,
+  HttpByteAttribution
 } from '../types';
 import {
   calculateBenchmarkMetrics,
@@ -31,7 +35,6 @@ import {
   DEFAULT_NETWORK_PROFILE_ID,
   estimateTokenSpeed,
   evaluateBaselineSession,
-  estimateCloudServerModelledEnergy,
   estimateNetworkTransferEnergy,
   mapRawStatusToUiBadge,
   normalizeRawQualityStatus
@@ -371,6 +374,7 @@ export class OllamaService {
     networkProfileId?: NetworkProfileId;
     customNetworkJoulesPerByte?: number;
     customNetworkCitation?: string;
+    networkPowerModel?: Omit<NetworkPowerModelParams, 'durationSec'>;
     callbacks: StreamProgressCallback;
   }): Promise<BenchmarkResult> {
     const {
@@ -392,6 +396,7 @@ export class OllamaService {
       networkProfileId = DEFAULT_NETWORK_PROFILE_ID,
       customNetworkJoulesPerByte,
       customNetworkCitation,
+      networkPowerModel,
       callbacks
     } = params;
 
@@ -421,6 +426,7 @@ export class OllamaService {
         networkProfileId,
         customNetworkJoulesPerByte,
         customNetworkCitation,
+        networkPowerModel,
         callbacks
       });
     }
@@ -475,6 +481,7 @@ export class OllamaService {
     networkProfileId?: NetworkProfileId;
     customNetworkJoulesPerByte?: number;
     customNetworkCitation?: string;
+    networkPowerModel?: Omit<NetworkPowerModelParams, 'durationSec'>;
     callbacks: StreamProgressCallback;
   }): Promise<BenchmarkResult> {
     const {
@@ -489,6 +496,7 @@ export class OllamaService {
       networkProfileId = DEFAULT_NETWORK_PROFILE_ID,
       customNetworkJoulesPerByte,
       customNetworkCitation,
+      networkPowerModel,
       callbacks
     } = params;
     const provider: CloudProviderId = model.cloudProviderId || 'gemini';
@@ -501,15 +509,19 @@ export class OllamaService {
     let text = '';
     let promptTokens = 0;
     let completionTokens = 0;
-    let latencyMs = 0;
+    let latencyMs = 10;
     let requestBytes = new TextEncoder().encode(prompt).length;
     let responseBytes = 0;
     let isSimulated = false;
+    let streamedLive = false;
+    let cloudEnergyEstimate: Record<string, unknown> | null = null;
+    let cloudTiming: CloudTimingBreakdown | null = null;
+    let httpByteAttribution: HttpByteAttribution | null = null;
 
     if (isVideoModel) {
       isSimulated = true;
       callbacks.onPhaseChange('decoding');
-      const videoSummary = `[EcoLogits video_impacts C5 Analytical Estimate]\nProvider: ${provider} (${cloudModelId})\nReference Clip: 5s @ 720p\nNote: Analytical datacenter energy estimate in domain cloud_server; no live text generation endpoint invoked.`;
+      const videoSummary = `[Cloud Video Model — Analytical Mode]\nProvider: ${provider} (${cloudModelId})\nRequest routed to Python Tier 1-5 engine (fail-closed unless verified EcoLogits backend installed).`;
       callbacks.onToken(videoSummary, videoSummary);
       text = videoSummary;
       promptTokens = Math.max(8, Math.round(prompt.length / 4));
@@ -518,55 +530,190 @@ export class OllamaService {
       responseBytes = new TextEncoder().encode(text).length;
       callbacks.onPowerTick(hardware.idleWatts, completionTokens, latencyMs);
     } else if (!forceCloudSimulator) {
+      const requestBodyJson = JSON.stringify({
+        provider,
+        model: cloudModelId,
+        prompt,
+        maxTokens: 768,
+        temperature: 0.2
+      });
+
+      const applyCloudPayload = (data: Record<string, unknown>) => {
+        text = String(data.text || '');
+        promptTokens = Number(data.promptTokens || 0);
+        completionTokens = Number(data.completionTokens || 0);
+        latencyMs = Math.max(1, Number(data.latencyMs || 1));
+        requestBytes = Number(data.requestBytes || requestBytes);
+        responseBytes = Number(data.responseBytes || new TextEncoder().encode(text).length);
+        if (data.cloudEnergyEstimate && typeof data.cloudEnergyEstimate === 'object') {
+          cloudEnergyEstimate = data.cloudEnergyEstimate as Record<string, unknown>;
+        }
+        if (data.timing && typeof data.timing === 'object') {
+          cloudTiming = data.timing as CloudTimingBreakdown;
+        }
+        if (data.httpByteAttribution && typeof data.httpByteAttribution === 'object') {
+          httpByteAttribution = data.httpByteAttribution as HttpByteAttribution;
+        }
+      };
+
       try {
-        const apiRes = await fetch('/api/cloud/generate', {
+        // 1) Prefer real SSE streaming for true TTFT & inter-token decode throughput measurement
+        const streamRes = await fetch('/api/cloud/generate-stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            provider,
-            model: cloudModelId,
-            prompt,
-            maxTokens: 768,
-            temperature: 0.2
-          })
+          body: requestBodyJson
         });
+        const streamContentType = (streamRes.headers.get('content-type') || '').toLowerCase();
 
-        const parsed = await this.parseJsonResponse<Record<string, unknown>>(apiRes);
+        if (streamRes.ok && streamContentType.includes('text/event-stream') && streamRes.body) {
+          streamedLive = true;
+          const reader = streamRes.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let sseBuffer = '';
+          let currentEvent = 'message';
+          let dataLines: string[] = [];
+          let acc = '';
+          let sawFirstDelta = false;
+          let estTokens = 0;
 
-        if (!parsed.okJson || parsed.isHtml) {
-          if (allowSimulatorFallback) {
-            isSimulated = true;
-          } else {
-            throw new Error(
-              'Cloud proxy /api/cloud/generate non disponibile in preview statica. Avvia il server Express (npm run dev) o attiva il fallback simulatore.'
-            );
+          const dispatchSseEvent = (evtName: string, dataStr: string) => {
+            if (!dataStr) return;
+            let payload: Record<string, unknown>;
+            try {
+              payload = JSON.parse(dataStr) as Record<string, unknown>;
+            } catch {
+              return;
+            }
+            if (evtName === 'delta') {
+              const delta = typeof payload.text === 'string' ? payload.text : '';
+              if (delta) {
+                if (!sawFirstDelta) {
+                  sawFirstDelta = true;
+                  callbacks.onPhaseChange('decoding');
+                }
+                acc += delta;
+                estTokens += 1;
+                callbacks.onToken(delta, acc);
+                callbacks.onPowerTick(
+                  hardware.idleWatts,
+                  estTokens,
+                  typeof payload.ttftE2eMs === 'number' ? payload.ttftE2eMs : 0
+                );
+              }
+            } else if (evtName === 'done') {
+              applyCloudPayload(payload);
+            } else if (evtName === 'error') {
+              const errMsg = typeof payload.message === 'string' ? payload.message : 'Cloud streaming upstream error';
+              throw new Error(errMsg);
+            }
+          };
+
+          const processBuffer = (flushAll: boolean) => {
+            const lines = sseBuffer.split(/\r?\n/);
+            sseBuffer = flushAll ? '' : (lines.pop() ?? '');
+            for (const line of lines) {
+              if (line === '') {
+                if (dataLines.length > 0) {
+                  dispatchSseEvent(currentEvent, dataLines.join('\n'));
+                  dataLines = [];
+                }
+                currentEvent = 'message';
+              } else if (line.startsWith('event:')) {
+                currentEvent = line.slice(6).trim() || 'message';
+              } else if (line.startsWith('data:')) {
+                dataLines.push(line.slice(5).trimStart());
+              }
+            }
+            if (flushAll && dataLines.length > 0) {
+              dispatchSseEvent(currentEvent, dataLines.join('\n'));
+              dataLines = [];
+            }
+          };
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              sseBuffer += decoder.decode(value, { stream: true });
+              processBuffer(false);
+            }
           }
-        } else if (!apiRes.ok) {
-          const errPayload = parsed.data || {};
-          const errCode = String(errPayload.error_code || '');
-          const isFallbackEligible =
-            errCode === 'provider_key_missing' ||
-            errCode === 'provider_key_invalid' ||
-            errCode === 'cloud_upstream_error' ||
-            apiRes.status === 502 ||
-            apiRes.status === 503;
-          if (isFallbackEligible && allowSimulatorFallback) {
-            isSimulated = true;
-          } else {
-            throw new Error(
-              typeof errPayload.message === 'string' && errPayload.message
-                ? errPayload.message
-                : `Cloud proxy error (${apiRes.status})`
-            );
-          }
+          const tail = decoder.decode();
+          if (tail) sseBuffer += tail;
+          processBuffer(true);
         } else {
-          const data = parsed.data || {};
-          text = String(data.text || '');
-          promptTokens = Number(data.promptTokens || 0);
-          completionTokens = Number(data.completionTokens || 0);
-          latencyMs = Math.max(1, Number(data.latencyMs || 1));
-          requestBytes = Number(data.requestBytes || requestBytes);
-          responseBytes = Number(data.responseBytes || new TextEncoder().encode(text).length);
+          // 2) Fallback to JSON /api/cloud/generate or inspect error status cleanly
+          const parsedStreamErr = !streamRes.ok
+            ? await this.parseJsonResponse<Record<string, unknown>>(streamRes)
+            : null;
+          if (parsedStreamErr && !parsedStreamErr.okJson && !parsedStreamErr.isHtml) {
+            // Try standard JSON route in case proxy only mounts /api/cloud/generate
+          } else if (parsedStreamErr?.isHtml) {
+            if (allowSimulatorFallback) {
+              isSimulated = true;
+            } else {
+              throw new Error(
+                'Cloud proxy /api/cloud/generate non disponibile in preview statica. Avvia il server Express (npm run dev) o attiva il fallback simulatore.'
+              );
+            }
+          } else if (!streamRes.ok && parsedStreamErr?.okJson) {
+            const errPayload = parsedStreamErr.data || {};
+            const errCode = String(errPayload.error_code || '');
+            const isFallbackEligible =
+              errCode === 'provider_key_missing' ||
+              errCode === 'provider_key_invalid' ||
+              errCode === 'cloud_upstream_error' ||
+              streamRes.status === 502 ||
+              streamRes.status === 503;
+            if (isFallbackEligible && allowSimulatorFallback) {
+              isSimulated = true;
+            } else if (streamRes.status !== 404) {
+              throw new Error(
+                typeof errPayload.message === 'string' && errPayload.message
+                  ? errPayload.message
+                  : `Cloud proxy error (${streamRes.status})`
+              );
+            }
+          }
+
+          if (!isSimulated) {
+            const apiRes = await fetch('/api/cloud/generate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: requestBodyJson
+            });
+            const parsed = await this.parseJsonResponse<Record<string, unknown>>(apiRes);
+
+            if (!parsed.okJson || parsed.isHtml) {
+              if (allowSimulatorFallback) {
+                isSimulated = true;
+              } else {
+                throw new Error(
+                  'Cloud proxy /api/cloud/generate non disponibile in preview statica. Avvia il server Express (npm run dev) o attiva il fallback simulatore.'
+                );
+              }
+            } else if (!apiRes.ok) {
+              const errPayload = parsed.data || {};
+              const errCode = String(errPayload.error_code || '');
+              const isFallbackEligible =
+                errCode === 'provider_key_missing' ||
+                errCode === 'provider_key_invalid' ||
+                errCode === 'cloud_upstream_error' ||
+                apiRes.status === 502 ||
+                apiRes.status === 503;
+              if (isFallbackEligible && allowSimulatorFallback) {
+                isSimulated = true;
+              } else {
+                throw new Error(
+                  typeof errPayload.message === 'string' && errPayload.message
+                    ? errPayload.message
+                    : `Cloud proxy error (${apiRes.status})`
+                );
+              }
+            } else {
+              applyCloudPayload(parsed.data || {});
+            }
+          }
         }
       } catch (err) {
         if (allowSimulatorFallback) {
@@ -583,9 +730,13 @@ export class OllamaService {
       callbacks.onPhaseChange('decoding');
       const simTokens = generateSimulatedResponse(prompt, model);
       const start = performance.now();
+      let firstSimTokenMs: number | null = null;
       let acc = '';
       for (let i = 0; i < simTokens.length; i++) {
         acc += simTokens[i];
+        if (firstSimTokenMs === null) {
+          firstSimTokenMs = Math.max(1, Math.round(performance.now() - start));
+        }
         if (i % 4 === 0 || i === simTokens.length - 1) {
           callbacks.onToken(simTokens[i], acc);
           callbacks.onPowerTick(hardware.idleWatts, i + 1, performance.now() - start);
@@ -597,7 +748,32 @@ export class OllamaService {
       completionTokens = simTokens.length;
       latencyMs = Math.max(50, Math.round(performance.now() - start));
       responseBytes = new TextEncoder().encode(text).length;
-    } else if (!isVideoModel) {
+      const simDecodeMs = Math.max(1, latencyMs - (firstSimTokenMs ?? 0));
+      cloudTiming = {
+        ttftE2eMs: firstSimTokenMs,
+        networkHeadersWaitMs: null,
+        decodeDurationMs: simDecodeMs,
+        totalLatencyMs: latencyMs,
+        decodeTpsStream:
+          completionTokens > 1 && simDecodeMs > 0
+            ? Number(((completionTokens - 1) / (simDecodeMs / 1000)).toFixed(2))
+            : null,
+        tpsBasis: 'simulated_stream',
+        providerProcessingTimeMs: null,
+        isStreaming: true
+      };
+      httpByteAttribution = {
+        uncompressedHttpPayloadBytes: requestBytes + responseBytes,
+        requestPayloadBytes: requestBytes,
+        responsePayloadBytes: responseBytes,
+        compressedWireBytes: null,
+        headerBytes: null,
+        sseFramingBytes: 0,
+        networkTransferDurationS: Number((latencyMs / 1000).toFixed(6)),
+        contentEncoding: null,
+        byteAttributionScope: 'sdk_payload_approximation'
+      };
+    } else if (!isVideoModel && !streamedLive) {
       callbacks.onPhaseChange('decoding');
       callbacks.onToken(text, text);
       callbacks.onPowerTick(hardware.idleWatts, completionTokens, latencyMs);
@@ -606,16 +782,20 @@ export class OllamaService {
     callbacks.onPhaseChange('completed');
 
     const totalTokens = promptTokens + completionTokens;
-    const cloudEstimate = estimateCloudServerModelledEnergy({
-      model,
-      promptTokens,
-      completionTokens,
-      region: gridRegion
-    });
-    const networkEnergy = estimateNetworkTransferEnergy(requestBytes, responseBytes, {
+    const evalDurationSec = Math.max(0.05, latencyMs / 1000);
+    const attributedReqBytes = httpByteAttribution?.requestPayloadBytes ?? requestBytes;
+    const attributedRespBytes = httpByteAttribution?.responsePayloadBytes ?? responseBytes;
+    const networkEnergy = estimateNetworkTransferEnergy(attributedReqBytes, attributedRespBytes, {
       profileId: networkProfileId,
       joulesPerByte: customNetworkJoulesPerByte,
-      sourceCitation: customNetworkCitation
+      sourceCitation: customNetworkCitation,
+      powerModel:
+        networkProfileId === 'mytton_2024_power_model' && networkPowerModel
+          ? {
+              ...networkPowerModel,
+              durationSec: httpByteAttribution?.networkTransferDurationS ?? evalDurationSec
+            }
+          : undefined
     });
 
     const baselineEvidence = evaluateBaselineSession({
@@ -626,21 +806,116 @@ export class OllamaService {
       postBlockMeans: [hardware.idleWatts, hardware.idleWatts, hardware.idleWatts]
     });
 
-    const grossEnergyJ = cloudEstimate.joules;
-    const rawStatus: RawQualityStatus = 'QUALIFIED';
+    // Fetch unified Python Tier 1-5 cloud estimate if not already returned by /api/cloud/generate
+    if (!cloudEnergyEstimate) {
+      try {
+        const estRes = await fetch('/api/cloud/estimate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider,
+            model: cloudModelId,
+            promptTokens,
+            completionTokens,
+            durationS: evalDurationSec
+          })
+        });
+        const estParsed = await this.parseJsonResponse<Record<string, unknown>>(estRes);
+        if (estParsed.okJson && estParsed.data) {
+          cloudEnergyEstimate = estParsed.data;
+        }
+      } catch {
+        cloudEnergyEstimate = null;
+      }
+    }
+
+    const estStatus = typeof cloudEnergyEstimate?.status === 'string' ? cloudEnergyEstimate.status : 'UNAVAILABLE';
+    const estTotalJ =
+      estStatus === 'QUALIFIED' &&
+      typeof cloudEnergyEstimate?.total_energy_j === 'number' &&
+      Number.isFinite(cloudEnergyEstimate.total_energy_j)
+        ? Number((cloudEnergyEstimate.total_energy_j as number).toFixed(6))
+        : null;
+    const estTier = typeof cloudEnergyEstimate?.tier === 'string' ? cloudEnergyEstimate.tier : 'tier_5_unavailable';
+    const estMethod =
+      typeof cloudEnergyEstimate?.method === 'string'
+        ? cloudEnergyEstimate.method
+        : isVideoModel
+          ? 'unavailable_removed_heuristic_video_c5'
+          : 'unavailable_tier5_fail_closed';
+    const estUncJ =
+      typeof cloudEnergyEstimate?.uncertainty_j === 'number' && Number.isFinite(cloudEnergyEstimate.uncertainty_j)
+        ? Number((cloudEnergyEstimate.uncertainty_j as number).toFixed(6))
+        : null;
+    const estUncSem = (
+      typeof cloudEnergyEstimate?.uncertainty_semantics === 'string'
+        ? cloudEnergyEstimate.uncertainty_semantics
+        : 'unavailable'
+    ) as UncertaintySemantics;
+    const estItJ =
+      typeof cloudEnergyEstimate?.it_energy_j === 'number' && Number.isFinite(cloudEnergyEstimate.it_energy_j)
+        ? Number((cloudEnergyEstimate.it_energy_j as number).toFixed(6))
+        : null;
+    const estPue =
+      typeof cloudEnergyEstimate?.pue === 'number' && Number.isFinite(cloudEnergyEstimate.pue)
+        ? Number((cloudEnergyEstimate.pue as number).toFixed(4))
+        : null;
+    const estPueOvJ =
+      typeof cloudEnergyEstimate?.pue_overhead_j === 'number' && Number.isFinite(cloudEnergyEstimate.pue_overhead_j)
+        ? Number((cloudEnergyEstimate.pue_overhead_j as number).toFixed(6))
+        : null;
+    const estPrefillJ =
+      typeof cloudEnergyEstimate?.prefill_energy_j === 'number' && Number.isFinite(cloudEnergyEstimate.prefill_energy_j)
+        ? Number((cloudEnergyEstimate.prefill_energy_j as number).toFixed(6))
+        : null;
+    const estDecodeJ =
+      typeof cloudEnergyEstimate?.decode_energy_j === 'number' && Number.isFinite(cloudEnergyEstimate.decode_energy_j)
+        ? Number((cloudEnergyEstimate.decode_energy_j as number).toFixed(6))
+        : null;
+    const estRangeMinJ =
+      typeof cloudEnergyEstimate?.range_min_j === 'number' && Number.isFinite(cloudEnergyEstimate.range_min_j)
+        ? Number((cloudEnergyEstimate.range_min_j as number).toFixed(6))
+        : null;
+    const estRangeMaxJ =
+      typeof cloudEnergyEstimate?.range_max_j === 'number' && Number.isFinite(cloudEnergyEstimate.range_max_j)
+        ? Number((cloudEnergyEstimate.range_max_j as number).toFixed(6))
+        : null;
+    const estProvenanceSummary =
+      typeof cloudEnergyEstimate?.provenance_summary === 'string' ? cloudEnergyEstimate.provenance_summary : null;
+    const cloudUnavailableReason =
+      estTotalJ !== null
+        ? undefined
+        : typeof cloudEnergyEstimate?.unavailable_reason === 'string'
+          ? cloudEnergyEstimate.unavailable_reason
+          : 'Cloud estimation unavailable (Express /api/cloud/estimate offline or Tier 5 fail-closed).';
+
+    const grossEnergyJ: number | null = estTotalJ;
+    const rawStatus: RawQualityStatus = grossEnergyJ !== null ? 'QUALIFIED' : 'UNAVAILABLE';
     const qualityBadge = mapRawStatusToUiBadge(rawStatus);
-    const totalWattHours = Number((grossEnergyJ / 3600).toFixed(6));
-    const cost = Number(((totalWattHours / 1000) * gridRegion.defaultCostPerKWh).toFixed(6));
-    const co2Grams = Number(((totalWattHours / 1000) * gridRegion.gCO2PerKWh).toFixed(4));
-    const now = Date.now();
-    const evalDurationSec = Math.max(0.05, latencyMs / 1000);
+    const totalWattHours: number | null = grossEnergyJ !== null ? Number((grossEnergyJ / 3600).toFixed(6)) : null;
+    const whPerToken: number | null =
+      totalWattHours !== null && totalTokens > 0 ? Number((totalWattHours / totalTokens).toFixed(8)) : null;
     const joulesPerTotalToken = computeJoulesPerTotalToken(grossEnergyJ, totalTokens);
     const joulesPerOutputToken = computeJoulesPerOutputToken(grossEnergyJ, completionTokens);
-    const edpJS = computeEdpJS(grossEnergyJ, evalDurationSec) ?? 0;
-    const ed2pJS2 = computeEd2pJS2(grossEnergyJ, evalDurationSec) ?? 0;
+    const joulesPerToken: number | null =
+      joulesPerTotalToken !== null ? Number(joulesPerTotalToken.toFixed(4)) : null;
+    const edpJS = computeEdpJS(grossEnergyJ, evalDurationSec);
+    const ed2pJS2 = computeEd2pJS2(grossEnergyJ, evalDurationSec);
+    // Keep electricity wholesale cost distinct from Cloud API USD pricing (null until explicit provider pricing tariff supplied)
+    const cost: number | null = null;
+    const co2Grams: number | null =
+      totalWattHours !== null ? Number(((totalWattHours / 1000) * gridRegion.gCO2PerKWh).toFixed(4)) : null;
+    const now = Date.now();
     const netSummary = networkEnergy
-      ? `Network WAN transfer energy (${networkEnergy.joules} J, profile=${networkEnergy.networkProfile?.profileId}) isolated in domain network_nic (modelled, not experimentally validated).`
-      : 'Network WAN energy: disabled (not estimated / excluded from boundary — never treated as 0 J physical consumption).';
+      ? networkEnergy.networkProfile?.modelFamily === 'power_model'
+        ? `Network WAN power model (${networkEnergy.joules} J = ${networkEnergy.networkProfile.baseloadEnergyJ} J baseload + ${networkEnergy.networkProfile.dynamicEnergyJ} J dynamic; profile=${networkEnergy.networkProfile.profileId}) — Modello, non validato su hardware (qualifiedForGum=false).`
+        : `Network WAN transfer energy (${networkEnergy.joules} J, profile=${networkEnergy.networkProfile?.profileId}, status=${networkEnergy.networkProfile?.temporalStatus}) isolated in domain network_nic — Modello, non validato su hardware.`
+      : 'Network WAN energy: N/A (non stimata / esclusa dal perimetro — mai 0 J).';
+
+    const cloudHeadline =
+      grossEnergyJ !== null
+        ? `Cloud datacenter energy [MODELLED ${estTier}]: ${grossEnergyJ.toFixed(3)} J${estUncJ !== null ? ` (±${estUncJ.toFixed(3)} J)` : ''} via ${estMethod}.`
+        : `Cloud datacenter energy UNAVAILABLE (${estTier}: ${cloudUnavailableReason}).`;
 
     return {
       id: `cloud-${now}-${Math.random().toString(36).slice(2, 7)}`,
@@ -666,21 +941,17 @@ export class OllamaService {
         driftPercent: null,
         cvPercent: null,
         reasons: [
-          isVideoModel
-            ? `EcoLogits video_impacts (${provider}/${cloudModelId}): analytical C5 5s clip energy model in domain cloud_server.`
-            : isSimulated
-              ? `Cloud Physics Simulator (${provider}): upstream key missing or simulation selected.`
-              : `Live Cloud API response measured via server proxy (${provider}/${cloudModelId}); server energy analytically modelled (C5).`,
+          cloudHeadline,
           netSummary
         ]
       },
       qualityNotes: [
         isVideoModel
-          ? `EcoLogits video_impacts (${provider}/${cloudModelId}) analytical C5 mode.`
+          ? `Cloud video (${provider}/${cloudModelId}): ${cloudHeadline}`
           : isSimulated
-            ? `Cloud Simulator mode (${provider}/${cloudModelId}).`
+            ? `Cloud Simulator mode (${provider}/${cloudModelId}): ${cloudHeadline}`
             : `Live Cloud API (${provider}/${cloudModelId}) executed server-side in ${latencyMs} ms.`,
-        `Datacenter energy (${cloudEstimate.joules} J) in domain cloud_server; ${netSummary}`
+        `${cloudHeadline}; ${netSummary}`
       ],
       protocolRecord,
       baselineEvidence,
@@ -708,25 +979,40 @@ export class OllamaService {
         { timestamp: 0, watts: hardware.idleWatts, tokens: 0 },
         { timestamp: latencyMs, watts: hardware.idleWatts, tokens: completionTokens }
       ],
+      cloudTiming,
+      httpByteAttribution,
       promptTokens,
       completionTokens,
       totalTokens,
-      promptDurationMs: Math.round(latencyMs * 0.2),
-      evalDurationMs: Math.round(latencyMs * 0.8),
+      promptDurationMs: cloudTiming?.ttftE2eMs ?? 0,
+      evalDurationMs: cloudTiming?.decodeDurationMs ?? latencyMs,
       totalDurationMs: latencyMs,
-      tokensPerSecond: Number((completionTokens / evalDurationSec).toFixed(1)),
-      avgPowerWatts: Number((grossEnergyJ / evalDurationSec).toFixed(1)),
-      peakPowerWatts: Number((grossEnergyJ / evalDurationSec).toFixed(1)),
+      tokensPerSecond:
+        cloudTiming?.decodeTpsStream && cloudTiming.decodeTpsStream > 0
+          ? cloudTiming.decodeTpsStream
+          : Number((completionTokens / evalDurationSec).toFixed(1)),
+      avgPowerWatts: null,
+      peakPowerWatts: null,
       grossEnergy: {
         kind: 'modelled',
         domain: 'cloud_server',
-        method: cloudEstimate.method,
+        method: estMethod,
         joules: grossEnergyJ,
-        uncertaintyJ: cloudEstimate.uncertaintyJ,
+        uncertaintyJ: estUncJ,
         status: rawStatus,
-        uncertaintySemantics: 'heuristic_assumed_percent',
+        uncertaintySemantics: estUncSem,
         coverageFactorK: null,
-        qualifiedForGum: false
+        qualifiedForGum: false,
+        tier: estTier,
+        itEnergyJ: estItJ,
+        pue: estPue,
+        pueOverheadJ: estPueOvJ,
+        prefillEnergyJ: estPrefillJ,
+        decodeEnergyJ: estDecodeJ,
+        rangeMinJ: estRangeMinJ,
+        rangeMaxJ: estRangeMaxJ,
+        unavailableReason: cloudUnavailableReason,
+        provenanceSummary: estProvenanceSummary
       },
       incrementalEnergy: {
         kind: 'derived',
@@ -755,13 +1041,23 @@ export class OllamaService {
       cloudModelledEnergy: {
         kind: 'modelled',
         domain: 'cloud_server',
-        method: cloudEstimate.method,
-        joules: cloudEstimate.joules,
-        uncertaintyJ: cloudEstimate.uncertaintyJ,
+        method: estMethod,
+        joules: grossEnergyJ,
+        uncertaintyJ: estUncJ,
         status: rawStatus,
-        uncertaintySemantics: 'heuristic_assumed_percent',
+        uncertaintySemantics: estUncSem,
         coverageFactorK: null,
-        qualifiedForGum: false
+        qualifiedForGum: false,
+        tier: estTier,
+        itEnergyJ: estItJ,
+        pue: estPue,
+        pueOverheadJ: estPueOvJ,
+        prefillEnergyJ: estPrefillJ,
+        decodeEnergyJ: estDecodeJ,
+        rangeMinJ: estRangeMinJ,
+        rangeMaxJ: estRangeMaxJ,
+        unavailableReason: cloudUnavailableReason,
+        provenanceSummary: estProvenanceSummary
       },
       networkEnergy,
       judgeEnergy: null,
@@ -770,18 +1066,13 @@ export class OllamaService {
       edpJS,
       ed2pJS2,
       totalWattHours,
-      whPerToken: totalTokens > 0 ? Number((totalWattHours / totalTokens).toFixed(8)) : 0,
-      joulesPerToken: joulesPerTotalToken !== null ? Number(joulesPerTotalToken.toFixed(4)) : 0,
+      whPerToken,
+      joulesPerToken,
       joulesPerTotalToken,
       joulesPerOutputToken,
       cost,
       co2Grams,
-      equivalencies: {
-        smartphoneCharges: Number((totalWattHours / 15.0).toFixed(4)),
-        electricCarMeters: Number((totalWattHours / 0.18).toFixed(2)),
-        boiledWaterMl: Number((totalWattHours / 0.093).toFixed(2)),
-        ledBulbMinutes: Number(((totalWattHours / 9.0) * 60).toFixed(2))
-      }
+      equivalencies: null
     };
   }
 

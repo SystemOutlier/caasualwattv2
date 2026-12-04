@@ -19,6 +19,7 @@ class ParetoCandidate:
     accuracy_scored: float
     coverage: float
     energy_per_correct_answer_j: float
+    execution_target: str = "unspecified"
 
     def __post_init__(self) -> None:
         for name in (
@@ -30,6 +31,7 @@ class ParetoCandidate:
             "scorer_version",
             "energy_method",
             "energy_domain",
+            "execution_target",
         ):
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
@@ -46,12 +48,39 @@ class ParetoCandidate:
         if self.accuracy_scored == 0.0:
             raise ValueError("energy per correct answer is undefined when accuracy is zero")
 
+    @property
+    def context_key(self) -> tuple[str, str, str, str, str, str, str, str]:
+        return (
+            self.dataset_id,
+            self.dataset_revision,
+            self.split,
+            self.scorer_id,
+            self.scorer_version,
+            self.energy_method,
+            self.energy_domain,
+            self.execution_target,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class ParetoResult:
     frontier: tuple[ParetoCandidate, ...]
     excluded_below_minimum_coverage: tuple[ParetoCandidate, ...]
     minimum_coverage: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class ParetoPartitionResult:
+    partition_key: tuple[str, str, str, str, str, str, str, str]
+    dataset_id: str
+    dataset_revision: str
+    split: str
+    scorer_id: str
+    scorer_version: str
+    energy_method: str
+    energy_domain: str
+    execution_target: str
+    result: ParetoResult
 
 
 def pareto_frontier(
@@ -62,20 +91,11 @@ def pareto_frontier(
         raise ValueError("at least one Pareto candidate is required")
     if len({row.candidate_id for row in rows}) != len(rows):
         raise ValueError("candidate_id values must be unique")
-    contexts = {
-        (
-            row.dataset_id,
-            row.dataset_revision,
-            row.split,
-            row.scorer_id,
-            row.scorer_version,
-            row.energy_method,
-            row.energy_domain,
-        )
-        for row in rows
-    }
+    contexts = {row.context_key for row in rows}
     if len(contexts) != 1:
-        raise ValueError("Pareto candidates require a homogeneous dataset, scorer and energy method/domain")
+        raise ValueError(
+            "Pareto candidates require a homogeneous dataset, scorer, energy method/domain, and execution_target"
+        )
     if minimum_coverage is not None:
         minimum_coverage = float(minimum_coverage)
         if not math.isfinite(minimum_coverage) or not 0.0 <= minimum_coverage <= 1.0:
@@ -114,3 +134,39 @@ def pareto_frontier(
         )
     )
     return ParetoResult(frontier, excluded, minimum_coverage)
+
+
+def partitioned_pareto_frontiers(
+    candidates: Iterable[ParetoCandidate], *, minimum_coverage: float | None = None
+) -> tuple[ParetoPartitionResult, ...]:
+    """Group heterogeneous candidates into separate homogeneous Pareto frontiers."""
+    rows = tuple(candidates)
+    if not rows:
+        raise ValueError("at least one Pareto candidate is required")
+    if len({row.candidate_id for row in rows}) != len(rows):
+        raise ValueError("candidate_id values must be unique")
+
+    grouped: dict[tuple[str, str, str, str, str, str, str, str], list[ParetoCandidate]] = {}
+    for row in rows:
+        grouped.setdefault(row.context_key, []).append(row)
+
+    partitions: list[ParetoPartitionResult] = []
+    for key in sorted(grouped):
+        group_rows = grouped[key]
+        res = pareto_frontier(group_rows, minimum_coverage=minimum_coverage)
+        partitions.append(
+            ParetoPartitionResult(
+                partition_key=key,
+                dataset_id=key[0],
+                dataset_revision=key[1],
+                split=key[2],
+                scorer_id=key[3],
+                scorer_version=key[4],
+                energy_method=key[5],
+                energy_domain=key[6],
+                execution_target=key[7],
+                result=res,
+            )
+        )
+    return tuple(partitions)
+

@@ -11,7 +11,8 @@ from uuid import uuid4
 
 from .attribution import SystemProcessTreeUsageObserver
 from .bridge import create_bridge_server
-from .domain import WorkloadUsage, WorkloadUsageStatus
+from .domain import MeasurementStatus, WorkloadUsage, WorkloadUsageStatus
+from .estimators import CloudEnergyOrchestrator, CloudEstimationRequest
 from .measurement import (
     CandidateSpec,
     ExperimentConfig,
@@ -273,6 +274,28 @@ def main(
     p_exp.add_argument("--platform", default=None)
     _add_baseline_flags(p_exp)
 
+    p_cloud = sub.add_parser(
+        "cloud-estimate",
+        help="Run unified Tier 1-5 cloud energy estimation (JSON output to stdout)",
+    )
+    p_cloud.add_argument("--provider", default="openai")
+    p_cloud.add_argument("--model", required=False, default="")
+    p_cloud.add_argument("--prompt-tokens", type=int, default=0)
+    p_cloud.add_argument("--completion-tokens", type=int, default=0)
+    p_cloud.add_argument("--duration-s", type=float, default=None)
+    p_cloud.add_argument("--gpu", default=None)
+    p_cloud.add_argument("--batch-size", type=int, default=1)
+    p_cloud.add_argument("--tp", type=int, default=None)
+    p_cloud.add_argument("--dtype-bytes", type=float, default=None)
+    p_cloud.add_argument("--pue", type=float, default=None)
+    p_cloud.add_argument("--zone", default="WOR")
+    p_cloud.add_argument(
+        "--stdin-json",
+        action="store_true",
+        default=False,
+        help="Read request payload JSON from stdin instead of CLI flags",
+    )
+
     args = parser.parse_args(argv)
 
     if args.command == "probe":
@@ -298,6 +321,37 @@ def main(
         run_store = store or CanonicalRunStore(args.output_dir)
         out = run_store.replay_measurement(args.run_id, args.result_id)
         print(json.dumps(out, indent=2))
+        return 0
+
+    if args.command == "cloud-estimate":
+        payload: dict[str, object] = {}
+        if args.stdin_json:
+            raw_stdin = sys.stdin.read().strip()
+            if raw_stdin:
+                payload = dict(json.loads(raw_stdin))
+        model_name = str(payload.get("model") or payload.get("model_name") or args.model or "").strip()
+        if not model_name:
+            print(json.dumps({"status": "UNAVAILABLE", "tier": "tier_5_unavailable", "unavailable_reason": "model_name_required"}))
+            return 0
+        duration_raw = payload.get("duration_s", args.duration_s)
+        duration_s = float(duration_raw) if duration_raw is not None else None
+        if duration_s is not None and duration_s <= 0.0:
+            duration_s = None
+        req = CloudEstimationRequest(
+            provider=str(payload.get("provider") or args.provider),
+            model_name=model_name,
+            prompt_tokens=max(0, int(payload.get("prompt_tokens", args.prompt_tokens) or 0)),
+            completion_tokens=max(0, int(payload.get("completion_tokens", args.completion_tokens) or 0)),
+            duration_s=duration_s,
+            gpu_id=(str(payload["gpu_id"]) if payload.get("gpu_id") else args.gpu),
+            batch_size=max(1, int(payload.get("batch_size", args.batch_size) or 1)),
+            tp_override=(int(payload["tp"]) if payload.get("tp") is not None else args.tp),
+            dtype_bytes_override=(float(payload["dtype_bytes"]) if payload.get("dtype_bytes") is not None else args.dtype_bytes),
+            pue_override=(float(payload["pue"]) if payload.get("pue") is not None else args.pue),
+            electricity_mix_zone=str(payload.get("electricity_mix_zone") or args.zone or "WOR"),
+        )
+        res = CloudEnergyOrchestrator().estimate(req)
+        print(json.dumps(res.to_dict(), indent=2))
         return 0
 
     if args.command == "experiment":

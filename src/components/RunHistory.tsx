@@ -276,9 +276,11 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
                       </td>
                       <td className="px-4 py-3 text-slate-200">{run.totalTokens}</td>
                       <td className="px-4 py-3 text-teal-400 font-bold">{run.tokensPerSecond} t/s</td>
-                      <td className="px-4 py-3 text-rose-400 font-bold">{run.totalJoules} J</td>
+                      <td className="px-4 py-3 text-rose-400 font-bold">
+                        {run.totalJoules !== null && run.totalJoules !== undefined ? `${run.totalJoules} J` : 'UNAVAILABLE'}
+                      </td>
                       <td className={`px-4 py-3 font-bold ${(incVal ?? 0) < 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                        {incVal !== undefined && incVal !== null ? `${incVal >= 0 ? '+' : ''}${incVal} J` : 'C5'}
+                        {incVal !== undefined && incVal !== null ? `${incVal >= 0 ? '+' : ''}${incVal} J` : 'N/A'}
                       </td>
                       <td className="px-4 py-3 text-[11px] whitespace-nowrap">
                         {run.evaluation ? (

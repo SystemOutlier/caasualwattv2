@@ -16,8 +16,11 @@ import {
   ParetoCandidateMetric,
   ExecutionEnvironmentMode,
   IncrementalUncertaintyBudget,
+  NetworkModelFamily,
+  NetworkPowerModelParams,
   NetworkProfileDescriptor,
   NetworkProfileId,
+  NetworkTemporalStatus,
   TestTaskItem,
   TypedEnergyEstimand,
   UncertaintySemantics
@@ -892,7 +895,7 @@ export async function evaluateTaskOutcomeAsync(
  * Never clamps signed incremental energy to 0 and never mixes isolated judge_energy_j into the numerator.
  */
 export function computeEcpcMetrics(params: {
-  totalJoules: number;
+  totalJoules: number | null | undefined;
   incrementalJoules?: number | null;
   isCorrect: boolean | null;
   completionTokens: number;
@@ -903,7 +906,7 @@ export function computeEcpcMetrics(params: {
   energyPerOutputTokenCorrectResponsesJ: number | null;
 } {
   const { totalJoules, incrementalJoules = null, isCorrect, completionTokens } = params;
-  if (isCorrect !== true || !Number.isFinite(totalJoules) || totalJoules < 0) {
+  if (isCorrect !== true || typeof totalJoules !== 'number' || !Number.isFinite(totalJoules) || totalJoules < 0) {
     return {
       ecpcJ: null,
       ecpcGrossJ: null,
@@ -1127,46 +1130,37 @@ export function evaluateBaselineSession(params: {
 }
 
 /**
- * Estimates remote Cloud C5 server energy using an asymmetric EcoLogits-style datasheet model.
- * Kept strictly in domain 'cloud_server' and never summed with local measurements.
+ * Legacy TS heuristic `0.085 * activeParamsB + 0.12` (ecologits-c5-analytical) was removed in V4.
+ * Cloud energy estimation is performed exclusively by the unified Python Tier 1-5 engine.
+ * Returns fail-closed UNAVAILABLE so historical imports never emit fabricated joules.
  */
-export function estimateCloudServerModelledEnergy(params: {
+export function estimateCloudServerModelledEnergy(_params: {
   model: OllamaModelInfo;
   promptTokens: number;
   completionTokens: number;
-  region: CarbonGridRegion;
-}): { joules: number; uncertaintyJ: number; method: string } {
-  const { model, promptTokens, completionTokens } = params;
-  if (model.cloudCapability === 'video_impacts') {
-    return estimateEcoLogitsVideoImpactEnergy({ model, durationSeconds: 5 });
-  }
-  const activeParamsB = model.parameterSizeB;
-  const joulesPerDecodeToken = 0.085 * activeParamsB + 0.12;
-  const joulesPerPromptToken = joulesPerDecodeToken * 0.14;
-  const rawJoules = promptTokens * joulesPerPromptToken + completionTokens * joulesPerDecodeToken;
+  region?: CarbonGridRegion;
+}): { joules: null; uncertaintyJ: null; method: string; unavailableReason: string } {
   return {
-    joules: Number(rawJoules.toFixed(3)),
-    uncertaintyJ: Number((rawJoules * 0.25).toFixed(3)),
-    method: 'ecologits-c5-analytical'
+    joules: null,
+    uncertaintyJ: null,
+    method: 'unavailable_removed_heuristic_c5',
+    unavailableReason: 'Removed arbitrary 0.085*B+0.12 heuristic; use Python /api/cloud/estimate Tier 1-5 engine.'
   };
 }
 
 /**
- * EcoLogits video_impacts analytical C5 energy model for video generation models
- * (ByteDance, Kling AI, Runway) for a default 5-second 720p synthesis clip.
+ * Legacy TS heuristic `durationSeconds * 42_000` (ecologits-video-impacts-c5) was removed in V4.
+ * Returns fail-closed UNAVAILABLE unless handled by a verified backend.
  */
-export function estimateEcoLogitsVideoImpactEnergy(params: {
+export function estimateEcoLogitsVideoImpactEnergy(_params: {
   model: OllamaModelInfo;
   durationSeconds?: number;
-}): { joules: number; uncertaintyJ: number; method: string } {
-  const { model, durationSeconds = 5 } = params;
-  const scaleFactor = Math.max(0.5, model.parameterSizeB / 45.0);
-  // Multi-GPU diffusion-transformer clip rendering (~42 kJ/s * scaleFactor)
-  const rawJoules = durationSeconds * 42_000 * scaleFactor;
+}): { joules: null; uncertaintyJ: null; method: string; unavailableReason: string } {
   return {
-    joules: Number(rawJoules.toFixed(1)),
-    uncertaintyJ: Number((rawJoules * 0.35).toFixed(1)),
-    method: 'ecologits-video-impacts-c5'
+    joules: null,
+    uncertaintyJ: null,
+    method: 'unavailable_removed_heuristic_video_c5',
+    unavailableReason: 'Removed arbitrary 42 kJ/s video heuristic; requires verified EcoLogits backend.'
   };
 }
 
@@ -1176,14 +1170,29 @@ export function estimateEcoLogitsVideoImpactEnergy(params: {
 export const DEFAULT_NETWORK_PROFILE_ID: NetworkProfileId = 'disabled';
 
 /**
+ * Locked ordered 6-column network tail block shared identically by Python, Express, and Frontend CSV exports.
+ */
+export const NETWORK_CSV_TAIL_COLUMNS = [
+  'network_profile_id',
+  'network_source_doi',
+  'network_model_family',
+  'network_temporal_status',
+  'network_baseload_energy_j',
+  'network_dynamic_energy_j'
+] as const;
+
+export const NETWORK_MODEL_NON_VALIDATED_LABEL = 'Modello, non validato su hardware';
+
+/**
  * Primary-source-verified network energy profile catalog (1:1 parity with Python VERIFIED_NETWORK_PROFILES).
- * IEA (2022) is intentionally excluded because it reports aggregate TWh without a single global kWh/GB constant.
+ * Includes post-2020 profiles (Carbon Trust/DIMPACT 2021 fixed & mobile, SWDM v4 2024 global operational blend),
+ * Mytton, Lundén & Malmodin (2024) parametric power model, and pre-2020 profiles tagged historical_legacy.
  */
 export const VERIFIED_NETWORK_PROFILES: Record<Exclude<NetworkProfileId, 'custom_explicit'>, NetworkProfileDescriptor> = {
   disabled: {
     profileId: 'disabled',
-    version: 'network-profile-v1',
-    label: 'Disabled (Non stimata / Esclusa dal perimetro)',
+    version: 'network-profile-v2',
+    label: 'Disabled (N/A — non stimata / esclusa dal perimetro)',
     joulesPerByte: null,
     originalValue: null,
     sourceCitation: null,
@@ -1195,15 +1204,158 @@ export const VERIFIED_NETWORK_PROFILES: Record<Exclude<NetworkProfileId, 'custom
     includedBoundary: [],
     excludedComponents: ['all_network_tiers'],
     applicabilityLimits: [
-      'Represents unestimated / excluded network boundary, NEVER zero physical consumption.'
+      'Represents unestimated / excluded network boundary (N/A), NEVER 0 J physical consumption.'
     ],
     nonInterchangeableWith: [],
-    experimentallyValidated: false
+    experimentallyValidated: false,
+    modelFamily: 'none',
+    temporalStatus: 'default_disabled',
+    allocationBasis: 'none',
+    technologySpecific: false,
+    usageWarning: null
+  },
+  carbon_trust_2021_fixed: {
+    profileId: 'carbon_trust_2021_fixed',
+    version: 'network-profile-v2',
+    label: 'Carbon Trust / DIMPACT (2021) — Rete Fissa Core + Accesso (0.0065 kWh/GB)',
+    joulesPerByte: 0.0000234,
+    originalValue: '0.0065 kWh/GB (decimal 1 GB = 10^9 B; Aslan regression extrapolated to 2020)',
+    sourceCitation:
+      'The Carbon Trust & DIMPACT (June 2021). Carbon impact of video streaming. White Paper (fixed-line regression extrapolation of Aslan et al. 2018 to 2020).',
+    doi: null,
+    publicationYear: 2021,
+    dataReferenceYear: '2020',
+    pagesOrSection: 'Carbon Trust White Paper (June 2021), Network Transmission Assumptions (Fixed)',
+    networkTechnology: 'Fixed-line wired broadband access + metro/core transmission (UK/EU 2020)',
+    includedBoundary: ['fixed_line_wired_access_network', 'metro_and_core_internet_transmission'],
+    excludedComponents: [
+      'home_wifi_router_cpe_modeled_separately_at_0.025_kwh_per_gb',
+      'mobile_cellular_networks',
+      'data_centers',
+      'end_user_devices'
+    ],
+    applicabilityLimits: [
+      'Attributional average extrapolated from Aslan et al. (2018) to 2020, NOT short-term marginal per-byte energy.',
+      'Excludes home Wi-Fi router / CPE (~10 W constant baseload modeled separately).',
+      'Not experimentally validated on local hardware.'
+    ],
+    nonInterchangeableWith: ['carbon_trust_2021_mobile', 'swdm_v4_2024_global_network', 'baliga_2011_public_cloud'],
+    experimentallyValidated: false,
+    modelFamily: 'volume_based',
+    temporalStatus: 'contemporary_post_2020',
+    allocationBasis: 'attributional_average',
+    technologySpecific: true,
+    usageWarning: 'Modello, non validato su hardware — allocazione media attribuzionale rete fissa (escluso router CPE).'
+  },
+  carbon_trust_2021_mobile: {
+    profileId: 'carbon_trust_2021_mobile',
+    version: 'network-profile-v2',
+    label: 'Carbon Trust / DIMPACT (2021) — Rete Mobile Cellulare (0.1 kWh/GB)',
+    joulesPerByte: 0.00036,
+    originalValue: '0.1 kWh/GB (decimal 1 GB = 10^9 B; mobile cellular RAN + core)',
+    sourceCitation:
+      'The Carbon Trust & DIMPACT (June 2021), Carbon impact of video streaming, citing Pihkola, H., Hongisto, M., Apilo, O., Lasanen, M., & Vatanen, S. (2018). Evaluating the Energy Consumption of Mobile Data Transfer. Sustainability, 10(7), 2494.',
+    doi: '10.3390/su10072494',
+    publicationYear: 2021,
+    dataReferenceYear: '2017-2020',
+    pagesOrSection: 'Carbon Trust White Paper (2021) & Sustainability 10(7), 2494 (2018)',
+    networkTechnology: 'Mobile cellular radio access network (RAN base stations) + mobile core/backhaul',
+    includedBoundary: ['mobile_cellular_ran_base_stations', 'mobile_core_and_backhaul'],
+    excludedComponents: ['fixed_broadband_networks', 'home_wifi_router_cpe', 'data_centers', 'end_user_devices'],
+    applicabilityLimits: [
+      'Attributional average dominated by mobile RAN base station idle power, NOT short-term marginal energy.',
+      'Reflects 3G/4G/early-5G operator averages; varies strongly across cell density and 5G deployment maturity.',
+      'Not experimentally validated on local hardware.'
+    ],
+    nonInterchangeableWith: [
+      'carbon_trust_2021_fixed',
+      'swdm_v4_2024_global_network',
+      'aslan_2018_fixed_2015',
+      'baliga_2011_public_cloud'
+    ],
+    experimentallyValidated: false,
+    modelFamily: 'volume_based',
+    temporalStatus: 'contemporary_post_2020',
+    allocationBasis: 'attributional_average',
+    technologySpecific: true,
+    usageWarning: 'Modello, non validato su hardware — allocazione media attribuzionale rete mobile cellulare (RAN + core).'
+  },
+  swdm_v4_2024_global_network: {
+    profileId: 'swdm_v4_2024_global_network',
+    version: 'network-profile-v2',
+    label: 'SWDM v4 (2024) — Media Globale Operativa Reti (0.059 kWh/GB, fisso+mobile)',
+    joulesPerByte: 0.0002124,
+    originalValue: '0.059 kWh/GB operational networks (310 TWh / 5.29 ZB, decimal 1 GB = 10^9 B, 2022 data)',
+    sourceCitation:
+      'Sustainable Web Design Model Version 4 (2024, The Green Web Foundation / Wholegrain Digital), synthesizing IEA (2022), ITU (2022) and Malmodin, J., Lövehagen, N., Bergmark, P., & Lundén, D. (2024). ICT sector electricity consumption and greenhouse gas emissions - 2020 outcome. Telecommunications Policy, 48(3), 102701.',
+    doi: '10.1016/j.telpol.2023.102701',
+    publicationYear: 2024,
+    dataReferenceYear: '2022',
+    pagesOrSection: 'SWDM v4 Methodology (2024), Operational Networks Segment (0.059 kWh/GB)',
+    networkTechnology: 'Global macro blend of fixed-line broadband, Wi-Fi, and mobile cellular (3G/4G/5G) networks',
+    includedBoundary: ['global_blended_fixed_and_mobile_operational_networks'],
+    excludedComponents: [
+      'data_centers_0.055_kwh_per_gb',
+      'end_user_devices_0.080_kwh_per_gb',
+      'network_embodied_energy_0.013_kwh_per_gb'
+    ],
+    applicabilityLimits: [
+      'GLOBAL MACRO BLEND (fixed + Wi-Fi + mobile): CANNOT be used to isolate fixed fiber vs mobile 4G/5G.',
+      'Top-down attributional average (310 TWh / 5.29 ZB), NOT short-term marginal per-byte energy.',
+      'Not experimentally validated on local hardware.'
+    ],
+    nonInterchangeableWith: [
+      'carbon_trust_2021_fixed',
+      'carbon_trust_2021_mobile',
+      'aslan_2018_fixed_2015',
+      'baliga_2011_public_cloud'
+    ],
+    experimentallyValidated: false,
+    modelFamily: 'volume_based',
+    temporalStatus: 'contemporary_post_2020',
+    allocationBasis: 'attributional_average',
+    technologySpecific: false,
+    usageWarning:
+      'Media globale mista (fisso + Wi-Fi + mobile): NON utilizzabile per isolare fibra o rete mobile; per tecnologie specifiche usare Carbon Trust Fisso/Mobile o Power Model 2024.'
+  },
+  mytton_2024_power_model: {
+    profileId: 'mytton_2024_power_model',
+    version: 'network-power-model-v1',
+    label: 'Mytton, Lundén & Malmodin (2024) — Power Model Time-Based [E=(Pb+Pu*R)*dt]',
+    joulesPerByte: null,
+    originalValue: 'E_net = (P_b [W] + P_u [W/Mbps] * R [Mbps]) * duration [s] (explicit caller parameters)',
+    sourceCitation:
+      'Mytton, D., Lundén, D., & Malmodin, J. (2024). Network energy use not directly proportional to data volume: The power model approach for more reliable network energy consumption calculations. Journal of Industrial Ecology, 28(4), 966-980.',
+    doi: '10.1111/jiec.13512',
+    publicationYear: 2024,
+    dataReferenceYear: '2020-2024',
+    pagesOrSection: 'Vol. 28, Issue 4, pp. 966-980',
+    networkTechnology: 'Parametric power-based model (fixed broadband, CPE, or mobile — boundary declared by user)',
+    includedBoundary: ['user_declared_baseload_power_allocation_w', 'user_declared_dynamic_throughput_slope_w_per_mbps'],
+    excludedComponents: ['unmeasured_hardware_sensors', 'unverified_universal_watt_presets'],
+    applicabilityLimits: [
+      'Modello, non validato su hardware (qualifiedForGum = false).',
+      'Requires explicit caller-supplied P_b (W) and P_u (W/Mbps) with declared access/CPE boundary.',
+      'Decouples static baseload energy (P_b * dt) from traffic-dependent dynamic energy (P_u * 8*B / 1e6).'
+    ],
+    nonInterchangeableWith: [
+      'carbon_trust_2021_fixed',
+      'carbon_trust_2021_mobile',
+      'swdm_v4_2024_global_network',
+      'aslan_2018_fixed_2015',
+      'baliga_2011_public_cloud'
+    ],
+    experimentallyValidated: false,
+    modelFamily: 'power_model',
+    temporalStatus: 'parametric_2024',
+    allocationBasis: 'power_time_model',
+    technologySpecific: true,
+    usageWarning: 'Modello, non validato su hardware (qualifiedForGum = false): stima parametrica da P_b, P_u e durata.'
   },
   aslan_2018_fixed_2015: {
     profileId: 'aslan_2018_fixed_2015',
     version: 'network-profile-v1',
-    label: 'Aslan et al. (2018) — 2015 Fixed Core + Access (0.06 kWh/GB)',
+    label: '[Legacy 2015] Aslan et al. (2018) — Fixed Core + Access (0.06 kWh/GB)',
     joulesPerByte: 0.000216,
     originalValue: '0.06 kWh/GB (decimal 1 GB = 10^9 B; 2015 representative value)',
     sourceCitation:
@@ -1212,21 +1364,26 @@ export const VERIFIED_NETWORK_PROFILES: Record<Exclude<NetworkProfileId, 'custom
     publicationYear: 2018,
     dataReferenceYear: '2015',
     pagesOrSection: 'Vol. 22, Issue 4, pp. 785-798',
-    networkTechnology: 'Fixed-line Internet access + metro/core transmission (developed countries)',
+    networkTechnology: 'Fixed-line Internet access + metro/core transmission (developed countries, 2015)',
     includedBoundary: ['fixed_line_access_network', 'metro_and_core_internet_transmission'],
     excludedComponents: ['end_user_devices', 'data_centers', 'mobile_cellular_radio_access'],
     applicabilityLimits: [
-      'Historical 2015 snapshot; fixed-line intensity historically halved roughly every 2 years (2000-2015).',
+      'HISTORICAL LEGACY (2015 snapshot); fixed-line intensity historically halved roughly every 2 years (2000-2015).',
       'Not experimentally validated on contemporary post-2020 fiber networks.',
       'Boundary includes fixed-line access and is NOT interchangeable with Baliga et al. (2011).'
     ],
-    nonInterchangeableWith: ['baliga_2011_public_cloud'],
-    experimentallyValidated: false
+    nonInterchangeableWith: ['baliga_2011_public_cloud', 'carbon_trust_2021_mobile'],
+    experimentallyValidated: false,
+    modelFamily: 'volume_based',
+    temporalStatus: 'historical_legacy',
+    allocationBasis: 'attributional_average',
+    technologySpecific: true,
+    usageWarning: 'Profilo storico pre-2020 (historical_legacy, dati 2015): non usare come stima contemporanea.'
   },
   baliga_2011_public_cloud: {
     profileId: 'baliga_2011_public_cloud',
     version: 'network-profile-v1',
-    label: 'Baliga et al. (2011) — Public Cloud Transport & Switching (2.7 µJ/bit, escl. PON)',
+    label: '[Legacy 2011] Baliga et al. (2011) — Public Cloud Transport & Switching (2.7 µJ/bit, escl. PON)',
     joulesPerByte: 0.0000216,
     originalValue: '2.7 µJ/bit (public cloud transport & switching model; 21.6 µJ/byte, ~0.006 kWh/GB decimal)',
     sourceCitation:
@@ -1243,19 +1400,86 @@ export const VERIFIED_NETWORK_PROFILES: Record<Exclude<NetworkProfileId, 'custom
       'datacenter_compute_and_storage'
     ],
     applicabilityLimits: [
-      'Analytical 2010-2011 equipment model; PON access network is described but explicitly excluded from per-bit calculations as traffic-independent.',
+      'HISTORICAL LEGACY (2010-2011 analytical equipment model); PON access network is explicitly excluded from per-bit calculations as traffic-independent.',
       'Not experimentally validated on modern networks.',
       'Boundary excludes access network and is NOT interchangeable with Aslan et al. (2018).'
     ],
-    nonInterchangeableWith: ['aslan_2018_fixed_2015'],
-    experimentallyValidated: false
+    nonInterchangeableWith: ['aslan_2018_fixed_2015', 'carbon_trust_2021_fixed', 'carbon_trust_2021_mobile'],
+    experimentallyValidated: false,
+    modelFamily: 'volume_based',
+    temporalStatus: 'historical_legacy',
+    allocationBasis: 'attributional_average',
+    technologySpecific: true,
+    usageWarning: 'Profilo storico pre-2020 (historical_legacy, modello 2010-2011, esclusa PON): non usare come stima contemporanea.'
   }
 };
 
 /**
+ * Evaluates Mytton, Lundén & Malmodin (2024) time-and-power model:
+ *   E_net = (P_b + P_u * R_Mbps) * durationSec
+ * Always marked modelled, experimentallyValidated = false, qualifiedForGum = false.
+ */
+export function estimateNetworkPowerModelEnergy(
+  requestBytes: number,
+  responseBytes: number,
+  params: NetworkPowerModelParams
+): TypedEnergyEstimand {
+  const totalBytes = Math.max(0, requestBytes + responseBytes);
+  const { baseloadPowerW, dynamicWPerMbps = 0, durationSec, scopeNote } = params;
+  if (!Number.isFinite(durationSec) || durationSec <= 0) {
+    throw new Error('durationSec must be finite and strictly positive for Mytton (2024) power model');
+  }
+  if (!Number.isFinite(baseloadPowerW) || baseloadPowerW < 0) {
+    throw new Error('baseloadPowerW must be finite and non-negative for Mytton (2024) power model');
+  }
+  if (!Number.isFinite(dynamicWPerMbps) || dynamicWPerMbps < 0) {
+    throw new Error('dynamicWPerMbps must be finite and non-negative for Mytton (2024) power model');
+  }
+
+  const profile = VERIFIED_NETWORK_PROFILES.mytton_2024_power_model;
+  const effectiveBitrateMbps = (totalBytes * 8) / (durationSec * 1_000_000);
+  const baseloadEnergyJ = Number((baseloadPowerW * durationSec).toFixed(6));
+  const dynamicEnergyJ = Number((dynamicWPerMbps * effectiveBitrateMbps * durationSec).toFixed(6));
+  const joules = Number((baseloadEnergyJ + dynamicEnergyJ).toFixed(6));
+
+  return {
+    kind: 'modelled',
+    domain: 'network_nic',
+    method: 'network-power-model:mytton_2024_power_model',
+    joules,
+    uncertaintyJ: null,
+    status: 'QUALIFIED',
+    uncertaintySemantics: 'unavailable',
+    coverageFactorK: null,
+    qualifiedForGum: false,
+    uncertaintyMethod: 'none',
+    networkProfile: {
+      profileId: 'mytton_2024_power_model',
+      version: profile.version,
+      doi: profile.doi,
+      joulesPerByte: null,
+      sourceCitation: profile.sourceCitation,
+      scopeNote: scopeNote || 'user_declared_power_model_boundary',
+      modelFamily: 'power_model',
+      temporalStatus: 'parametric_2024',
+      allocationBasis: 'power_time_model',
+      technologySpecific: true,
+      experimentallyValidated: false,
+      modelLabel: NETWORK_MODEL_NON_VALIDATED_LABEL,
+      usageWarning: profile.usageWarning,
+      baseloadPowerW,
+      dynamicWPerMbps,
+      effectiveBitrateMbps: Number(effectiveBitrateMbps.toFixed(6)),
+      baseloadEnergyJ,
+      dynamicEnergyJ
+    }
+  };
+}
+
+/**
  * Estimates wide-area network transport energy strictly in domain 'network_nic'.
  * Default profile is strictly 'disabled' (returns null — unestimated / excluded, NEVER 0 J).
- * Removes any unjustified fixed NIC offset; requires explicit profile or caller-supplied joulesPerByte.
+ * Supports both volume_based profiles and Mytton, Lundén & Malmodin (2024) power_model.
  */
 export function estimateNetworkTransferEnergy(
   requestBytes: number,
@@ -1267,22 +1491,39 @@ export function estimateNetworkTransferEnergy(
     doi?: string;
     scopeNote?: string;
     method?: string;
+    powerModel?: NetworkPowerModelParams;
   }
 ): TypedEnergyEstimand | null {
   const resolvedProfileId: NetworkProfileId =
-    options?.profileId ?? (options?.joulesPerByte !== undefined ? 'custom_explicit' : DEFAULT_NETWORK_PROFILE_ID);
+    options?.profileId ??
+    (options?.powerModel !== undefined
+      ? 'mytton_2024_power_model'
+      : options?.joulesPerByte !== undefined
+        ? 'custom_explicit'
+        : DEFAULT_NETWORK_PROFILE_ID);
 
   if (resolvedProfileId === 'disabled') {
     return null;
   }
 
+  if (resolvedProfileId === 'mytton_2024_power_model') {
+    if (!options?.powerModel) {
+      throw new Error('powerModel parameters (baseloadPowerW, durationSec) are required when profileId === "mytton_2024_power_model"');
+    }
+    return estimateNetworkPowerModelEnergy(requestBytes, responseBytes, options.powerModel);
+  }
+
   const totalBytes = Math.max(0, requestBytes + responseBytes);
   let joulesPerByte: number;
-  let version = 'network-profile-v1';
+  let version = 'network-profile-v2';
   let doi: string | null = options?.doi ?? null;
   let sourceCitation: string | null = options?.sourceCitation ?? null;
   let scopeNote = options?.scopeNote;
-  let method = options?.method || `network-modelled:${resolvedProfileId}`;
+  const method = options?.method || `network-modelled:${resolvedProfileId}`;
+  let modelFamily: NetworkModelFamily = 'volume_based';
+  let temporalStatus: NetworkTemporalStatus = 'user_supplied';
+  let technologySpecific = true;
+  let usageWarning: string | null = NETWORK_MODEL_NON_VALIDATED_LABEL;
 
   if (resolvedProfileId === 'custom_explicit') {
     if (
@@ -1303,6 +1544,10 @@ export function estimateNetworkTransferEnergy(
     version = profile.version;
     doi = profile.doi;
     sourceCitation = profile.sourceCitation;
+    modelFamily = profile.modelFamily;
+    temporalStatus = profile.temporalStatus;
+    technologySpecific = profile.technologySpecific;
+    usageWarning = profile.usageWarning;
     scopeNote = `included=${profile.includedBoundary.join(',')};excluded=${profile.excludedComponents.join(',')}`;
   }
 
@@ -1324,7 +1569,19 @@ export function estimateNetworkTransferEnergy(
       doi,
       joulesPerByte,
       sourceCitation,
-      scopeNote
+      scopeNote,
+      modelFamily,
+      temporalStatus,
+      allocationBasis: 'attributional_average',
+      technologySpecific,
+      experimentallyValidated: false,
+      modelLabel: NETWORK_MODEL_NON_VALIDATED_LABEL,
+      usageWarning,
+      baseloadPowerW: null,
+      dynamicWPerMbps: null,
+      effectiveBitrateMbps: null,
+      baseloadEnergyJ: null,
+      dynamicEnergyJ: null
     }
   };
 }
@@ -1610,19 +1867,16 @@ export function calculateBenchmarkMetrics(params: {
   const baselineEnergyJ = baselineEvidence.baselineWatts * totalDurationSec;
   const rawIncrementalJ = Number((grossJoules - baselineEnergyJ).toFixed(3));
 
-  // Gross uncertainty qualification: preserve real bridge values as unqualified unless certified k=1;
-  // tag 2% / 12% fallbacks explicitly as heuristic_assumed_percent (never calibrated GUM).
+  // Gross uncertainty qualification: preserve real bridge values only; never invent 2% / 12% fallbacks.
   const hasBridgeGrossUncertainty =
     isLiveHardwareMeter &&
     measuredGrossUncertaintyJ !== undefined &&
     measuredGrossUncertaintyJ !== null &&
     Number.isFinite(measuredGrossUncertaintyJ);
 
-  const grossUncertaintyJ = hasBridgeGrossUncertainty
+  const grossUncertaintyJ: number | null = hasBridgeGrossUncertainty
     ? Number(Math.abs(measuredGrossUncertaintyJ).toFixed(3))
-    : isLiveHardwareMeter
-      ? Number((grossJoules * 0.02).toFixed(3))
-      : Number((grossJoules * 0.12).toFixed(3));
+    : null;
 
   const grossQualifiedForGum = Boolean(
     hasBridgeGrossUncertainty &&
@@ -1633,12 +1887,12 @@ export function calculateBenchmarkMetrics(params: {
     ? grossQualifiedForGum
       ? 'gum_standard_k1'
       : 'sensor_reported_unqualified'
-    : 'heuristic_assumed_percent';
+    : 'unavailable';
   const grossUncertaintyMethod = hasBridgeGrossUncertainty
     ? measuredGrossUncertaintyMethod || 'counter_rss_unqualified'
     : isLiveHardwareMeter
-      ? 'heuristic_2pct_hardware_fallback'
-      : 'heuristic_12pct_physics_model';
+      ? 'unavailable_sensor_uncertainty'
+      : 'unavailable_model_uncertainty';
 
   const baselineStdW = baselineEvidence.standardUncertaintyW ?? null;
   const baselineBoundW = baselineEvidence.conservativeBoundW ?? baselineEvidence.uncertaintyWatts;
@@ -1655,13 +1909,10 @@ export function calculateBenchmarkMetrics(params: {
     independenceAssumed: true
   });
 
-  // Backwards-compatible legacy scalar field preserved for existing consumers/charts
-  const propagatedIncUncertainty = propagateIncrementalUncertaintyJ(
-    grossUncertaintyJ,
-    baselineEvidence.uncertaintyWatts,
-    totalDurationSec
-  );
-  const incrementalUncertaintyJ = Number((propagatedIncUncertainty ?? 0).toFixed(3));
+  const incrementalUncertaintyJ =
+    dualBudget.standardUncertaintyJ !== null
+      ? Number(dualBudget.standardUncertaintyJ.toFixed(3))
+      : null;
   const edpJS = computeEdpJS(grossJoules, totalDurationSec) ?? 0;
   const ed2pJS2 = computeEd2pJS2(grossJoules, totalDurationSec) ?? 0;
 
@@ -1719,31 +1970,15 @@ export function calculateBenchmarkMetrics(params: {
     domain,
     method: 'process-tree-pid-share',
     joules: Number((rawIncrementalJ * allocRatio).toFixed(3)),
-    uncertaintyJ: Number((incrementalUncertaintyJ * 1.15).toFixed(3)),
+    uncertaintyJ: null,
     status: incStatus,
-    uncertaintySemantics: 'heuristic_assumed_percent',
+    uncertaintySemantics: 'unavailable',
     coverageFactorK: null,
     qualifiedForGum: false
   };
 
-  const cloudEstimate = estimateCloudServerModelledEnergy({
-    model,
-    promptTokens,
-    completionTokens,
-    region: gridRegion
-  });
-
-  const cloudModelledEnergy: TypedEnergyEstimand = {
-    kind: 'modelled',
-    domain: 'cloud_server',
-    method: cloudEstimate.method,
-    joules: cloudEstimate.joules,
-    uncertaintyJ: cloudEstimate.uncertaintyJ,
-    status: 'QUALIFIED',
-    uncertaintySemantics: 'heuristic_assumed_percent',
-    coverageFactorK: null,
-    qualifiedForGum: false
-  };
+  // Never attach fabricated remote cloud C5 estimates to local runs.
+  const cloudModelledEnergy: TypedEnergyEstimand | null = null;
 
   const judgeEnergy: TypedEnergyEstimand | null = judgeEnergyJ !== null
     ? {
@@ -1751,9 +1986,9 @@ export function calculateBenchmarkMetrics(params: {
         domain,
         method: 'isolated-judge-boundary',
         joules: judgeEnergyJ,
-        uncertaintyJ: Number((judgeEnergyJ * 0.1).toFixed(3)),
+        uncertaintyJ: null,
         status: 'QUALIFIED',
-        uncertaintySemantics: 'heuristic_assumed_percent',
+        uncertaintySemantics: 'unavailable',
         coverageFactorK: null,
         qualifiedForGum: false
       }
@@ -1821,12 +2056,47 @@ export function wilsonScoreInterval95(successes: number, total: number): [number
   ];
 }
 
+function buildParetoContextKey(c: Omit<ParetoCandidateMetric, 'isOnFrontier'>): string {
+  return [
+    c.datasetId || 'unspecified',
+    c.datasetRevision || 'unspecified',
+    c.split || 'unspecified',
+    c.scorerId || 'unspecified',
+    c.scorerVersion || 'unspecified',
+    c.energyMethod || 'unspecified',
+    c.domain,
+    c.executionTarget || 'unspecified'
+  ].join('|');
+}
+
+export interface ParetoPartitionGroup {
+  partitionKey: string;
+  datasetId: string;
+  datasetRevision: string;
+  split: string;
+  scorerId: string;
+  scorerVersion: string;
+  energyMethod: string;
+  domain: EnergyDomain;
+  executionTarget: string;
+  candidates: ParetoCandidateMetric[];
+}
+
 export function computeParetoFrontier(candidates: Omit<ParetoCandidateMetric, 'isOnFrontier'>[]): ParetoCandidateMetric[] {
+  if (candidates.length === 0) return [];
+  const contextKeys = new Set(candidates.map(buildParetoContextKey));
+  if (contextKeys.size > 1) {
+    throw new Error(
+      'Pareto candidates require a homogeneous dataset, scorer, energyMethod/domain, and executionTarget'
+    );
+  }
+
   const evaluated = candidates.map(c => {
+    const key = buildParetoContextKey(c);
     if (c.accuracyScored <= 0 || c.energyPerCorrectJ === null) {
-      return { ...c, energyPerCorrectJ: null, isOnFrontier: false };
+      return { ...c, paretoPartitionKey: key, energyPerCorrectJ: null, isOnFrontier: false };
     }
-    return { ...c, isOnFrontier: false };
+    return { ...c, paretoPartitionKey: key, isOnFrontier: false };
   });
 
   return evaluated.map(cand => {
@@ -1850,6 +2120,36 @@ export function computeParetoFrontier(candidates: Omit<ParetoCandidateMetric, 'i
 
     return { ...cand, isOnFrontier: !isDominated };
   });
+}
+
+export function computePartitionedParetoFrontiers(
+  candidates: Omit<ParetoCandidateMetric, 'isOnFrontier'>[]
+): ParetoPartitionGroup[] {
+  const groups = new Map<string, Omit<ParetoCandidateMetric, 'isOnFrontier'>[]>();
+  for (const c of candidates) {
+    const key = buildParetoContextKey(c);
+    const list = groups.get(key) || [];
+    list.push(c);
+    groups.set(key, list);
+  }
+
+  const result: ParetoPartitionGroup[] = [];
+  for (const [partitionKey, group] of groups.entries()) {
+    const first = group[0];
+    result.push({
+      partitionKey,
+      datasetId: first.datasetId || 'unspecified',
+      datasetRevision: first.datasetRevision || 'unspecified',
+      split: first.split || 'unspecified',
+      scorerId: first.scorerId || 'unspecified',
+      scorerVersion: first.scorerVersion || 'unspecified',
+      energyMethod: first.energyMethod || 'unspecified',
+      domain: first.domain,
+      executionTarget: first.executionTarget || 'unspecified',
+      candidates: computeParetoFrontier(group)
+    });
+  }
+  return result;
 }
 
 function escapeCsvCell(value: unknown): string {
@@ -1918,8 +2218,7 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
     'incremental_standard_uncertainty_j',
     'incremental_conservative_bound_j',
     'partial_baseline_conservative_bound_j',
-    'network_profile_id',
-    'network_source_doi'
+    ...NETWORK_CSV_TAIL_COLUMNS
   ];
 
   const rows = runs.map((r) => {
@@ -1936,8 +2235,12 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
     const evCompat = r.evaluation as (Record<string, unknown> | undefined);
     const legacyOverlap = evCompat?.semanticSimilarityScore;
     const legacyPerTok = evCompat?.epclJPerToken;
-    const jPerTotalTok = r.joulesPerTotalToken ?? computeJoulesPerTotalToken(r.totalJoules, r.totalTokens);
-    const jPerOutTok = r.joulesPerOutputToken ?? computeJoulesPerOutputToken(r.totalJoules, r.completionTokens);
+    const jPerTotalTok =
+      r.joulesPerTotalToken ??
+      (typeof r.totalJoules === 'number' ? computeJoulesPerTotalToken(r.totalJoules, r.totalTokens) : null);
+    const jPerOutTok =
+      r.joulesPerOutputToken ??
+      (typeof r.totalJoules === 'number' ? computeJoulesPerOutputToken(r.totalJoules, r.completionTokens) : null);
     return [
       ALGORITHM_VERSION,
       r.protocolRecord?.baselineProtocol || BASELINE_PROTOCOL_VERSION,
@@ -1966,11 +2269,11 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
       r.totalTokens,
       (r.totalDurationMs / 1000).toFixed(3),
       r.tokensPerSecond,
-      r.avgPowerWatts,
-      r.totalJoules,
+      r.avgPowerWatts ?? '',
+      r.totalJoules ?? '',
       r.incrementalJoules !== undefined && r.incrementalJoules !== null ? r.incrementalJoules : '',
-      r.edpJS ?? computeEdpJS(r.totalJoules, r.totalDurationMs / 1000) ?? '',
-      r.ed2pJS2 ?? computeEd2pJS2(r.totalJoules, r.totalDurationMs / 1000) ?? '',
+      r.edpJS ?? (typeof r.totalJoules === 'number' ? computeEdpJS(r.totalJoules, r.totalDurationMs / 1000) : null) ?? '',
+      r.ed2pJS2 ?? (typeof r.totalJoules === 'number' ? computeEd2pJS2(r.totalJoules, r.totalDurationMs / 1000) : null) ?? '',
       r.cloudModelledEnergy?.joules ?? '',
       r.networkEnergy?.joules ?? '',
       r.evaluation?.judgeEnergyJ ?? '',
@@ -1982,8 +2285,8 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
       r.evaluation?.ecpcGrossJ ?? r.evaluation?.ecpcJ ?? derived.ecpcGrossJ ?? '',
       r.evaluation?.ecpcIncrementalJ ?? derived.ecpcIncrementalJ ?? '',
       r.evaluation?.energyPerOutputTokenCorrectResponsesJ ?? legacyPerTok ?? derived.energyPerOutputTokenCorrectResponsesJ ?? '',
-      r.cost.toFixed(6),
-      r.co2Grams.toFixed(4),
+      typeof r.cost === 'number' ? r.cost.toFixed(6) : '',
+      typeof r.co2Grams === 'number' ? r.co2Grams.toFixed(4) : '',
       jPerTotalTok ?? '',
       jPerOutTok ?? '',
       r.grossEnergy?.uncertaintySemantics ?? '',
@@ -1992,7 +2295,11 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
       r.incrementalEnergy?.conservativeBoundJ ?? '',
       r.incrementalEnergy?.partialBaselineConservativeBoundJ ?? '',
       r.networkEnergy?.networkProfile?.profileId ?? 'disabled',
-      r.networkEnergy?.networkProfile?.doi ?? ''
+      r.networkEnergy?.networkProfile?.doi ?? '',
+      r.networkEnergy?.networkProfile?.modelFamily ?? (r.networkEnergy ? 'volume_based' : 'none'),
+      r.networkEnergy?.networkProfile?.temporalStatus ?? (r.networkEnergy ? 'user_supplied' : 'default_disabled'),
+      r.networkEnergy?.networkProfile?.baseloadEnergyJ ?? '',
+      r.networkEnergy?.networkProfile?.dynamicEnergyJ ?? ''
     ].map(escapeCsvCell);
   });
 
@@ -2058,7 +2365,7 @@ export function buildStandaloneHtmlReport(payload: {
       const inc = r.incrementalJoules !== null && r.incrementalJoules !== undefined ? `${r.incrementalJoules} J` : '—';
       const derived = r.evaluation
         ? computeEcpcMetrics({
-            totalJoules: r.totalJoules ?? 0,
+            totalJoules: r.totalJoules ?? r.grossEnergy?.joules ?? null,
             incrementalJoules: r.incrementalJoules,
             isCorrect: r.evaluation.isCorrect,
             completionTokens: r.completionTokens ?? 0
@@ -2083,6 +2390,12 @@ export function buildStandaloneHtmlReport(payload: {
       const correctness = r.evaluation
         ? `<small>Conf: ${escapeHtml(compliance)}</small><br/><span class="badge ${verdictCls}">${escapeHtml(verdict)}</span>`
         : 'Unscored';
+      const grossDisplay =
+        typeof r.totalJoules === 'number'
+          ? `${r.totalJoules} J`
+          : typeof r.grossEnergy?.joules === 'number'
+            ? `${r.grossEnergy.joules} J`
+            : 'UNAVAILABLE';
       return `<tr>
         <td>${escapeHtml(r.runId || r.id)}</td>
         <td>${escapeHtml(r.modelName)}</td>
@@ -2091,12 +2404,12 @@ export function buildStandaloneHtmlReport(payload: {
         <td><span class="badge ${badgeCls}">${escapeHtml(badge)}</span> <small>(${escapeHtml(rawStatus)})</small></td>
         <td>${correctness}</td>
         <td>${r.totalTokens}</td>
-        <td>${r.totalJoules} J</td>
+        <td>${grossDisplay}</td>
         <td>${ecpc !== null && ecpc !== undefined ? `${ecpc} J` : 'UNDEFINED'}</td>
         <td>${ecpcInc !== null && ecpcInc !== undefined ? `${ecpcInc} J` : 'UNDEFINED'}</td>
         <td>${perTok !== null && perTok !== undefined ? `${perTok} J/tok` : 'UNDEFINED'}</td>
         <td>${inc}</td>
-        <td>${r.cloudModelledEnergy?.joules ?? '—'} J</td>
+        <td>${r.cloudModelledEnergy?.joules !== null && r.cloudModelledEnergy?.joules !== undefined ? `${r.cloudModelledEnergy.joules} J` : '—'}</td>
       </tr>`;
     })
     .join('\n');

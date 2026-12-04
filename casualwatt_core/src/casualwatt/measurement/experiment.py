@@ -588,6 +588,7 @@ class PairedExperimentOrchestrator:
                         accuracy_scored=summary.accuracy_scored,
                         coverage=coverage,
                         energy_per_correct_answer_j=summary.energy_per_correct_answer_j,
+                        execution_target=cand.backend_type,
                     )
                 )
 

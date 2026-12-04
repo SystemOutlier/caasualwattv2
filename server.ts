@@ -378,7 +378,11 @@ function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
     'incremental_conservative_bound_j',
     'partial_baseline_conservative_bound_j',
     'network_profile_id',
-    'network_source_doi'
+    'network_source_doi',
+    'network_model_family',
+    'network_temporal_status',
+    'network_baseload_energy_j',
+    'network_dynamic_energy_j'
   ];
 
   const escapeCsv = (val: unknown): string => {
@@ -505,12 +509,190 @@ function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
       inc?.conservativeBoundJ ?? '',
       inc?.partialBaselineConservativeBoundJ ?? '',
       netProf?.profileId ?? 'disabled',
-      netProf?.doi ?? ''
+      netProf?.doi ?? '',
+      netProf?.modelFamily ?? (net ? 'volume_based' : 'none'),
+      netProf?.temporalStatus ?? (net ? 'user_supplied' : 'default_disabled'),
+      netProf?.baseloadEnergyJ ?? '',
+      netProf?.dynamicEnergyJ ?? ''
     ];
     lines.push(row.map(escapeCsv).join(','));
   }
 
   return lines.join('\n') + '\n';
+}
+
+interface ServerCloudTiming {
+  ttftE2eMs: number | null;
+  networkHeadersWaitMs: number | null;
+  decodeDurationMs: number | null;
+  totalLatencyMs: number;
+  decodeTpsStream: number | null;
+  tpsBasis: 'inter_token_stream' | 'e2e_non_streaming';
+  providerProcessingTimeMs: number | null;
+  isStreaming: boolean;
+}
+
+interface ServerHttpByteAttribution {
+  uncompressedHttpPayloadBytes: number;
+  requestPayloadBytes: number;
+  responsePayloadBytes: number;
+  compressedWireBytes: number | null;
+  headerBytes: number | null;
+  sseFramingBytes: number;
+  networkTransferDurationS: number;
+  contentEncoding: string | null;
+  byteAttributionScope:
+    | 'exact_http_body_and_wire_measured'
+    | 'exact_http_body_stream_wire_measured'
+    | 'sdk_payload_approximation';
+}
+
+function measureHttpHeaderAndWireMetrics(params: {
+  requestHeaders: Record<string, string>;
+  responseHeaders: Headers | null;
+  requestPayloadBytes: number;
+  responsePayloadBytes: number;
+  sseFramingBytes: number;
+  durationMs: number;
+  isStreaming: boolean;
+  isSdkFallback?: boolean;
+}): { attribution: ServerHttpByteAttribution; providerProcessingTimeMs: number | null } {
+  const {
+    requestHeaders,
+    responseHeaders,
+    requestPayloadBytes,
+    responsePayloadBytes,
+    sseFramingBytes,
+    durationMs,
+    isStreaming,
+    isSdkFallback = false
+  } = params;
+
+  const networkTransferDurationS = Number((Math.max(1, durationMs) / 1000).toFixed(6));
+
+  if (isSdkFallback || !responseHeaders) {
+    return {
+      attribution: {
+        uncompressedHttpPayloadBytes: requestPayloadBytes + responsePayloadBytes,
+        requestPayloadBytes,
+        responsePayloadBytes,
+        compressedWireBytes: null,
+        headerBytes: null,
+        sseFramingBytes,
+        networkTransferDurationS,
+        contentEncoding: null,
+        byteAttributionScope: 'sdk_payload_approximation'
+      },
+      providerProcessingTimeMs: null
+    };
+  }
+
+  let outboundHeaderBytes = 0;
+  for (const [k, v] of Object.entries(requestHeaders)) {
+    outboundHeaderBytes += Buffer.byteLength(`${k}: ${v}\r\n`, 'utf8');
+  }
+  let inboundHeaderBytes = 0;
+  responseHeaders.forEach((value, key) => {
+    inboundHeaderBytes += Buffer.byteLength(`${key}: ${value}\r\n`, 'utf8');
+  });
+
+  const contentEncodingRaw = responseHeaders.get('content-encoding');
+  const contentEncoding = contentEncodingRaw ? contentEncodingRaw.trim().toLowerCase() : null;
+  const contentLengthRaw = responseHeaders.get('content-length');
+  const contentLengthNum = contentLengthRaw ? Number(contentLengthRaw) : NaN;
+  const hasExplicitWireLength = Number.isInteger(contentLengthNum) && contentLengthNum >= 0;
+
+  let compressedWireBytes: number | null = null;
+  if (!contentEncoding || contentEncoding === 'identity') {
+    compressedWireBytes = responsePayloadBytes;
+  } else if (hasExplicitWireLength) {
+    compressedWireBytes = contentLengthNum;
+  }
+
+  let providerProcessingTimeMs: number | null = null;
+  for (const headerName of ['openai-processing-ms', 'x-processing-ms', 'x-groq-processing-time', 'x-request-latency-ms']) {
+    const rawVal = responseHeaders.get(headerName);
+    if (rawVal !== null) {
+      const parsed = Number(rawVal);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        providerProcessingTimeMs = Number(parsed.toFixed(2));
+        break;
+      }
+    }
+  }
+
+  return {
+    attribution: {
+      uncompressedHttpPayloadBytes: requestPayloadBytes + responsePayloadBytes,
+      requestPayloadBytes,
+      responsePayloadBytes,
+      compressedWireBytes,
+      headerBytes: outboundHeaderBytes + inboundHeaderBytes,
+      sseFramingBytes,
+      networkTransferDurationS,
+      contentEncoding,
+      byteAttributionScope: isStreaming ? 'exact_http_body_stream_wire_measured' : 'exact_http_body_and_wire_measured'
+    },
+    providerProcessingTimeMs
+  };
+}
+
+async function readFetchSseStream(
+  res: globalThis.Response,
+  onEvent: (eventType: string, dataStr: string) => void
+): Promise<{ rawResponseBytes: number }> {
+  if (!res.body) {
+    throw new Error('Upstream streaming response has an empty body.');
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let rawResponseBytes = 0;
+  let currentEvent = 'message';
+  let dataLines: string[] = [];
+
+  const flushEvent = () => {
+    if (dataLines.length > 0) {
+      onEvent(currentEvent, dataLines.join('\n'));
+      dataLines = [];
+    }
+    currentEvent = 'message';
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      rawResponseBytes += value.byteLength;
+      buffer += decoder.decode(value, { stream: true });
+    }
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() ?? '';
+    for (const line of lines) {
+      if (line === '') {
+        flushEvent();
+      } else if (line.startsWith('event:')) {
+        currentEvent = line.slice(6).trim() || 'message';
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+  }
+  const tail = decoder.decode();
+  if (tail) buffer += tail;
+  if (buffer.length > 0) {
+    for (const line of buffer.split(/\r?\n/)) {
+      if (line === '') {
+        flushEvent();
+      } else if (line.startsWith('event:')) {
+        currentEvent = line.slice(6).trim() || 'message';
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+  }
+  flushEvent();
+  return { rawResponseBytes };
 }
 
 async function callCloudUpstream(params: {
@@ -543,14 +725,37 @@ async function callCloudUpstream(params: {
     const usage = response.usageMetadata;
     const promptTokens = typeof usage?.promptTokenCount === 'number' ? usage.promptTokenCount : estimateTokensFallback(prompt);
     const completionTokens = typeof usage?.candidatesTokenCount === 'number' ? usage.candidatesTokenCount : estimateTokensFallback(text);
+    const requestPayloadBytes = Buffer.byteLength(prompt, 'utf8');
+    const responsePayloadBytes = Buffer.byteLength(text, 'utf8');
+    const { attribution } = measureHttpHeaderAndWireMetrics({
+      requestHeaders: {},
+      responseHeaders: null,
+      requestPayloadBytes,
+      responsePayloadBytes,
+      sseFramingBytes: 0,
+      durationMs: latencyMs,
+      isStreaming: false,
+      isSdkFallback: true
+    });
     return {
       text,
       promptTokens,
       completionTokens,
       latencyMs,
-      requestBytes: Buffer.byteLength(prompt, 'utf8'),
-      responseBytes: Buffer.byteLength(text, 'utf8'),
-      resolvedModel: model
+      requestBytes: requestPayloadBytes,
+      responseBytes: responsePayloadBytes,
+      resolvedModel: model,
+      timing: {
+        ttftE2eMs: null,
+        networkHeadersWaitMs: null,
+        decodeDurationMs: null,
+        totalLatencyMs: latencyMs,
+        decodeTpsStream: null,
+        tpsBasis: 'e2e_non_streaming' as const,
+        providerProcessingTimeMs: null,
+        isStreaming: false
+      } satisfies ServerCloudTiming,
+      httpByteAttribution: attribution
     };
   }
 
@@ -562,16 +767,18 @@ async function callCloudUpstream(params: {
       messages: [{ role: 'user', content: prompt }]
     };
     const bodyJson = JSON.stringify(bodyObj);
+    const reqHeaders = {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01'
+    };
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       signal: AbortSignal.timeout(30_000),
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01'
-      },
+      headers: reqHeaders,
       body: bodyJson
     });
+    const networkHeadersWaitMs = Math.max(1, Math.round(performance.now() - startedAt));
     const rawText = await res.text();
     const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
     if (!res.ok) {
@@ -585,14 +792,36 @@ async function callCloudUpstream(params: {
       .filter((c) => c.type === 'text' && typeof c.text === 'string')
       .map((c) => c.text)
       .join('');
+    const requestPayloadBytes = Buffer.byteLength(bodyJson, 'utf8');
+    const responsePayloadBytes = Buffer.byteLength(rawText, 'utf8');
+    const { attribution, providerProcessingTimeMs } = measureHttpHeaderAndWireMetrics({
+      requestHeaders: reqHeaders,
+      responseHeaders: res.headers,
+      requestPayloadBytes,
+      responsePayloadBytes,
+      sseFramingBytes: 0,
+      durationMs: latencyMs,
+      isStreaming: false
+    });
     return {
       text,
       promptTokens: parsed.usage?.input_tokens ?? estimateTokensFallback(prompt),
       completionTokens: parsed.usage?.output_tokens ?? estimateTokensFallback(text),
       latencyMs,
-      requestBytes: Buffer.byteLength(bodyJson, 'utf8'),
-      responseBytes: Buffer.byteLength(rawText, 'utf8'),
-      resolvedModel: model
+      requestBytes: requestPayloadBytes,
+      responseBytes: responsePayloadBytes,
+      resolvedModel: model,
+      timing: {
+        ttftE2eMs: null,
+        networkHeadersWaitMs,
+        decodeDurationMs: null,
+        totalLatencyMs: latencyMs,
+        decodeTpsStream: null,
+        tpsBasis: 'e2e_non_streaming' as const,
+        providerProcessingTimeMs,
+        isStreaming: false
+      } satisfies ServerCloudTiming,
+      httpByteAttribution: attribution
     };
   }
 
@@ -604,15 +833,17 @@ async function callCloudUpstream(params: {
       messages: [{ role: 'user', content: prompt }]
     };
     const bodyJson = JSON.stringify(bodyObj);
+    const reqHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`
+    };
     const res = await fetch('https://api.cohere.com/v2/chat', {
       method: 'POST',
       signal: AbortSignal.timeout(30_000),
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`
-      },
+      headers: reqHeaders,
       body: bodyJson
     });
+    const networkHeadersWaitMs = Math.max(1, Math.round(performance.now() - startedAt));
     const rawText = await res.text();
     const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
     if (!res.ok) {
@@ -626,14 +857,36 @@ async function callCloudUpstream(params: {
       .filter((c) => c.type === 'text' && typeof c.text === 'string')
       .map((c) => c.text)
       .join('');
+    const requestPayloadBytes = Buffer.byteLength(bodyJson, 'utf8');
+    const responsePayloadBytes = Buffer.byteLength(rawText, 'utf8');
+    const { attribution, providerProcessingTimeMs } = measureHttpHeaderAndWireMetrics({
+      requestHeaders: reqHeaders,
+      responseHeaders: res.headers,
+      requestPayloadBytes,
+      responsePayloadBytes,
+      sseFramingBytes: 0,
+      durationMs: latencyMs,
+      isStreaming: false
+    });
     return {
       text,
       promptTokens: parsed.usage?.tokens?.input_tokens ?? estimateTokensFallback(prompt),
       completionTokens: parsed.usage?.tokens?.output_tokens ?? estimateTokensFallback(text),
       latencyMs,
-      requestBytes: Buffer.byteLength(bodyJson, 'utf8'),
-      responseBytes: Buffer.byteLength(rawText, 'utf8'),
-      resolvedModel: model
+      requestBytes: requestPayloadBytes,
+      responseBytes: responsePayloadBytes,
+      resolvedModel: model,
+      timing: {
+        ttftE2eMs: null,
+        networkHeadersWaitMs,
+        decodeDurationMs: null,
+        totalLatencyMs: latencyMs,
+        decodeTpsStream: null,
+        tpsBasis: 'e2e_non_streaming' as const,
+        providerProcessingTimeMs,
+        isStreaming: false
+      } satisfies ServerCloudTiming,
+      httpByteAttribution: attribution
     };
   }
 
@@ -650,15 +903,17 @@ async function callCloudUpstream(params: {
       messages: [{ role: 'user', content: prompt }]
     };
     const bodyJson = JSON.stringify(bodyObj);
+    const reqHeaders = {
+      'Content-Type': 'application/json',
+      'api-key': apiKey
+    };
     const res = await fetch(targetUrl, {
       method: 'POST',
       signal: AbortSignal.timeout(30_000),
-      headers: {
-        'Content-Type': 'application/json',
-        'api-key': apiKey
-      },
+      headers: reqHeaders,
       body: bodyJson
     });
+    const networkHeadersWaitMs = Math.max(1, Math.round(performance.now() - startedAt));
     const rawText = await res.text();
     const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
     if (!res.ok) {
@@ -669,14 +924,36 @@ async function callCloudUpstream(params: {
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
     const text = parsed.choices?.[0]?.message?.content ?? '';
+    const requestPayloadBytes = Buffer.byteLength(bodyJson, 'utf8');
+    const responsePayloadBytes = Buffer.byteLength(rawText, 'utf8');
+    const { attribution, providerProcessingTimeMs } = measureHttpHeaderAndWireMetrics({
+      requestHeaders: reqHeaders,
+      responseHeaders: res.headers,
+      requestPayloadBytes,
+      responsePayloadBytes,
+      sseFramingBytes: 0,
+      durationMs: latencyMs,
+      isStreaming: false
+    });
     return {
       text,
       promptTokens: parsed.usage?.prompt_tokens ?? estimateTokensFallback(prompt),
       completionTokens: parsed.usage?.completion_tokens ?? estimateTokensFallback(text),
       latencyMs,
-      requestBytes: Buffer.byteLength(bodyJson, 'utf8'),
-      responseBytes: Buffer.byteLength(rawText, 'utf8'),
-      resolvedModel: deployment
+      requestBytes: requestPayloadBytes,
+      responseBytes: responsePayloadBytes,
+      resolvedModel: deployment,
+      timing: {
+        ttftE2eMs: null,
+        networkHeadersWaitMs,
+        decodeDurationMs: null,
+        totalLatencyMs: latencyMs,
+        decodeTpsStream: null,
+        tpsBasis: 'e2e_non_streaming' as const,
+        providerProcessingTimeMs,
+        isStreaming: false
+      } satisfies ServerCloudTiming,
+      httpByteAttribution: attribution
     };
   }
 
@@ -705,15 +982,17 @@ async function callCloudUpstream(params: {
     messages: [{ role: 'user', content: prompt }]
   };
   const bodyJson = JSON.stringify(bodyObj);
+  const reqHeaders = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`
+  };
   const res = await fetch(targetEndpoint, {
     method: 'POST',
     signal: AbortSignal.timeout(30_000),
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`
-    },
+    headers: reqHeaders,
     body: bodyJson
   });
+  const networkHeadersWaitMs = Math.max(1, Math.round(performance.now() - startedAt));
   const rawText = await res.text();
   const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
   if (!res.ok) {
@@ -724,14 +1003,459 @@ async function callCloudUpstream(params: {
     usage?: { prompt_tokens?: number; completion_tokens?: number };
   };
   const text = parsed.choices?.[0]?.message?.content ?? '';
+  const requestPayloadBytes = Buffer.byteLength(bodyJson, 'utf8');
+  const responsePayloadBytes = Buffer.byteLength(rawText, 'utf8');
+  const { attribution, providerProcessingTimeMs } = measureHttpHeaderAndWireMetrics({
+    requestHeaders: reqHeaders,
+    responseHeaders: res.headers,
+    requestPayloadBytes,
+    responsePayloadBytes,
+    sseFramingBytes: 0,
+    durationMs: latencyMs,
+    isStreaming: false
+  });
   return {
     text,
     promptTokens: parsed.usage?.prompt_tokens ?? estimateTokensFallback(prompt),
     completionTokens: parsed.usage?.completion_tokens ?? estimateTokensFallback(text),
     latencyMs,
-    requestBytes: Buffer.byteLength(bodyJson, 'utf8'),
-    responseBytes: Buffer.byteLength(rawText, 'utf8'),
-    resolvedModel: model
+    requestBytes: requestPayloadBytes,
+    responseBytes: responsePayloadBytes,
+    resolvedModel: model,
+    timing: {
+      ttftE2eMs: null,
+      networkHeadersWaitMs,
+      decodeDurationMs: null,
+      totalLatencyMs: latencyMs,
+      decodeTpsStream: null,
+      tpsBasis: 'e2e_non_streaming' as const,
+      providerProcessingTimeMs,
+      isStreaming: false
+    } satisfies ServerCloudTiming,
+    httpByteAttribution: attribution
+  };
+}
+
+async function streamCloudUpstream(params: {
+  provider: Exclude<CloudProviderId, 'bytedance' | 'kling_ai' | 'runway'>;
+  model: string;
+  prompt: string;
+  maxOutputTokens: number;
+  temperature: number;
+  apiKey: string;
+  endpointUrl: string | null;
+  onMeta?: (meta: { resolvedModel: string; networkHeadersWaitMs: number | null }) => void;
+  onDelta: (deltaText: string, ttftE2eMs: number | null) => void;
+}) {
+  const { provider, model, prompt, maxOutputTokens, temperature, apiKey, endpointUrl, onMeta, onDelta } = params;
+  const startedAt = performance.now();
+
+  const buildTiming = (opts: {
+    ttftE2eMs: number | null;
+    networkHeadersWaitMs: number | null;
+    totalLatencyMs: number;
+    completionTokens: number;
+    providerProcessingTimeMs: number | null;
+  }): ServerCloudTiming => {
+    const decodeDurationMs =
+      opts.ttftE2eMs !== null ? Math.max(0, Math.round(opts.totalLatencyMs - opts.ttftE2eMs)) : null;
+    const decodeTpsStream =
+      decodeDurationMs !== null && decodeDurationMs > 0 && opts.completionTokens > 1
+        ? Number(((opts.completionTokens - 1) / (decodeDurationMs / 1000)).toFixed(2))
+        : null;
+    return {
+      ttftE2eMs: opts.ttftE2eMs,
+      networkHeadersWaitMs: opts.networkHeadersWaitMs,
+      decodeDurationMs,
+      totalLatencyMs: opts.totalLatencyMs,
+      decodeTpsStream,
+      tpsBasis: opts.ttftE2eMs !== null ? 'inter_token_stream' : 'e2e_non_streaming',
+      providerProcessingTimeMs: opts.providerProcessingTimeMs,
+      isStreaming: true
+    };
+  };
+
+  if (provider === 'gemini') {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+    });
+    const streamResult = await ai.models.generateContentStream({
+      model,
+      contents: prompt,
+      config: {
+        maxOutputTokens,
+        temperature
+      }
+    });
+    onMeta?.({ resolvedModel: model, networkHeadersWaitMs: null });
+    let text = '';
+    let ttftE2eMs: number | null = null;
+    let promptTokens = estimateTokensFallback(prompt);
+    let completionTokens = 0;
+
+    for await (const chunk of streamResult) {
+      const chunkText = typeof chunk.text === 'string' ? chunk.text : '';
+      if (chunkText) {
+        if (ttftE2eMs === null) {
+          ttftE2eMs = Math.max(1, Math.round(performance.now() - startedAt));
+        }
+        text += chunkText;
+        onDelta(chunkText, ttftE2eMs);
+      }
+      if (chunk.usageMetadata) {
+        if (typeof chunk.usageMetadata.promptTokenCount === 'number') {
+          promptTokens = chunk.usageMetadata.promptTokenCount;
+        }
+        if (typeof chunk.usageMetadata.candidatesTokenCount === 'number') {
+          completionTokens = chunk.usageMetadata.candidatesTokenCount;
+        }
+      }
+    }
+    const totalLatencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+    if (completionTokens <= 0) completionTokens = estimateTokensFallback(text);
+    const requestPayloadBytes = Buffer.byteLength(prompt, 'utf8');
+    const responsePayloadBytes = Buffer.byteLength(text, 'utf8');
+    const { attribution } = measureHttpHeaderAndWireMetrics({
+      requestHeaders: {},
+      responseHeaders: null,
+      requestPayloadBytes,
+      responsePayloadBytes,
+      sseFramingBytes: 0,
+      durationMs: totalLatencyMs,
+      isStreaming: true,
+      isSdkFallback: true
+    });
+    return {
+      text,
+      promptTokens,
+      completionTokens,
+      latencyMs: totalLatencyMs,
+      requestBytes: requestPayloadBytes,
+      responseBytes: responsePayloadBytes,
+      resolvedModel: model,
+      timing: buildTiming({
+        ttftE2eMs,
+        networkHeadersWaitMs: null,
+        totalLatencyMs,
+        completionTokens,
+        providerProcessingTimeMs: null
+      }),
+      httpByteAttribution: attribution
+    };
+  }
+
+  if (provider === 'anthropic') {
+    const bodyJson = JSON.stringify({
+      model,
+      max_tokens: maxOutputTokens,
+      temperature,
+      stream: true,
+      messages: [{ role: 'user', content: prompt }]
+    });
+    const reqHeaders = {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01'
+    };
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      signal: AbortSignal.timeout(45_000),
+      headers: reqHeaders,
+      body: bodyJson
+    });
+    const networkHeadersWaitMs = Math.max(1, Math.round(performance.now() - startedAt));
+    if (!res.ok) {
+      throw new Error(`Anthropic upstream HTTP ${res.status}`);
+    }
+    onMeta?.({ resolvedModel: model, networkHeadersWaitMs });
+
+    let text = '';
+    let ttftE2eMs: number | null = null;
+    let promptTokens: number | null = null;
+    let completionTokens: number | null = null;
+
+    const { rawResponseBytes } = await readFetchSseStream(res, (_eventType, dataStr) => {
+      if (!dataStr || dataStr === '[DONE]') return;
+      try {
+        const evt = JSON.parse(dataStr) as {
+          type?: string;
+          delta?: { type?: string; text?: string };
+          message?: { usage?: { input_tokens?: number } };
+          usage?: { output_tokens?: number };
+        };
+        if (evt.type === 'message_start' && typeof evt.message?.usage?.input_tokens === 'number') {
+          promptTokens = evt.message.usage.input_tokens;
+        } else if (evt.type === 'content_block_delta' && evt.delta?.type === 'text_delta' && typeof evt.delta.text === 'string' && evt.delta.text) {
+          if (ttftE2eMs === null) ttftE2eMs = Math.max(1, Math.round(performance.now() - startedAt));
+          text += evt.delta.text;
+          onDelta(evt.delta.text, ttftE2eMs);
+        } else if (evt.type === 'message_delta' && typeof evt.usage?.output_tokens === 'number') {
+          completionTokens = evt.usage.output_tokens;
+        }
+      } catch {
+        // Ignore malformed SSE control line
+      }
+    });
+
+    const totalLatencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+    const finalPromptTokens = promptTokens ?? estimateTokensFallback(prompt);
+    const finalCompletionTokens = completionTokens ?? estimateTokensFallback(text);
+    const requestPayloadBytes = Buffer.byteLength(bodyJson, 'utf8');
+    const sseFramingBytes = Math.max(0, rawResponseBytes - Buffer.byteLength(text, 'utf8'));
+    const { attribution, providerProcessingTimeMs } = measureHttpHeaderAndWireMetrics({
+      requestHeaders: reqHeaders,
+      responseHeaders: res.headers,
+      requestPayloadBytes,
+      responsePayloadBytes: rawResponseBytes,
+      sseFramingBytes,
+      durationMs: totalLatencyMs,
+      isStreaming: true
+    });
+    return {
+      text,
+      promptTokens: finalPromptTokens,
+      completionTokens: finalCompletionTokens,
+      latencyMs: totalLatencyMs,
+      requestBytes: requestPayloadBytes,
+      responseBytes: rawResponseBytes,
+      resolvedModel: model,
+      timing: buildTiming({
+        ttftE2eMs,
+        networkHeadersWaitMs,
+        totalLatencyMs,
+        completionTokens: finalCompletionTokens,
+        providerProcessingTimeMs
+      }),
+      httpByteAttribution: attribution
+    };
+  }
+
+  if (provider === 'cohere') {
+    const bodyJson = JSON.stringify({
+      model,
+      max_tokens: maxOutputTokens,
+      temperature,
+      stream: true,
+      messages: [{ role: 'user', content: prompt }]
+    });
+    const reqHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`
+    };
+    const res = await fetch('https://api.cohere.com/v2/chat', {
+      method: 'POST',
+      signal: AbortSignal.timeout(45_000),
+      headers: reqHeaders,
+      body: bodyJson
+    });
+    const networkHeadersWaitMs = Math.max(1, Math.round(performance.now() - startedAt));
+    if (!res.ok) {
+      throw new Error(`Cohere upstream HTTP ${res.status}`);
+    }
+    onMeta?.({ resolvedModel: model, networkHeadersWaitMs });
+
+    let text = '';
+    let ttftE2eMs: number | null = null;
+    let promptTokens: number | null = null;
+    let completionTokens: number | null = null;
+
+    const { rawResponseBytes } = await readFetchSseStream(res, (_eventType, dataStr) => {
+      if (!dataStr || dataStr === '[DONE]') return;
+      try {
+        const evt = JSON.parse(dataStr) as {
+          type?: string;
+          delta?: {
+            message?: { content?: { text?: string } | Array<{ text?: string }> };
+            usage?: { tokens?: { input_tokens?: number; output_tokens?: number } };
+          };
+        };
+        if (evt.type === 'content-delta') {
+          const contentNode = evt.delta?.message?.content;
+          const chunkText = Array.isArray(contentNode)
+            ? contentNode.map((c) => c.text || '').join('')
+            : typeof contentNode?.text === 'string'
+              ? contentNode.text
+              : '';
+          if (chunkText) {
+            if (ttftE2eMs === null) ttftE2eMs = Math.max(1, Math.round(performance.now() - startedAt));
+            text += chunkText;
+            onDelta(chunkText, ttftE2eMs);
+          }
+        } else if (evt.type === 'message-end') {
+          const tok = evt.delta?.usage?.tokens;
+          if (typeof tok?.input_tokens === 'number') promptTokens = tok.input_tokens;
+          if (typeof tok?.output_tokens === 'number') completionTokens = tok.output_tokens;
+        }
+      } catch {
+        // Ignore malformed SSE event
+      }
+    });
+
+    const totalLatencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+    const finalPromptTokens = promptTokens ?? estimateTokensFallback(prompt);
+    const finalCompletionTokens = completionTokens ?? estimateTokensFallback(text);
+    const requestPayloadBytes = Buffer.byteLength(bodyJson, 'utf8');
+    const sseFramingBytes = Math.max(0, rawResponseBytes - Buffer.byteLength(text, 'utf8'));
+    const { attribution, providerProcessingTimeMs } = measureHttpHeaderAndWireMetrics({
+      requestHeaders: reqHeaders,
+      responseHeaders: res.headers,
+      requestPayloadBytes,
+      responsePayloadBytes: rawResponseBytes,
+      sseFramingBytes,
+      durationMs: totalLatencyMs,
+      isStreaming: true
+    });
+    return {
+      text,
+      promptTokens: finalPromptTokens,
+      completionTokens: finalCompletionTokens,
+      latencyMs: totalLatencyMs,
+      requestBytes: requestPayloadBytes,
+      responseBytes: rawResponseBytes,
+      resolvedModel: model,
+      timing: buildTiming({
+        ttftE2eMs,
+        networkHeadersWaitMs,
+        totalLatencyMs,
+        completionTokens: finalCompletionTokens,
+        providerProcessingTimeMs
+      }),
+      httpByteAttribution: attribution
+    };
+  }
+
+  let targetEndpoint: string;
+  let resolvedModel = model;
+  let reqHeaders: Record<string, string>;
+  let includeStreamOptions = provider !== 'mistral';
+
+  if (provider === 'azure_openai') {
+    if (!endpointUrl) {
+      throw new Error('AZURE_OPENAI_ENDPOINT is missing or invalid.');
+    }
+    const apiVersion = (process.env.AZURE_OPENAI_API_VERSION || '2024-10-21').trim();
+    const deployment = (process.env.AZURE_OPENAI_DEPLOYMENT || model).trim();
+    resolvedModel = deployment;
+    targetEndpoint = `${endpointUrl}/openai/deployments/${encodeURIComponent(deployment)}/chat/completions?api-version=${encodeURIComponent(apiVersion)}`;
+    reqHeaders = {
+      'Content-Type': 'application/json',
+      'api-key': apiKey
+    };
+  } else {
+    const fixedEndpoints: Record<'openai' | 'mistral' | 'huggingface', string> = {
+      openai: 'https://api.openai.com/v1/chat/completions',
+      mistral: 'https://api.mistral.ai/v1/chat/completions',
+      huggingface: 'https://router.huggingface.co/v1/chat/completions'
+    };
+    if (provider === 'litellm') {
+      if (!endpointUrl) {
+        throw new Error('LITELLM_BASE_URL is missing or invalid.');
+      }
+      targetEndpoint = endpointUrl.endsWith('/v1')
+        ? `${endpointUrl}/chat/completions`
+        : `${endpointUrl}/v1/chat/completions`;
+    } else {
+      targetEndpoint = fixedEndpoints[provider];
+    }
+    reqHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`
+    };
+  }
+
+  const buildOpenAiCompatBody = (withStreamOpts: boolean): string =>
+    JSON.stringify({
+      ...(provider === 'azure_openai' ? {} : { model }),
+      max_tokens: maxOutputTokens,
+      temperature,
+      stream: true,
+      ...(withStreamOpts ? { stream_options: { include_usage: true } } : {}),
+      messages: [{ role: 'user', content: prompt }]
+    });
+
+  let bodyJson = buildOpenAiCompatBody(includeStreamOptions);
+  let res = await fetch(targetEndpoint, {
+    method: 'POST',
+    signal: AbortSignal.timeout(45_000),
+    headers: reqHeaders,
+    body: bodyJson
+  });
+  if (!res.ok && res.status === 400 && includeStreamOptions) {
+    includeStreamOptions = false;
+    bodyJson = buildOpenAiCompatBody(false);
+    res = await fetch(targetEndpoint, {
+      method: 'POST',
+      signal: AbortSignal.timeout(45_000),
+      headers: reqHeaders,
+      body: bodyJson
+    });
+  }
+
+  const networkHeadersWaitMs = Math.max(1, Math.round(performance.now() - startedAt));
+  if (!res.ok) {
+    throw new Error(`${provider} upstream HTTP ${res.status}`);
+  }
+  onMeta?.({ resolvedModel, networkHeadersWaitMs });
+
+  let text = '';
+  let ttftE2eMs: number | null = null;
+  let promptTokens: number | null = null;
+  let completionTokens: number | null = null;
+
+  const { rawResponseBytes } = await readFetchSseStream(res, (_eventType, dataStr) => {
+    if (!dataStr || dataStr === '[DONE]') return;
+    try {
+      const evt = JSON.parse(dataStr) as {
+        choices?: Array<{ delta?: { content?: string } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+      const deltaText = evt.choices?.[0]?.delta?.content;
+      if (typeof deltaText === 'string' && deltaText.length > 0) {
+        if (ttftE2eMs === null) ttftE2eMs = Math.max(1, Math.round(performance.now() - startedAt));
+        text += deltaText;
+        onDelta(deltaText, ttftE2eMs);
+      }
+      if (evt.usage) {
+        if (typeof evt.usage.prompt_tokens === 'number') promptTokens = evt.usage.prompt_tokens;
+        if (typeof evt.usage.completion_tokens === 'number') completionTokens = evt.usage.completion_tokens;
+      }
+    } catch {
+      // Ignore non-JSON SSE keepalive comments
+    }
+  });
+
+  const totalLatencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+  const finalPromptTokens = promptTokens ?? estimateTokensFallback(prompt);
+  const finalCompletionTokens = completionTokens ?? estimateTokensFallback(text);
+  const requestPayloadBytes = Buffer.byteLength(bodyJson, 'utf8');
+  const sseFramingBytes = Math.max(0, rawResponseBytes - Buffer.byteLength(text, 'utf8'));
+  const { attribution, providerProcessingTimeMs } = measureHttpHeaderAndWireMetrics({
+    requestHeaders: reqHeaders,
+    responseHeaders: res.headers,
+    requestPayloadBytes,
+    responsePayloadBytes: rawResponseBytes,
+    sseFramingBytes,
+    durationMs: totalLatencyMs,
+    isStreaming: true
+  });
+
+  return {
+    text,
+    promptTokens: finalPromptTokens,
+    completionTokens: finalCompletionTokens,
+    latencyMs: totalLatencyMs,
+    requestBytes: requestPayloadBytes,
+    responseBytes: rawResponseBytes,
+    resolvedModel,
+    timing: buildTiming({
+      ttftE2eMs,
+      networkHeadersWaitMs,
+      totalLatencyMs,
+      completionTokens: finalCompletionTokens,
+      providerProcessingTimeMs
+    }),
+    httpByteAttribution: attribution
   };
 }
 
@@ -1234,6 +1958,125 @@ print(json.dumps({
     res.json({ providers });
   });
 
+  async function runPythonCloudEstimate(input: {
+    provider: string;
+    model: string;
+    promptTokens: number;
+    completionTokens: number;
+    durationS?: number | null;
+    gpuId?: string | null;
+    batchSize?: number;
+    tp?: number | null;
+    dtypeBytes?: number | null;
+    pue?: number | null;
+    zone?: string | null;
+  }): Promise<Record<string, unknown>> {
+    const providerSafe = input.provider.trim().slice(0, 64);
+    const modelSafe = input.model.trim().slice(0, 160);
+    const args = [
+      '-B',
+      '-s',
+      '-m',
+      'casualwatt.cli',
+      'cloud-estimate',
+      '--provider',
+      providerSafe,
+      '--model',
+      modelSafe,
+      '--prompt-tokens',
+      String(Math.max(0, Math.round(input.promptTokens))),
+      '--completion-tokens',
+      String(Math.max(0, Math.round(input.completionTokens)))
+    ];
+    if (typeof input.durationS === 'number' && Number.isFinite(input.durationS) && input.durationS > 0) {
+      args.push('--duration-s', String(input.durationS));
+    }
+    if (input.gpuId && /^[A-Za-z0-9._-]{1,64}$/.test(input.gpuId.trim())) {
+      args.push('--gpu', input.gpuId.trim());
+    }
+    if (typeof input.batchSize === 'number' && Number.isFinite(input.batchSize) && input.batchSize >= 1) {
+      args.push('--batch-size', String(Math.round(input.batchSize)));
+    }
+    if (typeof input.tp === 'number' && Number.isFinite(input.tp) && input.tp >= 1) {
+      args.push('--tp', String(Math.round(input.tp)));
+    }
+    if (typeof input.dtypeBytes === 'number' && Number.isFinite(input.dtypeBytes) && input.dtypeBytes > 0) {
+      args.push('--dtype-bytes', String(input.dtypeBytes));
+    }
+    if (typeof input.pue === 'number' && Number.isFinite(input.pue) && input.pue >= 1.0) {
+      args.push('--pue', String(input.pue));
+    }
+    if (input.zone && /^[A-Za-z0-9_-]{1,16}$/.test(input.zone.trim())) {
+      args.push('--zone', input.zone.trim());
+    }
+
+    const coreSrc = path.resolve(process.cwd(), 'casualwatt_core', 'src');
+    const { stdout } = await execFileAsync('python3', args, {
+      cwd: process.cwd(),
+      timeout: 5_000,
+      maxBuffer: 256 * 1024,
+      env: {
+        PATH: process.env.PATH || '/usr/bin:/bin:/usr/local/bin',
+        PYTHONPATH: coreSrc,
+        PYTHONDONTWRITEBYTECODE: '1',
+        LC_ALL: 'C.UTF-8'
+      }
+    });
+    return JSON.parse(stdout.trim() || '{}') as Record<string, unknown>;
+  }
+
+  app.post('/api/cloud/estimate', async (req: Request, res: Response) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const providerRaw = typeof body.provider === 'string' ? body.provider.trim() : '';
+    const modelRaw = typeof body.model === 'string'
+      ? body.model.trim()
+      : typeof body.modelName === 'string'
+        ? body.modelName.trim()
+        : '';
+
+    if (!providerRaw || !/^[A-Za-z0-9._-]{1,64}$/.test(providerRaw)) {
+      res.status(400).json({ error_code: 'invalid_provider', message: 'Valid provider id is required.' });
+      return;
+    }
+    if (!modelRaw || !/^[A-Za-z0-9._:/-]{1,160}$/.test(modelRaw)) {
+      res.status(400).json({ error_code: 'invalid_model', message: 'Valid model identifier is required.' });
+      return;
+    }
+
+    const promptTokens = Number(body.promptTokens ?? body.prompt_tokens ?? 0);
+    const completionTokens = Number(body.completionTokens ?? body.completion_tokens ?? 0);
+    if (!Number.isFinite(promptTokens) || promptTokens < 0 || !Number.isFinite(completionTokens) || completionTokens < 0) {
+      res.status(400).json({ error_code: 'invalid_tokens', message: 'Token counts must be non-negative finite numbers.' });
+      return;
+    }
+
+    const durationSRaw = body.durationS ?? body.duration_s ?? (typeof body.latencyMs === 'number' ? body.latencyMs / 1000 : null);
+    const durationS = typeof durationSRaw === 'number' && Number.isFinite(durationSRaw) && durationSRaw > 0 ? durationSRaw : null;
+
+    try {
+      const estimate = await runPythonCloudEstimate({
+        provider: providerRaw,
+        model: modelRaw,
+        promptTokens: Math.min(10_000_000, promptTokens),
+        completionTokens: Math.min(10_000_000, completionTokens),
+        durationS,
+        gpuId: typeof (body.gpuId ?? body.gpu_id) === 'string' ? String(body.gpuId ?? body.gpu_id) : null,
+        batchSize: typeof (body.batchSize ?? body.batch_size) === 'number' ? Number(body.batchSize ?? body.batch_size) : 1,
+        tp: typeof body.tp === 'number' ? body.tp : null,
+        dtypeBytes: typeof (body.dtypeBytes ?? body.dtype_bytes) === 'number' ? Number(body.dtypeBytes ?? body.dtype_bytes) : null,
+        pue: typeof body.pue === 'number' ? body.pue : null,
+        zone: typeof (body.zone ?? body.electricityMixZone) === 'string' ? String(body.zone ?? body.electricityMixZone) : 'WOR'
+      });
+      res.json(estimate);
+    } catch (err) {
+      res.status(500).json({
+        status: 'UNAVAILABLE',
+        tier: 'tier_5_unavailable',
+        unavailable_reason: err instanceof Error ? err.message : 'Python cloud estimator execution failed'
+      });
+    }
+  });
+
   app.post('/api/cloud/generate', async (req: Request, res: Response) => {
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const providerRaw = body.provider;
@@ -1289,6 +2132,22 @@ print(json.dumps({
         apiKey: cfg.apiKey,
         endpointUrl: cfg.endpointUrl
       });
+      let cloudEnergyEstimate: Record<string, unknown> | null = null;
+      try {
+        cloudEnergyEstimate = await runPythonCloudEstimate({
+          provider: spec.id,
+          model: safeModel,
+          promptTokens: output.promptTokens,
+          completionTokens: output.completionTokens,
+          durationS: output.latencyMs / 1000,
+          gpuId: typeof body.gpuId === 'string' ? body.gpuId : null,
+          batchSize: typeof body.batchSize === 'number' ? body.batchSize : 1,
+          pue: typeof body.pue === 'number' ? body.pue : null,
+          zone: typeof body.zone === 'string' ? body.zone : 'WOR'
+        });
+      } catch {
+        cloudEnergyEstimate = null;
+      }
       res.json({
         provider: spec.id,
         model: output.resolvedModel,
@@ -1298,7 +2157,10 @@ print(json.dumps({
         totalTokens: output.promptTokens + output.completionTokens,
         latencyMs: output.latencyMs,
         requestBytes: output.requestBytes,
-        responseBytes: output.responseBytes
+        responseBytes: output.responseBytes,
+        timing: output.timing,
+        httpByteAttribution: output.httpByteAttribution,
+        cloudEnergyEstimate
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Cloud generation failed';
@@ -1308,6 +2170,136 @@ print(json.dumps({
         provider: spec.id,
         message
       });
+    }
+  });
+
+  app.post('/api/cloud/generate-stream', async (req: Request, res: Response) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const providerRaw = body.provider;
+    if (!isCloudProviderId(providerRaw)) {
+      res.status(400).json({ error_code: 'invalid_provider', message: 'Unsupported cloud provider id.' });
+      return;
+    }
+
+    const spec = ALLOWLISTED_PROVIDERS[providerRaw];
+    if (spec.capability === 'video_impacts') {
+      res.status(400).json({
+        error_code: 'video_provider_analytical_only',
+        provider: spec.id,
+        message: `Provider "${spec.id}" belongs to EcoLogits video_impacts analytical modelling (C5) and does not expose text chat completions.`
+      });
+      return;
+    }
+
+    const prompt = typeof body.prompt === 'string' ? body.prompt : '';
+    if (!prompt.trim() || prompt.length > 64_000) {
+      res.status(400).json({ error_code: 'invalid_prompt', message: 'Prompt must be non-empty and under 64,000 characters.' });
+      return;
+    }
+
+    const requestedModel = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : spec.defaultModel;
+    const safeModel = spec.models.includes(requestedModel) ? requestedModel : spec.defaultModel;
+    const maxOutputTokens = typeof body.maxTokens === 'number' && Number.isFinite(body.maxTokens)
+      ? Math.min(4096, Math.max(16, Math.round(body.maxTokens)))
+      : 512;
+    const temperature = typeof body.temperature === 'number' && Number.isFinite(body.temperature)
+      ? Math.min(2.0, Math.max(0.0, body.temperature))
+      : 0.2;
+
+    const cfg = getProviderConfig(spec);
+    if (!cfg.configured || !cfg.apiKey) {
+      const envDesc = spec.endpointEnvVar ? `${spec.envVar} and valid ${spec.endpointEnvVar}` : spec.envVar;
+      res.status(503).json({
+        error_code: 'provider_key_missing',
+        provider: spec.id,
+        envVar: envDesc,
+        message: `Server environment configuration (${envDesc}) is missing or invalid.`
+      });
+      return;
+    }
+
+    let sseStarted = false;
+    const startSse = () => {
+      if (sseStarted) return;
+      sseStarted = true;
+      res.status(200);
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+    };
+    const writeSse = (event: string, payload: unknown) => {
+      startSse();
+      res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    try {
+      const output = await streamCloudUpstream({
+        provider: spec.id as Exclude<CloudProviderId, 'bytedance' | 'kling_ai' | 'runway'>,
+        model: safeModel,
+        prompt,
+        maxOutputTokens,
+        temperature,
+        apiKey: cfg.apiKey,
+        endpointUrl: cfg.endpointUrl,
+        onMeta: (meta) => {
+          writeSse('meta', { provider: spec.id, ...meta });
+        },
+        onDelta: (deltaText, ttftE2eMs) => {
+          writeSse('delta', { text: deltaText, ttftE2eMs });
+        }
+      });
+
+      let cloudEnergyEstimate: Record<string, unknown> | null = null;
+      try {
+        cloudEnergyEstimate = await runPythonCloudEstimate({
+          provider: spec.id,
+          model: safeModel,
+          promptTokens: output.promptTokens,
+          completionTokens: output.completionTokens,
+          durationS: output.latencyMs / 1000,
+          gpuId: typeof body.gpuId === 'string' ? body.gpuId : null,
+          batchSize: typeof body.batchSize === 'number' ? body.batchSize : 1,
+          pue: typeof body.pue === 'number' ? body.pue : null,
+          zone: typeof body.zone === 'string' ? body.zone : 'WOR'
+        });
+      } catch {
+        cloudEnergyEstimate = null;
+      }
+
+      writeSse('done', {
+        provider: spec.id,
+        model: output.resolvedModel,
+        text: output.text,
+        promptTokens: output.promptTokens,
+        completionTokens: output.completionTokens,
+        totalTokens: output.promptTokens + output.completionTokens,
+        latencyMs: output.latencyMs,
+        requestBytes: output.requestBytes,
+        responseBytes: output.responseBytes,
+        timing: output.timing,
+        httpByteAttribution: output.httpByteAttribution,
+        cloudEnergyEstimate
+      });
+      res.end();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Cloud streaming failed';
+      const isKeyError = /API_KEY_INVALID|invalid api key|incorrect api key|unauthorized|authentication/i.test(message);
+      if (!sseStarted) {
+        res.status(isKeyError ? 503 : 502).json({
+          error_code: isKeyError ? 'provider_key_invalid' : 'cloud_upstream_error',
+          provider: spec.id,
+          message
+        });
+      } else {
+        writeSse('error', {
+          error_code: isKeyError ? 'provider_key_invalid' : 'cloud_upstream_error',
+          provider: spec.id,
+          message
+        });
+        res.end();
+      }
     }
   });
 

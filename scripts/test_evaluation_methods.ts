@@ -8,7 +8,12 @@ import {
   exportCanonicalRunsToCsv,
   buildStandaloneHtmlReport,
   wilsonScoreInterval95,
-  computeParetoFrontier
+  computeParetoFrontier,
+  computePartitionedParetoFrontiers,
+  estimateCloudServerModelledEnergy,
+  estimateEcoLogitsVideoImpactEnergy,
+  calculateBenchmarkMetrics,
+  evaluateBaselineSession
 } from '../src/utils/energyCalculator';
 import { parseImportedBenchmarkDocument } from '../src/utils/schemaImporter';
 import { BAYESIAN_INSURANCE_TASKS, STANDARD_BENCHMARK_SUITES } from '../src/data/benchmarkLibrary';
@@ -361,6 +366,151 @@ async function runTests() {
   );
   const htmlSample = buildStandaloneHtmlReport({ title: 'CI Smoke Report', runs: [], candidates: [] });
   assert(htmlSample.includes('<!doctype html>') && htmlSample.includes('Algorithm:'), '12.2 Standalone HTML report renders valid markup with provenance metadata');
+
+  // -----------------------------------------------------------------
+  // TEST 13: Fase 1 P0 — Fail-Closed Euristiche, Incertezze & Pareto Partitioned
+  // -----------------------------------------------------------------
+  console.log('\n--- TEST GROUP 13: Fase 1 P0 Scientific Rigor ---');
+
+  const dummyModel = {
+    id: 'gpt-4o',
+    name: 'GPT-4o',
+    tag: 'gpt-4o',
+    family: 'gpt',
+    parameterSizeB: 0,
+    parameterLabel: 'Unknown',
+    defaultQuantization: 'cloud',
+    memorySizeGB: 0,
+    contextLength: 128000,
+    description: 'Cloud proprietary',
+    category: 'cloud' as const,
+    isCloud: true
+  };
+  const removedCloud = estimateCloudServerModelledEnergy({ model: dummyModel, promptTokens: 50, completionTokens: 100 });
+  assert(
+    removedCloud.joules === null && removedCloud.uncertaintyJ === null && removedCloud.method === 'unavailable_removed_heuristic_c5',
+    '13.1 estimateCloudServerModelledEnergy fail-closed (no 0.085*B+0.12 heuristic)'
+  );
+  const removedVideo = estimateEcoLogitsVideoImpactEnergy({ model: dummyModel, durationSeconds: 5 });
+  assert(
+    removedVideo.joules === null && removedVideo.uncertaintyJ === null && removedVideo.method === 'unavailable_removed_heuristic_video_c5',
+    '13.2 estimateEcoLogitsVideoImpactEnergy fail-closed (no 42 kJ/s heuristic)'
+  );
+
+  const nullEcpc = computeEcpcMetrics({ totalJoules: null, incrementalJoules: null, isCorrect: true, completionTokens: 40 });
+  assert(
+    nullEcpc.ecpcGrossJ === null && nullEcpc.ecpcIncrementalJ === null && nullEcpc.energyPerOutputTokenCorrectResponsesJ === null,
+    '13.3 computeEcpcMetrics restituisce null quando totalJoules === null'
+  );
+
+  const hw = {
+    id: 'test-hw',
+    name: 'Test GPU',
+    category: 'nvidia_gpu' as const,
+    architecture: 'Ampere',
+    idleWatts: 20,
+    maxComputeWatts: 120,
+    memoryBandwidthGBs: 300,
+    vramGB: 8,
+    efficiencyCoefficient: 0.85
+  };
+  const quant = {
+    id: 'Q4_K_M',
+    name: 'Q4_K_M',
+    bitsPerWeight: 4.85,
+    memoryMultiplier: 0.65,
+    computePenaltyMultiplier: 1.0,
+    description: 'test'
+  };
+  const region = {
+    code: 'IT',
+    name: 'Italy',
+    flag: 'IT',
+    gCO2PerKWh: 250,
+    defaultCostPerKWh: 0.28,
+    currency: 'EUR',
+    currencySymbol: '€'
+  };
+  const baseline = evaluateBaselineSession({
+    protocol: 'baseline_v2',
+    hardware: hw,
+    envMode: 'quiet_lab',
+    preBlockMeans: [20, 20.1, 19.9],
+    postBlockMeans: [20, 20.0, 20.1]
+  });
+  const localMetricsNoBridgeU = calculateBenchmarkMetrics({
+    promptTokens: 50,
+    completionTokens: 100,
+    promptDurationMs: 200,
+    evalDurationMs: 1000,
+    hardware: hw,
+    model: { ...dummyModel, isCloud: false, parameterSizeB: 8 },
+    quant,
+    gridRegion: region,
+    baselineEvidence: baseline,
+    domain: 'host_emi',
+    isLiveHardwareMeter: true,
+    measuredGrossJoulesOverride: 42.5,
+    measuredGrossUncertaintyJ: null
+  });
+  assert(
+    localMetricsNoBridgeU.grossEnergy.uncertaintyJ === null &&
+      localMetricsNoBridgeU.grossEnergy.uncertaintySemantics === 'unavailable' &&
+      localMetricsNoBridgeU.cloudModelledEnergy === null,
+    '13.4 calculateBenchmarkMetrics non inventa fallback 2%/12% né stime cloud per run locali'
+  );
+
+  const mixedPareto: Omit<ParetoCandidateMetric, 'isOnFrontier'>[] = [
+    {
+      id: 'loc1',
+      label: 'Local Llama',
+      accuracyScored: 0.85,
+      coverage: 1.0,
+      energyPerCorrectJ: 120,
+      meanEnergyPerAttemptJ: 102,
+      ci95Accuracy: [0.7, 0.94],
+      domain: 'host_emi',
+      executionTarget: 'local_ollama',
+      energyMethod: 'trapezoidal-counter-delta',
+      datasetId: 'ds1',
+      datasetRevision: 'v1',
+      split: 'test',
+      scorerId: 'exact',
+      scorerVersion: '1'
+    },
+    {
+      id: 'cld1',
+      label: 'Cloud Llama',
+      accuracyScored: 0.9,
+      coverage: 1.0,
+      energyPerCorrectJ: 45,
+      meanEnergyPerAttemptJ: 40.5,
+      ci95Accuracy: [0.76, 0.97],
+      domain: 'cloud_server',
+      executionTarget: 'cloud_model',
+      energyMethod: 'ecologits-modelled',
+      datasetId: 'ds1',
+      datasetRevision: 'v1',
+      split: 'test',
+      scorerId: 'exact',
+      scorerVersion: '1'
+    }
+  ];
+  let threwHeterogeneous = false;
+  try {
+    computeParetoFrontier(mixedPareto);
+  } catch {
+    threwHeterogeneous = true;
+  }
+  assert(threwHeterogeneous, '13.5 computeParetoFrontier rifiuta candidati eterogenei (local vs cloud)');
+
+  const partitioned = computePartitionedParetoFrontiers(mixedPareto);
+  assert(
+    partitioned.length === 2 &&
+      partitioned.some(g => g.executionTarget === 'local_ollama' && g.candidates[0].isOnFrontier) &&
+      partitioned.some(g => g.executionTarget === 'cloud_model' && g.candidates[0].isOnFrontier),
+    '13.6 computePartitionedParetoFrontiers separa Local e Cloud in frontiere omogenee distinte'
+  );
 
   console.log('\n====================================================');
   console.log('🎉 TUTTI I TEST UNITARI DEI METODI SONO STATI SUPERATI!');

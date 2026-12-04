@@ -12,6 +12,7 @@ from ..estimators.derivation import (
     energy_delay_product_j_s,
     energy_delay_squared_product_j_s2,
 )
+from ..estimators.network import NETWORK_CSV_TAIL_COLUMNS, VERIFIED_NETWORK_PROFILES
 
 RESULT_CSV_COLUMNS = (
     "schema_version",
@@ -48,6 +49,7 @@ RESULT_CSV_COLUMNS = (
     "errors_json",
     "metadata_json",
     "configuration_json",
+    *NETWORK_CSV_TAIL_COLUMNS,
 )
 
 
@@ -88,6 +90,7 @@ def measurement_results_csv(results: Iterable[MeasurementResult | Mapping[str, A
                 else str(inc.get("partial_baseline_conservative_bound_j"))
             ),
         }
+        row.update(_extract_network_csv_cells(record))
         for field in (
             "result_id",
             "run_id",
@@ -121,6 +124,89 @@ def measurement_results_csv(results: Iterable[MeasurementResult | Mapping[str, A
             row[f"{field}_json"] = _json_cell(record.get(field))
         writer.writerow(row)
     return output.getvalue()
+
+
+def _extract_network_csv_cells(record: Mapping[str, Any]) -> dict[str, str]:
+    """Serialize locked 6-column network tail block with strict disabled -> empty numeric cells (never '0')."""
+    meta = record.get("metadata") if isinstance(record.get("metadata"), Mapping) else {}
+    net_raw = record.get("network_energy")
+    if not isinstance(net_raw, Mapping):
+        net_raw = meta.get("network_energy") if isinstance(meta.get("network_energy"), Mapping) else None
+    net_profile_raw = meta.get("network_profile") if isinstance(meta.get("network_profile"), Mapping) else None
+    if net_raw is None and net_profile_raw is None:
+        return {
+            "network_profile_id": "disabled",
+            "network_source_doi": "",
+            "network_model_family": "none",
+            "network_temporal_status": "default_disabled",
+            "network_baseload_energy_j": "",
+            "network_dynamic_energy_j": "",
+        }
+
+    notes_map: dict[str, str] = {}
+    if isinstance(net_raw, Mapping) and isinstance(net_raw.get("notes"), (list, tuple)):
+        for note in net_raw["notes"]:
+            if isinstance(note, str) and "=" in note:
+                k, v = note.split("=", 1)
+                notes_map[k.strip()] = v.strip()
+
+    profile_id = str(
+        (net_profile_raw or {}).get("profile_id")
+        or (net_profile_raw or {}).get("profileId")
+        or notes_map.get("profile_id")
+        or "disabled"
+    )
+    if profile_id == "disabled":
+        return {
+            "network_profile_id": "disabled",
+            "network_source_doi": "",
+            "network_model_family": "none",
+            "network_temporal_status": "default_disabled",
+            "network_baseload_energy_j": "",
+            "network_dynamic_energy_j": "",
+        }
+
+    known = VERIFIED_NETWORK_PROFILES.get(profile_id)
+    doi = (
+        (net_profile_raw or {}).get("doi")
+        or notes_map.get("doi")
+        or (known.doi if known else None)
+    )
+    model_family = (
+        (net_profile_raw or {}).get("model_family")
+        or (net_profile_raw or {}).get("modelFamily")
+        or notes_map.get("model_family")
+        or (known.model_family if known else "volume_based")
+    )
+    temporal_status = (
+        (net_profile_raw or {}).get("temporal_status")
+        or (net_profile_raw or {}).get("temporalStatus")
+        or notes_map.get("temporal_status")
+        or (known.temporal_status if known else "user_supplied")
+    )
+    baseload_j = (
+        (net_profile_raw or {}).get("baseload_energy_j")
+        if (net_profile_raw or {}).get("baseload_energy_j") is not None
+        else (net_profile_raw or {}).get("baseloadEnergyJ")
+    )
+    if baseload_j is None and "baseload_energy_j" in notes_map:
+        baseload_j = notes_map["baseload_energy_j"]
+    dynamic_j = (
+        (net_profile_raw or {}).get("dynamic_energy_j")
+        if (net_profile_raw or {}).get("dynamic_energy_j") is not None
+        else (net_profile_raw or {}).get("dynamicEnergyJ")
+    )
+    if dynamic_j is None and "dynamic_energy_j" in notes_map:
+        dynamic_j = notes_map["dynamic_energy_j"]
+
+    return {
+        "network_profile_id": profile_id,
+        "network_source_doi": "" if doi is None else str(doi),
+        "network_model_family": str(model_family),
+        "network_temporal_status": str(temporal_status),
+        "network_baseload_energy_j": "" if baseload_j is None else str(baseload_j),
+        "network_dynamic_energy_j": "" if dynamic_j is None else str(dynamic_j),
+    }
 
 
 def _json_cell(value: Any) -> str:

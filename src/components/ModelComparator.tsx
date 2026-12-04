@@ -35,8 +35,7 @@ import {
   calculateModelMemoryGB,
   estimateTokenSpeed,
   calculatePowerDrawWatts,
-  estimateCloudServerModelledEnergy,
-  computeParetoFrontier,
+  computePartitionedParetoFrontiers,
   wilsonScoreInterval95,
   evaluateTaskOutcomeAsync,
   computeEcpcMetrics,
@@ -199,7 +198,8 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
             }
           });
 
-          addLog('success', `[${task.id}] ${slot.model.name} completato: ${res.totalJoules.toFixed(1)} J`, `Tokens: ${res.completionTokens}, Status: ${res.rawStatus}`);
+          const resEnergyLabel = res.totalJoules !== null ? `${res.totalJoules.toFixed(1)} J` : 'UNAVAILABLE';
+          addLog('success', `[${task.id}] ${slot.model.name} completato: ${resEnergyLabel}`, `Tokens: ${res.completionTokens}, Status: ${res.rawStatus}`);
 
           const outcome = await evaluateTaskOutcomeAsync(res.responseSnippet, task, {
             sandboxRunner: (p) => OllamaService.evaluateCodeInSandbox(p)
@@ -265,22 +265,26 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       const totalAttempts = slotRuns.length;
       const accuracyScored = verifiedCount > 0 ? Number((correctCount / verifiedCount).toFixed(4)) : 0;
       const coverage = totalAttempts > 0 ? Number((eligible.length / totalAttempts).toFixed(4)) : 0;
-      const totalEnergyJ = eligible.reduce((a, b) => a + b.totalJoules, 0);
+      const energyVals = eligible
+        .map(r => r.totalJoules)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+      const allEligibleHaveEnergy = eligible.length > 0 && energyVals.length === eligible.length;
+      const totalEnergyJ = allEligibleHaveEnergy ? energyVals.reduce((a, b) => a + b, 0) : null;
       const incValues = eligible
         .map(r => r.incrementalJoules)
         .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
       const totalIncJ = incValues.length === eligible.length && eligible.length > 0
         ? incValues.reduce((a, b) => a + b, 0)
         : null;
-      const meanEnergyPerAttemptJ = eligible.length > 0 ? Number((totalEnergyJ / eligible.length).toFixed(2)) : 0;
-      const ecpcGrossJ = correctCount > 0 ? Number((totalEnergyJ / correctCount).toFixed(2)) : null;
+      const meanEnergyPerAttemptJ = totalEnergyJ !== null ? Number((totalEnergyJ / eligible.length).toFixed(2)) : null;
+      const ecpcGrossJ = correctCount > 0 && totalEnergyJ !== null ? Number((totalEnergyJ / correctCount).toFixed(2)) : null;
       const ecpcIncrementalJ = correctCount > 0 && totalIncJ !== null ? Number((totalIncJ / correctCount).toFixed(2)) : null;
       const perCorrectEcpcs = correctRuns
         .map(r => r.evaluation?.ecpcGrossJ ?? r.evaluation?.ecpcJ)
         .filter((v): v is number => typeof v === 'number');
       const ecpcDist = computeEcpcDistributionStats(perCorrectEcpcs);
       const energyPerOutputTokenCorrectResponsesJ =
-        correctCount > 0 && correctOutputTokens > 0
+        correctCount > 0 && totalEnergyJ !== null && correctOutputTokens > 0
           ? Number((totalEnergyJ / correctOutputTokens).toFixed(4))
           : null;
       const meanLatencyMs = slotRuns.length > 0
@@ -289,19 +293,28 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       const meanTokensPerSec = slotRuns.length > 0
         ? Number((slotRuns.reduce((a, b) => a + b.tokensPerSecond, 0) / slotRuns.length).toFixed(1))
         : 0;
-      const cloudModelledJPerAttempt = slotRuns.length > 0
-        ? Number((slotRuns.reduce((a, b) => a + (b.cloudModelledEnergy?.joules ?? 0), 0) / slotRuns.length).toFixed(2))
-        : 0;
+      const cloudEnergyRuns = slotRuns.filter(r => typeof r.cloudModelledEnergy?.joules === 'number');
+      const cloudModelledJPerAttempt = cloudEnergyRuns.length > 0
+        ? Number((cloudEnergyRuns.reduce((a, b) => a + (b.cloudModelledEnergy!.joules as number), 0) / cloudEnergyRuns.length).toFixed(2))
+        : null;
       const netRuns = slotRuns.filter(r => r.networkEnergy?.joules !== null && r.networkEnergy?.joules !== undefined);
       const networkJPerAttempt = netRuns.length > 0
         ? Number((netRuns.reduce((a, b) => a + (b.networkEnergy?.joules ?? 0), 0) / netRuns.length).toFixed(4))
         : null;
 
       const q = resolveQuantForModel(slot.model);
+      const domain = slotRuns[0]?.grossEnergy.domain || (slot.model.isCloud ? 'cloud_server' : 'simulated_physics');
+      const energyMethod = slotRuns[0]?.grossEnergy.method || (slot.model.isCloud ? 'unavailable_cloud' : 'bandwidth-tdp-physics-model');
       return {
         id: slot.id,
         label: slot.model.isCloud ? slot.model.name : `${slot.model.name} (${q.id})`,
         executionTarget: slot.model.isCloud ? 'cloud_model' : 'local_ollama',
+        datasetId: activeSuite.id,
+        datasetRevision: activeSuite.version || '1.0.0',
+        split: 'suite',
+        scorerId: 'deterministic-schema-suite',
+        scorerVersion: VALIDATOR_VERSION,
+        energyMethod,
         modelTag: slot.model.tag,
         quantization: q.name,
         cloudProvider: slot.model.cloudProviderId,
@@ -318,7 +331,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         energyPerOutputTokenCorrectResponsesJ,
         meanEnergyPerAttemptJ,
         ci95Accuracy: verifiedCount > 0 ? wilsonScoreInterval95(correctCount, verifiedCount) : [0, 0],
-        domain: slotRuns[0]?.grossEnergy.domain || (slot.model.isCloud ? 'cloud_server' : 'simulated_physics'),
+        domain,
         rawStatus: slotRuns[0]?.rawStatus || 'QUALIFIED',
         qualityBadge: slotRuns[0]?.qualityBadge || 'UNCERTAIN',
         meanLatencyMs,
@@ -328,12 +341,17 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       };
     });
 
-    const frontierIds = new Set(
-      computeParetoFrontier(rawCandidates).filter(p => p.isOnFrontier).map(p => p.id)
-    );
+    const partitions = computePartitionedParetoFrontiers(rawCandidates);
+    const frontierMap = new Map<string, { isOnFrontier: boolean; paretoPartitionKey?: string }>();
+    for (const part of partitions) {
+      for (const p of part.candidates) {
+        frontierMap.set(p.id, { isOnFrontier: p.isOnFrontier, paretoPartitionKey: p.paretoPartitionKey });
+      }
+    }
     const candidates: ComparisonCandidateSummary[] = rawCandidates.map(c => ({
       ...c,
-      isOnFrontier: frontierIds.has(c.id)
+      isOnFrontier: frontierMap.get(c.id)?.isOnFrontier ?? false,
+      paretoPartitionKey: frontierMap.get(c.id)?.paretoPartitionKey
     }));
 
     // Update UI sliders with empirical accuracy measured from the paired run
@@ -387,35 +405,45 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       const decodePowerWatts = calculatePowerDrawWatts(selectedHardware, 'decode', slot.model, q, 'quiet_lab');
 
       const secondsPerToken = 1 / Math.max(0.1, liveCand?.meanTokensPerSec || speeds.genTokensPerSec);
-      const joulesPerToken = slot.model.isCloud
-        ? (estimateCloudServerModelledEnergy({ model: slot.model, promptTokens: 20, completionTokens: 100, region: selectedRegion }).joules / 120)
-        : decodePowerWatts * secondsPerToken;
-      const whPerToken = joulesPerToken / 3600;
-      const tokensPerWh = 1 / Math.max(0.000001, whPerToken);
 
-      const meanEnergyPerAttemptJ = liveCand ? liveCand.meanEnergyPerAttemptJ : Number((joulesPerToken * 250).toFixed(1));
-      const energyPerCorrectJ = liveCand
+      let joulesPerToken: number | null;
+      if (liveCand) {
+        const slotRuns = liveReport?.runs.filter(r => r.modelTag === liveCand.modelTag && r.executionTarget === liveCand.executionTarget) || [];
+        const totalTok = slotRuns.reduce((a, b) => a + (b.totalTokens || 0), 0);
+        const totalJ = slotRuns.every(run => typeof run.totalJoules === 'number')
+          ? slotRuns.reduce((a, b) => a + (b.totalJoules as number), 0)
+          : null;
+        joulesPerToken = totalJ !== null && totalTok > 0 ? totalJ / totalTok : null;
+      } else if (slot.model.isCloud) {
+        // Never use unexecuted heuristic C5 formulas (0.085 * B + 0.12) or * 250 tokens for Cloud models
+        joulesPerToken = null;
+      } else {
+        joulesPerToken = decodePowerWatts * secondsPerToken;
+      }
+
+      const whPerToken = joulesPerToken !== null ? joulesPerToken / 3600 : null;
+      const tokensPerWh = whPerToken !== null ? Math.round(1 / Math.max(0.000001, whPerToken)) : null;
+
+      const meanEnergyPerAttemptJ: number | null = liveCand
+        ? liveCand.meanEnergyPerAttemptJ
+        : slot.model.isCloud || joulesPerToken === null
+          ? null
+          : Number((joulesPerToken * 250).toFixed(1));
+      const energyPerCorrectJ: number | null = liveCand
         ? liveCand.energyPerCorrectJ
-        : slot.estimatedAccuracy > 0
+        : slot.estimatedAccuracy > 0 && meanEnergyPerAttemptJ !== null
           ? Number((meanEnergyPerAttemptJ / slot.estimatedAccuracy).toFixed(1))
           : null;
       const ecpcIncrementalJ = liveCand?.ecpcIncrementalJ ?? null;
-      const energyPerOutputTokenCorrectResponsesJ = liveCand
+      const energyPerOutputTokenCorrectResponsesJ: number | null = liveCand
         ? (liveCand.energyPerOutputTokenCorrectResponsesJ ?? null)
-        : slot.estimatedAccuracy > 0
+        : slot.estimatedAccuracy > 0 && joulesPerToken !== null
           ? Number((joulesPerToken / slot.estimatedAccuracy).toFixed(4))
           : null;
 
-      const cloudForAttempt = estimateCloudServerModelledEnergy({
-        model: slot.model,
-        promptTokens: 60,
-        completionTokens: 190,
-        region: selectedRegion
-      });
-
-      const totalKWh = (whPerToken * projectedTokens) / 1000;
-      const totalCost = totalKWh * selectedRegion.defaultCostPerKWh;
-      const totalKgCO2 = (totalKWh * selectedRegion.gCO2PerKWh) / 1000;
+      const totalKWh = whPerToken !== null ? Number(((whPerToken * projectedTokens) / 1000).toFixed(3)) : null;
+      const totalCost = totalKWh !== null ? Number((totalKWh * selectedRegion.defaultCostPerKWh).toFixed(2)) : null;
+      const totalKgCO2 = totalKWh !== null ? Number(((totalKWh * selectedRegion.gCO2PerKWh) / 1000).toFixed(3)) : null;
 
       const successes = Math.round(slot.estimatedAccuracy * 100);
       const ci95 = liveCand ? liveCand.ci95Accuracy : wilsonScoreInterval95(successes, 100);
@@ -424,28 +452,34 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         ...slot,
         memoryGB,
         speeds: liveCand ? { ...speeds, genTokensPerSec: liveCand.meanTokensPerSec } : speeds,
-        joulesPerToken: Number(joulesPerToken.toFixed(3)),
-        tokensPerWh: Math.round(tokensPerWh),
+        joulesPerToken: joulesPerToken !== null ? Number(joulesPerToken.toFixed(3)) : null,
+        tokensPerWh,
         meanEnergyPerAttemptJ,
         energyPerCorrectJ,
         ecpcIncrementalJ,
         energyPerOutputTokenCorrectResponsesJ,
-        cloudModelledJPerAttempt: liveCand ? liveCand.cloudModelledJPerAttempt : cloudForAttempt.joules,
+        cloudModelledJPerAttempt: liveCand ? liveCand.cloudModelledJPerAttempt : null,
         ci95,
-        totalKWh: Number(totalKWh.toFixed(3)),
-        totalCost: Number(totalCost.toFixed(2)),
-        totalKgCO2: Number(totalKgCO2.toFixed(3)),
+        totalKWh,
+        totalCost,
+        totalKgCO2,
         liveCandidate: liveCand
       };
     });
   }, [slots, selectedHardware, selectedRegion, projectedTokens, liveReport]);
 
-  const paretoCandidates = useMemo(() => {
-    return computeParetoFrontier(
+  const paretoPartitions = useMemo(() => {
+    return computePartitionedParetoFrontiers(
       evaluatedSlots.map(s => ({
         id: s.id,
         label: s.model.isCloud ? s.model.name : `${s.model.name} (${resolveQuantForModel(s.model).id})`,
         executionTarget: s.model.isCloud ? 'cloud_model' : 'local_ollama',
+        datasetId: activeSuite?.id || 'preview',
+        datasetRevision: activeSuite?.version || '1.0.0',
+        split: 'suite',
+        scorerId: 'deterministic-schema-suite',
+        scorerVersion: VALIDATOR_VERSION,
+        energyMethod: s.liveCandidate?.energyMethod || (s.model.isCloud ? 'unavailable_cloud' : 'bandwidth-tdp-physics-model'),
         accuracyScored: s.estimatedAccuracy,
         coverage: s.coverage,
         energyPerCorrectJ: s.energyPerCorrectJ,
@@ -457,11 +491,16 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         domain: s.liveCandidate?.domain || (s.model.isCloud ? 'cloud_server' : 'simulated_physics')
       }))
     );
-  }, [evaluatedSlots]);
+  }, [evaluatedSlots, activeSuite]);
 
-  const minJoules = Math.min(...evaluatedSlots.map(s => s.joulesPerToken));
-  const maxJoules = Math.max(...evaluatedSlots.map(s => s.joulesPerToken));
-  const maxEcpc = Math.max(100, ...evaluatedSlots.map(s => s.energyPerCorrectJ ?? 0));
+  const paretoCandidates = useMemo(
+    () => paretoPartitions.flatMap(p => p.candidates),
+    [paretoPartitions]
+  );
+
+  const finiteJpt = evaluatedSlots.map(s => s.joulesPerToken).filter((v): v is number => v !== null);
+  const minJoules = finiteJpt.length > 0 ? Math.min(...finiteJpt) : 0;
+  const maxJoules = finiteJpt.length > 0 ? Math.max(...finiteJpt) : 0;
 
   return (
     <div className="space-y-6">
@@ -764,10 +803,10 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                   <div className="flex justify-between items-center">
                     <span className="text-slate-400 flex items-center gap-1.5">
                       <Cloud className="w-3.5 h-3.5 text-purple-400" />
-                      Cloud C5:
+                      Cloud Modelled:
                     </span>
                     <span className="font-mono font-bold text-purple-300">
-                      {slot.cloudModelledJPerAttempt} J
+                      {slot.cloudModelledJPerAttempt !== null ? `${slot.cloudModelledJPerAttempt} J` : 'UNAVAILABLE'}
                     </span>
                   </div>
                 </div>
@@ -780,15 +819,21 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                     <span className="text-[10px] text-slate-400 block">Energy</span>
-                    <span className="text-xs font-bold font-mono text-emerald-400">{slot.totalKWh} kWh</span>
+                    <span className="text-xs font-bold font-mono text-emerald-400">
+                      {slot.totalKWh !== null ? `${slot.totalKWh} kWh` : 'N/A'}
+                    </span>
                   </div>
                   <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                     <span className="text-[10px] text-slate-400 block">Cost</span>
-                    <span className="text-xs font-bold font-mono text-purple-400">{selectedRegion.currencySymbol}{slot.totalCost}</span>
+                    <span className="text-xs font-bold font-mono text-purple-400">
+                      {slot.totalCost !== null ? `${selectedRegion.currencySymbol}${slot.totalCost}` : 'N/A'}
+                    </span>
                   </div>
                   <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                     <span className="text-[10px] text-slate-400 block">Carbon</span>
-                    <span className="text-xs font-bold font-mono text-amber-400">{slot.totalKgCO2} kg</span>
+                    <span className="text-xs font-bold font-mono text-amber-400">
+                      {slot.totalKgCO2 !== null ? `${slot.totalKgCO2} kg` : 'N/A'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -797,78 +842,94 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         })}
       </div>
 
-      {/* Pareto Frontier Visualization */}
+      {/* Pareto Frontier Visualization (Strictly Homogeneous Partitions) */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-emerald-400" />
             {lang === 'it'
-              ? 'Frontiera di Pareto: Accuracy vs ECPC (Local + Cloud Boundaries separati)'
-              : 'Pareto Frontier: Accuracy Scored vs ECPC (Local + Cloud Boundaries Preserved)'}
+              ? 'Frontiere di Pareto Omogenee: Accuracy vs ECPC (Partizioni Separate)'
+              : 'Homogeneous Pareto Frontiers: Accuracy Scored vs ECPC (Separate Partitions)'}
           </h3>
           <span className="text-[11px] font-mono text-slate-400">
-            Top-Left = High Accuracy, Low Joules/Correct
+            Top-Left = High Accuracy, Low Joules/Correct (never mixes local vs cloud domains)
           </span>
         </div>
 
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-4">
-          <svg viewBox="0 0 400 180" className="w-full h-52 overflow-visible">
-            <line x1="40" y1="150" x2="380" y2="150" stroke="#334155" strokeWidth="1" />
-            <line x1="40" y1="15" x2="40" y2="150" stroke="#334155" strokeWidth="1" />
-            <text x="210" y="172" fill="#94a3b8" fontSize="9" textAnchor="middle">
-              ECPC — Energy per Correct Answer (Joules, lower is better) →
-            </text>
-            <text x="12" y="85" fill="#94a3b8" fontSize="9" textAnchor="middle" transform="rotate(-90 12 85)">
-              Accuracy (%) ↑
-            </text>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {paretoPartitions.map((part) => {
+            const partMaxEcpc = Math.max(100, ...part.candidates.map(c => c.energyPerCorrectJ ?? 0));
+            const frontierPts = part.candidates
+              .filter(c => c.isOnFrontier && c.energyPerCorrectJ !== null)
+              .sort((a, b) => (a.energyPerCorrectJ ?? 0) - (b.energyPerCorrectJ ?? 0))
+              .map(c => {
+                const x = 50 + ((c.energyPerCorrectJ ?? 0) / partMaxEcpc) * 310;
+                const y = 145 - c.accuracyScored * 120;
+                return `${x},${y}`;
+              });
 
-            <line x1="40" y1="50" x2="380" y2="50" stroke="#1e293b" strokeDasharray="3,3" strokeWidth="0.7" />
-            <line x1="40" y1="100" x2="380" y2="100" stroke="#1e293b" strokeDasharray="3,3" strokeWidth="0.7" />
-
-            {(() => {
-              const frontierPts = paretoCandidates
-                .filter(c => c.isOnFrontier && c.energyPerCorrectJ !== null)
-                .sort((a, b) => (a.energyPerCorrectJ ?? 0) - (b.energyPerCorrectJ ?? 0))
-                .map(c => {
-                  const x = 50 + ((c.energyPerCorrectJ ?? 0) / maxEcpc) * 310;
-                  const y = 145 - c.accuracyScored * 120;
-                  return `${x},${y}`;
-                });
-              if (frontierPts.length > 1) {
-                return (
-                  <polyline
-                    points={frontierPts.join(' ')}
-                    fill="none"
-                    stroke="#10b981"
-                    strokeWidth="1.5"
-                    strokeDasharray="4,3"
-                  />
-                );
-              }
-              return null;
-            })()}
-
-            {paretoCandidates.map((c) => {
-              if (c.energyPerCorrectJ === null) return null;
-              const x = 50 + (c.energyPerCorrectJ / maxEcpc) * 310;
-              const y = 145 - c.accuracyScored * 120;
-              return (
-                <g key={c.id}>
-                  <circle
-                    cx={x}
-                    cy={y}
-                    r={c.isOnFrontier ? 6 : 4.5}
-                    fill={c.isOnFrontier ? '#10b981' : '#64748b'}
-                    stroke={c.isOnFrontier ? '#a7f3d0' : '#94a3b8'}
-                    strokeWidth="1.5"
-                  />
-                  <text x={x + 8} y={y + 3} fill={c.isOnFrontier ? '#34d399' : '#cbd5e1'} fontSize="8.5" fontWeight="bold">
-                    {c.label} ({(c.accuracyScored * 100).toFixed(0)}%, {c.energyPerCorrectJ}J)
+            return (
+              <div key={part.partitionKey} className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                  <span className="text-emerald-300 font-bold">
+                    {part.executionTarget} • {part.domain}
+                  </span>
+                  <span className="text-slate-400">{part.energyMethod}</span>
+                </div>
+                <svg viewBox="0 0 400 180" className="w-full h-52 overflow-visible">
+                  <line x1="40" y1="150" x2="380" y2="150" stroke="#334155" strokeWidth="1" />
+                  <line x1="40" y1="15" x2="40" y2="150" stroke="#334155" strokeWidth="1" />
+                  <text x="210" y="172" fill="#94a3b8" fontSize="9" textAnchor="middle">
+                    ECPC — Energy per Correct Answer (Joules, lower is better) →
                   </text>
-                </g>
-              );
-            })}
-          </svg>
+                  <text x="12" y="85" fill="#94a3b8" fontSize="9" textAnchor="middle" transform="rotate(-90 12 85)">
+                    Accuracy (%) ↑
+                  </text>
+
+                  <line x1="40" y1="50" x2="380" y2="50" stroke="#1e293b" strokeDasharray="3,3" strokeWidth="0.7" />
+                  <line x1="40" y1="100" x2="380" y2="100" stroke="#1e293b" strokeDasharray="3,3" strokeWidth="0.7" />
+
+                  {frontierPts.length > 1 && (
+                    <polyline
+                      points={frontierPts.join(' ')}
+                      fill="none"
+                      stroke="#10b981"
+                      strokeWidth="1.5"
+                      strokeDasharray="4,3"
+                    />
+                  )}
+
+                  {part.candidates.map((c) => {
+                    if (c.energyPerCorrectJ === null) return null;
+                    const x = 50 + (c.energyPerCorrectJ / partMaxEcpc) * 310;
+                    const y = 145 - c.accuracyScored * 120;
+                    return (
+                      <g key={c.id}>
+                        <circle
+                          cx={x}
+                          cy={y}
+                          r={c.isOnFrontier ? 6 : 4.5}
+                          fill={c.isOnFrontier ? '#10b981' : '#64748b'}
+                          stroke={c.isOnFrontier ? '#a7f3d0' : '#94a3b8'}
+                          strokeWidth="1.5"
+                        />
+                        <text x={x + 8} y={y + 3} fill={c.isOnFrontier ? '#34d399' : '#cbd5e1'} fontSize="8.5" fontWeight="bold">
+                          {c.label} ({(c.accuracyScored * 100).toFixed(0)}%, {c.energyPerCorrectJ}J)
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+                {part.candidates.every(c => c.energyPerCorrectJ === null) && (
+                  <p className="text-[11px] font-mono text-amber-300/90">
+                    {lang === 'it'
+                      ? 'Nessun punto plottabile finché ECPC/energia di questa partizione è UNAVAILABLE.'
+                      : 'No plottable points while energy/ECPC for this partition is UNAVAILABLE.'}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -881,7 +942,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
 
         <div className="space-y-3 tabular-nums">
           {evaluatedSlots.map((slot) => {
-            const pct = maxJoules > 0 ? (slot.joulesPerToken / maxJoules) * 100 : 50;
+            const pct = slot.joulesPerToken !== null && maxJoules > 0 ? (slot.joulesPerToken / maxJoules) * 100 : 0;
             return (
               <div key={slot.id} className="space-y-1">
                 <div className="flex justify-between text-xs font-semibold">
@@ -889,22 +950,26 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                     {slot.model.name} <span className="text-slate-500">({slot.model.isCloud ? 'cloud_server' : resolveQuantForModel(slot.model).name})</span>
                   </span>
                   <span className="font-mono text-slate-200">
-                    {slot.joulesPerToken} J/token ({slot.totalKWh} kWh / {(projectedTokens / 1_000_000).toFixed(1)}M)
+                    {slot.joulesPerToken !== null && slot.totalKWh !== null
+                      ? `${slot.joulesPerToken} J/token (${slot.totalKWh} kWh / ${(projectedTokens / 1_000_000).toFixed(1)}M)`
+                      : 'UNAVAILABLE'}
                   </span>
                 </div>
                 <div className="w-full bg-slate-950 rounded-full h-3 overflow-hidden p-0.5 border border-slate-800">
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      slot.joulesPerToken === minJoules
-                        ? 'bg-emerald-500'
-                        : pct < 50
-                          ? 'bg-teal-400'
-                          : pct < 80
-                            ? 'bg-amber-400'
-                            : 'bg-rose-500'
-                    }`}
-                    style={{ width: `${Math.max(6, pct)}%` }}
-                  />
+                  {slot.joulesPerToken !== null ? (
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        slot.joulesPerToken === minJoules
+                          ? 'bg-emerald-500'
+                          : pct < 50
+                            ? 'bg-teal-400'
+                            : pct < 80
+                              ? 'bg-amber-400'
+                              : 'bg-rose-500'
+                      }`}
+                      style={{ width: `${Math.max(6, pct)}%` }}
+                    />
+                  ) : null}
                 </div>
               </div>
             );

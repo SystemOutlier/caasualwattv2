@@ -354,7 +354,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                       const badge = r.qualityBadge || mapRawStatusToUiBadge(rawStatus);
                       const derived = r.evaluation
                         ? computeEcpcMetrics({
-                            totalJoules: r.totalJoules ?? r.grossEnergy?.joules ?? 0,
+                            totalJoules: r.totalJoules ?? r.grossEnergy?.joules ?? null,
                             incrementalJoules: r.incrementalJoules,
                             isCorrect: r.evaluation.isCorrect,
                             completionTokens: r.completionTokens ?? 0
@@ -370,6 +370,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                       const overlapVal =
                         r.evaluation?.lexicalOverlapScore ??
                         (evCompat?.semanticSimilarityScore as number | null | undefined);
+                      const grossVal = r.totalJoules ?? r.grossEnergy?.joules ?? null;
                       return (
                         <div key={r.id || r.runId || i} className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -391,8 +392,19 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
 
                           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 font-mono text-[11px] tabular-nums">
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
-                              <span className="text-slate-400 block text-[10px]">Gross / C5</span>
-                              <span className="text-rose-400 font-bold">{r.totalJoules ?? r.grossEnergy?.joules ?? '—'} J</span>
+                              <span className="text-slate-400 block text-[10px]">Gross / Modelled</span>
+                              <span className="text-rose-400 font-bold block">{grossVal !== null ? `${grossVal} J` : 'UNAVAILABLE'}</span>
+                              {r.cloudModelledEnergy?.tier && (
+                                <span className="text-[9px] text-purple-300 block">{r.cloudModelledEnergy.tier}</span>
+                              )}
+                              {r.cloudModelledEnergy?.itEnergyJ !== null && r.cloudModelledEnergy?.itEnergyJ !== undefined && (
+                                <span className="text-[9px] text-slate-400 block">
+                                  IT {r.cloudModelledEnergy.itEnergyJ} J + PUE {r.cloudModelledEnergy.pueOverheadJ ?? 0} J
+                                </span>
+                              )}
+                              {r.cloudTiming?.ttftE2eMs !== null && r.cloudTiming?.ttftE2eMs !== undefined && (
+                                <span className="text-[9px] text-cyan-300 block">TTFT: {r.cloudTiming.ttftE2eMs} ms</span>
+                              )}
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                               <span className="text-slate-400 block text-[10px]">E_inc (Signed)</span>
@@ -402,11 +414,32 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                               <span className="text-slate-400 block text-[10px]">Network NIC</span>
-                              <span className="text-teal-300 font-bold">
-                                {r.networkEnergy?.joules !== null && r.networkEnergy?.joules !== undefined
-                                  ? `${r.networkEnergy.joules} J`
-                                  : 'N/A (non stimata)'}
-                              </span>
+                              {r.networkEnergy?.joules !== null && r.networkEnergy?.joules !== undefined ? (
+                                <div className="space-y-0.5">
+                                  <span className="text-teal-300 font-bold block">{r.networkEnergy.joules} J</span>
+                                  <span className="text-[9px] text-amber-300 block font-mono">
+                                    Modello, non validato su hardware
+                                  </span>
+                                  {r.networkEnergy.networkProfile?.modelFamily === 'power_model' && (
+                                    <span className="text-[9px] text-teal-200/90 block font-mono">
+                                      Base: {r.networkEnergy.networkProfile.baseloadEnergyJ} J | Dyn:{' '}
+                                      {r.networkEnergy.networkProfile.dynamicEnergyJ} J
+                                    </span>
+                                  )}
+                                  {r.networkEnergy.networkProfile?.temporalStatus === 'historical_legacy' && (
+                                    <span className="text-[9px] text-amber-400 font-bold block font-mono">
+                                      historical_legacy (pre-2020)
+                                    </span>
+                                  )}
+                                  {r.networkEnergy.networkProfile?.technologySpecific === false && (
+                                    <span className="text-[9px] text-rose-300 font-bold block font-mono">
+                                      Media globale mista (no fibra/mobile)
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400 font-bold block">N/A (non stimata)</span>
+                              )}
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                               <span className="text-slate-400 block text-[10px]">Tokens / J·tok</span>

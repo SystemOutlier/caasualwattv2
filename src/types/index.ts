@@ -89,6 +89,9 @@ export interface OllamaModelInfo {
   cloudProviderId?: CloudProviderId;
   cloudModelId?: string;
   cloudCapability?: CloudProviderCapability;
+  architectureKnown?: boolean;
+  isParameterCountEstimated?: boolean;
+  isDeprecatedHeuristicOnly?: boolean;
 }
 
 export interface CloudProviderInfo {
@@ -151,9 +154,31 @@ export interface BaselineBlock {
 
 export type NetworkProfileId =
   | 'disabled'
+  | 'carbon_trust_2021_fixed'
+  | 'carbon_trust_2021_mobile'
+  | 'swdm_v4_2024_global_network'
+  | 'mytton_2024_power_model'
   | 'aslan_2018_fixed_2015'
   | 'baliga_2011_public_cloud'
   | 'custom_explicit';
+
+export type NetworkModelFamily = 'none' | 'volume_based' | 'power_model';
+
+export type NetworkTemporalStatus =
+  | 'default_disabled'
+  | 'contemporary_post_2020'
+  | 'parametric_2024'
+  | 'historical_legacy'
+  | 'user_supplied';
+
+export type NetworkAllocationBasis = 'none' | 'attributional_average' | 'power_time_model';
+
+export interface NetworkPowerModelParams {
+  baseloadPowerW: number;
+  dynamicWPerMbps?: number;
+  durationSec: number;
+  scopeNote?: string;
+}
 
 export interface NetworkProfileDescriptor {
   profileId: NetworkProfileId;
@@ -172,12 +197,18 @@ export interface NetworkProfileDescriptor {
   applicabilityLimits: string[];
   nonInterchangeableWith: NetworkProfileId[];
   experimentallyValidated: boolean;
+  modelFamily: NetworkModelFamily;
+  temporalStatus: NetworkTemporalStatus;
+  allocationBasis: NetworkAllocationBasis;
+  technologySpecific: boolean;
+  usageWarning: string | null;
 }
 
 export type UncertaintySemantics =
   | 'gum_standard_k1'
   | 'conservative_bound_p412'
   | 'sensor_reported_unqualified'
+  | 'modelled_range_interval_semi_width'
   | 'heuristic_assumed_percent'
   | 'partial_or_unqualified'
   | 'unavailable';
@@ -231,6 +262,16 @@ export interface TypedEnergyEstimand {
   partialBaselineConservativeBoundJ?: number | null;
   partialGrossUncertaintyJ?: number | null;
   uncertaintyBudget?: IncrementalUncertaintyBudget | null;
+  tier?: string;
+  itEnergyJ?: number | null;
+  pue?: number | null;
+  pueOverheadJ?: number | null;
+  prefillEnergyJ?: number | null;
+  decodeEnergyJ?: number | null;
+  rangeMinJ?: number | null;
+  rangeMaxJ?: number | null;
+  unavailableReason?: string | null;
+  provenanceSummary?: string | null;
   networkProfile?: {
     profileId: NetworkProfileId;
     version: string;
@@ -238,6 +279,18 @@ export interface TypedEnergyEstimand {
     joulesPerByte: number | null;
     sourceCitation: string | null;
     scopeNote?: string;
+    modelFamily?: NetworkModelFamily;
+    temporalStatus?: NetworkTemporalStatus;
+    allocationBasis?: NetworkAllocationBasis;
+    technologySpecific?: boolean;
+    experimentallyValidated?: boolean;
+    modelLabel?: string;
+    usageWarning?: string | null;
+    baseloadPowerW?: number | null;
+    dynamicWPerMbps?: number | null;
+    effectiveBitrateMbps?: number | null;
+    baseloadEnergyJ?: number | null;
+    dynamicEnergyJ?: number | null;
   };
 }
 
@@ -257,8 +310,8 @@ export interface BenchmarkMetrics {
   evalDurationMs: number;
   totalDurationMs: number;
   tokensPerSecond: number;
-  avgPowerWatts: number;
-  peakPowerWatts: number;
+  avgPowerWatts: number | null;
+  peakPowerWatts: number | null;
 
   grossEnergy: TypedEnergyEstimand;
   incrementalEnergy: TypedEnergyEstimand;
@@ -267,18 +320,18 @@ export interface BenchmarkMetrics {
   networkEnergy: TypedEnergyEstimand | null;
   judgeEnergy: TypedEnergyEstimand | null;
 
-  totalJoules: number;
+  totalJoules: number | null;
   incrementalJoules: number | null;
-  edpJS?: number;
-  ed2pJS2?: number;
-  totalWattHours: number;
-  whPerToken: number;
-  joulesPerToken: number;
+  edpJS?: number | null;
+  ed2pJS2?: number | null;
+  totalWattHours: number | null;
+  whPerToken: number | null;
+  joulesPerToken: number | null;
   joulesPerTotalToken?: number | null;
   joulesPerOutputToken?: number | null;
-  cost: number;
-  co2Grams: number;
-  equivalencies: EnergyEquivalencies;
+  cost: number | null;
+  co2Grams: number | null;
+  equivalencies: EnergyEquivalencies | null;
 }
 
 export interface ExperimentProtocolRecord {
@@ -292,6 +345,32 @@ export interface ExperimentProtocolRecord {
   maxQueue: 1;
   targetSampleRateHz: number;
   effectiveSampleRateHz: number;
+}
+
+export interface CloudTimingBreakdown {
+  ttftE2eMs: number | null;
+  networkHeadersWaitMs: number | null;
+  decodeDurationMs: number | null;
+  totalLatencyMs: number;
+  decodeTpsStream: number | null;
+  tpsBasis: 'inter_token_stream' | 'e2e_non_streaming' | 'simulated_stream';
+  providerProcessingTimeMs: number | null;
+  isStreaming: boolean;
+}
+
+export interface HttpByteAttribution {
+  uncompressedHttpPayloadBytes: number;
+  requestPayloadBytes: number;
+  responsePayloadBytes: number;
+  compressedWireBytes: number | null;
+  headerBytes: number | null;
+  sseFramingBytes: number;
+  networkTransferDurationS: number;
+  contentEncoding: string | null;
+  byteAttributionScope:
+    | 'exact_http_body_and_wire_measured'
+    | 'exact_http_body_stream_wire_measured'
+    | 'sdk_payload_approximation';
 }
 
 export interface BenchmarkResult extends BenchmarkMetrics {
@@ -325,6 +404,8 @@ export interface BenchmarkResult extends BenchmarkMetrics {
   rawSamples: RawSample[];
   powerHistory: { timestamp: number; watts: number; tokens: number }[];
   savedFileId?: string;
+  cloudTiming?: CloudTimingBreakdown | null;
+  httpByteAttribution?: HttpByteAttribution | null;
   operationalProvenance?: {
     executionMode: ExecutionMode;
     webServerActive: boolean;
@@ -418,6 +499,13 @@ export interface ParetoCandidateMetric {
   id: string;
   label: string;
   executionTarget?: ExecutionTarget;
+  datasetId?: string;
+  datasetRevision?: string;
+  split?: string;
+  scorerId?: string;
+  scorerVersion?: string;
+  energyMethod?: string;
+  paretoPartitionKey?: string;
   accuracyScored: number;
   coverage: number;
   energyPerCorrectJ: number | null;
@@ -426,7 +514,7 @@ export interface ParetoCandidateMetric {
   ecpcMedianJ?: number | null;
   ecpcStdDevJ?: number | null;
   energyPerOutputTokenCorrectResponsesJ?: number | null;
-  meanEnergyPerAttemptJ: number;
+  meanEnergyPerAttemptJ: number | null;
   ci95Accuracy: [number, number];
   isOnFrontier: boolean;
   domain: EnergyDomain;
@@ -557,7 +645,7 @@ export interface ComparisonCandidateSummary extends ParetoCandidateMetric {
   correctCount: number;
   meanLatencyMs: number;
   meanTokensPerSec: number;
-  cloudModelledJPerAttempt: number;
+  cloudModelledJPerAttempt: number | null;
   networkJPerAttempt: number | null;
 }
 

@@ -7,8 +7,11 @@ Enforces:
   negative, zero-predicted, or inverted bounds);
 - Nominal coverage-aware interpretation of PICP and MPIW (coverage calibration error,
   relative MPIW %, and calibration verdict);
-- Leakage-free grouped K-fold cross-validation across hardware, sessions, models,
-  workloads, and experimental configurations;
+- Validation-objective-driven grouped K-fold cross-validation via connected components
+  (Union-Find) across all requested disjointness constraints (hardware, session, model,
+  workload, configuration), never naive tuple concatenation;
+- Per-field leakage auditing explicitly distinguishing ``audited_disjoint_fields`` from
+  ``overlapping_metadata_fields``;
 - Explicit separation of in-sample calibration, internal grouped CV validation, and
   strictly independent-hardware generalization (Leave-One-Hardware-Out or disjoint
   holdout hardware).
@@ -41,6 +44,25 @@ class ValidationScope(StrEnum):
     INTERNAL_GROUPED_CV = "internal_grouped_cv"
     INTERNAL_UNGROUPED_CV = "internal_ungrouped_cv"
     INDEPENDENT_HARDWARE_GENERALIZATION = "independent_hardware_generalization"
+
+
+class GroupingObjective(StrEnum):
+    """Explicit validation-unit disjointness objective for grouped cross-validation."""
+
+    BY_SESSION = "by_session"
+    BY_HARDWARE = "by_hardware"
+    BY_MODEL = "by_model"
+    BY_WORKLOAD = "by_workload"
+    BY_CONFIGURATION = "by_configuration"
+
+
+_OBJECTIVE_TO_FIELDS: dict[GroupingObjective, tuple[str, ...]] = {
+    GroupingObjective.BY_SESSION: ("session_id",),
+    GroupingObjective.BY_HARDWARE: ("hardware_id",),
+    GroupingObjective.BY_MODEL: ("model_id",),
+    GroupingObjective.BY_WORKLOAD: ("workload_id",),
+    GroupingObjective.BY_CONFIGURATION: ("configuration_id",),
+}
 
 
 def _ensure_real_finite(value: object, name: str) -> float:
@@ -178,7 +200,7 @@ class PredictionObservation:
 
 @dataclass(frozen=True, slots=True)
 class RegressionValidationMetrics:
-    """Statistical accuracy, bias, and nominal-coverage-aware interval metrics for energy estimators."""
+    """Statistical accuracy, bias, and sample-size-aware interval calibration metrics."""
 
     n_samples: int
     mae_j: float
@@ -195,6 +217,14 @@ class RegressionValidationMetrics:
     coverage_error: float | None = None
     coverage_assessment: str = "no_intervals"
     relative_mpiw_percent: float | None = None
+    interval_covered_count: int = 0
+    picp_ci_lower: float | None = None
+    picp_ci_upper: float | None = None
+    picp_ci_confidence: float = 0.95
+    picp_binomial_p_value: float | None = None
+    observed_coverage_status: str = "no_intervals"
+    winkler_score_j: float | None = None
+    relative_winkler_score_percent: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,6 +242,9 @@ class CalibrationVsGeneralizationReport:
     grouping_strategy: str = "none"
     group_count: int | None = None
     leakage_audit_passed: bool = False
+    constrained_group_fields: tuple[str, ...] = ()
+    audited_disjoint_fields: tuple[str, ...] = ()
+    overlapping_metadata_fields: tuple[str, ...] = ()
     nominal_coverage: float | None = None
     internal_validation_metrics: RegressionValidationMetrics | None = None
     independent_hardware_metrics: RegressionValidationMetrics | None = None
@@ -245,6 +278,148 @@ def _median(values: Sequence[float]) -> float:
     return 0.5 * (ordered[mid - 1] + ordered[mid])
 
 
+def _betacf(a: float, b: float, x: float) -> float:
+    """Modified Lentz continued fraction for the regularized incomplete beta function."""
+    max_iter = 200
+    eps = 3.0e-12
+    fpmin = 1.0e-300
+    qab = a + b
+    qap = a + 1.0
+    qam = a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < fpmin:
+        d = fpmin
+    d = 1.0 / d
+    h = d
+    for m in range(1, max_iter + 1):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < eps:
+            break
+    return h
+
+
+def _regularized_incomplete_beta(a: float, b: float, x: float) -> float:
+    """Regularized incomplete beta function I_x(a, b) using exact log-gamma + Lentz CF."""
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    bt = math.exp(
+        math.lgamma(a + b)
+        - math.lgamma(a)
+        - math.lgamma(b)
+        + a * math.log(x)
+        + b * math.log(1.0 - x)
+    )
+    if x < (a + 1.0) / (a + b + 2.0):
+        return bt * _betacf(a, b, x) / a
+    return 1.0 - bt * _betacf(b, a, 1.0 - x) / b
+
+
+def clopper_pearson_binomial_ci(
+    covered: int,
+    total: int,
+    *,
+    confidence: float = 0.95,
+) -> tuple[float, float]:
+    """Exact two-sided Clopper-Pearson binomial confidence interval for coverage PICP = covered/total."""
+    if isinstance(covered, bool) or isinstance(total, bool) or total <= 0 or covered < 0 or covered > total:
+        raise ValueError(f"Invalid binomial counts: covered={covered}, total={total}")
+    conf = _ensure_real_finite(confidence, "confidence")
+    if not (0.0 < conf < 1.0):
+        raise ValueError("confidence must satisfy 0 < confidence < 1")
+
+    half_alpha = (1.0 - conf) / 2.0
+    if covered == 0:
+        lo = 0.0
+    elif covered == total:
+        lo = half_alpha ** (1.0 / total)
+    else:
+        a, b = float(covered), float(total - covered + 1)
+        left, right = 0.0, 1.0
+        for _ in range(80):
+            mid = 0.5 * (left + right)
+            if _regularized_incomplete_beta(a, b, mid) < half_alpha:
+                left = mid
+            else:
+                right = mid
+        lo = 0.5 * (left + right)
+
+    if covered == total:
+        hi = 1.0
+    elif covered == 0:
+        hi = 1.0 - (half_alpha ** (1.0 / total))
+    else:
+        a, b = float(covered + 1), float(total - covered)
+        left, right = 0.0, 1.0
+        for _ in range(80):
+            mid = 0.5 * (left + right)
+            if _regularized_incomplete_beta(a, b, mid) < 1.0 - half_alpha:
+                left = mid
+            else:
+                right = mid
+        hi = 0.5 * (left + right)
+
+    return max(0.0, lo), min(1.0, hi)
+
+
+def _exact_binomial_two_sided_p_value(covered: int, total: int, nominal_p: float) -> float:
+    """Central exact two-sided binomial p-value for H0: p = nominal_p (dual to Clopper-Pearson CI)."""
+    p_le = 1.0 if covered >= total else _regularized_incomplete_beta(float(total - covered), float(covered + 1), 1.0 - nominal_p)
+    p_ge = 1.0 if covered <= 0 else _regularized_incomplete_beta(float(covered), float(total - covered + 1), nominal_p)
+    return min(1.0, max(0.0, 2.0 * min(p_le, p_ge)))
+
+
+def winkler_interval_score(
+    lower_j: float,
+    upper_j: float,
+    observed_j: float,
+    *,
+    nominal_coverage: float,
+) -> float:
+    """Strictly proper Winkler / Interval Score (Gneiting & Raftery 2007, Eq. 43; lower is better).
+
+    ``S_alpha(L, U; y) = (U - L) + (2/alpha)*(L - y)*1(y < L) + (2/alpha)*(y - U)*1(y > U)``
+    where ``alpha = 1 - nominal_coverage``. Jointly rewards sharpness (small width) and
+    penalizes misses proportional to distance outside the interval.
+    """
+    lo = _ensure_real_finite(lower_j, "lower_j")
+    hi = _ensure_real_finite(upper_j, "upper_j")
+    y = _ensure_real_finite(observed_j, "observed_j")
+    nom = _ensure_real_finite(nominal_coverage, "nominal_coverage")
+    if lo > hi:
+        raise ValueError("lower_j must be <= upper_j")
+    if not (0.0 < nom < 1.0):
+        raise ValueError("nominal_coverage must satisfy 0 < nominal_coverage < 1")
+    alpha = 1.0 - nom
+    score = hi - lo
+    if y < lo:
+        score += (2.0 / alpha) * (lo - y)
+    elif y > hi:
+        score += (2.0 / alpha) * (y - hi)
+    return score
+
+
 def partition_observations_by_domain(
     observations: Sequence[PredictionObservation],
 ) -> dict[str, tuple[PredictionObservation, ...]]:
@@ -260,8 +435,20 @@ def evaluate_prediction_metrics(
     *,
     nominal_coverage: float | None = None,
     require_homogeneous_domain: bool = True,
+    picp_ci_confidence: float = 0.95,
 ) -> RegressionValidationMetrics:
-    """Compute MAE, RMSE, MAPE, sMAPE, MedAPE, signed bias, PICP, MPIW, and coverage calibration.
+    """Compute point-error, PICP (with exact Clopper-Pearson binomial CI), MPIW, and Winkler score.
+
+    Separates:
+    - **Observed empirical coverage** (`interval_covered_count`, `picp`, `observed_coverage_status`)
+    - **Statistical calibration verdict** (`coverage_assessment`), derived from the exact
+      Clopper-Pearson binomial CI and its precision (never a fixed sample-size-blind +/-5% threshold):
+        * ``"under_covering"``: ``picp_ci_upper < nominal_coverage`` (statistically significant under-coverage)
+        * ``"over_conservative"``: ``picp_ci_lower > nominal_coverage`` (statistically significant over-coverage)
+        * ``"well_calibrated"``: nominal inside binomial CI AND CI width <= 0.10 (tight precision)
+        * ``"consistent_with_nominal_limited_power"``: nominal inside CI AND 0.10 < CI width <= 0.25
+        * ``"insufficient_sample_evidence"``: nominal inside CI AND CI width > 0.25 (e.g. 5/5 -> CI [0.48, 1.00])
+    - **Joint sharpness & coverage score** (`winkler_score_j`, `relative_winkler_score_percent`).
 
     Rejects:
     - incompatible energy domains (when ``require_homogeneous_domain=True``);
@@ -271,6 +458,10 @@ def evaluate_prediction_metrics(
     """
     if not observations:
         raise ValueError("At least one PredictionObservation is required")
+
+    ci_conf = _ensure_real_finite(picp_ci_confidence, "picp_ci_confidence")
+    if not (0.0 < ci_conf < 1.0):
+        raise ValueError("picp_ci_confidence must satisfy 0 < picp_ci_confidence < 1")
 
     domains = {_normalize_domain(obs.domain) for obs in observations}
     if require_homogeneous_domain and len(domains) > 1:
@@ -293,6 +484,7 @@ def evaluate_prediction_metrics(
     apes: list[float] = []
     smapes: list[float] = []
     interval_hits = 0
+    interval_records: list[tuple[float, float, float]] = []  # (lo, hi, actual)
     interval_widths: list[float] = []
     rel_interval_widths: list[float] = []
 
@@ -331,6 +523,7 @@ def evaluate_prediction_metrics(
             if lo > hi:
                 raise ValueError(f"Invalid prediction interval (lo > hi) in observation {obs.sample_id!r}")
             width = hi - lo
+            interval_records.append((lo, hi, actual))
             interval_widths.append(width)
             rel_interval_widths.append((width / actual) * 100.0)
             if lo <= actual <= hi:
@@ -356,23 +549,70 @@ def evaluate_prediction_metrics(
 
     n = len(observations)
     interval_n = len(interval_widths)
-    picp = round(interval_hits / interval_n, 4) if interval_n > 0 else None
+    picp_raw = (interval_hits / interval_n) if interval_n > 0 else None
+    picp = round(picp_raw, 4) if picp_raw is not None else None
     mpiw = round(sum(interval_widths) / interval_n, 6) if interval_n > 0 else None
     rel_mpiw = round(sum(rel_interval_widths) / interval_n, 4) if interval_n > 0 else None
 
+    picp_ci_lower: float | None = None
+    picp_ci_upper: float | None = None
+    picp_p_value: float | None = None
+    winkler_mean: float | None = None
+    rel_winkler_mean: float | None = None
     coverage_error: float | None = None
-    if picp is None:
+
+    if interval_n > 0:
+        ci_lo_raw, ci_hi_raw = clopper_pearson_binomial_ci(interval_hits, interval_n, confidence=ci_conf)
+        picp_ci_lower = round(ci_lo_raw, 4)
+        picp_ci_upper = round(ci_hi_raw, 4)
+    else:
+        ci_lo_raw, ci_hi_raw = None, None
+
+    if picp_raw is None:
+        observed_coverage_status = "no_intervals"
         coverage_assessment = "no_intervals"
     elif resolved_nominal is None:
+        observed_coverage_status = "nominal_coverage_unspecified"
         coverage_assessment = "nominal_coverage_unspecified"
     else:
-        coverage_error = round(picp - resolved_nominal, 4)
-        if abs(coverage_error) <= 0.05:
-            coverage_assessment = "well_calibrated"
-        elif coverage_error < -0.05:
-            coverage_assessment = "under_covering"
+        assert ci_lo_raw is not None and ci_hi_raw is not None
+        raw_err = picp_raw - resolved_nominal
+        coverage_error = round(raw_err, 4)
+
+        # 1. Purely descriptive observed empirical coverage vs nominal
+        if abs(raw_err) <= 1e-6:
+            observed_coverage_status = "at_nominal"
+        elif raw_err < 0.0:
+            observed_coverage_status = "below_nominal"
         else:
+            observed_coverage_status = "above_nominal"
+
+        # 2. Sample-size-aware statistical calibration verdict via exact Clopper-Pearson CI
+        p_val_raw = _exact_binomial_two_sided_p_value(interval_hits, interval_n, resolved_nominal)
+        picp_p_value = round(p_val_raw, 6) if p_val_raw >= 1e-6 else p_val_raw
+        ci_width = ci_hi_raw - ci_lo_raw
+        if ci_hi_raw < resolved_nominal:
+            coverage_assessment = "under_covering"
+        elif ci_lo_raw > resolved_nominal:
             coverage_assessment = "over_conservative"
+        elif ci_width <= 0.10:
+            coverage_assessment = "well_calibrated"
+        elif ci_width <= 0.25:
+            coverage_assessment = "consistent_with_nominal_limited_power"
+        else:
+            coverage_assessment = "insufficient_sample_evidence"
+
+        # 3. Winkler / Interval Score (joint sharpness + miss penalty)
+        winkler_scores = [
+            winkler_interval_score(lo, hi, actual, nominal_coverage=resolved_nominal)
+            for lo, hi, actual in interval_records
+        ]
+        rel_winkler_scores = [
+            (ws / actual) * 100.0
+            for ws, (_, _, actual) in zip(winkler_scores, interval_records)
+        ]
+        winkler_mean = round(sum(winkler_scores) / interval_n, 6)
+        rel_winkler_mean = round(sum(rel_winkler_scores) / interval_n, 4)
 
     return RegressionValidationMetrics(
         n_samples=n,
@@ -390,27 +630,141 @@ def evaluate_prediction_metrics(
         coverage_error=coverage_error,
         coverage_assessment=coverage_assessment,
         relative_mpiw_percent=rel_mpiw,
+        interval_covered_count=interval_hits,
+        picp_ci_lower=picp_ci_lower,
+        picp_ci_upper=picp_ci_upper,
+        picp_ci_confidence=ci_conf,
+        picp_binomial_p_value=picp_p_value,
+        observed_coverage_status=observed_coverage_status,
+        winkler_score_j=winkler_mean,
+        relative_winkler_score_percent=rel_winkler_mean,
     )
 
 
-def _build_grouped_folds(
+def _resolve_group_fields(
+    group_by: Sequence[str | GroupingObjective] | GroupingObjective | str | None,
+) -> tuple[str, ...]:
+    """Normalize a GroupingObjective, field name, or sequence of constraints into ordered unique field names."""
+    if group_by is None:
+        return ()
+
+    raw_items: list[str | GroupingObjective]
+    if isinstance(group_by, (GroupingObjective, str)):
+        raw_items = [group_by]
+    else:
+        raw_items = list(group_by)
+
+    if not raw_items:
+        raise ValueError("group_by cannot be empty when specified")
+
+    resolved: list[str] = []
+    seen: set[str] = set()
+    for entry in raw_items:
+        if isinstance(entry, GroupingObjective):
+            expanded = _OBJECTIVE_TO_FIELDS[entry]
+        elif isinstance(entry, str):
+            cleaned = entry.strip()
+            if not cleaned:
+                raise ValueError("group_by field names must be non-empty strings")
+            try:
+                objective = GroupingObjective(cleaned)
+                expanded = _OBJECTIVE_TO_FIELDS[objective]
+            except ValueError:
+                expanded = (cleaned,)
+        else:
+            raise ValueError(f"Unsupported group_by entry type: {type(entry).__name__}")
+
+        for field in expanded:
+            if field not in seen:
+                seen.add(field)
+                resolved.append(field)
+
+    return tuple(resolved)
+
+
+def _build_connected_component_keys(
     dataset: Sequence[object],
+    fields: tuple[str, ...],
+    *,
+    require_all_present: bool = True,
+) -> list[int]:
+    """Build atomic CV groups as connected components across all shared field relations (Union-Find).
+
+    Unlike composite tuple keys ``(f1, f2, ...)``, connected components guarantee that if
+    two rows share ANY constrained field value (e.g., same ``session_id`` OR same
+    ``configuration_id``), they—and all transitively connected rows—are placed in the exact
+    same component so ZERO overlap can occur on ANY constrained field across folds.
+    """
+    n = len(dataset)
+    parent = list(range(n))
+    rank = [0] * n
+
+    def _find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def _union(a: int, b: int) -> None:
+        ra, rb = _find(a), _find(b)
+        if ra == rb:
+            return
+        if rank[ra] < rank[rb]:
+            parent[ra] = rb
+        elif rank[ra] > rank[rb]:
+            parent[rb] = ra
+        else:
+            parent[rb] = ra
+            rank[ra] += 1
+
+    for field in fields:
+        first_seen: dict[Hashable, int] = {}
+        for idx, item in enumerate(dataset):
+            val = _extract_field(item, field)
+            if val in (None, ""):
+                if require_all_present:
+                    raise ValueError(
+                        f"Item at index {idx} is missing required grouping constraint field {field!r}"
+                    )
+                continue
+            prev_idx = first_seen.get(val)
+            if prev_idx is None:
+                first_seen[val] = idx
+            else:
+                _union(prev_idx, idx)
+
+    root_to_cid: dict[int, int] = {}
+    keys: list[int] = []
+    for idx in range(n):
+        root = _find(idx)
+        cid = root_to_cid.get(root)
+        if cid is None:
+            cid = len(root_to_cid)
+            root_to_cid[root] = cid
+        keys.append(cid)
+    return keys
+
+
+def _build_grouped_folds_from_keys(
+    keys_per_item: Sequence[Hashable],
     n_folds: int,
-    group_key_fn: Callable[[object], Hashable],
-) -> tuple[list[list[int]], list[Hashable]]:
-    """Deterministic greedy balanced GroupKFold with zero group overlap across folds."""
+    *,
+    constraint_label: str = "",
+) -> list[list[int]]:
+    """Deterministic greedy balanced GroupKFold from precomputed atomic group keys."""
     groups: dict[Hashable, list[int]] = defaultdict(list)
-    keys_per_item: list[Hashable] = []
-    for idx, item in enumerate(dataset):
-        key = group_key_fn(item)
+    for idx, key in enumerate(keys_per_item):
         if key is None:
             raise ValueError(f"Group key cannot be None for dataset index {idx}")
         groups[key].append(idx)
-        keys_per_item.append(key)
 
     if len(groups) < n_folds:
+        detail = f" under constraints {constraint_label}" if constraint_label else ""
         raise ValueError(
-            f"Grouped CV requires at least n_folds ({n_folds}) distinct groups, found {len(groups)}"
+            f"Grouped CV requires at least n_folds ({n_folds}) distinct connected groups{detail}, "
+            f"found {len(groups)}. Specify an explicit validation objective via group_by "
+            f"(e.g., GroupingObjective.BY_SESSION, BY_HARDWARE, BY_MODEL, BY_WORKLOAD, BY_CONFIGURATION) "
+            f"matching the independent units available in the dataset."
         )
 
     # Sort descending by group size, deterministic tie-break by repr(key)
@@ -422,7 +776,62 @@ def _build_grouped_folds(
 
     for f in folds:
         f.sort()
-    return folds, keys_per_item
+    return folds
+
+
+def _audit_fold_disjointness(
+    dataset: Sequence[object],
+    folds: Sequence[Sequence[int]],
+    constrained_fields: tuple[str, ...],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Audit every constrained and known metadata field for train/test overlap across all folds.
+
+    Returns ``(audited_disjoint_fields, overlapping_metadata_fields)``.
+    Raises ``RuntimeError`` if any field in ``constrained_fields`` leaks between train and test.
+    """
+    n = len(dataset)
+    fields_to_check: list[str] = list(constrained_fields)
+    for field in _DEFAULT_CORRELATION_FIELDS:
+        if field not in fields_to_check:
+            fields_to_check.append(field)
+
+    disjoint_fields: list[str] = []
+    overlapping_fields: list[str] = []
+
+    for field in fields_to_check:
+        values_per_idx = [_extract_field(item, field) for item in dataset]
+        has_any_value = any(v not in (None, "") for v in values_per_idx)
+        if not has_any_value:
+            continue
+
+        leaked_values: set[str] = set()
+        for test_indices in folds:
+            test_set = set(test_indices)
+            train_vals = {
+                values_per_idx[i]
+                for i in range(n)
+                if i not in test_set and values_per_idx[i] not in (None, "")
+            }
+            test_vals = {
+                values_per_idx[i]
+                for i in test_indices
+                if values_per_idx[i] not in (None, "")
+            }
+            overlap = train_vals & test_vals
+            if overlap:
+                leaked_values.update(str(v) for v in overlap)
+
+        if leaked_values:
+            if field in constrained_fields:
+                raise RuntimeError(
+                    f"Grouped CV invariant violated: constrained field {field!r} leaked across folds "
+                    f"(overlapping values: {sorted(leaked_values)})"
+                )
+            overlapping_fields.append(field)
+        else:
+            disjoint_fields.append(field)
+
+    return tuple(disjoint_fields), tuple(overlapping_fields)
 
 
 def cross_validate_k_fold(
@@ -434,52 +843,58 @@ def cross_validate_k_fold(
     predict_fn: Callable[[Any, Any], PredictionObservation],
     external_observation_notes: Sequence[str] = (),
     group_key_fn: Callable[[Any], Hashable] | None = None,
-    group_by: Sequence[str] | None = None,
+    group_by: Sequence[str | GroupingObjective] | GroupingObjective | str | None = None,
     require_grouped: bool = False,
     nominal_coverage: float | None = None,
     independent_hardware_dataset: Sequence[object] | None = None,
     hardware_key_fn: Callable[[Any], Hashable] | None = None,
 ) -> CalibrationVsGeneralizationReport:
-    """Evaluate in-sample calibration vs leakage-free (grouped) internal CV and optional unseen hardware.
+    """Evaluate in-sample calibration vs leakage-free connected-component grouped CV and optional unseen hardware.
 
     Leakage prevention:
-    - If ``group_key_fn`` or ``group_by`` is provided, all items sharing a group key are
-      assigned atomically to the same fold (strict GroupKFold).
+    - If ``group_by`` is provided (as a ``GroupingObjective``, field name, or sequence of
+      field names), rows sharing ANY value on ANY constrained field are merged into the same
+      connected component via Union-Find so zero train/test overlap occurs on every
+      constrained field simultaneously.
+    - If ``group_key_fn`` is provided, rows sharing the returned key are assigned atomically
+      to the same fold.
     - If neither is provided, dataset items are inspected for correlation attributes/keys
       (``hardware_id``, ``session_id``, ``configuration_id``, ``model_id``, ``workload_id``).
-      When found, automatic composite grouping is applied so correlated runs cannot leak
-      across train/test splits.
-    - If ``require_grouped=True`` and no grouping key can be resolved, raises ``ValueError``.
+      When found, connected-component grouping across all detected fields is enforced
+      (failing closed if all rows collapse into fewer than ``n_folds`` components so an
+      explicit validation objective must be selected).
+    - Every run performs a per-field leakage audit reporting both
+      ``audited_disjoint_fields`` and ``overlapping_metadata_fields`` so session-level CV
+      never silently masquerades as hardware-level or workload-level generalization.
     """
     n = len(dataset)
     if n_folds < 2 or n_folds > n:
         raise ValueError(f"n_folds ({n_folds}) must satisfy 2 <= n_folds <= len(dataset) ({n})")
 
-    resolved_group_fn = group_key_fn
+    if group_key_fn is not None and group_by is not None:
+        raise ValueError("Specify either group_key_fn or group_by, not both")
+
     grouping_strategy = "none"
+    constrained_fields: tuple[str, ...] = ()
+    item_keys: list[Hashable] = []
+    is_grouped = False
 
-    if resolved_group_fn is not None:
+    if group_key_fn is not None:
         grouping_strategy = "custom_group_key_fn"
-    elif group_by:
-        fields = tuple(group_by)
-        grouping_strategy = "group_by:" + "+".join(fields)
-
-        def _by_fields(item: object) -> Hashable:
-            vals = tuple(_extract_field(item, f) for f in fields)
-            if all(v in (None, "") for v in vals):
-                raise ValueError(f"Item {item!r} is missing all requested group_by fields {fields}")
-            return vals
-
-        resolved_group_fn = _by_fields
+        item_keys = [group_key_fn(item) for item in dataset]
+        is_grouped = True
+    elif group_by is not None:
+        constrained_fields = _resolve_group_fields(group_by)
+        grouping_strategy = "connected_components:" + "+".join(constrained_fields)
+        item_keys = list(_build_connected_component_keys(dataset, constrained_fields, require_all_present=True))
+        is_grouped = True
     else:
         detected = _auto_detect_correlation_fields(dataset)
         if detected:
-            grouping_strategy = "auto_grouped:" + "+".join(detected)
-
-            def _auto_fn(item: object) -> Hashable:
-                return tuple(_extract_field(item, f) for f in detected)
-
-            resolved_group_fn = _auto_fn
+            constrained_fields = detected
+            grouping_strategy = "auto_connected_components:" + "+".join(detected)
+            item_keys = list(_build_connected_component_keys(dataset, detected, require_all_present=False))
+            is_grouped = True
         elif require_grouped:
             raise ValueError(
                 "Grouped CV required, but neither group_key_fn, group_by, nor correlation metadata "
@@ -491,25 +906,30 @@ def cross_validate_k_fold(
     cal_observations: list[PredictionObservation] = [predict_fn(full_model, item) for item in dataset]
     cal_metrics = evaluate_prediction_metrics(cal_observations, nominal_coverage=nominal_coverage)
 
-    # 2. Internal cross-validation (grouped whenever grouping key is available)
+    # 2. Internal cross-validation (connected-component grouped whenever grouping constraints exist)
     group_count: int | None = None
     leakage_audit_passed = False
-    if resolved_group_fn is not None:
-        folds, item_keys = _build_grouped_folds(dataset, n_folds, resolved_group_fn)
+    if is_grouped:
+        constraint_label = str(constrained_fields) if constrained_fields else "custom_group_key_fn"
+        folds = _build_grouped_folds_from_keys(item_keys, n_folds, constraint_label=constraint_label)
         group_count = len(set(item_keys))
         validation_scope = ValidationScope.INTERNAL_GROUPED_CV.value
     else:
         folds = [[] for _ in range(n_folds)]
         for idx in range(n):
             folds[idx % n_folds].append(idx)
-        item_keys = []
         validation_scope = ValidationScope.INTERNAL_UNGROUPED_CV.value
+
+    # Per-field leakage audit across all folds BEFORE model fitting
+    audited_disjoint_fields, overlapping_metadata_fields = _audit_fold_disjointness(
+        dataset, folds, constrained_fields
+    )
 
     oos_observations: list[PredictionObservation] = []
     for test_indices in folds:
         test_set = set(test_indices)
         train_indices = [i for i in range(n) if i not in test_set]
-        if resolved_group_fn is not None:
+        if is_grouped:
             train_groups = {item_keys[i] for i in train_indices}
             test_groups = {item_keys[i] for i in test_indices}
             if not train_groups.isdisjoint(test_groups):
@@ -519,7 +939,7 @@ def cross_validate_k_fold(
         for idx in test_indices:
             oos_observations.append(predict_fn(fold_model, dataset[idx]))
 
-    if resolved_group_fn is not None:
+    if is_grouped:
         leakage_audit_passed = True
 
     internal_metrics = evaluate_prediction_metrics(oos_observations, nominal_coverage=nominal_coverage)
@@ -529,10 +949,18 @@ def cross_validate_k_fold(
     hw_gap_mape: float | None = None
     hw_gap_rmse: float | None = None
     notes = list(external_observation_notes)
-    if resolved_group_fn is None:
+    if not is_grouped:
         notes.append(
             "WARNING: ungrouped internal CV performed (no hardware/session/config group key provided); "
             "correlation leakage cannot be ruled out."
+        )
+    elif overlapping_metadata_fields:
+        notes.append(
+            "NON_CONSTRAINED_METADATA_OVERLAP_ACROSS_FOLDS:"
+            + ",".join(overlapping_metadata_fields)
+            + " (disjointness verified only on audited_disjoint_fields="
+            + ",".join(audited_disjoint_fields)
+            + ")."
         )
 
     if independent_hardware_dataset is not None:
@@ -572,6 +1000,9 @@ def cross_validate_k_fold(
         grouping_strategy=grouping_strategy,
         group_count=group_count,
         leakage_audit_passed=leakage_audit_passed,
+        constrained_group_fields=constrained_fields,
+        audited_disjoint_fields=audited_disjoint_fields,
+        overlapping_metadata_fields=overlapping_metadata_fields,
         nominal_coverage=internal_metrics.nominal_coverage,
         internal_validation_metrics=internal_metrics,
         independent_hardware_metrics=hw_metrics,
@@ -587,12 +1018,19 @@ def cross_validate_grouped(
     n_folds: int,
     fit_fn: Callable[[list[Any]], Any],
     predict_fn: Callable[[Any, Any], PredictionObservation],
-    group_by: Sequence[str] = ("hardware_id", "session_id", "configuration_id"),
+    group_by: Sequence[str | GroupingObjective] | GroupingObjective | str = GroupingObjective.BY_SESSION,
     group_key_fn: Callable[[Any], Hashable] | None = None,
     nominal_coverage: float | None = None,
     external_observation_notes: Sequence[str] = (),
 ) -> CalibrationVsGeneralizationReport:
-    """Explicit grouped K-fold validation preventing session/hardware/configuration leakage."""
+    """Explicit objective-driven grouped K-fold validation using connected components.
+
+    Defaults to ``GroupingObjective.BY_SESSION`` (zero session overlap across folds).
+    To enforce disjointness across hardware, models, workloads, or multiple dimensions
+    simultaneously, pass a ``GroupingObjective`` (e.g. ``GroupingObjective.BY_HARDWARE``)
+    or a tuple of field names (e.g. ``("session_id", "configuration_id")``), which merges
+    all rows sharing any constrained value into atomic connected components.
+    """
     return cross_validate_k_fold(
         model_name,
         dataset,
@@ -615,7 +1053,10 @@ def evaluate_independent_hardware_generalization(
     fit_fn: Callable[[list[Any]], Any],
     predict_fn: Callable[[Any, Any], PredictionObservation],
     hardware_key_fn: Callable[[Any], Hashable] | None = None,
-    internal_group_by: Sequence[str] | None = ("session_id", "configuration_id"),
+    internal_group_by: Sequence[str | GroupingObjective] | GroupingObjective | str | None = (
+        "session_id",
+        "configuration_id",
+    ),
     internal_n_folds: int | None = None,
     nominal_coverage: float | None = None,
     notes: Sequence[str] = (),

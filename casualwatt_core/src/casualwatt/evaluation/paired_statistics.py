@@ -1,10 +1,34 @@
-"""Paired, task-clustered bootstrap for candidate energy/quality comparisons."""
+"""Paired, task-clustered bootstrap, exact McNemar test, partial score & layer isolation."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 import math
 import random
 from typing import Iterable
+
+VALID_PAIRED_EVALUATION_LAYERS: frozenset[str] = frozenset(
+    {
+        "L2_deterministic",
+        "L4_human_adjudicated",
+        "verified_L2_L4",
+        "L3_semantic_judge",
+    }
+)
+VERIFIED_PAIRED_EVALUATION_LAYERS: frozenset[str] = frozenset(
+    {
+        "L2_deterministic",
+        "L4_human_adjudicated",
+        "verified_L2_L4",
+    }
+)
+VALID_JUDGE_CALIBRATION_STATUSES: frozenset[str] = frozenset(
+    {
+        "uncalibrated",
+        "calibrated",
+        "calibration_failed",
+        "calibration_expired",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,6 +40,9 @@ class PairedTaskObservation:
     energy_j: float
     energy_method: str
     energy_domain: str
+    evaluation_layer: str = "L2_deterministic"
+    judge_calibration_status: str | None = None
+    partial_score: float | None = None
 
     def __post_init__(self) -> None:
         for name in ("candidate_id", "task_id", "replicate_id", "energy_method", "energy_domain"):
@@ -28,6 +55,27 @@ class PairedTaskObservation:
         if not math.isfinite(energy) or energy < 0:
             raise ValueError("energy_j must be finite and non-negative")
         object.__setattr__(self, "energy_j", energy)
+        if self.evaluation_layer not in VALID_PAIRED_EVALUATION_LAYERS:
+            raise ValueError(
+                f"evaluation_layer must be one of {sorted(VALID_PAIRED_EVALUATION_LAYERS)}"
+            )
+        if self.evaluation_layer == "L3_semantic_judge":
+            status = self.judge_calibration_status or "uncalibrated"
+            if status not in VALID_JUDGE_CALIBRATION_STATUSES:
+                raise ValueError(
+                    f"judge_calibration_status must be one of {sorted(VALID_JUDGE_CALIBRATION_STATUSES)}"
+                )
+            object.__setattr__(self, "judge_calibration_status", status)
+        elif self.judge_calibration_status is not None:
+            if self.judge_calibration_status not in VALID_JUDGE_CALIBRATION_STATUSES:
+                raise ValueError(
+                    f"judge_calibration_status must be one of {sorted(VALID_JUDGE_CALIBRATION_STATUSES)}"
+                )
+        if self.partial_score is not None:
+            ps = float(self.partial_score)
+            if not math.isfinite(ps) or not 0.0 <= ps <= 1.0:
+                raise ValueError("partial_score must be finite and in [0.0, 1.0]")
+            object.__setattr__(self, "partial_score", ps)
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +86,23 @@ class BootstrapInterval:
     total_resamples: int
     undefined_fraction: float
     reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class McNemarExactResult:
+    n_paired_scored: int
+    n_both_correct: int
+    n_candidate_only_correct: int
+    n_reference_only_correct: int
+    n_both_incorrect: int
+    discordant_pairs: int
+    exact_p_value: float | None
+    mid_p_value: float | None
+    odds_ratio: float | None
+    odds_ratio_undefined_reason: str | None
+    has_repeated_replicates: bool
+    unit_of_analysis: str = "paired_task_replicate"
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +132,123 @@ class PairedComparison:
     seed: int
     resamples: int
     interval_method: str = "percentile_task_cluster_bootstrap_95"
+    # MAEF v1.0.1 Step 5 extensions
+    evaluation_layer: str = "L2_deterministic"
+    judge_calibration_status: str | None = None
+    is_verified_comparison: bool = True
+    mcnemar_exact: McNemarExactResult | None = None
+    candidate_mean_partial_score: float | None = None
+    reference_mean_partial_score: float | None = None
+    partial_score_difference: float | None = None
+    partial_score_difference_ci95: BootstrapInterval | None = None
+
+
+def _log_binom_pmf_half(n: int, k: int) -> float:
+    return (
+        math.lgamma(n + 1)
+        - math.lgamma(k + 1)
+        - math.lgamma(n - k + 1)
+        - n * math.log(2.0)
+    )
+
+
+def compute_exact_mcnemar_test(
+    candidate_rows: tuple[PairedTaskObservation, ...],
+    reference_rows: tuple[PairedTaskObservation, ...],
+    *,
+    has_repeated_replicates: bool = False,
+) -> McNemarExactResult:
+    """Exact two-sided binomial McNemar test over paired scored outcomes (valid for any n)."""
+    if len(candidate_rows) != len(reference_rows):
+        raise ValueError("candidate_rows and reference_rows must have equal length")
+
+    a = 0  # both correct
+    b = 0  # candidate correct, reference incorrect
+    c = 0  # candidate incorrect, reference correct
+    d = 0  # both incorrect
+    for c_row, r_row in zip(candidate_rows, reference_rows):
+        if c_row.correct is None or r_row.correct is None:
+            continue
+        if c_row.correct and r_row.correct:
+            a += 1
+        elif c_row.correct and not r_row.correct:
+            b += 1
+        elif not c_row.correct and r_row.correct:
+            c += 1
+        else:
+            d += 1
+
+    n_paired_scored = a + b + c + d
+    discordant = b + c
+    note_parts: list[str] = []
+    if has_repeated_replicates:
+        note_parts.append("multiple_replicates_per_task_use_cluster_bootstrap_as_primary")
+
+    if n_paired_scored == 0:
+        note_parts.append("no_paired_scored_observations")
+        return McNemarExactResult(
+            n_paired_scored=0,
+            n_both_correct=0,
+            n_candidate_only_correct=0,
+            n_reference_only_correct=0,
+            n_both_incorrect=0,
+            discordant_pairs=0,
+            exact_p_value=None,
+            mid_p_value=None,
+            odds_ratio=None,
+            odds_ratio_undefined_reason="no_paired_scored_observations",
+            has_repeated_replicates=has_repeated_replicates,
+            note=";".join(note_parts),
+        )
+
+    if discordant == 0:
+        note_parts.append("no_discordant_pairs")
+        return McNemarExactResult(
+            n_paired_scored=n_paired_scored,
+            n_both_correct=a,
+            n_candidate_only_correct=0,
+            n_reference_only_correct=0,
+            n_both_incorrect=d,
+            discordant_pairs=0,
+            exact_p_value=1.0,
+            mid_p_value=1.0,
+            odds_ratio=None,
+            odds_ratio_undefined_reason="no_discordant_pairs",
+            has_repeated_replicates=has_repeated_replicates,
+            note=";".join(note_parts),
+        )
+
+    k = min(b, c)
+    lower_tail = sum(math.exp(_log_binom_pmf_half(discordant, i)) for i in range(k + 1))
+    exact_p = min(1.0, 2.0 * lower_tail)
+    if b == c:
+        mid_p = 1.0
+    else:
+        strict_tail = sum(math.exp(_log_binom_pmf_half(discordant, i)) for i in range(k))
+        pmf_k = math.exp(_log_binom_pmf_half(discordant, k))
+        mid_p = min(1.0, 2.0 * strict_tail + pmf_k)
+
+    if c > 0:
+        odds_ratio: float | None = b / c
+        or_reason: str | None = None
+    else:
+        odds_ratio = None
+        or_reason = "zero_reference_only_discordant_pairs"
+
+    return McNemarExactResult(
+        n_paired_scored=n_paired_scored,
+        n_both_correct=a,
+        n_candidate_only_correct=b,
+        n_reference_only_correct=c,
+        n_both_incorrect=d,
+        discordant_pairs=discordant,
+        exact_p_value=exact_p,
+        mid_p_value=mid_p,
+        odds_ratio=odds_ratio,
+        odds_ratio_undefined_reason=or_reason,
+        has_repeated_replicates=has_repeated_replicates,
+        note=";".join(note_parts) if note_parts else None,
+    )
 
 
 def _metrics(rows: tuple[PairedTaskObservation, ...]) -> dict[str, float | None]:
@@ -74,12 +256,14 @@ def _metrics(rows: tuple[PairedTaskObservation, ...]) -> dict[str, float | None]
     correct = sum(row.correct is True for row in rows)
     scored = sum(row.correct is not None for row in rows)
     total_energy = sum(row.energy_j for row in rows)
+    partial_values = [row.partial_score for row in rows if row.partial_score is not None]
     return {
         "accuracy_scored": correct / scored if scored else None,
         "accuracy_all": correct / attempts if attempts else None,
         "scoring_coverage": scored / attempts if attempts else 0.0,
         "mean_energy": total_energy / attempts if attempts else None,
         "ecpc": total_energy / correct if correct else None,
+        "partial_score": (sum(partial_values) / len(partial_values)) if partial_values else None,
     }
 
 
@@ -91,6 +275,7 @@ def compare_paired_candidates(
     seed: int = 20261202,
     resamples: int = 4000,
     undefined_ecpc_tolerance: float = 0.05,
+    allow_uncalibrated_semantic: bool = False,
 ) -> PairedComparison:
     if candidate_id == reference_id:
         raise ValueError("candidate_id and reference_id must differ")
@@ -108,6 +293,26 @@ def compare_paired_candidates(
     identities = {(row.energy_method, row.energy_domain) for row in selected}
     if len(identities) != 1:
         raise ValueError("paired candidates must use one energy method and domain")
+
+    # MAEF Step 5: strict evaluation_layer and judge_calibration_status isolation
+    layer_identities = {(row.evaluation_layer, row.judge_calibration_status) for row in selected}
+    if len(layer_identities) != 1:
+        raise ValueError(
+            "paired candidates must share one evaluation_layer and judge_calibration_status "
+            "(cannot mix L2/L4 verified layers with L3 semantic judge or different calibration states)"
+        )
+    evaluation_layer, judge_calibration_status = next(iter(layer_identities))
+    if (
+        evaluation_layer == "L3_semantic_judge"
+        and judge_calibration_status != "calibrated"
+        and not allow_uncalibrated_semantic
+    ):
+        raise ValueError(
+            "uncalibrated L3_semantic_judge paired comparisons are blocked by default; "
+            "pass allow_uncalibrated_semantic=True for exploratory non-verified analysis"
+        )
+    is_verified_comparison = evaluation_layer in VERIFIED_PAIRED_EVALUATION_LAYERS
+
     keys = [(row.candidate_id, row.task_id, row.replicate_id) for row in selected]
     if len(keys) != len(set(keys)):
         raise ValueError("candidate/task/replicate observations must be unique")
@@ -127,11 +332,25 @@ def compare_paired_candidates(
             raise ValueError(f"replicate IDs are not paired for task {task!r}")
 
     task_ids = tuple(sorted(candidate_tasks))
+    has_repeated_replicates = any(len(candidate_tasks[t]) > 1 for t in task_ids)
     candidate_rows = tuple(candidate_tasks[t][r] for t in task_ids for r in sorted(candidate_tasks[t]))
     reference_rows = tuple(reference_tasks[t][r] for t in task_ids for r in sorted(reference_tasks[t]))
     cm, rm = _metrics(candidate_rows), _metrics(reference_rows)
 
-    metric_names = ("accuracy_scored", "accuracy_all", "scoring_coverage", "mean_energy", "ecpc")
+    mcnemar_exact = compute_exact_mcnemar_test(
+        candidate_rows,
+        reference_rows,
+        has_repeated_replicates=has_repeated_replicates,
+    )
+
+    metric_names = (
+        "accuracy_scored",
+        "accuracy_all",
+        "scoring_coverage",
+        "mean_energy",
+        "ecpc",
+        "partial_score",
+    )
     distributions: dict[str, list[float]] = {name: [] for name in metric_names}
     rng = random.Random(seed)
     for _ in range(resamples):
@@ -167,28 +386,36 @@ def compare_paired_candidates(
         for name in metric_names
     }
     return PairedComparison(
-        candidate_id,
-        reference_id,
-        len(task_ids),
-        cm["accuracy_scored"],
-        rm["accuracy_scored"],
-        differences["accuracy_scored"],
-        interval("accuracy_scored"),
-        float(cm["scoring_coverage"]),
-        float(rm["scoring_coverage"]),
-        float(differences["scoring_coverage"]),
-        cm["accuracy_all"],
-        rm["accuracy_all"],
-        differences["accuracy_all"],
-        interval("accuracy_all"),
-        float(cm["mean_energy"]),
-        float(rm["mean_energy"]),
-        float(differences["mean_energy"]),
-        interval("mean_energy"),
-        cm["ecpc"],
-        rm["ecpc"],
-        differences["ecpc"],
-        interval("ecpc"),
-        seed,
-        resamples,
+        candidate_id=candidate_id,
+        reference_id=reference_id,
+        task_clusters=len(task_ids),
+        candidate_accuracy_scored=cm["accuracy_scored"],
+        reference_accuracy_scored=rm["accuracy_scored"],
+        accuracy_scored_difference=differences["accuracy_scored"],
+        accuracy_scored_difference_ci95=interval("accuracy_scored"),
+        candidate_scoring_coverage=float(cm["scoring_coverage"]),
+        reference_scoring_coverage=float(rm["scoring_coverage"]),
+        scoring_coverage_difference=float(differences["scoring_coverage"]),
+        candidate_accuracy_all_attempts=cm["accuracy_all"],
+        reference_accuracy_all_attempts=rm["accuracy_all"],
+        accuracy_all_attempts_difference=differences["accuracy_all"],
+        accuracy_all_attempts_difference_ci95=interval("accuracy_all"),
+        candidate_mean_energy_per_attempt_j=float(cm["mean_energy"]),
+        reference_mean_energy_per_attempt_j=float(rm["mean_energy"]),
+        mean_energy_difference_j=float(differences["mean_energy"]),
+        mean_energy_difference_ci95=interval("mean_energy"),
+        candidate_energy_per_correct_j=cm["ecpc"],
+        reference_energy_per_correct_j=rm["ecpc"],
+        energy_per_correct_difference_j=differences["ecpc"],
+        energy_per_correct_difference_ci95=interval("ecpc"),
+        seed=seed,
+        resamples=resamples,
+        evaluation_layer=evaluation_layer,
+        judge_calibration_status=judge_calibration_status,
+        is_verified_comparison=is_verified_comparison,
+        mcnemar_exact=mcnemar_exact,
+        candidate_mean_partial_score=cm["partial_score"],
+        reference_mean_partial_score=rm["partial_score"],
+        partial_score_difference=differences["partial_score"],
+        partial_score_difference_ci95=interval("partial_score"),
     )

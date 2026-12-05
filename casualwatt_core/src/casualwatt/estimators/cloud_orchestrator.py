@@ -15,7 +15,7 @@ from epistemic estimation nature (``empirical_lookup_model``, ``analytical_roofl
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import math
 from typing import Any, Mapping
 
@@ -204,29 +204,77 @@ def _is_physically_valid_output(
     range_min_j: float | None = None,
     range_max_j: float | None = None,
     uncertainty_j: float | None = None,
+    rel_tol: float = 1e-4,
+    abs_tol: float = 1e-6,
 ) -> tuple[bool, str | None]:
-    """Post-estimation physical sanity guard rejecting non-finite, negative, or impossible outputs."""
+    """Post-estimation physical sanity guard rejecting non-finite, negative, or inconsistent outputs.
+
+    In addition to sign/finiteness/ordering guards, explicitly verifies energy conservation
+    identities (within combined relative/absolute numerical tolerance):
+      - E_total == E_IT * PUE                  (when both it_energy_j and pue are present)
+      - E_PUE   == E_total - E_IT              (when both it_energy_j and pue_overhead_j are present)
+      - E_PUE   == E_total * (1 - 1 / PUE)     (when pue and pue_overhead_j are present without it_energy_j)
+      - E_prefill + E_decode == E_total        (when both phase energies are present; phase energies include PUE)
+    """
     if total_energy_j is None or not _is_valid_real(total_energy_j) or float(total_energy_j) <= 0.0:
         return False, "total_energy_j_non_finite_or_non_positive"
     tot = float(total_energy_j)
+    bound_tol = max(abs_tol, rel_tol * tot)
 
+    it_val: float | None = None
     if it_energy_j is not None:
         if not _is_valid_real(it_energy_j) or float(it_energy_j) <= 0.0:
             return False, "it_energy_j_non_finite_or_non_positive"
-        if float(it_energy_j) > tot + 1e-6:
+        it_val = float(it_energy_j)
+        if it_val > tot + bound_tol:
             return False, "it_energy_j_exceeds_total_energy_j"
 
+    pue_val: float | None = None
     if pue is not None:
         if not _is_valid_real(pue) or float(pue) < 1.0:
             return False, "pue_non_finite_or_below_1.0"
+        pue_val = float(pue)
 
+    pue_ov_val: float | None = None
     if pue_overhead_j is not None:
-        if not _is_valid_real(pue_overhead_j) or float(pue_overhead_j) < -1e-6:
+        if not _is_valid_real(pue_overhead_j) or float(pue_overhead_j) < -abs_tol:
             return False, "pue_overhead_j_non_finite_or_negative"
+        pue_ov_val = float(pue_overhead_j)
+        if pue_ov_val > tot + bound_tol:
+            return False, "pue_overhead_j_exceeds_total_energy_j"
 
-    for label, val in (("prefill_energy_j", prefill_energy_j), ("decode_energy_j", decode_energy_j)):
-        if val is not None and (not _is_valid_real(val) or float(val) < 0.0):
-            return False, f"{label}_non_finite_or_negative"
+    prefill_val: float | None = None
+    if prefill_energy_j is not None:
+        if not _is_valid_real(prefill_energy_j) or float(prefill_energy_j) < 0.0:
+            return False, "prefill_energy_j_non_finite_or_negative"
+        prefill_val = float(prefill_energy_j)
+        if prefill_val > tot + bound_tol:
+            return False, "prefill_energy_j_exceeds_total_energy_j"
+
+    decode_val: float | None = None
+    if decode_energy_j is not None:
+        if not _is_valid_real(decode_energy_j) or float(decode_energy_j) < 0.0:
+            return False, "decode_energy_j_non_finite_or_negative"
+        decode_val = float(decode_energy_j)
+        if decode_val > tot + bound_tol:
+            return False, "decode_energy_j_exceeds_total_energy_j"
+
+    # Physical energy conservation identities
+    if it_val is not None and pue_val is not None:
+        if not math.isclose(tot, it_val * pue_val, rel_tol=rel_tol, abs_tol=abs_tol):
+            return False, "total_energy_j_inconsistent_with_it_energy_times_pue"
+
+    if it_val is not None and pue_ov_val is not None:
+        if not math.isclose(pue_ov_val, tot - it_val, rel_tol=rel_tol, abs_tol=abs_tol):
+            return False, "pue_overhead_j_inconsistent_with_total_minus_it_energy"
+    elif pue_val is not None and pue_ov_val is not None:
+        expected_pue_ov = tot * (1.0 - 1.0 / pue_val)
+        if not math.isclose(pue_ov_val, expected_pue_ov, rel_tol=rel_tol, abs_tol=abs_tol):
+            return False, "pue_overhead_j_inconsistent_with_total_and_pue"
+
+    if prefill_val is not None and decode_val is not None:
+        if not math.isclose(prefill_val + decode_val, tot, rel_tol=rel_tol, abs_tol=abs_tol):
+            return False, "phase_energy_sum_inconsistent_with_total_energy_j"
 
     if (range_min_j is None) != (range_max_j is None):
         return False, "incomplete_range_bounds"
@@ -236,7 +284,7 @@ def _is_physically_valid_output(
         lo, hi = float(range_min_j), float(range_max_j)
         if lo < 0.0 or hi <= 0.0 or lo > hi:
             return False, "invalid_range_bound_ordering"
-        if tot < lo - 1e-6 or tot > hi + 1e-6:
+        if tot < lo - bound_tol or tot > hi + bound_tol:
             return False, "total_energy_j_outside_reported_range"
 
     if uncertainty_j is not None:
@@ -512,10 +560,21 @@ class CloudEnergyOrchestrator:
             eco_r_min = eco.range_min_j
             eco_r_max = eco.range_max_j
             eco_unc_j = eco.uncertainty_semi_width_j
+            eco_energy = eco.energy
             eco_undoc: list[str] = [
                 "ecologits_parametric_model_proprietary_serving_stack_unobserved",
             ]
-            if req.pue_override is not None:
+            # Validate raw EcoLogits output first so pue_override cannot mask an inconsistent backend
+            valid_out, out_err = _is_physically_valid_output(
+                total_energy_j=eco_total_j,
+                it_energy_j=eco_it_j,
+                pue=eco_pue,
+                pue_overhead_j=eco_pue_ov,
+                range_min_j=eco_r_min,
+                range_max_j=eco_r_max,
+                uncertainty_j=eco_unc_j,
+            )
+            if valid_out and req.pue_override is not None:
                 pue_ov_val = float(req.pue_override)
                 if eco_it_j is not None and _is_valid_real(eco_it_j) and eco_it_j > 0.0:
                     scale = (pue_ov_val / eco_pue) if (eco_pue is not None and eco_pue >= 1.0) else None
@@ -526,18 +585,24 @@ class CloudEnergyOrchestrator:
                         eco_r_min = eco_r_min * scale
                         eco_r_max = eco_r_max * scale
                         eco_unc_j = 0.5 * (eco_r_max - eco_r_min)
+                    eco_energy = replace(
+                        eco_energy,
+                        joules=eco_total_j,
+                        uncertainty_j=eco_unc_j,
+                        conservative_bound_j=eco_unc_j,
+                    )
+                    valid_out, out_err = _is_physically_valid_output(
+                        total_energy_j=eco_total_j,
+                        it_energy_j=eco_it_j,
+                        pue=eco_pue,
+                        pue_overhead_j=eco_pue_ov,
+                        range_min_j=eco_r_min,
+                        range_max_j=eco_r_max,
+                        uncertainty_j=eco_unc_j,
+                    )
                 else:
                     eco_undoc.append("pue_override_unapplicable_missing_ecologits_it_energy_split")
 
-            valid_out, out_err = _is_physically_valid_output(
-                total_energy_j=eco_total_j,
-                it_energy_j=eco_it_j,
-                pue=eco_pue,
-                pue_overhead_j=eco_pue_ov,
-                range_min_j=eco_r_min,
-                range_max_j=eco_r_max,
-                uncertainty_j=eco_unc_j,
-            )
             if valid_out:
                 audit.append(
                     TierAuditEntry(
@@ -559,7 +624,7 @@ class CloudEnergyOrchestrator:
                     estimation_nature="external_parametric_model",
                     is_direct_measurement=False,
                     tier="tier_3_ecologits",
-                    method=eco.energy.method,
+                    method=eco_energy.method,
                     kind="modelled",
                     domain="cloud_server",
                     provider=req.provider,
@@ -574,13 +639,13 @@ class CloudEnergyOrchestrator:
                     range_max_j=eco_r_max,
                     uncertainty_j=eco_unc_j,
                     scenario_envelope_semi_width_j=None,
-                    uncertainty_semantics=eco.energy.uncertainty_semantics or "unavailable",
+                    uncertainty_semantics=eco_energy.uncertainty_semantics or "unavailable",
                     qualified_for_gum=False,
                     unavailable_reason=None,
                     undocumented_parameters=tuple(eco_undoc),
                     provenance=(eco_prov,),
                     tier_audit_trail=tuple(audit),
-                    energy=eco.energy,
+                    energy=eco_energy,
                 )
             audit.append(
                 TierAuditEntry("tier_3_ecologits", False, f"rejected_physically_invalid_estimate:{out_err}")
@@ -605,11 +670,13 @@ class CloudEnergyOrchestrator:
                 ss_pue: float | None = float(ss_pue_default) if _is_valid_real(ss_pue_default) and float(ss_pue_default) >= 1.0 else None
                 ss_pue_ov: float | None = None
 
+                ss_energy = qty
                 if ss_pue is not None:
                     ss_it_j = ss_total_j / ss_pue
                     if req.pue_override is not None:
                         ss_pue = float(req.pue_override)
                         ss_total_j = ss_it_j * ss_pue
+                        ss_energy = replace(qty, joules=ss_total_j)
                     ss_pue_ov = ss_total_j - ss_it_j
 
                 valid_out, out_err = _is_physically_valid_output(
@@ -638,7 +705,7 @@ class CloudEnergyOrchestrator:
                         estimation_nature="caller_parametric_model",
                         is_direct_measurement=False,
                         tier="tier_4_parametric_documented",
-                        method=qty.method,
+                        method=ss_energy.method,
                         kind="modelled",
                         domain="cloud_server",
                         provider=req.provider,
@@ -661,7 +728,7 @@ class CloudEnergyOrchestrator:
                         ),
                         provenance=(prov,),
                         tier_audit_trail=tuple(audit),
-                        energy=qty,
+                        energy=ss_energy,
                     )
                 audit.append(
                     TierAuditEntry(

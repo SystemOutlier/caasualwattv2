@@ -1,21 +1,29 @@
 """Session-matched pre/post block baseline analysis (v2 + legacy P1.3 profile).
 
 Combines the immutable pre/post block analyzer from architecture/rebuild-v2 with:
-- Bartlett/Newey-West autocorrelation-adjusted robust median standard error
-  (accounting for asymptotic median efficiency sqrt(pi/2) and effective sample
-  size n_eff, plus quantization/MAD-collapse safeguard);
+- Rigorous Bahadur sign-influence Newey-West HAC (Andrews & Monahan 1992 AR(1)
+  prewhitened Bartlett kernel) for the sample median standard error, operating
+  on the median's influence function ``Z_t = sgn(X_t - m_hat)`` rather than raw
+  power values;
+- Strict quantization / MAD-collapse safeguard: when ``MAD == 0`` (>= 50% ties
+  at the median or constant plateau), falls back to sample standard deviation
+  for scale while marking continuous-density Bahadur HAC unverified;
+- Separate verification of within-window AND between-block autocorrelation:
+  ``estimator_se_autocorrelation_accounted`` and ``gum_standard_k1`` are ONLY
+  enabled when BOTH within-window and between-block serial dependence have been
+  verified (>= 6 non-degenerate samples per window and >= 6 non-degenerate
+  blocks per phase);
 - True relative pre/post drift evaluation that never dilutes relative drift on
   low-power (< 1 W) baselines;
 - Strict consistency between within-window CV, between-block CV, and overall
   stability verdicts;
 - Enclosing conservative bounds around the baseline estimate for small block
-  counts (Rule P4.12 for n <= 3 blocks per phase) and GUM Type B drift
-  propagation.
+  counts (Rule P4.12) and GUM Type B drift propagation.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isfinite, pi, sqrt
+from math import floor, isfinite, pi, sqrt
 from statistics import median, stdev
 from typing import Sequence
 
@@ -24,6 +32,7 @@ from ..domain import BaselineSnapshot, EnergyReading
 _MEDIAN_EFFICIENCY_FACTOR = sqrt(pi / 2.0)  # ~1.2533141373 for Gaussian asymptotic median SE
 _MAD_NORMAL_CONSISTENCY = 1.4826
 _MIN_SAMPLES_FOR_ACF = 6
+_MIN_BLOCKS_FOR_BETWEEN_ACF = 6
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,41 +172,99 @@ class BaselineAnalysis:
     max_lag1_autocorrelation: float | None = None
     min_effective_sample_size: float | None = None
     autocorrelation_accounted: bool = False
+    within_windows_acf_verified: bool = False
+    between_blocks_acf_verified: bool = False
+    max_between_block_lag1_autocorrelation: float | None = None
+    min_block_effective_count: float | None = None
+    uncertainty_method: str = "median_sign_influence_newey_west_hac"
 
 
-def _bartlett_autocorrelation(values: Sequence[float]) -> tuple[float | None, float, float, bool]:
-    """Estimate lag-1 ACF and Bartlett/Newey-West variance inflation factor.
+def _median_influence_newey_west(
+    values: Sequence[float],
+) -> tuple[float | None, float, float, bool]:
+    """Estimate sign-influence lag-1 ACF and Newey-West HAC VIF for the sample median.
 
-    Returns ``(lag1_rho, inflation_factor, n_eff, acf_verified)``.
-    Conservatively clamps ``inflation_factor >= 1.0`` so noisy negative finite-sample
-    autocorrelations never deflate the standard error below the i.i.d. baseline.
+    Under weak serial dependence, the Bahadur representation of the sample median is
+    ``m_hat - m = (1 / (2 * f(m) * n)) * sum(sgn(X_t - m)) + o_p(n^{-1/2})``.
+    Hence the long-run variance of ``m_hat`` is governed by the long-run variance of
+    the sign-influence series ``Z_t = sgn(X_t - m_hat) in {-1, 0, +1}``, NOT the
+    autocorrelation of raw power values ``X_t``.
+
+    Uses Andrews & Monahan (1992) AR(1) prewhitening of ``Z_t`` combined with an
+    Andrews (1991) data-driven Bartlett HAC estimator on the prewhitened residuals,
+    taking the conservative maximum with direct Bartlett HAC and clamping
+    ``inflation_factor >= 1.0`` so noisy finite-sample anti-persistence never
+    deflates the standard error below the i.i.d. baseline.
+
+    When ``n < 6``, ``MAD == 0`` (>= 50% ties at the median due to coarse quantization
+    or constant plateau, invalidating the continuous-density Bahadur assumption), or
+    the sign variance vanishes, returns ``acf_verified = False``.
+
+    Returns ``(sign_lag1_rho, inflation_factor, n_eff, acf_verified)``.
     """
     n = len(values)
     if n < _MIN_SAMPLES_FOR_ACF:
         return None, 1.0, float(max(1, n)), False
 
-    mean_v = sum(values) / n
-    centered = [v - mean_v for v in values]
-    denom = sum(c * c for c in centered)
-    if denom <= 1e-18:
-        # Constant / quantized signal: autocorrelation structure cannot be identified
+    med = median(values)
+    mad = median(tuple(abs(v - med) for v in values))
+    if mad == 0.0:
+        # Constant or coarsely quantized signal (>= 50% ties at median):
+        # continuous density f(m) > 0 fails; Bahadur influence-function HAC is unidentifiable.
         return None, 1.0, float(n), False
 
-    max_lag = max(1, min(n // 3, int(4.0 * ((n / 100.0) ** (2.0 / 9.0))) + 1, n - 2))
-    rho1: float | None = None
-    weighted_sum = 0.0
-    for lag in range(1, max_lag + 1):
-        num = sum(centered[i] * centered[i + lag] for i in range(n - lag))
-        rho_k = max(-1.0, min(1.0, num / denom))
-        if lag == 1:
-            rho1 = rho_k
-        bartlett_weight = 1.0 - (lag / (max_lag + 1.0))
-        weighted_sum += bartlett_weight * rho_k
+    z = [1.0 if v > med else (-1.0 if v < med else 0.0) for v in values]
+    mean_z = sum(z) / n
+    zc = [zi - mean_z for zi in z]
+    gamma0 = sum(c * c for c in zc) / n
+    if gamma0 <= 1e-12:
+        return None, 1.0, float(n), False
 
-    # Conservative clamp >= 1.0 prevents finite-sample anti-persistence bias from understating SE
-    inflation = max(1.0, 1.0 + 2.0 * weighted_sum)
+    rho1_if = (sum(zc[i] * zc[i + 1] for i in range(n - 1)) / n) / gamma0
+    rho1_if = max(-1.0, min(1.0, rho1_if))
+
+    # 1. Andrews & Monahan (1992) AR(1) prewhitening of sign-influence series Z_t
+    denom_ar = sum(zc[i] * zc[i] for i in range(n - 1))
+    phi_hat = (sum(zc[i + 1] * zc[i] for i in range(n - 1)) / denom_ar) if denom_ar > 1e-12 else 0.0
+    # Clamp phi_pw >= 0 so negative finite-sample phi never deflates variance below i.i.d.
+    phi_pw = max(0.0, min(0.95, phi_hat))
+
+    e = [zc[i + 1] - phi_pw * zc[i] for i in range(n - 1)]
+    ne = len(e)
+    mean_e = sum(e) / ne
+    ec = [ei - mean_e for ei in e]
+    ge0 = sum(c * c for c in ec) / ne
+    if ge0 <= 1e-18:
+        omega_e = 0.0
+    else:
+        re1 = (sum(ec[i] * ec[i + 1] for i in range(ne - 1)) / ne) / ge0 if ne >= 3 else 0.0
+        re1 = max(-0.95, min(0.95, re1))
+        a1 = (4.0 * re1 * re1) / (((1.0 - re1) ** 2) * ((1.0 + re1) ** 2) + 1e-12)
+        bw_andrews = int(floor(1.1447 * ((a1 * ne) ** (1.0 / 3.0))))
+        bw_nw = int(4.0 * ((ne / 100.0) ** (2.0 / 9.0))) + 1
+        max_lag_e = max(1, min(ne // 2, max(bw_andrews, bw_nw), ne - 2))
+        omega_e = ge0
+        for lag in range(1, max_lag_e + 1):
+            gek = sum(ec[i] * ec[i + lag] for i in range(ne - lag)) / ne
+            bartlett_w = 1.0 - (lag / (max_lag_e + 1.0))
+            omega_e += 2.0 * bartlett_w * gek
+        omega_e = max(0.0, omega_e)
+
+    omega_pw = omega_e / ((1.0 - phi_pw) ** 2)
+
+    # 2. Direct Bartlett Newey-West HAC on Z_t (PSD floor against prewhitening under-estimation)
+    max_lag_z = max(1, min(n // 2, int(4.0 * ((n / 100.0) ** (2.0 / 9.0))) + 1, n - 2))
+    omega_direct = gamma0
+    for lag in range(1, max_lag_z + 1):
+        gk = sum(zc[i] * zc[i + lag] for i in range(n - lag)) / n
+        bartlett_w = 1.0 - (lag / (max_lag_z + 1.0))
+        omega_direct += 2.0 * bartlett_w * gk
+    omega_direct = max(gamma0, omega_direct)
+
+    omega_z = max(omega_pw, omega_direct, gamma0)
+    inflation = max(1.0, omega_z / gamma0)
     n_eff = max(1.0, float(n) / inflation)
-    return rho1, inflation, n_eff, True
+    return rho1_if, inflation, n_eff, True
 
 
 class SessionBaselineAnalyzer:
@@ -218,7 +285,7 @@ class SessionBaselineAnalyzer:
         mad_collapsed = (mad == 0.0 and sd_w > 0.0)
         scale_sigma = sd_w if mad_collapsed else (_MAD_NORMAL_CONSISTENCY * mad)
 
-        rho1, inflation, n_eff, acf_verified = _bartlett_autocorrelation(values)
+        rho1, inflation, n_eff, acf_verified = _median_influence_newey_west(values)
         robust_se = _MEDIAN_EFFICIENCY_FACTOR * scale_sigma / sqrt(n_eff)
         within_sr = (max(values) - min(values)) / 2.0
         return _WindowStats(
@@ -289,6 +356,11 @@ class SessionBaselineAnalyzer:
         )
         within_sr_max = max(within_semi_ranges)
 
+        between_rho1: float | None = None
+        between_vif = 1.0
+        block_n_eff = float(len(centers))
+        between_acf_verified = False
+
         if len(centers) == 1:
             between_cv: float | None = None
             governing_cv = within_cv_max
@@ -309,14 +381,21 @@ class SessionBaselineAnalyzer:
                 governing_cv = None
 
             between_mad = median(tuple(abs(x - phase_center) for x in centers))
-            between_scale = (
-                between_sd
-                if (between_mad == 0.0 and between_sd > 0.0)
-                else _MAD_NORMAL_CONSISTENCY * between_mad
+            between_mad_collapsed = (between_mad == 0.0 and between_sd > 0.0)
+            if between_mad_collapsed:
+                reasons.append(f"{label}_between_block_mad_zero_fallback_to_sample_stdev")
+            between_scale = between_sd if between_mad_collapsed else (_MAD_NORMAL_CONSISTENCY * between_mad)
+
+            between_rho1, between_vif, block_n_eff, between_acf_verified = _median_influence_newey_west(
+                centers
             )
-            _, _, block_n_eff, _ = _bartlett_autocorrelation(centers)
+            if not between_acf_verified:
+                reasons.append(f"{label}_between_block_autocorrelation_unverified")
+
             between_se = _MEDIAN_EFFICIENCY_FACTOR * between_scale / sqrt(block_n_eff)
-            within_se = sqrt(sum(se * se for se in standard_errors)) / len(standard_errors)
+            # Inflate pooled within-window SE by sqrt(between_vif) because consecutive blocks
+            # may be serially correlated (never divide by B assuming independent blocks).
+            within_se = sqrt(between_vif) * sqrt(sum(se * se for se in standard_errors)) / len(standard_errors)
             phase_se = sqrt(between_se * between_se + within_se * within_se)
 
             between_sr = max(abs(x - phase_center) for x in centers)
@@ -335,6 +414,9 @@ class SessionBaselineAnalyzer:
             "sufficient": sufficient,
             "stable": phase_stable,
             "all_windows_acf_verified": all_windows_acf_verified,
+            "between_acf_verified": between_acf_verified,
+            "between_lag1_rho": between_rho1,
+            "block_n_eff": block_n_eff,
             "lag1_rhos": tuple(lag1_rhos),
             "n_effs": tuple(n_effs),
         }
@@ -382,34 +464,30 @@ class SessionBaselineAnalyzer:
         semi_range = float(summary["semi_range"])  # type: ignore[arg-type]
         enough = bool(summary["sufficient"])
         stable = bool(summary["stable"])
-        all_acf = bool(summary["all_windows_acf_verified"])
+        within_acf_verified = bool(summary["all_windows_acf_verified"])
+        between_acf_verified = bool(summary["between_acf_verified"])
+        between_rho1 = summary["between_lag1_rho"]
+        block_n_eff = float(summary["block_n_eff"])  # type: ignore[arg-type]
         lag1_rhos = tuple(summary["lag1_rhos"])  # type: ignore[arg-type]
         n_effs = tuple(summary["n_effs"])  # type: ignore[arg-type]
 
         stability = "insufficient_data" if not enough else "stable" if stable else "unstable"
         small_blocks = len(pre) <= 3
-        acf_accounted = all_acf and (not small_blocks)
+        acf_accounted = within_acf_verified and between_acf_verified and (not small_blocks)
         conservative_bound = max(phase_se, semi_range)
 
-        if small_blocks or not acf_accounted or stability != "stable":
-            effective_u = conservative_bound
-            std_u = None
-            std_reason = (
-                "autocorrelation_unverified_iid_mad_se_not_gum_qualified"
-                if not all_acf
-                else (
-                    "small_sample_blocks_le_3_p412_conservative_bound_only"
-                    if small_blocks
-                    else "legacy_pre_only_or_unstable_not_gum_qualified"
-                )
-            )
-            u_sem = "conservative_bound_p412"
+        # Pre-only lacks post-workload drift verification, so never promote to GUM k=1
+        effective_u = conservative_bound
+        std_u = None
+        if not within_acf_verified:
+            std_reason = "autocorrelation_unverified_iid_mad_se_not_gum_qualified"
+        elif small_blocks:
+            std_reason = "small_sample_blocks_le_3_p412_conservative_bound_only"
+        elif not between_acf_verified:
+            std_reason = "between_block_autocorrelation_unverified_not_gum_qualified"
         else:
-            # Pre-only lacks post-workload drift verification, so never promote to GUM k=1
-            effective_u = conservative_bound
-            std_u = None
             std_reason = "legacy_pre_only_lacks_post_drift_verification"
-            u_sem = "conservative_bound_p412"
+        u_sem = "conservative_bound_p412"
 
         snapshot = BaselineSnapshot(
             power_w=pre_center,
@@ -445,6 +523,10 @@ class SessionBaselineAnalyzer:
             max_lag1_autocorrelation=max(lag1_rhos) if lag1_rhos else None,
             min_effective_sample_size=min(n_effs) if n_effs else None,
             autocorrelation_accounted=acf_accounted,
+            within_windows_acf_verified=within_acf_verified,
+            between_blocks_acf_verified=between_acf_verified,
+            max_between_block_lag1_autocorrelation=between_rho1,  # type: ignore[arg-type]
+            min_block_effective_count=block_n_eff,
         )
 
     def analyze_blocks(
@@ -521,38 +603,60 @@ class SessionBaselineAnalyzer:
         max_center_dev = max(abs(c - estimate) for c in all_centers)
         conservative_semi_range = max(max_center_dev, pre_within_sr, post_within_sr, abs_drift_w / 2.0)
 
-        all_windows_acf_verified = bool(pre_s["all_windows_acf_verified"]) and bool(post_s["all_windows_acf_verified"])
+        within_windows_acf_verified = bool(pre_s["all_windows_acf_verified"]) and bool(
+            post_s["all_windows_acf_verified"]
+        )
+        between_blocks_acf_verified = bool(pre_s["between_acf_verified"]) and bool(
+            post_s["between_acf_verified"]
+        )
         small_blocks = len(pre) <= 3 or len(post) <= 3
-        acf_accounted = all_windows_acf_verified and (not small_blocks)
+        # Both within-window AND between-block autocorrelation must be verified to claim full accounting
+        acf_accounted = within_windows_acf_verified and between_blocks_acf_verified and (not small_blocks)
 
         lag1_rhos = tuple(pre_s["lag1_rhos"]) + tuple(post_s["lag1_rhos"])  # type: ignore[operator]
         n_effs = tuple(pre_s["n_effs"]) + tuple(post_s["n_effs"])  # type: ignore[operator]
+        between_rhos = [
+            float(r)
+            for r in (pre_s["between_lag1_rho"], post_s["between_lag1_rho"])
+            if r is not None
+        ]
+        block_n_effs = (
+            float(pre_s["block_n_eff"]),  # type: ignore[arg-type]
+            float(post_s["block_n_eff"]),  # type: ignore[arg-type]
+        )
 
         conservative_bound = max(standard_error, conservative_semi_range)
 
-        # Rule P4.12: for n <= 3 blocks per phase, never pretend variance estimate beats conservative bound
+        # Rule P4.12 + full ACF gate: never promote to GUM k=1 unless BOTH within-window
+        # and between-block autocorrelation are verified (>= 6 non-degenerate blocks per phase).
         if small_blocks:
             effective_uncertainty = conservative_bound
             std_uncertainty_w: float | None = None
             std_reason = (
                 "autocorrelation_unverified_iid_mad_se_not_gum_qualified"
-                if not all_windows_acf_verified
+                if not within_windows_acf_verified
                 else "small_sample_blocks_le_3_p412_conservative_bound_only"
             )
             u_semantics = "conservative_bound_p412"
-        elif acf_accounted and stability == "stable":
+        elif not within_windows_acf_verified:
+            effective_uncertainty = conservative_bound
+            std_uncertainty_w = None
+            std_reason = "autocorrelation_unverified_iid_mad_se_not_gum_qualified"
+            u_semantics = "conservative_bound_p412"
+        elif not between_blocks_acf_verified:
+            effective_uncertainty = conservative_bound
+            std_uncertainty_w = None
+            std_reason = "between_block_autocorrelation_unverified_not_gum_qualified"
+            u_semantics = "conservative_bound_p412"
+        elif stability == "stable":
             effective_uncertainty = standard_error
             std_uncertainty_w = standard_error
-            std_reason = "bartlett_autocorrelation_adjusted_mad_median_se_with_drift_type_b"
+            std_reason = "median_influence_newey_west_hac_within_and_between_blocks_with_drift_type_b"
             u_semantics = "gum_standard_k1"
         else:
             effective_uncertainty = conservative_bound
             std_uncertainty_w = None
-            std_reason = (
-                "autocorrelation_unverified_iid_mad_se_not_gum_qualified"
-                if not all_windows_acf_verified
-                else "baseline_not_stable_not_gum_qualified"
-            )
+            std_reason = "baseline_not_stable_not_gum_qualified"
             u_semantics = "conservative_bound_p412"
 
         snapshot = BaselineSnapshot(
@@ -589,6 +693,10 @@ class SessionBaselineAnalyzer:
             max_lag1_autocorrelation=max(lag1_rhos) if lag1_rhos else None,
             min_effective_sample_size=min(n_effs) if n_effs else None,
             autocorrelation_accounted=acf_accounted,
+            within_windows_acf_verified=within_windows_acf_verified,
+            between_blocks_acf_verified=between_blocks_acf_verified,
+            max_between_block_lag1_autocorrelation=max(between_rhos) if between_rhos else None,
+            min_block_effective_count=min(block_n_effs),
         )
 
     def phase_is_stable(self, windows: tuple[BaselineWindow, ...]) -> bool:

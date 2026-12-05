@@ -21,6 +21,8 @@ from casualwatt.estimators import (
     fit_sweetspot_model,
     resolve_model_architecture,
 )
+from casualwatt.estimators.cloud_orchestrator import _is_physically_valid_output
+from dataclasses import replace as dc_replace
 
 
 class CloudEngineV4Tests(unittest.TestCase):
@@ -348,6 +350,201 @@ class CloudEngineV4Tests(unittest.TestCase):
         )
         self.assertEqual(bad_out.status, "UNAVAILABLE")
         self.assertIsNone(bad_out.total_energy_j)
+
+    def test_orchestrator_enforces_physical_energy_conservation_identities(self) -> None:
+        # 1) Direct unit checks on _is_physically_valid_output()
+        ok, err = _is_physically_valid_output(
+            total_energy_j=18.0,
+            it_energy_j=15.0,
+            pue=1.2,
+            pue_overhead_j=3.0,
+            prefill_energy_j=6.0,
+            decode_energy_j=12.0,
+            range_min_j=15.0,
+            range_max_j=21.0,
+            uncertainty_j=3.0,
+        )
+        self.assertTrue(ok)
+        self.assertIsNone(err)
+
+        # Tiny floating-point rounding drift within tolerance is accepted
+        ok_tol, err_tol = _is_physically_valid_output(
+            total_energy_j=18.0 + 1e-7,
+            it_energy_j=15.0,
+            pue=1.2,
+            pue_overhead_j=3.0,
+            prefill_energy_j=6.0,
+            decode_energy_j=12.0,
+        )
+        self.assertTrue(ok_tol)
+        self.assertIsNone(err_tol)
+
+        # Violates E_total = E_IT * PUE (18.0 != 15.0 * 1.5 = 22.5)
+        ok_pue, err_pue = _is_physically_valid_output(
+            total_energy_j=18.0,
+            it_energy_j=15.0,
+            pue=1.5,
+            pue_overhead_j=3.0,
+        )
+        self.assertFalse(ok_pue)
+        self.assertEqual(err_pue, "total_energy_j_inconsistent_with_it_energy_times_pue")
+
+        # Violates E_PUE = E_total - E_IT (5.0 != 18.0 - 15.0 = 3.0)
+        ok_ov, err_ov = _is_physically_valid_output(
+            total_energy_j=18.0,
+            it_energy_j=15.0,
+            pue=1.2,
+            pue_overhead_j=5.0,
+        )
+        self.assertFalse(ok_ov)
+        self.assertEqual(err_ov, "pue_overhead_j_inconsistent_with_total_minus_it_energy")
+
+        # Violates E_PUE = E_total * (1 - 1/PUE) when it_energy_j is omitted
+        ok_ov_no_it, err_ov_no_it = _is_physically_valid_output(
+            total_energy_j=18.0,
+            pue=1.2,
+            pue_overhead_j=4.5,
+        )
+        self.assertFalse(ok_ov_no_it)
+        self.assertEqual(err_ov_no_it, "pue_overhead_j_inconsistent_with_total_and_pue")
+
+        # Violates E_prefill + E_decode = E_total (e.g., phases missing PUE: 5.0 + 10.0 = 15.0 != 18.0)
+        ok_phase_low, err_phase_low = _is_physically_valid_output(
+            total_energy_j=18.0,
+            it_energy_j=15.0,
+            pue=1.2,
+            pue_overhead_j=3.0,
+            prefill_energy_j=5.0,
+            decode_energy_j=10.0,
+        )
+        self.assertFalse(ok_phase_low)
+        self.assertEqual(err_phase_low, "phase_energy_sum_inconsistent_with_total_energy_j")
+
+        # Violates E_prefill + E_decode = E_total (over-summed: 10.0 + 10.0 = 20.0 != 18.0)
+        ok_phase_high, err_phase_high = _is_physically_valid_output(
+            total_energy_j=18.0,
+            it_energy_j=15.0,
+            pue=1.2,
+            pue_overhead_j=3.0,
+            prefill_energy_j=10.0,
+            decode_energy_j=10.0,
+        )
+        self.assertFalse(ok_phase_high)
+        self.assertEqual(err_phase_high, "phase_energy_sum_inconsistent_with_total_energy_j")
+
+        # Single phase exceeding E_total
+        ok_single, err_single = _is_physically_valid_output(
+            total_energy_j=18.0,
+            prefill_energy_j=20.0,
+        )
+        self.assertFalse(ok_single)
+        self.assertEqual(err_single, "prefill_energy_j_exceeds_total_energy_j")
+
+        # 2) End-to-end Tier 3 rejection when positive values violate E_total = E_IT * PUE
+        #    (must fail closed even if pue_override is supplied)
+        inconsistent_eco_pue = CloudEnergyOrchestrator(
+            ecologits_estimator=EcoloCloudEstimator(
+                backend=lambda *_a: {
+                    "status": "ok",
+                    "energy_j": 25.0,
+                    "it_energy_j": 15.0,
+                    "pue": 1.2,
+                    "pue_overhead_j": 10.0,
+                }
+            )
+        )
+        for pue_ovr in (None, 1.3):
+            res_bad_pue = inconsistent_eco_pue.estimate(
+                CloudEstimationRequest("openai", "gpt-4o", 50, 50, duration_s=1.0, pue_override=pue_ovr)
+            )
+            self.assertEqual(res_bad_pue.status, "UNAVAILABLE")
+            self.assertIsNone(res_bad_pue.total_energy_j)
+            self.assertTrue(
+                any(
+                    "total_energy_j_inconsistent_with_it_energy_times_pue" in entry.reason
+                    for entry in res_bad_pue.tier_audit_trail
+                )
+            )
+
+        # 3) End-to-end Tier 3 rejection when positive values violate E_PUE = E_total - E_IT
+        inconsistent_eco_ov = CloudEnergyOrchestrator(
+            ecologits_estimator=EcoloCloudEstimator(
+                backend=lambda *_a: {
+                    "status": "ok",
+                    "energy_j": 18.0,
+                    "it_energy_j": 15.0,
+                    "pue": 1.2,
+                    "pue_overhead_j": 5.0,
+                }
+            )
+        )
+        res_bad_ov = inconsistent_eco_ov.estimate(
+            CloudEstimationRequest("openai", "gpt-4o", 50, 50, duration_s=1.0)
+        )
+        self.assertEqual(res_bad_ov.status, "UNAVAILABLE")
+        self.assertTrue(
+            any(
+                "pue_overhead_j_inconsistent_with_total_minus_it_energy" in entry.reason
+                for entry in res_bad_ov.tier_audit_trail
+            )
+        )
+
+        # 4) End-to-end Tier 2 rejection when phase energies omit PUE (E_prefill + E_decode != E_total)
+        class _BrokenPhaseRoofline(RooflineCloudEstimator):
+            def estimate_detailed(self, **kwargs):  # type: ignore[override]
+                real = super().estimate_detailed(**kwargs)
+                assert real.prefill_energy_j is not None and real.decode_energy_j is not None
+                assert real.pue is not None
+                # Deliberately strip PUE from phase energies to break E_prefill + E_decode == E_total
+                return dc_replace(
+                    real,
+                    prefill_energy_j=real.prefill_energy_j / real.pue,
+                    decode_energy_j=real.decode_energy_j / real.pue,
+                )
+
+        orch_bad_phase = CloudEnergyOrchestrator(
+            roofline_estimator=_BrokenPhaseRoofline(),
+            ecologits_estimator=EcoloCloudEstimator(backend=lambda *_a: {"status": "unavailable"}),
+        )
+        res_bad_phase = orch_bad_phase.estimate(
+            CloudEstimationRequest(
+                provider="huggingface",
+                model_name="meta-llama/Llama-3.3-70B-Instruct",
+                prompt_tokens=128,
+                completion_tokens=64,
+            )
+        )
+        self.assertEqual(res_bad_phase.status, "UNAVAILABLE")
+        self.assertIsNone(res_bad_phase.total_energy_j)
+        self.assertTrue(
+            any(
+                "phase_energy_sum_inconsistent_with_total_energy_j" in entry.reason
+                for entry in res_bad_phase.tier_audit_trail
+            )
+        )
+
+        # 5) Valid pue_override on Tier 3 preserves conservation identities and syncs EnergyQuantity
+        valid_eco_orch = CloudEnergyOrchestrator(
+            ecologits_estimator=EcoloCloudEstimator(
+                backend=lambda *_a: {
+                    "status": "ok",
+                    "energy_j": 18.0,
+                    "range_min_j": 14.0,
+                    "range_max_j": 22.0,
+                    "it_energy_j": 15.0,
+                    "pue": 1.2,
+                }
+            )
+        )
+        res_ovr = valid_eco_orch.estimate(
+            CloudEstimationRequest("openai", "gpt-4o", 50, 50, duration_s=1.0, pue_override=1.4)
+        )
+        self.assertEqual(res_ovr.status, "QUALIFIED")
+        self.assertAlmostEqual(res_ovr.total_energy_j or 0.0, 21.0, places=6)
+        self.assertAlmostEqual(res_ovr.it_energy_j or 0.0, 15.0, places=6)
+        self.assertAlmostEqual(res_ovr.pue_overhead_j or 0.0, 6.0, places=6)
+        self.assertIsNotNone(res_ovr.energy)
+        self.assertAlmostEqual(res_ovr.energy.joules, 21.0, places=6)
 
     def test_cli_cloud_estimate_subcommand_json_output(self) -> None:
         buf = io.StringIO()

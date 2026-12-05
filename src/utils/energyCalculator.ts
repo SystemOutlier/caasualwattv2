@@ -23,7 +23,19 @@ import {
   NetworkTemporalStatus,
   TestTaskItem,
   TypedEnergyEstimand,
-  UncertaintySemantics
+  UncertaintySemantics,
+  IncrementalSignalStatus,
+  MaefBatchSummary,
+  MaefComplianceDetails,
+  MaefConstraintResult,
+  MaefConstraintSpec,
+  MaefCorrectnessVerdict,
+  MaefEvaluationLayer,
+  MaefJudgeCalibrationStatus,
+  MaefOriginEvaluations,
+  MaefParetoEvaluationLayer,
+  MaefProportionCI,
+  MaefTaskClass
 } from '../types';
 
 /**
@@ -36,8 +48,17 @@ export function mapRawStatusToUiBadge(rawStatus: RawQualityStatus): QualityBadge
   return 'UNCERTAIN';
 }
 
+/**
+ * Fail-closed normalization of raw energy quality status (MAEF v1.0.1 T01):
+ * - null / undefined / empty string -> 'UNAVAILABLE'
+ * - known canonical statuses -> exact canonical value ('ESTIMATED'/'FALLBACK' -> 'QUALIFIED')
+ * - unknown non-empty values -> 'INCONCLUSIVE' (never silently promoted to 'QUALIFIED')
+ */
 export function normalizeRawQualityStatus(value: unknown): RawQualityStatus {
-  const upper = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  if (value === null || value === undefined) return 'UNAVAILABLE';
+  if (typeof value !== 'string') return 'INCONCLUSIVE';
+  const upper = value.trim().toUpperCase();
+  if (!upper) return 'UNAVAILABLE';
   if (
     upper === 'VALID' ||
     upper === 'QUALIFIED' ||
@@ -47,26 +68,32 @@ export function normalizeRawQualityStatus(value: unknown): RawQualityStatus {
   ) {
     return upper;
   }
+  if (upper === 'ESTIMATED' || upper === 'FALLBACK') return 'QUALIFIED';
   if (upper === 'UNCERTAIN') return 'INCONCLUSIVE';
-  return 'QUALIFIED';
+  return 'INCONCLUSIVE';
 }
 
 /**
  * Evaluates a model output against a declarative TestTaskItem rule.
  */
-export const ALGORITHM_VERSION = 'casualwatt-core/3.1.0';
+export const ALGORITHM_VERSION = 'casualwatt-core/4.1.0';
 export const BASELINE_PROTOCOL_VERSION = 'baseline-v2';
-export const VALIDATOR_VERSION = 'deterministic-validator/3.1.0';
+export const VALIDATOR_VERSION = 'deterministic-validator/4.1.0';
 
 export type StructuralComplianceStatus = 'pass' | 'fail' | 'not_evaluated';
-export type CorrectnessVerdict = 'correct' | 'incorrect' | 'indeterminate' | 'unverified';
+export type CorrectnessVerdict = MaefCorrectnessVerdict;
 
 export interface DetailedEvaluationResult {
+  taskClass?: MaefTaskClass;
+  activeEvaluationLayer?: MaefEvaluationLayer;
   complianceStatus: StructuralComplianceStatus;
   complianceReason: string;
+  complianceDetails?: MaefComplianceDetails;
   correctnessVerdict: CorrectnessVerdict;
   correctnessReason: string;
   isCorrect: boolean | null;
+  partialScore?: number | null;
+  originEvaluations?: MaefOriginEvaluations;
   lexicalOverlapScore?: number | null;
   lexicalOverlapMethod?: 'token_set_overlap';
   posteriorMae?: number | null;
@@ -97,12 +124,324 @@ function extractJsonSlice(raw: string): string {
   if (objIdx === -1 && arrIdx === -1) return candidate;
 
   const isArrFirst = arrIdx !== -1 && (objIdx === -1 || arrIdx < objIdx);
-  if (isArrFirst) {
-    const endArr = candidate.lastIndexOf(']');
-    return endArr > arrIdx ? candidate.slice(arrIdx, endArr + 1) : candidate;
+  const startIdx = isArrFirst ? arrIdx : objIdx;
+  const openCh = isArrFirst ? '[' : '{';
+  const closeCh = isArrFirst ? ']' : '}';
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = startIdx; i < candidate.length; i++) {
+    const ch = candidate[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === openCh) {
+      depth++;
+    } else if (ch === closeCh) {
+      depth--;
+      if (depth === 0) {
+        return candidate.slice(startIdx, i + 1);
+      }
+    }
   }
-  const endObj = candidate.lastIndexOf('}');
-  return endObj > objIdx ? candidate.slice(objIdx, endObj + 1) : candidate;
+
+  const endIdx = candidate.lastIndexOf(closeCh);
+  return endIdx > startIdx ? candidate.slice(startIdx, endIdx + 1) : candidate;
+}
+
+function taskHasGroundTruth(task: TestTaskItem, expectedGroundTruth?: string): boolean {
+  if (task.taskClass === 'instruction_constraints_only' || task.taskClass === 'reference_free_generation') {
+    return false;
+  }
+  if (task.validationMode === 'numeric') {
+    const exp = task.numericSpec?.expected ?? Number(task.expectedGroundTruth ?? expectedGroundTruth);
+    return Number.isFinite(exp);
+  }
+  if (task.validationMode === 'json_exact') {
+    return (task.jsonExactSpec?.expected !== undefined ? task.jsonExactSpec.expected : task.expectedOutput) !== undefined;
+  }
+  if (task.validationMode === 'exact_normalized') {
+    return Boolean((task.exactNormalizedSpec?.expected ?? task.expectedGroundTruth ?? expectedGroundTruth ?? '').trim());
+  }
+  if (task.validationMode === 'exact') {
+    return Boolean((task.expectedExact ?? task.expectedGroundTruth ?? expectedGroundTruth ?? '').trim());
+  }
+  if (task.validationMode === 'bayesian_distribution') {
+    return Boolean(task.bayesianSpec);
+  }
+  if (task.validationMode === 'code_execution') {
+    return Boolean(task.codeExecutionSpec);
+  }
+  if (task.validationMode === 'json_keys' && task.expectedOutput && typeof task.expectedOutput === 'object') {
+    return true;
+  }
+  return Boolean((task.expectedGroundTruth || task.expectedExact || expectedGroundTruth || '').trim());
+}
+
+/**
+ * L1 Task Classification (MAEF v1.0.1 Section 1.2).
+ * Explicitly separates structural instruction constraints from factual correctness oracles.
+ */
+export function classifyTaskClass(task: TestTaskItem, expectedGroundTruth?: string): MaefTaskClass {
+  if (task.taskClass) return task.taskClass;
+  if (task.validationMode === 'numeric') return 'numeric_exact_or_tol';
+  if (task.validationMode === 'json_exact') return 'structured_json_value';
+  if (task.validationMode === 'bayesian_distribution') return 'bayesian_distribution';
+  if (task.validationMode === 'code_execution') return 'code_execution';
+  if (
+    task.validationMode === 'exact' ||
+    task.validationMode === 'exact_normalized' ||
+    task.validationMode === 'exact_match'
+  ) {
+    return 'exact_canonical';
+  }
+  if (task.validationMode === 'json_keys' && task.expectedOutput && typeof task.expectedOutput === 'object') {
+    return 'structured_json_value';
+  }
+  const hasTruth = taskHasGroundTruth(task, expectedGroundTruth);
+  if (task.instructionConstraints && task.instructionConstraints.length > 0) {
+    return hasTruth ? 'hybrid_constrained_open_ended' : 'instruction_constraints_only';
+  }
+  if (task.domainGroup === 'instruction' && !hasTruth) {
+    return 'instruction_constraints_only';
+  }
+  if (task.validationMode === 'non_empty') {
+    return hasTruth ? 'factual_open_ended' : 'reference_free_generation';
+  }
+  if (!hasTruth) {
+    return 'reference_free_generation';
+  }
+  return 'exact_canonical';
+}
+
+function evaluateSingleInstructionConstraint(trimmed: string, spec: MaefConstraintSpec): MaefConstraintResult {
+  switch (spec.constraintType) {
+    case 'min_length': {
+      const minLen = spec.minLength ?? 1;
+      return {
+        constraintId: spec.constraintId,
+        constraintType: spec.constraintType,
+        passed: trimmed.length >= minLen,
+        observedValue: trimmed.length,
+        expectedSpec: spec.expectedSpec || `length >= ${minLen}`
+      };
+    }
+    case 'max_length': {
+      const maxLen = spec.maxLength ?? Number.POSITIVE_INFINITY;
+      return {
+        constraintId: spec.constraintId,
+        constraintType: spec.constraintType,
+        passed: trimmed.length <= maxLen,
+        observedValue: trimmed.length,
+        expectedSpec: spec.expectedSpec || `length <= ${maxLen}`
+      };
+    }
+    case 'required_sections': {
+      const required = spec.requiredSections || [];
+      const lower = trimmed.toLowerCase();
+      const missing = required.filter(sec => !lower.includes(sec.toLowerCase()));
+      return {
+        constraintId: spec.constraintId,
+        constraintType: spec.constraintType,
+        passed: missing.length === 0,
+        observedValue: missing.length === 0 ? required.length : `missing: ${missing.join(', ')}`,
+        expectedSpec: spec.expectedSpec || `sections [${required.join(', ')}]`
+      };
+    }
+    case 'format_regex': {
+      const pat = (spec.regexPattern || '').trim();
+      const flags = spec.regexFlags !== undefined ? spec.regexFlags : 'i';
+      if (!pat || pat.length > 256 || /\([^)]*[+*][^)]*\)[+*?{]/.test(pat)) {
+        return {
+          constraintId: spec.constraintId,
+          constraintType: spec.constraintType,
+          passed: false,
+          observedValue: 'invalid_or_unsafe_regex',
+          expectedSpec: spec.expectedSpec || pat
+        };
+      }
+      try {
+        const matched = new RegExp(pat, flags).test(trimmed);
+        return {
+          constraintId: spec.constraintId,
+          constraintType: spec.constraintType,
+          passed: matched,
+          observedValue: matched ? 'matched' : 'not_matched',
+          expectedSpec: spec.expectedSpec || `/${pat}/${flags}`
+        };
+      } catch {
+        return {
+          constraintId: spec.constraintId,
+          constraintType: spec.constraintType,
+          passed: false,
+          observedValue: 'regex_error',
+          expectedSpec: spec.expectedSpec || pat
+        };
+      }
+    }
+    case 'json_schema': {
+      const keys = spec.requiredJsonKeys || [];
+      try {
+        const parsed = JSON.parse(extractJsonSlice(trimmed));
+        const isObj = Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
+        if (!isObj) {
+          return {
+            constraintId: spec.constraintId,
+            constraintType: spec.constraintType,
+            passed: false,
+            observedValue: 'non_object_json',
+            expectedSpec: spec.expectedSpec || `JSON keys [${keys.join(', ')}]`
+          };
+        }
+        const missing = keys.filter(k => !(k in (parsed as Record<string, unknown>)));
+        return {
+          constraintId: spec.constraintId,
+          constraintType: spec.constraintType,
+          passed: missing.length === 0,
+          observedValue: missing.length === 0 ? keys.length : `missing: ${missing.join(', ')}`,
+          expectedSpec: spec.expectedSpec || `JSON keys [${keys.join(', ')}]`
+        };
+      } catch {
+        return {
+          constraintId: spec.constraintId,
+          constraintType: spec.constraintType,
+          passed: false,
+          observedValue: 'invalid_json',
+          expectedSpec: spec.expectedSpec || `JSON keys [${keys.join(', ')}]`
+        };
+      }
+    }
+    case 'item_count': {
+      const expectedCount = spec.expectedItemCount ?? 0;
+      const lines = trimmed
+        .split(/\r?\n/)
+        .map(l => l.trim())
+        .filter(Boolean);
+      const listLines = lines.filter(l => /^(?:[-*•]|\d+[.)])\s+/.test(l));
+      const observedCount = listLines.length > 0 ? listLines.length : lines.length;
+      return {
+        constraintId: spec.constraintId,
+        constraintType: spec.constraintType,
+        passed: observedCount === expectedCount,
+        observedValue: observedCount,
+        expectedSpec: spec.expectedSpec || `items == ${expectedCount}`
+      };
+    }
+    case 'forbidden_terms': {
+      const forbidden = spec.forbiddenTerms || [];
+      const found = forbidden.filter(term => {
+        const esc = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`(?:\\b|^)${esc}(?:\\b|$)`, 'i').test(trimmed);
+      });
+      return {
+        constraintId: spec.constraintId,
+        constraintType: spec.constraintType,
+        passed: found.length === 0,
+        observedValue: found.length === 0 ? 'none' : `found: ${found.join(', ')}`,
+        expectedSpec: spec.expectedSpec || `forbid [${forbidden.join(', ')}]`
+      };
+    }
+    default: {
+      if (spec.regexPattern) {
+        return evaluateSingleInstructionConstraint(trimmed, {
+          ...spec,
+          constraintType: 'format_regex'
+        });
+      }
+      return {
+        constraintId: spec.constraintId,
+        constraintType: spec.constraintType,
+        passed: trimmed.length > 0,
+        observedValue: trimmed.length > 0 ? 'non_empty' : 'empty',
+        expectedSpec: spec.expectedSpec
+      };
+    }
+  }
+}
+
+export function evaluateInstructionConstraints(
+  text: string,
+  constraints: MaefConstraintSpec[] | undefined
+): MaefComplianceDetails | undefined {
+  if (!constraints || constraints.length === 0) return undefined;
+  const trimmed = (text ?? '').trim();
+  const constraintResults = constraints.map(c => evaluateSingleInstructionConstraint(trimmed, c));
+  const passedConstraints = constraintResults.filter(r => r.passed).length;
+  const totalConstraints = constraintResults.length;
+  return {
+    passedConstraints,
+    failedConstraints: totalConstraints - passedConstraints,
+    totalConstraints,
+    constraintResults
+  };
+}
+
+function finalizeL2Outcome(
+  taskClass: MaefTaskClass,
+  base: DetailedEvaluationResult,
+  extraComplianceDetails?: MaefComplianceDetails
+): DetailedEvaluationResult {
+  let complianceStatus = base.complianceStatus;
+  let complianceReason = base.complianceReason;
+  const complianceDetails = extraComplianceDetails ?? base.complianceDetails;
+
+  if (extraComplianceDetails && extraComplianceDetails.totalConstraints > 0) {
+    if (extraComplianceDetails.failedConstraints > 0) {
+      complianceStatus = 'fail';
+      const failedIds = extraComplianceDetails.constraintResults
+        .filter(r => !r.passed)
+        .map(r => r.constraintId)
+        .join(', ');
+      complianceReason = `Failed ${extraComplianceDetails.failedConstraints}/${extraComplianceDetails.totalConstraints} instruction constraints (${failedIds})`;
+    } else if (complianceStatus === 'not_evaluated') {
+      complianceStatus = 'pass';
+      complianceReason = `Passed all ${extraComplianceDetails.totalConstraints} instruction constraints`;
+    }
+  }
+
+  const verdict = base.correctnessVerdict;
+  const activeEvaluationLayer: MaefEvaluationLayer =
+    base.activeEvaluationLayer ??
+    (verdict === 'correct' || verdict === 'incorrect' || verdict === 'partially_correct'
+      ? 'L2_deterministic'
+      : 'none');
+  const partialScore =
+    base.partialScore !== undefined
+      ? base.partialScore
+      : verdict === 'correct'
+        ? 1.0
+        : verdict === 'incorrect'
+          ? 0.0
+          : null;
+
+  return {
+    ...base,
+    taskClass,
+    activeEvaluationLayer,
+    complianceStatus,
+    complianceReason,
+    complianceDetails,
+    partialScore,
+    originEvaluations: base.originEvaluations ?? {
+      l2: {
+        scorerId: 'deterministic-validator',
+        scorerVersion: VALIDATOR_VERSION,
+        verdict,
+        partialScore,
+        rationale: base.correctnessReason
+      }
+    }
+  };
 }
 
 function deepJsonCompare(
@@ -245,16 +584,44 @@ export function evaluateTaskOutcome(
 ): DetailedEvaluationResult {
   const rawText = text ?? '';
   const trimmed = rawText.trim();
+  const taskClass = classifyTaskClass(task, expectedGroundTruth);
+  const instructionDetails = evaluateInstructionConstraints(rawText, task.instructionConstraints);
+
   if (!trimmed) {
-    return {
-      complianceStatus: 'fail',
-      complianceReason: 'Empty response output',
-      correctnessVerdict: 'unverified',
-      correctnessReason: 'Empty response cannot be verified',
-      isCorrect: null,
-      lexicalOverlapScore: 0,
-      lexicalOverlapMethod: 'token_set_overlap'
-    };
+    if (taskClass === 'instruction_constraints_only') {
+      return finalizeL2Outcome(
+        taskClass,
+        {
+          complianceStatus: 'fail',
+          complianceReason: 'Empty response fails instruction constraints',
+          correctnessVerdict: 'not_applicable',
+          correctnessReason: 'Instruction-constraint task evaluates structural compliance only (not factual correctness)',
+          isCorrect: null,
+          partialScore: null,
+          activeEvaluationLayer: 'none',
+          lexicalOverlapScore: null
+        },
+        instructionDetails
+      );
+    }
+    const hasTruth = taskHasGroundTruth(task, expectedGroundTruth);
+    return finalizeL2Outcome(
+      taskClass,
+      {
+        complianceStatus: 'fail',
+        complianceReason: 'Empty response output',
+        correctnessVerdict: hasTruth ? 'incorrect' : 'unverified',
+        correctnessReason: hasTruth
+          ? 'Empty response fails ground-truth verification'
+          : 'Empty response cannot be verified (no ground truth)',
+        isCorrect: hasTruth ? false : null,
+        partialScore: hasTruth ? 0.0 : null,
+        activeEvaluationLayer: hasTruth ? 'L2_deterministic' : 'none',
+        lexicalOverlapScore: hasTruth ? 0 : null,
+        lexicalOverlapMethod: hasTruth ? 'token_set_overlap' : undefined
+      },
+      instructionDetails
+    );
   }
 
   // Deterministic Mode: numeric
@@ -262,7 +629,7 @@ export function evaluateTaskOutcome(
     const spec = task.numericSpec;
     const expected = spec?.expected ?? Number(task.expectedGroundTruth ?? expectedGroundTruth);
     if (!Number.isFinite(expected)) {
-      return {
+      return finalizeL2Outcome(taskClass, {
         complianceStatus: 'not_evaluated',
         complianceReason: 'No finite numeric target specified',
         correctnessVerdict: 'unverified',
@@ -270,11 +637,11 @@ export function evaluateTaskOutcome(
         isCorrect: null,
         lexicalOverlapScore: null,
         lexicalOverlapMethod: 'token_set_overlap'
-      };
+      }, instructionDetails);
     }
     const actual = extractSingleScalarNumber(trimmed);
     if (actual === null) {
-      return {
+      return finalizeL2Outcome(taskClass, {
         complianceStatus: 'fail',
         complianceReason: `Expected a finite numeric scalar (target ${expected}), got "${trimmed.slice(0, 48)}"`,
         correctnessVerdict: 'incorrect',
@@ -282,10 +649,10 @@ export function evaluateTaskOutcome(
         isCorrect: false,
         lexicalOverlapScore: 0,
         lexicalOverlapMethod: 'token_set_overlap'
-      };
+      }, instructionDetails);
     }
     if (spec?.requireInteger && !Number.isInteger(actual)) {
-      return {
+      return finalizeL2Outcome(taskClass, {
         complianceStatus: 'fail',
         complianceReason: `Expected integer scalar, got ${actual}`,
         correctnessVerdict: 'incorrect',
@@ -293,7 +660,7 @@ export function evaluateTaskOutcome(
         isCorrect: false,
         lexicalOverlapScore: 0,
         lexicalOverlapMethod: 'token_set_overlap'
-      };
+      }, instructionDetails);
     }
     const absTol = spec?.absoluteTolerance ?? 1e-6;
     const relTol = spec?.relativeTolerance ?? 0;
@@ -308,7 +675,7 @@ export function evaluateTaskOutcome(
     const absErr = Math.abs(comparedActual - comparedExpected);
     const unifiedTolerance = Math.max(absTol, relTol * Math.abs(comparedExpected));
     const ok = absErr <= unifiedTolerance;
-    return {
+    return finalizeL2Outcome(taskClass, {
       complianceStatus: 'pass',
       complianceReason: `Parsed finite numeric scalar: ${actual}`,
       correctnessVerdict: ok ? 'correct' : 'incorrect',
@@ -318,7 +685,7 @@ export function evaluateTaskOutcome(
       isCorrect: ok,
       lexicalOverlapScore: ok ? 1 : 0,
       lexicalOverlapMethod: 'token_set_overlap'
-    };
+    }, instructionDetails);
   }
 
   // Deterministic Mode: json_exact
@@ -329,7 +696,7 @@ export function evaluateTaskOutcome(
     try {
       parsed = JSON.parse(jsonSlice);
     } catch {
-      return {
+      return finalizeL2Outcome(taskClass, {
         complianceStatus: 'fail',
         complianceReason: 'Output is not valid JSON',
         correctnessVerdict: expected !== undefined ? 'incorrect' : 'unverified',
@@ -337,10 +704,10 @@ export function evaluateTaskOutcome(
         isCorrect: expected !== undefined ? false : null,
         lexicalOverlapScore: 0,
         lexicalOverlapMethod: 'token_set_overlap'
-      };
+      }, instructionDetails);
     }
     if (expected === undefined) {
-      return {
+      return finalizeL2Outcome(taskClass, {
         complianceStatus: 'pass',
         complianceReason: 'Valid JSON parsed (no expected object provided)',
         correctnessVerdict: 'unverified',
@@ -348,13 +715,13 @@ export function evaluateTaskOutcome(
         isCorrect: null,
         lexicalOverlapScore: null,
         lexicalOverlapMethod: 'token_set_overlap'
-      };
+      }, instructionDetails);
     }
     const cmp = deepJsonCompare(parsed, expected, {
       ignoreObjectKeyOrder: task.jsonExactSpec?.ignoreObjectKeyOrder !== false,
       numericAbsTol: task.jsonExactSpec?.numericAbsoluteTolerance ?? 1e-6
     });
-    return {
+    return finalizeL2Outcome(taskClass, {
       complianceStatus: cmp.equal ? 'pass' : 'fail',
       complianceReason: cmp.equal ? 'Valid JSON matching exact schema and types' : (cmp.reason || 'JSON value/type mismatch'),
       correctnessVerdict: cmp.equal ? 'correct' : 'incorrect',
@@ -362,7 +729,7 @@ export function evaluateTaskOutcome(
       isCorrect: cmp.equal,
       lexicalOverlapScore: cmp.equal ? 1 : 0,
       lexicalOverlapMethod: 'token_set_overlap'
-    };
+    }, instructionDetails);
   }
 
   // Deterministic Mode: exact_normalized
@@ -370,7 +737,7 @@ export function evaluateTaskOutcome(
     const steps = task.exactNormalizedSpec?.normalization || ['trim', 'collapse_whitespace'];
     const expectedRaw = task.exactNormalizedSpec?.expected ?? task.expectedGroundTruth ?? expectedGroundTruth ?? '';
     if (!expectedRaw) {
-      return {
+      return finalizeL2Outcome(taskClass, {
         complianceStatus: 'not_evaluated',
         complianceReason: 'No exact_normalized target specified',
         correctnessVerdict: 'unverified',
@@ -378,12 +745,12 @@ export function evaluateTaskOutcome(
         isCorrect: null,
         lexicalOverlapScore: null,
         lexicalOverlapMethod: 'token_set_overlap'
-      };
+      }, instructionDetails);
     }
     const normActual = applyPredeclaredNormalization(rawText, steps);
     const normExpected = applyPredeclaredNormalization(expectedRaw, steps);
     const ok = normActual === normExpected;
-    return {
+    return finalizeL2Outcome(taskClass, {
       complianceStatus: ok ? 'pass' : 'fail',
       complianceReason: ok
         ? `Matched after predeclared normalization [${steps.join(', ')}]`
@@ -395,14 +762,14 @@ export function evaluateTaskOutcome(
       isCorrect: ok,
       lexicalOverlapScore: ok ? 1 : 0,
       lexicalOverlapMethod: 'token_set_overlap'
-    };
+    }, instructionDetails);
   }
 
   // Deterministic Mode: exact (no implicit normalization)
   if (task.validationMode === 'exact') {
     const expectedRaw = task.expectedExact ?? task.expectedGroundTruth ?? expectedGroundTruth ?? '';
     if (!expectedRaw) {
-      return {
+      return finalizeL2Outcome(taskClass, {
         complianceStatus: 'not_evaluated',
         complianceReason: 'No exact target specified',
         correctnessVerdict: 'unverified',
@@ -410,10 +777,10 @@ export function evaluateTaskOutcome(
         isCorrect: null,
         lexicalOverlapScore: null,
         lexicalOverlapMethod: 'token_set_overlap'
-      };
+      }, instructionDetails);
     }
     const ok = rawText === expectedRaw;
-    return {
+    return finalizeL2Outcome(taskClass, {
       complianceStatus: ok ? 'pass' : 'fail',
       complianceReason: ok ? `Strict exact match "${expectedRaw}"` : `Expected strict exact "${expectedRaw}", got "${rawText.slice(0, 60)}"`,
       correctnessVerdict: ok ? 'correct' : 'incorrect',
@@ -421,7 +788,7 @@ export function evaluateTaskOutcome(
       isCorrect: ok,
       lexicalOverlapScore: ok ? 1 : 0,
       lexicalOverlapMethod: 'token_set_overlap'
-    };
+    }, instructionDetails);
   }
 
   // Deterministic Mode: bayesian_distribution
@@ -432,7 +799,7 @@ export function evaluateTaskOutcome(
     try {
       parsed = JSON.parse(jsonSlice);
     } catch {
-      return {
+      return finalizeL2Outcome(taskClass, {
         complianceStatus: 'fail',
         complianceReason: 'Bayesian output is not valid JSON',
         correctnessVerdict: 'incorrect',
@@ -443,13 +810,12 @@ export function evaluateTaskOutcome(
         topStateMatch: false,
         posteriorMae: null,
         posteriorRmse: null,
-        lexicalOverlapScore: 0,
-        lexicalOverlapMethod: 'token_set_overlap'
-      };
+        lexicalOverlapScore: null
+      }, instructionDetails);
     }
 
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return {
+      return finalizeL2Outcome(taskClass, {
         complianceStatus: 'fail',
         complianceReason: 'Bayesian output must be a JSON object mapping states to probabilities',
         correctnessVerdict: 'incorrect',
@@ -460,34 +826,39 @@ export function evaluateTaskOutcome(
         topStateMatch: false,
         posteriorMae: null,
         posteriorRmse: null,
-        lexicalOverlapScore: 0,
-        lexicalOverlapMethod: 'token_set_overlap'
-      };
+        lexicalOverlapScore: null
+      }, instructionDetails);
     }
 
     const predObj = parsed as Record<string, unknown>;
     const missingStates = spec.states.filter(st => typeof predObj[st] !== 'number' || !Number.isFinite(predObj[st] as number));
-    if (missingStates.length > 0) {
-      return {
+    const extraStates = Object.keys(predObj).filter(k => !spec.states.includes(k));
+    if (missingStates.length > 0 || extraStates.length > 0) {
+      const detail =
+        missingStates.length > 0
+          ? `Missing or non-numeric states: ${missingStates.join(', ')}`
+          : `Unexpected undeclared states: ${extraStates.join(', ')}`;
+      return finalizeL2Outcome(taskClass, {
         complianceStatus: 'fail',
-        complianceReason: `Missing or non-numeric states: ${missingStates.join(', ')}`,
+        complianceReason: detail,
         correctnessVerdict: 'incorrect',
-        correctnessReason: `Distribution missing required states [${missingStates.join(', ')}]`,
+        correctnessReason: detail,
         isCorrect: false,
         distributionValid: false,
         evidenceConsistency: 0,
         topStateMatch: false,
         posteriorMae: null,
         posteriorRmse: null,
-        lexicalOverlapScore: 0,
-        lexicalOverlapMethod: 'token_set_overlap'
-      };
+        lexicalOverlapScore: null
+      }, instructionDetails);
     }
 
     const probs = spec.states.map(st => Number(predObj[st]));
     const nonNegative = probs.every(p => p >= 0 && p <= 1);
     const sum = probs.reduce((a, b) => a + b, 0);
-    const distributionValid = nonNegative && Math.abs(sum - 1.0) <= 0.02;
+    const tol = spec.tolerance ?? 0.0001;
+    const simplexTol = Math.max(tol * spec.states.length, 1e-3);
+    const distributionValid = nonNegative && Math.abs(sum - 1.0) <= simplexTol;
 
     let absErrSum = 0;
     let sqErrSum = 0;
@@ -518,7 +889,6 @@ export function evaluateTaskOutcome(
     const posteriorMae = Number((absErrSum / n).toFixed(6));
     const posteriorRmse = Number(Math.sqrt(sqErrSum / n).toFixed(6));
     const topStateMatch = predTopState === expTopState;
-    const tol = spec.tolerance ?? 0.0001;
     const zeroImpossibleRespected = spec.states
       .filter(st => (spec.expectedProbabilities[st] ?? 0) === 0)
       .every(st => Number(predObj[st]) <= Math.max(tol, 1e-4));
@@ -533,11 +903,11 @@ export function evaluateTaskOutcome(
             ? 0.75
             : 0.5;
 
-    return {
+    return finalizeL2Outcome(taskClass, {
       complianceStatus: distributionValid ? 'pass' : 'fail',
       complianceReason: distributionValid
         ? `Valid probability distribution over ${spec.variable} (sum=${sum.toFixed(4)})`
-        : `Invalid probability sum (${sum.toFixed(4)} != 1.0) or out-of-range values`,
+        : `Invalid probability sum (${sum.toFixed(4)} != 1.0 ±${simplexTol}) or out-of-range values`,
       correctnessVerdict: ok ? 'correct' : 'incorrect',
       correctnessReason: ok
         ? `Posterior matches within ±${tol} (MAE=${posteriorMae}, RMSE=${posteriorRmse}, Top=${predTopState}, ev=${evidenceConsistency})`
@@ -548,16 +918,15 @@ export function evaluateTaskOutcome(
       evidenceConsistency,
       topStateMatch,
       distributionValid,
-      lexicalOverlapScore: ok ? 1 : Number(Math.max(0, 1 - posteriorMae).toFixed(2)),
-      lexicalOverlapMethod: 'token_set_overlap'
-    };
+      lexicalOverlapScore: null
+    }, instructionDetails);
   }
 
   // Deterministic Mode: code_execution (sync fallback checks syntax/signature only and marks indeterminate)
   if (task.validationMode === 'code_execution') {
     const entry = task.codeExecutionSpec?.entryPoint || '';
     const hasDef = entry ? new RegExp(`def\\s+${entry}\\s*\\(`).test(trimmed) : /def\s+[A-Za-z_]\w*\s*\(/.test(trimmed);
-    return {
+    return finalizeL2Outcome(taskClass, {
       complianceStatus: hasDef ? 'pass' : 'fail',
       complianceReason: hasDef
         ? `Python signature def ${entry || '...'} present (requires sandbox execution)`
@@ -567,9 +936,8 @@ export function evaluateTaskOutcome(
         ? 'Unit tests not yet executed in Python sandbox; use evaluateTaskOutcomeAsync'
         : `Function ${entry} not found in output`,
       isCorrect: hasDef ? null : false,
-      lexicalOverlapScore: null,
-      lexicalOverlapMethod: 'token_set_overlap'
-    };
+      lexicalOverlapScore: null
+    }, instructionDetails);
   }
 
   // Legacy & General Modes: non_empty, substring, regex, json_keys, exact_match
@@ -669,13 +1037,32 @@ export function evaluateTaskOutcome(
       break;
   }
 
-  // 2. Factual Correctness Check
+  // 2. Factual Correctness Check (strictly separated from structural/instruction compliance)
   let correctnessVerdict: CorrectnessVerdict = 'unverified';
   let correctnessReason = 'No ground truth reference provided to verify factual correctness';
   let isCorrect: boolean | null = null;
+  let activeEvaluationLayer: MaefEvaluationLayer = 'none';
 
-  // Support json_keys paired with structured expectedOutput object
-  if (
+  const isInstructionOnlyTask = taskClass === 'instruction_constraints_only';
+  const isOpenEndedTask =
+    taskClass === 'factual_open_ended' ||
+    taskClass === 'reasoning_open_ended' ||
+    taskClass === 'hybrid_constrained_open_ended';
+
+  if (isInstructionOnlyTask) {
+    // MAEF v1.0.1 Section 1.3: instruction compliance NEVER asserts factual correctness
+    correctnessVerdict = 'not_applicable';
+    correctnessReason = 'Instruction-constraint task evaluates structural compliance only (not factual correctness)';
+    isCorrect = null;
+    activeEvaluationLayer = 'none';
+  } else if (isOpenEndedTask) {
+    // MAEF v1.0.1 T02: L2 NEVER uses lexical wordMatch to assert factual correctness on open-ended tasks
+    correctnessVerdict = 'unverified';
+    correctnessReason = 'open_ended_task_requires_l3_or_l4';
+    isCorrect = null;
+    activeEvaluationLayer = 'none';
+  } else if (
+    // Support json_keys paired with structured expectedOutput object
     task.validationMode === 'json_keys' &&
     task.expectedOutput &&
     typeof task.expectedOutput === 'object'
@@ -684,6 +1071,7 @@ export function evaluateTaskOutcome(
       correctnessVerdict = 'incorrect';
       correctnessReason = complianceReason;
       isCorrect = false;
+      activeEvaluationLayer = 'L2_deterministic';
     } else {
       const expRecord = task.expectedOutput as Record<string, unknown>;
       const mismatches: string[] = [];
@@ -698,10 +1086,12 @@ export function evaluateTaskOutcome(
         correctnessVerdict = 'correct';
         correctnessReason = 'JSON keys and ground truth values verified';
         isCorrect = true;
+        activeEvaluationLayer = 'L2_deterministic';
       } else {
         correctnessVerdict = 'incorrect';
         correctnessReason = mismatches[0];
         isCorrect = false;
+        activeEvaluationLayer = 'L2_deterministic';
       }
     }
   } else {
@@ -711,10 +1101,23 @@ export function evaluateTaskOutcome(
       const normTruth = targetTruth.toLowerCase();
       const isExact = normText === normTruth;
 
+      const escaped = targetTruth.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const negationTokensRx = /\b(?:not|non|mai|never|neither|nor)\b|\b\w+n't\b/i;
+      const truthContainsNegation = negationTokensRx.test(normTruth);
+      const directNegationOfTruth =
+        !truthContainsNegation &&
+        new RegExp(
+          `(?:\\b(?:not|non|never|mai|neither|nor|isn't|aren't|wasn't|weren't)\\b\\s+(?:the\\s+|a\\s+|an\\s+|il\\s+|la\\s+|lo\\s+)?)${escaped}(?:\\b|$)`,
+          'i'
+        ).test(normText);
+      const affirmativeTruthBeforeNegation = new RegExp(
+        `(?:^|(?:is|è|are|sono|answer\\s*(?:is|:)|risposta\\s*(?:è|:))\\s+(?:the\\s+|il\\s+|la\\s+)?)` +
+          `${escaped}(?:\\b|$)\\s*[,;]?\\s*(?:not|non|rather\\s+than|instead\\s+of)\\b`,
+        'i'
+      ).test(normText);
       const ambiguousNegation =
-        (normText.includes('not ') || normText.includes('non ') || normText.includes('mai ') || normText.includes('never ')) &&
-        !normTruth.includes('not') &&
-        !normTruth.includes('non');
+        !truthContainsNegation &&
+        (directNegationOfTruth || (negationTokensRx.test(normText) && !affirmativeTruthBeforeNegation));
 
       const ruleFailed = complianceStatus === 'fail';
 
@@ -722,25 +1125,33 @@ export function evaluateTaskOutcome(
         correctnessVerdict = 'incorrect';
         correctnessReason = `Failed validation constraints for ground truth "${targetTruth}"`;
         isCorrect = false;
+        activeEvaluationLayer = 'L2_deterministic';
       } else if (ambiguousNegation) {
         correctnessVerdict = 'incorrect';
         correctnessReason = `Ambiguous negation detected contradictory to ground truth "${targetTruth}"`;
         isCorrect = false;
+        activeEvaluationLayer = 'L2_deterministic';
       } else if (isExact) {
         correctnessVerdict = 'correct';
         correctnessReason = `Exact match against ground truth "${targetTruth}"`;
         isCorrect = true;
+        activeEvaluationLayer = 'L2_deterministic';
       } else {
-        const escaped = targetTruth.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const wordMatch = new RegExp(`(?:\\b|^)${escaped}(?:\\b|$)`, 'i').test(normText);
+        const startsWord = /^\w/.test(targetTruth);
+        const endsWord = /\w$/.test(targetTruth);
+        const prefix = startsWord ? '(?:\\b|^)' : '(?:^|\\s|[^\\w])';
+        const suffix = endsWord ? '(?:\\b|$)' : '(?=$|\\s|[^\\w])';
+        const wordMatch = new RegExp(`${prefix}${escaped}${suffix}`, 'i').test(normText);
         if (wordMatch) {
           correctnessVerdict = 'correct';
           correctnessReason = `Matches ground truth reference "${targetTruth}"`;
           isCorrect = true;
+          activeEvaluationLayer = 'L2_deterministic';
         } else {
           correctnessVerdict = 'incorrect';
           correctnessReason = `Does not assert ground truth reference "${targetTruth}"`;
           isCorrect = false;
+          activeEvaluationLayer = 'L2_deterministic';
         }
       }
     } else {
@@ -749,6 +1160,7 @@ export function evaluateTaskOutcome(
         ? 'Structural compliance passed, but factual correctness is unverified (no ground truth)'
         : 'Structural compliance failed; correctness unverified';
       isCorrect = null;
+      activeEvaluationLayer = 'none';
     }
   }
 
@@ -762,15 +1174,20 @@ export function evaluateTaskOutcome(
     lexicalOverlapScore = Number((intersection / Math.max(1, wordsRef.size)).toFixed(2));
   }
 
-  return {
-    complianceStatus,
-    complianceReason,
-    correctnessVerdict,
-    correctnessReason,
-    isCorrect,
-    lexicalOverlapScore,
-    lexicalOverlapMethod: 'token_set_overlap'
-  };
+  return finalizeL2Outcome(
+    taskClass,
+    {
+      activeEvaluationLayer,
+      complianceStatus,
+      complianceReason,
+      correctnessVerdict,
+      correctnessReason,
+      isCorrect,
+      lexicalOverlapScore,
+      lexicalOverlapMethod: 'token_set_overlap'
+    },
+    instructionDetails
+  );
 }
 
 export async function evaluateTaskOutcomeAsync(
@@ -790,18 +1207,21 @@ export async function evaluateTaskOutcomeAsync(
     return evaluateTaskOutcome(text, task, options?.expectedGroundTruth);
   }
 
+  const taskClass = classifyTaskClass(task, options?.expectedGroundTruth);
+  const instructionDetails = evaluateInstructionConstraints(text ?? '', task.instructionConstraints);
   const trimmed = (text || '').trim();
   const spec = task.codeExecutionSpec;
   if (!trimmed) {
-    return {
+    return finalizeL2Outcome(taskClass, {
       complianceStatus: 'fail',
       complianceReason: 'Empty Python response',
       correctnessVerdict: 'incorrect',
       correctnessReason: 'Empty code output cannot pass unit tests',
       isCorrect: false,
       testsPassed: 0,
-      testsTotal: spec.tests.length
-    };
+      testsTotal: spec.tests.length,
+      lexicalOverlapScore: null
+    }, instructionDetails);
   }
 
   const hasEntryDef = new RegExp(`def\\s+${spec.entryPoint}\\s*\\(`).test(trimmed);
@@ -855,7 +1275,7 @@ export async function evaluateTaskOutcomeAsync(
   }
 
   if (sandboxResult.indeterminate || !sandboxResult.executed) {
-    return {
+    return finalizeL2Outcome(taskClass, {
       complianceStatus: hasEntryDef ? 'pass' : 'fail',
       complianceReason: hasEntryDef
         ? `Function def ${spec.entryPoint} present; sandbox unavailable`
@@ -864,13 +1284,14 @@ export async function evaluateTaskOutcomeAsync(
       correctnessReason: sandboxResult.error || 'Isolated Python sandbox unavailable; excluded from verified accuracy',
       isCorrect: null,
       testsPassed: 0,
-      testsTotal: spec.tests.length
-    };
+      testsTotal: spec.tests.length,
+      lexicalOverlapScore: null
+    }, instructionDetails);
   }
 
   const allPassed = Boolean(sandboxResult.passed);
   const firstFail = sandboxResult.details?.find(d => !d.passed);
-  return {
+  return finalizeL2Outcome(taskClass, {
     complianceStatus: hasEntryDef && !sandboxResult.error?.startsWith('Compile') ? 'pass' : 'fail',
     complianceReason: allPassed
       ? `Sandbox passed ${sandboxResult.passedCount}/${sandboxResult.totalCount} tests`
@@ -882,11 +1303,8 @@ export async function evaluateTaskOutcomeAsync(
     isCorrect: allPassed,
     testsPassed: sandboxResult.passedCount,
     testsTotal: sandboxResult.totalCount,
-    lexicalOverlapScore: sandboxResult.totalCount > 0
-      ? Number((sandboxResult.passedCount / sandboxResult.totalCount).toFixed(2))
-      : 0,
-    lexicalOverlapMethod: 'token_set_overlap'
-  };
+    lexicalOverlapScore: null
+  }, instructionDetails);
 }
 
 /**
@@ -1942,6 +2360,13 @@ export function calculateBenchmarkMetrics(params: {
     partialGrossUncertaintyJ: grossUncertaintyJ
   };
 
+  const incSignal = classifyIncrementalEnergySignal({
+    grossEnergyJ: grossJoules,
+    incrementalEnergyJ: rawIncrementalJ,
+    incrementalUncertaintyJ:
+      dualBudget.standardUncertaintyJ ?? dualBudget.conservativeBoundJ ?? null
+  });
+
   const incrementalEnergy: TypedEnergyEstimand = {
     kind: 'derived',
     domain,
@@ -1961,7 +2386,9 @@ export function calculateBenchmarkMetrics(params: {
         ? Number(dualBudget.partialBaselineConservativeBoundJ.toFixed(3))
         : null,
     partialGrossUncertaintyJ: dualBudget.partialGrossUnqualifiedUncertaintyJ,
-    uncertaintyBudget: dualBudget
+    uncertaintyBudget: dualBudget,
+    incrementalBelowNoiseFloor: incSignal.incrementalBelowNoiseFloor,
+    incrementalSignalStatus: incSignal.incrementalSignalStatus
   };
 
   const allocRatio = envMode === 'quiet_lab' ? 0.96 : 0.88;
@@ -2042,21 +2469,855 @@ export function calculateBenchmarkMetrics(params: {
   };
 }
 
-export function wilsonScoreInterval95(successes: number, total: number): [number, number] {
-  if (total <= 0) return [0, 0];
-  const z = 1.959963984540054;
-  const p = successes / total;
+function logGamma(z: number): number {
+  // Lanczos approximation (g=7, 9 terms) accurate to ~1e-13 for Re(z) > 0
+  const p = [
+    0.99999999999980993,
+    676.5203681218851,
+    -1259.1392167224028,
+    771.32342877765313,
+    -176.61502916214059,
+    12.507343278686905,
+    -0.13857109526572012,
+    9.9843695780195716e-6,
+    1.5056327351493116e-7
+  ];
+  if (z < 0.5) {
+    return Math.log(Math.PI / Math.sin(Math.PI * z)) - logGamma(1 - z);
+  }
+  const zm = z - 1;
+  let x = p[0];
+  for (let i = 1; i < p.length; i++) {
+    x += p[i] / (zm + i);
+  }
+  const t = zm + 7.5;
+  return 0.5 * Math.log(2 * Math.PI) + (zm + 0.5) * Math.log(t) - t + Math.log(x);
+}
+
+function betacf(a: number, b: number, x: number): number {
+  const maxIter = 200;
+  const eps = 3e-12;
+  const fpmin = 1e-30;
+  const qab = a + b;
+  const qap = a + 1;
+  const qam = a - 1;
+  let c = 1;
+  let d = 1 - (qab * x) / qap;
+  if (Math.abs(d) < fpmin) d = fpmin;
+  d = 1 / d;
+  let h = d;
+  for (let m = 1; m <= maxIter; m++) {
+    const m2 = 2 * m;
+    let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < fpmin) d = fpmin;
+    c = 1 + aa / c;
+    if (Math.abs(c) < fpmin) c = fpmin;
+    d = 1 / d;
+    h *= d * c;
+    aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < fpmin) d = fpmin;
+    c = 1 + aa / c;
+    if (Math.abs(c) < fpmin) c = fpmin;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < eps) break;
+  }
+  return h;
+}
+
+function regularizedIncompleteBeta(x: number, a: number, b: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const bt = Math.exp(
+    logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x)
+  );
+  if (x < (a + 1) / (a + b + 2)) {
+    return (bt * betacf(a, b, x)) / a;
+  }
+  return 1 - (bt * betacf(b, a, 1 - x)) / b;
+}
+
+function betaQuantile(prob: number, a: number, b: number): number {
+  if (prob <= 0) return 0;
+  if (prob >= 1) return 1;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 80; i++) {
+    const mid = 0.5 * (lo + hi);
+    const cdf = regularizedIncompleteBeta(mid, a, b);
+    if (cdf < prob) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+    if (hi - lo < 1e-10) break;
+  }
+  return 0.5 * (lo + hi);
+}
+
+/**
+ * Exact two-sided Clopper-Pearson binomial confidence interval.
+ * Strictly returns null when trials <= 0 or inputs are invalid (MAEF v1.0.1 Section 2.2).
+ */
+export function clopperPearsonInterval(
+  successes: number,
+  trials: number,
+  confidence = 0.95
+): [number, number] | null {
+  if (trials <= 0 || successes < 0 || successes > trials || confidence <= 0 || confidence >= 1) {
+    return null;
+  }
+  const alpha = 1 - confidence;
+  const low = successes === 0 ? 0.0 : betaQuantile(alpha / 2, successes, trials - successes + 1);
+  const high = successes === trials ? 1.0 : betaQuantile(1 - alpha / 2, successes + 1, trials - successes);
+  return [
+    Number(Math.max(0, low).toFixed(4)),
+    Number(Math.min(1, high).toFixed(4))
+  ];
+}
+
+/**
+ * Null-safe two-sided Wilson score binomial confidence interval (returns null on trials <= 0).
+ */
+export function wilsonScoreInterval(
+  successes: number,
+  trials: number,
+  confidence = 0.95
+): [number, number] | null {
+  if (trials <= 0 || successes < 0 || successes > trials || confidence <= 0 || confidence >= 1) {
+    return null;
+  }
+  // Standard normal z for 95% (default) or common confidence levels
+  const z =
+    Math.abs(confidence - 0.95) < 1e-9
+      ? 1.959963984540054
+      : Math.abs(confidence - 0.99) < 1e-9
+        ? 2.5758293035489004
+        : Math.abs(confidence - 0.90) < 1e-9
+          ? 1.6448536269514722
+          : 1.959963984540054;
+  const p = successes / trials;
   const z2 = z * z;
-  const denom = 1 + z2 / total;
-  const center = (p + z2 / (2 * total)) / denom;
-  const halfWidth = (z * Math.sqrt((p * (1 - p) + z2 / (4 * total)) / total)) / denom;
+  const denom = 1 + z2 / trials;
+  const center = (p + z2 / (2 * trials)) / denom;
+  const halfWidth = (z * Math.sqrt((p * (1 - p) + z2 / (4 * trials)) / trials)) / denom;
   return [
     Number(Math.max(0, center - halfWidth).toFixed(4)),
     Number(Math.min(1, center + halfWidth).toFixed(4))
   ];
 }
 
+/**
+ * MAEF v1.0.1 Section 2.2 CI selector:
+ * - Zero denominator -> null (never [0, 0] or [0, 1])
+ * - Clopper-Pearson exact when forceExact OR trials < 30 OR extreme rate (k=0, k=n, p<0.05, p>0.95)
+ * - Wilson score otherwise
+ */
+export function computeProportionCI(
+  successes: number,
+  trials: number,
+  options?: { confidence?: number; forceExact?: boolean }
+): MaefProportionCI | null {
+  if (trials <= 0 || successes < 0 || successes > trials) return null;
+  const confidence = options?.confidence ?? 0.95;
+  const pHat = successes / trials;
+  const useExact =
+    Boolean(options?.forceExact) ||
+    trials < 30 ||
+    successes === 0 ||
+    successes === trials ||
+    pHat < 0.05 ||
+    pHat > 0.95;
+  const interval = useExact
+    ? clopperPearsonInterval(successes, trials, confidence)
+    : wilsonScoreInterval(successes, trials, confidence);
+  if (!interval) return null;
+  return {
+    estimate: Number(pHat.toFixed(4)),
+    low: interval[0],
+    high: interval[1],
+    successes,
+    trials,
+    confidence,
+    method: useExact ? 'clopper_pearson' : 'wilson'
+  };
+}
+
+/**
+ * Legacy helper retained for backward compatibility; prefer `computeProportionCI` or `wilsonScoreInterval`.
+ */
+export function wilsonScoreInterval95(successes: number, total: number): [number, number] {
+  const interval = wilsonScoreInterval(successes, total, 0.95);
+  return interval ?? [0, 0];
+}
+
+/**
+ * MAEF v1.0.1 Section 2.3: Classifies signed incremental energy (E_gross - E_baseline)
+ * without ever clamping negative values to 0.
+ */
+export function classifyIncrementalEnergySignal(params: {
+  grossEnergyJ: number | null;
+  incrementalEnergyJ: number | null;
+  incrementalUncertaintyJ?: number | null;
+}): {
+  incrementalEnergyJ: number | null;
+  incrementalEnergyUncertaintyJ: number | null;
+  incrementalBelowNoiseFloor: boolean;
+  incrementalSignalStatus: IncrementalSignalStatus;
+} {
+  const { grossEnergyJ, incrementalEnergyJ, incrementalUncertaintyJ = null } = params;
+  const u =
+    typeof incrementalUncertaintyJ === 'number' && Number.isFinite(incrementalUncertaintyJ) && incrementalUncertaintyJ >= 0
+      ? Number(incrementalUncertaintyJ.toFixed(4))
+      : null;
+
+  if (
+    typeof incrementalEnergyJ !== 'number' ||
+    !Number.isFinite(incrementalEnergyJ) ||
+    (grossEnergyJ !== null && (!Number.isFinite(grossEnergyJ) || grossEnergyJ < 0))
+  ) {
+    return {
+      incrementalEnergyJ: null,
+      incrementalEnergyUncertaintyJ: u,
+      incrementalBelowNoiseFloor: false,
+      incrementalSignalStatus: 'unavailable'
+    };
+  }
+
+  const signedVal = Number(incrementalEnergyJ.toFixed(4));
+  if (signedVal <= 0) {
+    return {
+      incrementalEnergyJ: signedVal,
+      incrementalEnergyUncertaintyJ: u,
+      incrementalBelowNoiseFloor: true,
+      incrementalSignalStatus: 'negative_subtraction_observed'
+    };
+  }
+  if (u !== null && signedVal < 2.0 * u) {
+    return {
+      incrementalEnergyJ: signedVal,
+      incrementalEnergyUncertaintyJ: u,
+      incrementalBelowNoiseFloor: true,
+      incrementalSignalStatus: 'below_noise_floor'
+    };
+  }
+  return {
+    incrementalEnergyJ: signedVal,
+    incrementalEnergyUncertaintyJ: u,
+    incrementalBelowNoiseFloor: false,
+    incrementalSignalStatus: 'above_noise_floor'
+  };
+}
+
+const RAW_STATUS_SEVERITY: Record<RawQualityStatus, number> = {
+  VALID: 0,
+  QUALIFIED: 1,
+  INCONCLUSIVE: 2,
+  UNAVAILABLE: 3,
+  INVALID: 4
+};
+
+/**
+ * Returns the most conservative (worst-case) raw quality status across a set of runs.
+ */
+export function worstRawQualityStatus(statuses: Array<RawQualityStatus | undefined>): RawQualityStatus {
+  const valid = statuses.filter((s): s is RawQualityStatus => Boolean(s));
+  if (valid.length === 0) return 'UNAVAILABLE';
+  let worst: RawQualityStatus = valid[0];
+  for (const st of valid) {
+    if (RAW_STATUS_SEVERITY[st] > RAW_STATUS_SEVERITY[worst]) {
+      worst = st;
+    }
+  }
+  return worst;
+}
+
+/**
+ * Energy Partition eligibility predicate (MAEF v1.0.1 Section 2.1):
+ * Strictly independent of qualitative answer correctness.
+ */
+export function isRunEnergyEligible(run: BenchmarkResult): boolean {
+  const normalized = normalizeRawQualityStatus(run.rawStatus ?? run.qualityStatus);
+  if (normalized !== 'VALID' && normalized !== 'QUALIFIED') {
+    return false;
+  }
+  if (typeof run.totalJoules !== 'number' || !Number.isFinite(run.totalJoules) || run.totalJoules < 0) {
+    return false;
+  }
+  return true;
+}
+
+export interface HomogeneousEnergyAggregation {
+  isHomogeneous: boolean;
+  energyMethod: string | null;
+  domain: EnergyDomain | null;
+  totalGrossJ: number | null;
+  totalIncrementalJ: number | null;
+  totalIncrementalUncertaintyJ: number | null;
+  coverageCount: number;
+  eligibleCount: number;
+  reason: string | null;
+}
+
+/**
+ * Aggregates gross and signed incremental energy across runs ONLY when all runs share
+ * a single homogeneous (energyMethod, domain) identity and complete energy-eligible finite values
+ * (parity with Python `casualwatt.evaluation.records.summarize_evaluations`).
+ */
+export function aggregateHomogeneousRunEnergy(runs: BenchmarkResult[]): HomogeneousEnergyAggregation {
+  const eligibleCount = runs.length;
+  if (eligibleCount === 0) {
+    return {
+      isHomogeneous: false,
+      energyMethod: null,
+      domain: null,
+      totalGrossJ: null,
+      totalIncrementalJ: null,
+      totalIncrementalUncertaintyJ: null,
+      coverageCount: 0,
+      eligibleCount: 0,
+      reason: 'no_energy_eligible_evaluations'
+    };
+  }
+
+  const identities = new Set<string>();
+  let singleMethod: string | null = null;
+  let singleDomain: EnergyDomain | null = null;
+  const grossVals: number[] = [];
+  const incVals: number[] = [];
+  const incUncSqVals: number[] = [];
+
+  for (const r of runs) {
+    if (!isRunEnergyEligible(r)) {
+      continue;
+    }
+    const method = r.grossEnergy?.method || 'unspecified';
+    const domain = r.grossEnergy?.domain || 'simulated_physics';
+    identities.add(`${method}|${domain}`);
+    singleMethod = method;
+    singleDomain = domain;
+    grossVals.push(r.totalJoules as number);
+    if (typeof r.incrementalJoules === 'number' && Number.isFinite(r.incrementalJoules)) {
+      incVals.push(r.incrementalJoules);
+      const u =
+        r.incrementalEnergy?.standardUncertaintyJ ??
+        r.incrementalEnergy?.conservativeBoundJ ??
+        r.incrementalEnergy?.uncertaintyJ ??
+        null;
+      if (typeof u === 'number' && Number.isFinite(u) && u >= 0) {
+        incUncSqVals.push(u * u);
+      }
+    }
+  }
+
+  if (identities.size > 1) {
+    return {
+      isHomogeneous: false,
+      energyMethod: null,
+      domain: null,
+      totalGrossJ: null,
+      totalIncrementalJ: null,
+      totalIncrementalUncertaintyJ: null,
+      coverageCount: grossVals.length,
+      eligibleCount,
+      reason: 'mixed_energy_method_or_domain'
+    };
+  }
+
+  if (grossVals.length !== eligibleCount) {
+    return {
+      isHomogeneous: identities.size <= 1,
+      energyMethod: singleMethod,
+      domain: singleDomain,
+      totalGrossJ: null,
+      totalIncrementalJ: null,
+      totalIncrementalUncertaintyJ: null,
+      coverageCount: grossVals.length,
+      eligibleCount,
+      reason: 'measurement_missing_or_selected_energy_unavailable'
+    };
+  }
+
+  const totalGrossJ = grossVals.reduce((a, b) => a + b, 0);
+  const totalIncrementalJ =
+    incVals.length === eligibleCount ? incVals.reduce((a, b) => a + b, 0) : null;
+  const totalIncrementalUncertaintyJ =
+    totalIncrementalJ !== null && incUncSqVals.length === eligibleCount
+      ? Number(Math.sqrt(incUncSqVals.reduce((a, b) => a + b, 0)).toFixed(4))
+      : null;
+
+  return {
+    isHomogeneous: true,
+    energyMethod: singleMethod,
+    domain: singleDomain,
+    totalGrossJ,
+    totalIncrementalJ,
+    totalIncrementalUncertaintyJ,
+    coverageCount: grossVals.length,
+    eligibleCount,
+    reason: null
+  };
+}
+
+/**
+ * Computes energy per output token restricted strictly to the set C of correct responses:
+ *   E_tok_out_corr = sum_{i in C} E_gross_i / sum_{i in C} N_output_i
+ * Returns null if C is empty, any correct run lacks a valid finite energy measurement,
+ * correct runs span heterogeneous energy methods/domains, or total output tokens <= 0.
+ */
+export function computeBatchEnergyPerCorrectOutputToken(correctRuns: BenchmarkResult[]): number | null {
+  if (correctRuns.length === 0) return null;
+  const agg = aggregateHomogeneousRunEnergy(correctRuns);
+  if (agg.totalGrossJ === null) return null;
+  const correctOutputTokens = correctRuns.reduce(
+    (sum, r) => sum + (Number.isFinite(r.completionTokens) && r.completionTokens > 0 ? r.completionTokens : 0),
+    0
+  );
+  if (correctOutputTokens <= 0) return null;
+  return Number((agg.totalGrossJ / correctOutputTokens).toFixed(4));
+}
+
+function resolveActiveEvaluation(run: BenchmarkResult): {
+  layer: MaefEvaluationLayer;
+  verdict: MaefCorrectnessVerdict;
+  partialScore: number | null;
+} {
+  const ev = run.evaluation;
+  if (!ev) {
+    return { layer: 'none', verdict: 'unverified', partialScore: null };
+  }
+  if (ev.humanAdjudication && ev.humanAdjudication.adjudicationComplete) {
+    const v = ev.humanAdjudication.adjudicatedVerdict;
+    const ps =
+      ev.humanAdjudication.adjudicatedPartialScore !== undefined
+        ? ev.humanAdjudication.adjudicatedPartialScore
+        : v === 'correct'
+          ? 1.0
+          : v === 'incorrect'
+            ? 0.0
+            : null;
+    return { layer: 'L4_human_adjudicated', verdict: v, partialScore: ps };
+  }
+  const v = ev.correctnessVerdict;
+  const isConclusive = v === 'correct' || v === 'incorrect' || v === 'partially_correct';
+  const layer: MaefEvaluationLayer =
+    ev.activeEvaluationLayer ?? (isConclusive ? 'L2_deterministic' : 'none');
+  const ps =
+    ev.partialScore !== undefined
+      ? ev.partialScore
+      : v === 'correct'
+        ? 1.0
+        : v === 'incorrect'
+          ? 0.0
+          : null;
+  return { layer, verdict: v, partialScore: ps };
+}
+
+/**
+ * MAEF v1.0.1 L5 Aggregator:
+ * - Strictly separates Quality Partition (accuracy/compliance) from Energy Partition (rawStatus/energy validity).
+ * - Never excludes a response from accuracy solely because rawStatus === 'INVALID'.
+ * - Never counts L3 semantic results inside verifiedAccuracy (strictly L2 + adjudicated L4, anti-double-count).
+ * - Publishes deterministicAccuracy, humanAdjudicatedAccuracy, verifiedAccuracy, and semanticAccuracy separately.
+ * - Guards zero denominators with null (never [0, 0] or NaN).
+ * - Enforces fail-closed energy completeness (ratio == 1.0) on ECPC_gross and preserves sign on incremental energy.
+ */
+export function buildIsolatedJudgeEnergyEstimand(params: {
+  enabled: boolean;
+  joules: number | null | undefined;
+  kind?: 'measured' | 'modelled' | 'derived';
+  domain?: EnergyDomain;
+  method?: string;
+  status?: QualityStatus;
+  provenanceSummary?: string;
+}): TypedEnergyEstimand | null {
+  if (!params.enabled) return null;
+  if (typeof params.joules !== 'number' || !Number.isFinite(params.joules) || params.joules < 0) {
+    return null;
+  }
+  return {
+    kind: params.kind ?? 'measured',
+    domain: params.domain ?? 'host_emi',
+    method: params.method ?? 'isolated_judge_phase_measurement',
+    joules: Number(params.joules.toFixed(6)),
+    uncertaintyJ: null,
+    status: params.status ?? 'QUALIFIED',
+    provenanceSummary:
+      params.provenanceSummary ??
+      'Isolated L3 Semantic Judge energy (strictly excluded from candidate ECPC)'
+  };
+}
+
+export function computeMaefBatchSummary(
+  runs: BenchmarkResult[],
+  options?: {
+    operationalFailures?: number;
+    aggregationProtocol?: string;
+    includeJudgeEnergyInSystemTotal?: boolean;
+  }
+): MaefBatchSummary {
+  const extraOpFailures = Math.max(0, Math.floor(options?.operationalFailures ?? 0));
+  const aggregationProtocol = options?.aggregationProtocol ?? 'unweighted_union_l4_precedence';
+  const includeJudgeInSystem = Boolean(options?.includeJudgeEnergyInSystemTotal);
+
+  let nOperationalFailures = extraOpFailures;
+  let nExecutedAttempts = 0;
+  let nNotApplicable = 0;
+  let nQualityConclusiveL2 = 0;
+  let nQualityConclusiveL4 = 0;
+  let nQualityConclusiveL3 = 0;
+  let nQualityNonConclusive = 0;
+  let nCorrectL2 = 0;
+  let nCorrectL4 = 0;
+  let nCorrectL3 = 0;
+  let nPartiallyCorrectL2 = 0;
+  let nPartiallyCorrectL4 = 0;
+  let nPartiallyCorrectL3 = 0;
+  let nCompliant = 0;
+  let nComplianceApplicable = 0;
+  let passedConstraintsTotal = 0;
+  let totalConstraintsTotal = 0;
+  let partialScoreSumVerified = 0;
+  let partialScoreCountVerified = 0;
+  let partialScoreSumSemantic = 0;
+  let partialScoreCountSemantic = 0;
+
+  let nEnergyEligible = 0;
+  let nJointVerifiedAndEnergyEligible = 0;
+  const energyEligibleRuns: BenchmarkResult[] = [];
+  const verifiedCorrectRuns: BenchmarkResult[] = [];
+
+  for (const run of runs) {
+    const energyEligible = isRunEnergyEligible(run);
+    if (energyEligible) {
+      nEnergyEligible++;
+      energyEligibleRuns.push(run);
+    }
+
+    if (run.evaluation?.executionStatus === 'operational_failure') {
+      nOperationalFailures++;
+      continue;
+    }
+
+    nExecutedAttempts++;
+
+    const compStatus = run.evaluation?.complianceStatus;
+    if (compStatus === 'pass' || compStatus === 'fail') {
+      nComplianceApplicable++;
+      if (compStatus === 'pass') nCompliant++;
+    }
+    const compDetails = run.evaluation?.complianceDetails;
+    if (compDetails && compDetails.totalConstraints > 0) {
+      passedConstraintsTotal += compDetails.passedConstraints;
+      totalConstraintsTotal += compDetails.totalConstraints;
+    }
+
+    const active = resolveActiveEvaluation(run);
+    if (active.verdict === 'not_applicable') {
+      nNotApplicable++;
+      continue;
+    }
+
+    const isConclusive =
+      active.verdict === 'correct' ||
+      active.verdict === 'incorrect' ||
+      active.verdict === 'partially_correct';
+
+    if (!isConclusive || active.layer === 'none') {
+      nQualityNonConclusive++;
+      continue;
+    }
+
+    if (active.layer === 'L2_deterministic') {
+      nQualityConclusiveL2++;
+      if (active.verdict === 'correct') {
+        nCorrectL2++;
+        verifiedCorrectRuns.push(run);
+      } else if (active.verdict === 'partially_correct') {
+        nPartiallyCorrectL2++;
+      }
+      if (typeof active.partialScore === 'number' && Number.isFinite(active.partialScore)) {
+        partialScoreSumVerified += active.partialScore;
+        partialScoreCountVerified++;
+      }
+      if (energyEligible) nJointVerifiedAndEnergyEligible++;
+    } else if (active.layer === 'L4_human_adjudicated') {
+      nQualityConclusiveL4++;
+      if (active.verdict === 'correct') {
+        nCorrectL4++;
+        verifiedCorrectRuns.push(run);
+      } else if (active.verdict === 'partially_correct') {
+        nPartiallyCorrectL4++;
+      }
+      if (typeof active.partialScore === 'number' && Number.isFinite(active.partialScore)) {
+        partialScoreSumVerified += active.partialScore;
+        partialScoreCountVerified++;
+      }
+      if (energyEligible) nJointVerifiedAndEnergyEligible++;
+    } else if (active.layer === 'L3_semantic_judge') {
+      nQualityConclusiveL3++;
+      if (active.verdict === 'correct') {
+        nCorrectL3++;
+      } else if (active.verdict === 'partially_correct') {
+        nPartiallyCorrectL3++;
+      }
+      if (typeof active.partialScore === 'number' && Number.isFinite(active.partialScore)) {
+        partialScoreSumSemantic += active.partialScore;
+        partialScoreCountSemantic++;
+      }
+    }
+  }
+
+  const nTotalAttempts = nExecutedAttempts + nOperationalFailures;
+  const nEvaluableAll = Math.max(0, nTotalAttempts - nNotApplicable);
+  const nEvaluableExecuted = Math.max(0, nExecutedAttempts - nNotApplicable);
+  const nConclusiveVerified = nQualityConclusiveL2 + nQualityConclusiveL4;
+  const nCorrectVerified = nCorrectL2 + nCorrectL4;
+
+  const deterministicAccuracyCI = computeProportionCI(nCorrectL2, nQualityConclusiveL2);
+  const humanAdjudicatedAccuracyCI = computeProportionCI(nCorrectL4, nQualityConclusiveL4);
+  const verifiedAccuracyCI = computeProportionCI(nCorrectVerified, nConclusiveVerified);
+  const semanticAccuracyCI = computeProportionCI(nCorrectL3, nQualityConclusiveL3);
+  const allAttemptSuccessRateCI = computeProportionCI(nCorrectVerified, nEvaluableAll);
+  const executedAttemptSuccessRateCI = computeProportionCI(nCorrectVerified, nEvaluableExecuted);
+
+  const nEnergyIneligible = Math.max(0, nTotalAttempts - nEnergyEligible);
+  const energyCompletenessRatio =
+    nTotalAttempts > 0 ? Number((nEnergyEligible / nTotalAttempts).toFixed(4)) : null;
+
+  // Fail-closed ECPC requires 100% energy completeness across all attempts + homogeneous domain/method
+  const fullEnergyAgg =
+    extraOpFailures === 0
+      ? aggregateHomogeneousRunEnergy(runs)
+      : {
+          isHomogeneous: false,
+          energyMethod: null,
+          domain: null,
+          totalGrossJ: null,
+          totalIncrementalJ: null,
+          totalIncrementalUncertaintyJ: null,
+          coverageCount: nEnergyEligible,
+          eligibleCount: nTotalAttempts,
+          reason: 'operational_failures_present_incomplete_energy'
+        };
+
+  // Mean energy per measured attempt over homogeneous energy-eligible subset (transparently reports coverage)
+  const eligibleEnergyAgg = aggregateHomogeneousRunEnergy(energyEligibleRuns);
+  const meanEnergyPerAttemptJ =
+    eligibleEnergyAgg.totalGrossJ !== null && energyEligibleRuns.length > 0
+      ? Number((eligibleEnergyAgg.totalGrossJ / energyEligibleRuns.length).toFixed(3))
+      : null;
+
+  const ecpcGrossJ =
+    energyCompletenessRatio === 1.0 && fullEnergyAgg.totalGrossJ !== null && nCorrectVerified > 0
+      ? Number((fullEnergyAgg.totalGrossJ / nCorrectVerified).toFixed(3))
+      : null;
+
+  const ecpcIncrementalJ =
+    energyCompletenessRatio === 1.0 && fullEnergyAgg.totalIncrementalJ !== null && nCorrectVerified > 0
+      ? Number((fullEnergyAgg.totalIncrementalJ / nCorrectVerified).toFixed(3))
+      : null;
+
+  const energyPerOutputTokenCorrectResponsesJ =
+    computeBatchEnergyPerCorrectOutputToken(verifiedCorrectRuns);
+
+  const incSignal = classifyIncrementalEnergySignal({
+    grossEnergyJ: fullEnergyAgg.totalGrossJ,
+    incrementalEnergyJ: fullEnergyAgg.totalIncrementalJ,
+    incrementalUncertaintyJ: fullEnergyAgg.totalIncrementalUncertaintyJ
+  });
+  const resolvedEnergyReason =
+    eligibleEnergyAgg.reason === 'mixed_energy_method_or_domain'
+      ? 'mixed_energy_method_or_domain'
+      : fullEnergyAgg.reason;
+
+  // Step 4: Strictly isolated Judge energy accounting (never alters candidate totals or ECPC)
+  const judgeEnergyVals: number[] = [];
+  const judgeIdentities = new Set<string>();
+  let judgeEnergyMethod: string | null = null;
+  let judgeEnergyDomain: EnergyDomain | null = null;
+  for (const run of runs) {
+    const rawJ =
+      typeof run.judgeEnergy?.joules === 'number' && Number.isFinite(run.judgeEnergy.joules)
+        ? run.judgeEnergy.joules
+        : typeof run.evaluation?.judgeEnergyJ === 'number' && Number.isFinite(run.evaluation.judgeEnergyJ)
+          ? run.evaluation.judgeEnergyJ
+          : null;
+    if (rawJ !== null && rawJ >= 0) {
+      judgeEnergyVals.push(rawJ);
+      const jm = run.judgeEnergy?.method ?? null;
+      const jd = run.judgeEnergy?.domain ?? null;
+      judgeIdentities.add(`${jm ?? ''}|${jd ?? ''}`);
+      judgeEnergyMethod = jm;
+      judgeEnergyDomain = jd;
+    }
+  }
+  const nJudgeEnergyMeasured = judgeEnergyVals.length;
+  const judgeHomogeneous = judgeIdentities.size === 1;
+  if (!judgeHomogeneous) {
+    judgeEnergyMethod = null;
+    judgeEnergyDomain = null;
+  }
+  const totalIsolatedJudgeEnergyJ =
+    nJudgeEnergyMeasured > 0 && judgeHomogeneous
+      ? Number(judgeEnergyVals.reduce((a, b) => a + b, 0).toFixed(6))
+      : null;
+  const meanIsolatedJudgeEnergyJ =
+    nJudgeEnergyMeasured > 0 && judgeHomogeneous && totalIsolatedJudgeEnergyJ !== null
+      ? Number((judgeEnergyVals.reduce((a, b) => a + b, 0) / nJudgeEnergyMeasured).toFixed(6))
+      : null;
+
+  const resolvedCandMethod = fullEnergyAgg.energyMethod ?? eligibleEnergyAgg.energyMethod;
+  const resolvedCandDomain = fullEnergyAgg.domain ?? eligibleEnergyAgg.domain;
+  const totalGrossEnergyJ =
+    fullEnergyAgg.totalGrossJ !== null ? Number(fullEnergyAgg.totalGrossJ.toFixed(3)) : null;
+
+  let totalSystemEnergyWithJudgeJ: number | null = null;
+  let systemEnergyAggregationReason: string | null = null;
+  if (!includeJudgeInSystem) {
+    systemEnergyAggregationReason = 'opt_in_disabled';
+  } else if (nJudgeEnergyMeasured === 0) {
+    systemEnergyAggregationReason = 'judge_energy_unavailable';
+  } else if (!judgeHomogeneous) {
+    systemEnergyAggregationReason = 'mixed_judge_energy_method_or_domain';
+  } else if (totalGrossEnergyJ === null) {
+    systemEnergyAggregationReason = 'candidate_energy_incomplete';
+  } else if (
+    judgeEnergyMethod === null ||
+    judgeEnergyDomain === null ||
+    resolvedCandMethod === null ||
+    resolvedCandDomain === null ||
+    judgeEnergyMethod !== resolvedCandMethod ||
+    judgeEnergyDomain !== resolvedCandDomain
+  ) {
+    systemEnergyAggregationReason = 'heterogeneous_candidate_vs_judge_energy_domain_or_method';
+  } else if (totalIsolatedJudgeEnergyJ !== null) {
+    totalSystemEnergyWithJudgeJ = Number((totalGrossEnergyJ + totalIsolatedJudgeEnergyJ).toFixed(3));
+    systemEnergyAggregationReason = null;
+  }
+
+  return {
+    schemaVersion: 'casualwatt.maef-summary/1.0',
+    nTotalAttempts,
+    nOperationalFailures,
+    nExecutedAttempts,
+    nNotApplicable,
+    nEvaluableAll,
+    nEvaluableExecuted,
+    nQualityConclusiveL2,
+    nQualityConclusiveL4,
+    nQualityConclusiveL3,
+    nQualityNonConclusive,
+    nCorrectL2,
+    nCorrectL4,
+    nCorrectL3,
+    nPartiallyCorrectL2,
+    nPartiallyCorrectL4,
+    nPartiallyCorrectL3,
+    nCompliant,
+    nComplianceApplicable,
+    passedConstraintsTotal,
+    totalConstraintsTotal,
+    nEnergyEligible,
+    nEnergyIneligible,
+    nJointVerifiedAndEnergyEligible,
+    energyCompletenessRatio,
+    nMissingEnergyAttempts: nEnergyIneligible,
+    deterministicAccuracy: deterministicAccuracyCI ? deterministicAccuracyCI.estimate : null,
+    deterministicAccuracyCI,
+    humanAdjudicatedAccuracy: humanAdjudicatedAccuracyCI ? humanAdjudicatedAccuracyCI.estimate : null,
+    humanAdjudicatedAccuracyCI,
+    verifiedAccuracy: verifiedAccuracyCI ? verifiedAccuracyCI.estimate : null,
+    verifiedAccuracyCI,
+    verifiedAccuracyAggregationProtocol: aggregationProtocol,
+    verifiedAccuracyIneligibilityReason:
+      nConclusiveVerified === 0 ? 'no_conclusive_l2_or_l4_evaluations' : null,
+    semanticAccuracy: semanticAccuracyCI ? semanticAccuracyCI.estimate : null,
+    semanticAccuracyCI,
+    partialCorrectnessMeanVerified:
+      partialScoreCountVerified > 0
+        ? Number((partialScoreSumVerified / partialScoreCountVerified).toFixed(4))
+        : null,
+    partialCorrectnessMeanSemantic:
+      partialScoreCountSemantic > 0
+        ? Number((partialScoreSumSemantic / partialScoreCountSemantic).toFixed(4))
+        : null,
+    operationalFailureRate:
+      nTotalAttempts > 0 ? Number((nOperationalFailures / nTotalAttempts).toFixed(4)) : null,
+    allAttemptSuccessRate: allAttemptSuccessRateCI ? allAttemptSuccessRateCI.estimate : null,
+    allAttemptSuccessRateCI,
+    executedAttemptSuccessRate: executedAttemptSuccessRateCI ? executedAttemptSuccessRateCI.estimate : null,
+    executedAttemptSuccessRateCI,
+    scoringCoverageVerified:
+      nEvaluableExecuted > 0 ? Number((nConclusiveVerified / nEvaluableExecuted).toFixed(4)) : null,
+    scoringCoverageVerifiedAll:
+      nEvaluableAll > 0 ? Number((nConclusiveVerified / nEvaluableAll).toFixed(4)) : null,
+    scoringCoverageWithSemantic:
+      nEvaluableExecuted > 0
+        ? Number(((nConclusiveVerified + nQualityConclusiveL3) / nEvaluableExecuted).toFixed(4))
+        : null,
+    structuralComplianceRate:
+      nComplianceApplicable > 0 ? Number((nCompliant / nComplianceApplicable).toFixed(4)) : null,
+    constraintPassRate:
+      totalConstraintsTotal > 0 ? Number((passedConstraintsTotal / totalConstraintsTotal).toFixed(4)) : null,
+    energyMethod: resolvedCandMethod,
+    energyDomain: resolvedCandDomain,
+    energyAggregationReason: resolvedEnergyReason,
+    totalGrossEnergyJ,
+    totalIncrementalEnergyJ:
+      fullEnergyAgg.totalIncrementalJ !== null ? Number(fullEnergyAgg.totalIncrementalJ.toFixed(3)) : null,
+    totalIncrementalUncertaintyJ: fullEnergyAgg.totalIncrementalUncertaintyJ,
+    incrementalBelowNoiseFloor: incSignal.incrementalBelowNoiseFloor,
+    incrementalSignalStatus: incSignal.incrementalSignalStatus,
+    meanEnergyPerAttemptJ,
+    ecpcGrossJ,
+    ecpcIncrementalJ,
+    energyPerOutputTokenCorrectResponsesJ,
+    nJudgeEnergyMeasured,
+    totalIsolatedJudgeEnergyJ,
+    meanIsolatedJudgeEnergyJ,
+    judgeEnergyMethod,
+    judgeEnergyDomain,
+    judgeEnergyIsolatedFromCandidate: true,
+    includeJudgeEnergyInSystemTotal: includeJudgeInSystem,
+    totalSystemEnergyWithJudgeJ,
+    systemEnergyAggregationReason
+  };
+}
+
+const VERIFIED_PARETO_LAYERS = new Set<MaefParetoEvaluationLayer>([
+  'L2_deterministic',
+  'L4_human_adjudicated',
+  'verified_L2_L4'
+]);
+
+function resolveParetoLayerMetadata(c: Omit<ParetoCandidateMetric, 'isOnFrontier'>): {
+  evaluationLayer: MaefParetoEvaluationLayer;
+  judgeCalibrationStatus: MaefJudgeCalibrationStatus | null;
+  isVerifiedPrimaryFrontier: boolean;
+} {
+  const evaluationLayer: MaefParetoEvaluationLayer = c.evaluationLayer ?? 'L2_deterministic';
+  if (evaluationLayer === 'L3_semantic_judge') {
+    const judgeCalibrationStatus: MaefJudgeCalibrationStatus =
+      c.judgeCalibrationStatus ?? 'uncalibrated';
+    return {
+      evaluationLayer,
+      judgeCalibrationStatus,
+      isVerifiedPrimaryFrontier: false
+    };
+  }
+  return {
+    evaluationLayer,
+    judgeCalibrationStatus: null,
+    isVerifiedPrimaryFrontier: VERIFIED_PARETO_LAYERS.has(evaluationLayer)
+  };
+}
+
 function buildParetoContextKey(c: Omit<ParetoCandidateMetric, 'isOnFrontier'>): string {
+  const meta = resolveParetoLayerMetadata(c);
   return [
     c.datasetId || 'unspecified',
     c.datasetRevision || 'unspecified',
@@ -2065,7 +3326,9 @@ function buildParetoContextKey(c: Omit<ParetoCandidateMetric, 'isOnFrontier'>): 
     c.scorerVersion || 'unspecified',
     c.energyMethod || 'unspecified',
     c.domain,
-    c.executionTarget || 'unspecified'
+    c.executionTarget || 'unspecified',
+    meta.evaluationLayer,
+    meta.judgeCalibrationStatus || 'n/a'
   ].join('|');
 }
 
@@ -2079,34 +3342,101 @@ export interface ParetoPartitionGroup {
   energyMethod: string;
   domain: EnergyDomain;
   executionTarget: string;
+  evaluationLayer: MaefParetoEvaluationLayer;
+  judgeCalibrationStatus: MaefJudgeCalibrationStatus | null;
+  isVerifiedPrimaryFrontier: boolean;
   candidates: ParetoCandidateMetric[];
 }
 
-export function computeParetoFrontier(candidates: Omit<ParetoCandidateMetric, 'isOnFrontier'>[]): ParetoCandidateMetric[] {
+export interface ParetoFrontierOptions {
+  minimumCoverage?: number;
+  allowUncalibratedSemanticFrontier?: boolean;
+}
+
+export function computeParetoFrontier(
+  candidates: Omit<ParetoCandidateMetric, 'isOnFrontier'>[],
+  options?: ParetoFrontierOptions
+): ParetoCandidateMetric[] {
   if (candidates.length === 0) return [];
   const contextKeys = new Set(candidates.map(buildParetoContextKey));
   if (contextKeys.size > 1) {
     throw new Error(
-      'Pareto candidates require a homogeneous dataset, scorer, energyMethod/domain, and executionTarget'
+      'Pareto candidates require a homogeneous dataset, scorer, energyMethod/domain, executionTarget, and evaluationLayer'
     );
   }
 
-  const evaluated = candidates.map(c => {
+  const allowUncalibrated = Boolean(options?.allowUncalibratedSemanticFrontier);
+  const minCoverage = options?.minimumCoverage;
+
+  const evaluated: ParetoCandidateMetric[] = candidates.map(c => {
     const key = buildParetoContextKey(c);
-    if (c.accuracyScored <= 0 || c.energyPerCorrectJ === null) {
-      return { ...c, paretoPartitionKey: key, energyPerCorrectJ: null, isOnFrontier: false };
+    const meta = resolveParetoLayerMetadata(c);
+
+    if (
+      meta.evaluationLayer === 'L3_semantic_judge' &&
+      meta.judgeCalibrationStatus !== 'calibrated' &&
+      !allowUncalibrated
+    ) {
+      return {
+        ...c,
+        evaluationLayer: meta.evaluationLayer,
+        judgeCalibrationStatus: meta.judgeCalibrationStatus,
+        isVerifiedPrimaryFrontier: false,
+        paretoPartitionKey: key,
+        paretoExclusionReason: 'uncalibrated_semantic_judge_blocked',
+        isOnFrontier: false
+      };
     }
-    return { ...c, paretoPartitionKey: key, isOnFrontier: false };
+
+    if (typeof minCoverage === 'number' && Number.isFinite(minCoverage) && c.coverage < minCoverage) {
+      return {
+        ...c,
+        evaluationLayer: meta.evaluationLayer,
+        judgeCalibrationStatus: meta.judgeCalibrationStatus,
+        isVerifiedPrimaryFrontier: meta.isVerifiedPrimaryFrontier,
+        paretoPartitionKey: key,
+        paretoExclusionReason: 'below_minimum_coverage',
+        isOnFrontier: false
+      };
+    }
+
+    if (c.accuracyScored <= 0 || c.energyPerCorrectJ === null) {
+      return {
+        ...c,
+        evaluationLayer: meta.evaluationLayer,
+        judgeCalibrationStatus: meta.judgeCalibrationStatus,
+        isVerifiedPrimaryFrontier: meta.isVerifiedPrimaryFrontier,
+        paretoPartitionKey: key,
+        paretoExclusionReason: 'missing_energy_or_zero_accuracy',
+        energyPerCorrectJ: null,
+        isOnFrontier: false
+      };
+    }
+    return {
+      ...c,
+      evaluationLayer: meta.evaluationLayer,
+      judgeCalibrationStatus: meta.judgeCalibrationStatus,
+      isVerifiedPrimaryFrontier: meta.isVerifiedPrimaryFrontier,
+      paretoPartitionKey: key,
+      paretoExclusionReason: null,
+      isOnFrontier: false
+    };
   });
 
   return evaluated.map(cand => {
     const candEnergy = cand.energyPerCorrectJ;
-    if (candEnergy === null || cand.accuracyScored <= 0) {
+    if (cand.paretoExclusionReason !== null || candEnergy === null || cand.accuracyScored <= 0) {
       return cand;
     }
 
     const isDominated = evaluated.some(other => {
-      if (other.id === cand.id || other.energyPerCorrectJ === null) return false;
+      if (
+        other.id === cand.id ||
+        other.paretoExclusionReason !== null ||
+        other.energyPerCorrectJ === null
+      ) {
+        return false;
+      }
       const atLeastAsGood =
         other.accuracyScored >= cand.accuracyScored &&
         other.coverage >= cand.coverage &&
@@ -2123,7 +3453,8 @@ export function computeParetoFrontier(candidates: Omit<ParetoCandidateMetric, 'i
 }
 
 export function computePartitionedParetoFrontiers(
-  candidates: Omit<ParetoCandidateMetric, 'isOnFrontier'>[]
+  candidates: Omit<ParetoCandidateMetric, 'isOnFrontier'>[],
+  options?: ParetoFrontierOptions
 ): ParetoPartitionGroup[] {
   const groups = new Map<string, Omit<ParetoCandidateMetric, 'isOnFrontier'>[]>();
   for (const c of candidates) {
@@ -2136,6 +3467,7 @@ export function computePartitionedParetoFrontiers(
   const result: ParetoPartitionGroup[] = [];
   for (const [partitionKey, group] of groups.entries()) {
     const first = group[0];
+    const meta = resolveParetoLayerMetadata(first);
     result.push({
       partitionKey,
       datasetId: first.datasetId || 'unspecified',
@@ -2146,7 +3478,10 @@ export function computePartitionedParetoFrontiers(
       energyMethod: first.energyMethod || 'unspecified',
       domain: first.domain,
       executionTarget: first.executionTarget || 'unspecified',
-      candidates: computeParetoFrontier(group)
+      evaluationLayer: meta.evaluationLayer,
+      judgeCalibrationStatus: meta.judgeCalibrationStatus,
+      isVerifiedPrimaryFrontier: meta.isVerifiedPrimaryFrontier,
+      candidates: computeParetoFrontier(group, options)
     });
   }
   return result;

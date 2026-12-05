@@ -36,10 +36,13 @@ import {
   estimateTokenSpeed,
   calculatePowerDrawWatts,
   computePartitionedParetoFrontiers,
-  wilsonScoreInterval95,
   evaluateTaskOutcomeAsync,
   computeEcpcMetrics,
   computeEcpcDistributionStats,
+  computeMaefBatchSummary,
+  isRunEnergyEligible,
+  worstRawQualityStatus,
+  mapRawStatusToUiBadge,
   ALGORITHM_VERSION,
   BASELINE_PROTOCOL_VERSION,
   VALIDATOR_VERSION
@@ -105,7 +108,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
     return initialModels.map((model, idx) => ({
       id: `slot-${idx + 1}`,
       model,
-      estimatedAccuracy: model.isCloud ? 0.91 : Number(Math.min(0.95, 0.58 + model.parameterSizeB * 0.02).toFixed(2)),
+      estimatedAccuracy: 0.5,
       coverage: 1.0
     }));
   });
@@ -120,7 +123,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       const localSlot: ComparisonSlot = {
         id: 'slot-local-1',
         model: firstLocal,
-        estimatedAccuracy: Number(Math.min(0.95, 0.58 + firstLocal.parameterSizeB * 0.02).toFixed(2)),
+        estimatedAccuracy: 0.5,
         coverage: 1.0
       };
       return [localSlot, ...prev.slice(0, 2)];
@@ -132,13 +135,12 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
   const handleAddModel = () => {
     if (slots.length >= 4 || allModelsPool.length === 0) return;
     const remaining = allModelsPool.find(m => !slots.some(s => s.model.id === m.id)) || allModelsPool[0];
-    const baseAcc = Math.min(0.95, 0.58 + remaining.parameterSizeB * 0.02);
     setSlots([
       ...slots,
       {
         id: `slot-${Date.now()}`,
         model: remaining,
-        estimatedAccuracy: Number(baseAcc.toFixed(2)),
+        estimatedAccuracy: 0.5,
         coverage: 1.0
       }
     ]);
@@ -188,7 +190,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
             host: serverConfig.host,
             bridgeHost: serverConfig.sensorBridgeHost,
             forceSimulation: slot.model.isCloud ? false : !serverConfig.isConnected,
-            allowCloudSimulatorFallback: true,
+            allowCloudSimulatorFallback: false,
             callbacks: {
               onToken: () => {},
               onPowerTick: () => {},
@@ -219,9 +221,15 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
             ...res,
             evaluation: {
               taskId: task.id,
+              taskClass: outcome.taskClass,
+              executionStatus: 'completed',
+              activeEvaluationLayer: outcome.activeEvaluationLayer,
               isCorrect: outcome.isCorrect,
               correctnessVerdict: outcome.correctnessVerdict,
+              partialScore: outcome.partialScore,
               complianceStatus: outcome.complianceStatus,
+              complianceDetails: outcome.complianceDetails,
+              originEvaluations: outcome.originEvaluations,
               lexicalOverlapScore: outcome.lexicalOverlapScore,
               lexicalOverlapMethod: outcome.lexicalOverlapMethod,
               scorerId: `schema-validator:${task.validationMode}`,
@@ -252,41 +260,25 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
 
     const rawCandidates: Omit<ComparisonCandidateSummary, 'isOnFrontier'>[] = slots.map((slot) => {
       const slotRuns = bySlot.get(slot.id) || [];
-      const eligible = slotRuns.filter(r => r.rawStatus !== 'INVALID');
-      const verifiedRuns = eligible.filter(
-        r =>
-          r.evaluation?.correctnessVerdict === 'correct' ||
-          r.evaluation?.correctnessVerdict === 'incorrect'
-      );
-      const correctRuns = eligible.filter(r => r.evaluation?.correctnessVerdict === 'correct');
-      const correctCount = correctRuns.length;
-      const verifiedCount = verifiedRuns.length;
-      const correctOutputTokens = correctRuns.reduce((a, b) => a + b.completionTokens, 0);
-      const totalAttempts = slotRuns.length;
-      const accuracyScored = verifiedCount > 0 ? Number((correctCount / verifiedCount).toFixed(4)) : 0;
-      const coverage = totalAttempts > 0 ? Number((eligible.length / totalAttempts).toFixed(4)) : 0;
-      const energyVals = eligible
-        .map(r => r.totalJoules)
-        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-      const allEligibleHaveEnergy = eligible.length > 0 && energyVals.length === eligible.length;
-      const totalEnergyJ = allEligibleHaveEnergy ? energyVals.reduce((a, b) => a + b, 0) : null;
-      const incValues = eligible
-        .map(r => r.incrementalJoules)
-        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-      const totalIncJ = incValues.length === eligible.length && eligible.length > 0
-        ? incValues.reduce((a, b) => a + b, 0)
-        : null;
-      const meanEnergyPerAttemptJ = totalEnergyJ !== null ? Number((totalEnergyJ / eligible.length).toFixed(2)) : null;
-      const ecpcGrossJ = correctCount > 0 && totalEnergyJ !== null ? Number((totalEnergyJ / correctCount).toFixed(2)) : null;
-      const ecpcIncrementalJ = correctCount > 0 && totalIncJ !== null ? Number((totalIncJ / correctCount).toFixed(2)) : null;
+      // MAEF v1.0.1: Quality Partition and Energy Partition are strictly independent
+      const slotMaef = computeMaefBatchSummary(slotRuns);
+      const correctRuns = slotRuns.filter(r => r.evaluation?.correctnessVerdict === 'correct');
+      const correctCount = slotMaef.nCorrectL2 + slotMaef.nCorrectL4;
+      const totalAttempts = slotMaef.nTotalAttempts;
+      const hasGroundTruthTasks = activeSuite.tasks.some(t => t.evaluationMode === 'ground_truth');
+      const accuracyScored = slotMaef.verifiedAccuracy ?? 0;
+      const coverage = hasGroundTruthTasks
+        ? (slotMaef.scoringCoverageVerifiedAll ?? 0)
+        : (slotMaef.structuralComplianceRate ?? (totalAttempts > 0 ? Number((slotMaef.nExecutedAttempts / totalAttempts).toFixed(4)) : 0));
+      const meanEnergyPerAttemptJ = slotMaef.meanEnergyPerAttemptJ;
+      const ecpcGrossJ = slotMaef.ecpcGrossJ;
+      const ecpcIncrementalJ = slotMaef.ecpcIncrementalJ;
       const perCorrectEcpcs = correctRuns
+        .filter(r => isRunEnergyEligible(r))
         .map(r => r.evaluation?.ecpcGrossJ ?? r.evaluation?.ecpcJ)
         .filter((v): v is number => typeof v === 'number');
       const ecpcDist = computeEcpcDistributionStats(perCorrectEcpcs);
-      const energyPerOutputTokenCorrectResponsesJ =
-        correctCount > 0 && totalEnergyJ !== null && correctOutputTokens > 0
-          ? Number((totalEnergyJ / correctOutputTokens).toFixed(4))
-          : null;
+      const energyPerOutputTokenCorrectResponsesJ = slotMaef.energyPerOutputTokenCorrectResponsesJ;
       const meanLatencyMs = slotRuns.length > 0
         ? Math.round(slotRuns.reduce((a, b) => a + b.totalDurationMs, 0) / slotRuns.length)
         : 0;
@@ -303,8 +295,17 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         : null;
 
       const q = resolveQuantForModel(slot.model);
-      const domain = slotRuns[0]?.grossEnergy.domain || (slot.model.isCloud ? 'cloud_server' : 'simulated_physics');
-      const energyMethod = slotRuns[0]?.grossEnergy.method || (slot.model.isCloud ? 'unavailable_cloud' : 'bandwidth-tdp-physics-model');
+      const domain =
+        slotMaef.energyDomain ||
+        slotRuns[0]?.grossEnergy.domain ||
+        (slot.model.isCloud ? 'cloud_server' : 'simulated_physics');
+      const energyMethod =
+        slotMaef.energyMethod ||
+        (slotMaef.energyAggregationReason === 'mixed_energy_method_or_domain'
+          ? 'mixed_energy_method_or_domain'
+          : slotRuns[0]?.grossEnergy.method || (slot.model.isCloud ? 'unavailable_cloud' : 'bandwidth-tdp-physics-model'));
+      const aggRawStatus = worstRawQualityStatus(slotRuns.map(r => r.rawStatus));
+      const aggQualityBadge = mapRawStatusToUiBadge(aggRawStatus);
       return {
         id: slot.id,
         label: slot.model.isCloud ? slot.model.name : `${slot.model.name} (${q.id})`,
@@ -315,6 +316,16 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         scorerId: 'deterministic-schema-suite',
         scorerVersion: VALIDATOR_VERSION,
         energyMethod,
+        evaluationLayer:
+          slotMaef.nQualityConclusiveL4 > 0 && slotMaef.nQualityConclusiveL2 > 0
+            ? ('verified_L2_L4' as const)
+            : slotMaef.nQualityConclusiveL4 > 0
+              ? ('L4_human_adjudicated' as const)
+              : slotMaef.nQualityConclusiveL2 > 0
+                ? ('L2_deterministic' as const)
+                : slotMaef.nQualityConclusiveL3 > 0
+                  ? ('L3_semantic_judge' as const)
+                  : ('L2_deterministic' as const),
         modelTag: slot.model.tag,
         quantization: q.name,
         cloudProvider: slot.model.cloudProviderId,
@@ -330,14 +341,17 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         ecpcStdDevJ: ecpcDist.stdDev,
         energyPerOutputTokenCorrectResponsesJ,
         meanEnergyPerAttemptJ,
-        ci95Accuracy: verifiedCount > 0 ? wilsonScoreInterval95(correctCount, verifiedCount) : [0, 0],
+        ci95Accuracy: slotMaef.verifiedAccuracyCI
+          ? [slotMaef.verifiedAccuracyCI.low, slotMaef.verifiedAccuracyCI.high]
+          : [0, 0],
         domain,
-        rawStatus: slotRuns[0]?.rawStatus || 'QUALIFIED',
-        qualityBadge: slotRuns[0]?.qualityBadge || 'UNCERTAIN',
+        rawStatus: aggRawStatus,
+        qualityBadge: aggQualityBadge,
         meanLatencyMs,
         meanTokensPerSec,
         cloudModelledJPerAttempt,
-        networkJPerAttempt
+        networkJPerAttempt,
+        maefSummary: slotMaef
       };
     });
 
@@ -438,15 +452,15 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       const energyPerOutputTokenCorrectResponsesJ: number | null = liveCand
         ? (liveCand.energyPerOutputTokenCorrectResponsesJ ?? null)
         : slot.estimatedAccuracy > 0 && joulesPerToken !== null
-          ? Number((joulesPerToken / slot.estimatedAccuracy).toFixed(4))
+          ? Number(joulesPerToken.toFixed(4))
           : null;
 
       const totalKWh = whPerToken !== null ? Number(((whPerToken * projectedTokens) / 1000).toFixed(3)) : null;
       const totalCost = totalKWh !== null ? Number((totalKWh * selectedRegion.defaultCostPerKWh).toFixed(2)) : null;
       const totalKgCO2 = totalKWh !== null ? Number(((totalKWh * selectedRegion.gCO2PerKWh) / 1000).toFixed(3)) : null;
 
-      const successes = Math.round(slot.estimatedAccuracy * 100);
-      const ci95 = liveCand ? liveCand.ci95Accuracy : wilsonScoreInterval95(successes, 100);
+      // Never fabricate an n=100 Wilson CI before a real paired run executes
+      const ci95: [number, number] = liveCand ? liveCand.ci95Accuracy : [0, 0];
 
       return {
         ...slot,
@@ -713,8 +727,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                     onChange={(e) => {
                       const found = allModelsPool.find(m => m.id === e.target.value);
                       if (found) {
-                        const acc = Math.min(0.95, 0.58 + found.parameterSizeB * 0.02);
-                        handleUpdateSlot(slot.id, { model: found, estimatedAccuracy: Number(acc.toFixed(2)) });
+                        handleUpdateSlot(slot.id, { model: found, estimatedAccuracy: 0.5 });
                       }
                     }}
                     aria-label={t.bench.modelLabel}

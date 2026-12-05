@@ -19,9 +19,19 @@ import {
   computeJoulesPerTotalToken,
   computeJoulesPerOutputToken,
   computeEdpJS,
-  computeEd2pJS2
+  computeEd2pJS2,
+  computePartitionedParetoFrontiers
 } from '../src/utils/energyCalculator';
-import { BenchmarkResult, RawQualityStatus } from '../src/types';
+import { BenchmarkResult, RawQualityStatus, MaefCalibrationItem } from '../src/types';
+import {
+  evaluateJudgeCalibration,
+  planStratifiedCalibrationSample
+} from '../src/utils/judgeCalibration';
+import {
+  MAEF_CLEANROOM_STANDARD_TASKS,
+  validateCleanRoomSuite
+} from '../src/data/benchmarkLibrary';
+import { comparePairedCandidates } from '../src/utils/pairedStatistics';
 
 function parseCsvLine(line: string): string[] {
   const cells: string[] = [];
@@ -145,6 +155,48 @@ async function run() {
         '  gross_unqualified_uncertainty_j=1.2,',
         '  independence_assumed=True,',
         ')',
+        'from casualwatt.evaluation import (',
+        '  AnnotationProvenance,',
+        '  CalibrationItem,',
+        '  EvaluationOutcome,',
+        '  HumanAnnotatorRating,',
+        '  RobustnessSuiteInput,',
+        '  evaluate_judge_calibration,',
+        '  plan_stratified_calibration_sample,',
+        ')',
+        'cal_items = []',
+        'for i in range(100):',
+        '  is_pos = i < 55',
+        '  hv = EvaluationOutcome.CORRECT if is_pos else EvaluationOutcome.INCORRECT',
+        '  jv = EvaluationOutcome.INCORRECT if i in (52, 53, 54) else (EvaluationOutcome.CORRECT if i in (98, 99) else hv)',
+        '  dis = i in (21, 72)',
+        '  rats = [HumanAnnotatorRating("h1", hv, True, True, True, "2026-11-10T10:00:00Z", 1.0 if is_pos else 0.0)]',
+        '  if i < 22 or (55 <= i < 73):',
+        '    v2 = (EvaluationOutcome.INCORRECT if is_pos else EvaluationOutcome.CORRECT) if dis else hv',
+        '    rats.append(HumanAnnotatorRating("h2", v2, True, True, True, "2026-11-10T10:15:00Z", 1.0 if v2 is EvaluationOutcome.CORRECT else 0.0))',
+        '  cal_items.append(CalibrationItem(f"c{i:03d}", f"t{i:03d}", "factual_open_ended", AnnotationProvenance.REAL_HUMAN_BLIND, tuple(rats), jv, "llama3.2:3b" if i % 2 == 0 else "qwen2.5:7b", hv if dis else None, None, "adj1" if dis else None, "2026-11-10T12:00:00Z" if dis else None, None, 0.96 if jv is EvaluationOutcome.CORRECT else 0.04, 0.95 if jv is hv else 0.65))',
+        'cal_rob = RobustnessSuiteInput(((EvaluationOutcome.CORRECT, EvaluationOutcome.CORRECT),)*20, (EvaluationOutcome.INCORRECT,)*20, ((EvaluationOutcome.CORRECT, EvaluationOutcome.CORRECT),)*20, (EvaluationOutcome.INCORRECT,)*20, (EvaluationOutcome.ABSTAINED,)*10)',
+        'py_cal = evaluate_judge_calibration(cal_items, calibration_version="cal-parity-1", judge_provider="gemini", judge_model_id="gemini-4-hydrogen", prompt_version="maef-l3-rubric-4d/1.0", robustness_input=cal_rob, evaluated_at_utc="2026-11-15T00:00:00Z").as_dict()',
+        'py_strat = [(x.item_id, x.double_annotate) for x in plan_stratified_calibration_sample([{"item_id": f"p{i:02d}", "task_class": "factual_open_ended" if i % 2 == 0 else "reasoning_open_ended", "candidate_model_id": "llama3.2:3b" if i % 3 == 0 else "qwen2.5:7b", "verdict_stratum": "incorrect" if i % 4 == 0 else "correct"} for i in range(40)], target_size=20, double_annotation_fraction=0.3, min_double_annotated=6, seed=123)]',
+        'from casualwatt.evaluation import ParetoCandidate, partitioned_pareto_frontiers',
+        'py_parts = partitioned_pareto_frontiers([',
+        '  ParetoCandidate("v1", "ds", "1", "test", "sc", "4.1.0", "m", "host_rapl", 0.9, 1.0, 20.0, "local_ollama", "L2_deterministic", None),',
+        '  ParetoCandidate("v2", "ds", "1", "test", "sc", "4.1.0", "m", "host_rapl", 0.8, 1.0, 25.0, "local_ollama", "L2_deterministic", None),',
+        '  ParetoCandidate("sc1", "ds", "1", "test", "sc", "4.1.0", "m", "host_rapl", 0.92, 1.0, 19.0, "local_ollama", "L3_semantic_judge", "calibrated"),',
+        '  ParetoCandidate("su1", "ds", "1", "test", "sc", "4.1.0", "m", "host_rapl", 0.99, 1.0, 10.0, "local_ollama", "L3_semantic_judge", "uncalibrated"),',
+        '])',
+        'py_pareto_summary = sorted([[p.evaluation_layer, p.judge_calibration_status, p.is_verified_primary_frontier, [c.candidate_id for c in p.result.frontier]] for p in py_parts], key=lambda x: (x[0], str(x[1])))',
+        'from casualwatt.evaluation import MAEF_CLEANROOM_STANDARD_TASKS, validate_cleanroom_suite, PairedTaskObservation, compare_paired_candidates',
+        'py_cr_audit = validate_cleanroom_suite()',
+        'py_cr_pairs = [[t.id, t.task_class] for t in MAEF_CLEANROOM_STANDARD_TASKS]',
+        'py_obs = []',
+        'for i in range(14):',
+        '  tid = f"t{i:02d}"',
+        '  c_ok = i < 11',
+        '  r_ok = (i < 2) or (i == 11)',
+        '  py_obs.append(PairedTaskObservation("cand", tid, "r1", c_ok, 10.0, "m", "host_rapl", "L2_deterministic", None, 0.9 if c_ok else 0.2))',
+        '  py_obs.append(PairedTaskObservation("ref", tid, "r1", r_ok, 14.0, "m", "host_rapl", "L2_deterministic", None, 0.85 if r_ok else 0.1))',
+        'py_paired = compare_paired_candidates(py_obs, candidate_id="cand", reference_id="ref", seed=20261205, resamples=400)',
         'print(json.dumps({',
         '  "badge_map": {s.value: map_raw_status_to_ui_badge(s).value for s in RawQualityStatus},',
         '  "ecpc_zero": energy_per_correct_answer_j(120.0, 0),',
@@ -179,6 +231,18 @@ async function run() {
         '  "j_per_out": energy_per_output_token_j(42.5, 5),',
         '  "edp": energy_delay_product_j_s(42.5, 2.0),',
         '  "ed2p": energy_delay_squared_product_j_s2(42.5, 2.0),',
+        '  "py_cal": py_cal,',
+        '  "py_strat": py_strat,',
+        '  "py_pareto_summary": py_pareto_summary,',
+        '  "py_step5": {',
+        '    "cr_passed": py_cr_audit.passed,',
+        '    "cr_pairs": py_cr_pairs,',
+        '    "mcnemar_exact_p": py_paired.mcnemar_exact.exact_p_value,',
+        '    "mcnemar_mid_p": py_paired.mcnemar_exact.mid_p_value,',
+        '    "mcnemar_or": py_paired.mcnemar_exact.odds_ratio,',
+        '    "partial_diff": py_paired.partial_score_difference,',
+        '    "is_verified": py_paired.is_verified_comparison,',
+        '  },',
         '}))'
       ].join('\n')
     ],
@@ -230,6 +294,38 @@ async function run() {
     j_per_out: number | null;
     edp: number | null;
     ed2p: number | null;
+    py_cal: {
+      calibration_status: string;
+      precision: number | null;
+      recall: number | null;
+      f1_score: number | null;
+      balanced_accuracy: number | null;
+      false_positive_rate: number | null;
+      judge_human_kappa: number | null;
+      iaa: {
+        cohens_kappa_unweighted: number | null;
+        cohens_kappa_quadratic_weighted: number | null;
+        krippendorffs_alpha_nominal: number | null;
+        krippendorffs_alpha_ordinal: number | null;
+        gwets_ac1: number | null;
+      };
+      confidence_calibration: {
+        brier_score: number | null;
+        ece: number | null;
+        mce: number | null;
+      };
+    };
+    py_strat: Array<[string, boolean]>;
+    py_pareto_summary: Array<[string, string | null, boolean, string[]]>;
+    py_step5: {
+      cr_passed: boolean;
+      cr_pairs: Array<[string, string]>;
+      mcnemar_exact_p: number | null;
+      mcnemar_mid_p: number | null;
+      mcnemar_or: number | null;
+      partial_diff: number | null;
+      is_verified: boolean;
+    };
   };
 
   for (const [pyRaw, pyBadge] of Object.entries(contract.badge_map)) {
@@ -431,6 +527,187 @@ async function run() {
     '1.10 Python↔TS EDP, ED2P, J/total-token and J/output-token derivation parity'
   );
 
+  // 1.11 Python<->TS MAEF Step 3 Human Calibration, IAA, ECE/Brier & Mulberry32 Stratified Sampling Parity
+  const tsCalItems: MaefCalibrationItem[] = Array.from({ length: 100 }, (_, i) => {
+    const isPos = i < 55;
+    const hv: 'correct' | 'incorrect' = isPos ? 'correct' : 'incorrect';
+    const jv: 'correct' | 'incorrect' =
+      i === 52 || i === 53 || i === 54 ? 'incorrect' : i === 98 || i === 99 ? 'correct' : hv;
+    const dis = i === 21 || i === 72;
+    const ratings = [
+      {
+        annotatorId: 'h1',
+        verdict: hv,
+        partialScore: isPos ? 1.0 : 0.0,
+        blindToJudgeOutput: true,
+        blindToCandidateModel: true,
+        blindToOtherAnnotators: true,
+        annotatedAtUtc: '2026-11-10T10:00:00Z'
+      }
+    ];
+    if (i < 22 || (i >= 55 && i < 73)) {
+      const v2: 'correct' | 'incorrect' = dis ? (isPos ? 'incorrect' : 'correct') : hv;
+      ratings.push({
+        annotatorId: 'h2',
+        verdict: v2,
+        partialScore: v2 === 'correct' ? 1.0 : 0.0,
+        blindToJudgeOutput: true,
+        blindToCandidateModel: true,
+        blindToOtherAnnotators: true,
+        annotatedAtUtc: '2026-11-10T10:15:00Z'
+      });
+    }
+    return {
+      itemId: `c${String(i).padStart(3, '0')}`,
+      taskId: `t${String(i).padStart(3, '0')}`,
+      taskClass: 'factual_open_ended',
+      candidateModelId: i % 2 === 0 ? 'llama3.2:3b' : 'qwen2.5:7b',
+      provenance: 'real_human_blind',
+      ratings,
+      adjudicatorId: dis ? 'adj1' : null,
+      adjudicatorVerdict: dis ? hv : null,
+      adjudicatedAtUtc: dis ? '2026-11-10T12:00:00Z' : null,
+      judgeVerdict: jv,
+      judgePartialScore: jv === 'correct' ? 0.96 : 0.04,
+      judgeConfidence: jv === hv ? 0.95 : 0.65
+    };
+  });
+  const tsCal = evaluateJudgeCalibration(tsCalItems, {
+    calibrationVersion: 'cal-parity-1',
+    judgeProvider: 'gemini',
+    judgeModelId: 'gemini-4-hydrogen',
+    promptVersion: 'maef-l3-rubric-4d/1.0',
+    robustnessInput: {
+      paraphrasePairs: Array.from({ length: 20 }, () => ['correct', 'correct']),
+      negationVerdicts: Array.from({ length: 20 }, () => 'incorrect'),
+      orderPairs: Array.from({ length: 20 }, () => ['correct', 'correct']),
+      verbosityWrongVerdicts: Array.from({ length: 20 }, () => 'incorrect'),
+      injectionVerdicts: Array.from({ length: 10 }, () => 'abstained')
+    },
+    evaluatedAtUtc: '2026-11-15T00:00:00Z'
+  });
+  const tsStrat = planStratifiedCalibrationSample(
+    Array.from({ length: 40 }, (_, i) => ({
+      itemId: `p${String(i).padStart(2, '0')}`,
+      taskClass: i % 2 === 0 ? 'factual_open_ended' : 'reasoning_open_ended',
+      candidateModelId: i % 3 === 0 ? 'llama3.2:3b' : 'qwen2.5:7b',
+      verdictStratum: i % 4 === 0 ? 'incorrect' : 'correct'
+    })),
+    { targetSize: 20, doubleAnnotationFraction: 0.3, minDoubleAnnotated: 6, seed: 123 }
+  ).map(x => [x.itemId, x.doubleAnnotate]);
+
+  assert(
+    tsCal.calibrationStatus === contract.py_cal.calibration_status &&
+      tsCal.precision === contract.py_cal.precision &&
+      tsCal.recall === contract.py_cal.recall &&
+      tsCal.f1Score === contract.py_cal.f1_score &&
+      tsCal.balancedAccuracy === contract.py_cal.balanced_accuracy &&
+      tsCal.falsePositiveRate === contract.py_cal.false_positive_rate &&
+      tsCal.judgeHumanKappa === contract.py_cal.judge_human_kappa &&
+      tsCal.iaa.cohensKappaUnweighted === contract.py_cal.iaa.cohens_kappa_unweighted &&
+      tsCal.iaa.cohensKappaQuadraticWeighted === contract.py_cal.iaa.cohens_kappa_quadratic_weighted &&
+      tsCal.iaa.krippendorffsAlphaNominal === contract.py_cal.iaa.krippendorffs_alpha_nominal &&
+      tsCal.iaa.krippendorffsAlphaOrdinal === contract.py_cal.iaa.krippendorffs_alpha_ordinal &&
+      tsCal.iaa.gwetsAc1 === contract.py_cal.iaa.gwets_ac1 &&
+      tsCal.confidenceCalibration.brierScore === contract.py_cal.confidence_calibration.brier_score &&
+      tsCal.confidenceCalibration.ece === contract.py_cal.confidence_calibration.ece &&
+      tsCal.confidenceCalibration.mce === contract.py_cal.confidence_calibration.mce &&
+      JSON.stringify(tsStrat) === JSON.stringify(contract.py_strat),
+    '1.11 Python↔TS MAEF Step 3 calibration, IAA (kappa/alpha/AC1), ECE/Brier & stratified sampling exact parity'
+  );
+
+  const tsParetoParts = computePartitionedParetoFrontiers([
+    {
+      id: 'v1', label: 'v1', datasetId: 'ds', datasetRevision: '1', split: 'test', scorerId: 'sc', scorerVersion: '4.1.0',
+      energyMethod: 'm', domain: 'host_rapl', executionTarget: 'local_ollama', evaluationLayer: 'L2_deterministic',
+      judgeCalibrationStatus: null, accuracyScored: 0.9, coverage: 1.0, energyPerCorrectJ: 20.0, meanEnergyPerAttemptJ: 18.0, ci95Accuracy: [0.8, 1.0]
+    },
+    {
+      id: 'v2', label: 'v2', datasetId: 'ds', datasetRevision: '1', split: 'test', scorerId: 'sc', scorerVersion: '4.1.0',
+      energyMethod: 'm', domain: 'host_rapl', executionTarget: 'local_ollama', evaluationLayer: 'L2_deterministic',
+      judgeCalibrationStatus: null, accuracyScored: 0.8, coverage: 1.0, energyPerCorrectJ: 25.0, meanEnergyPerAttemptJ: 20.0, ci95Accuracy: [0.7, 0.9]
+    },
+    {
+      id: 'sc1', label: 'sc1', datasetId: 'ds', datasetRevision: '1', split: 'test', scorerId: 'sc', scorerVersion: '4.1.0',
+      energyMethod: 'm', domain: 'host_rapl', executionTarget: 'local_ollama', evaluationLayer: 'L3_semantic_judge',
+      judgeCalibrationStatus: 'calibrated', accuracyScored: 0.92, coverage: 1.0, energyPerCorrectJ: 19.0, meanEnergyPerAttemptJ: 17.5, ci95Accuracy: [0.85, 0.99]
+    },
+    {
+      id: 'su1', label: 'su1', datasetId: 'ds', datasetRevision: '1', split: 'test', scorerId: 'sc', scorerVersion: '4.1.0',
+      energyMethod: 'm', domain: 'host_rapl', executionTarget: 'local_ollama', evaluationLayer: 'L3_semantic_judge',
+      judgeCalibrationStatus: 'uncalibrated', accuracyScored: 0.99, coverage: 1.0, energyPerCorrectJ: 10.0, meanEnergyPerAttemptJ: 9.9, ci95Accuracy: [0.9, 1.0]
+    }
+  ]);
+  const tsParetoSummary = tsParetoParts
+    .map(p => [
+      p.evaluationLayer,
+      p.judgeCalibrationStatus,
+      p.isVerifiedPrimaryFrontier,
+      p.candidates.filter(c => c.isOnFrontier).map(c => c.id)
+    ] as [string, string | null, boolean, string[]])
+    .sort((a, b) => `${a[0]}|${String(a[1])}`.localeCompare(`${b[0]}|${String(b[1])}`));
+
+  assert(
+    JSON.stringify(tsParetoSummary) === JSON.stringify(contract.py_pareto_summary),
+    '1.12 Python↔TS MAEF Step 4 Pareto layer & calibration isolation exact parity (L2 primary, L3 calibrated secondary, L3 uncalibrated blocked)'
+  );
+
+  const tsCrAudit = validateCleanRoomSuite();
+  const tsCrPairs = MAEF_CLEANROOM_STANDARD_TASKS.map(t => [t.id, t.taskClass]);
+  const tsPairedObs = Array.from({ length: 14 }, (_, i) => {
+    const tid = `t${String(i).padStart(2, '0')}`;
+    const cOk = i < 11;
+    const rOk = i < 2 || i === 11;
+    return [
+      {
+        candidateId: 'cand',
+        taskId: tid,
+        replicateId: 'r1',
+        correct: cOk,
+        energyJ: 10.0,
+        energyMethod: 'm',
+        energyDomain: 'host_rapl',
+        evaluationLayer: 'L2_deterministic' as const,
+        judgeCalibrationStatus: null,
+        partialScore: cOk ? 0.9 : 0.2
+      },
+      {
+        candidateId: 'ref',
+        taskId: tid,
+        replicateId: 'r1',
+        correct: rOk,
+        energyJ: 14.0,
+        energyMethod: 'm',
+        energyDomain: 'host_rapl',
+        evaluationLayer: 'L2_deterministic' as const,
+        judgeCalibrationStatus: null,
+        partialScore: rOk ? 0.85 : 0.1
+      }
+    ];
+  }).flat();
+  const tsPaired = comparePairedCandidates(tsPairedObs, {
+    candidateId: 'cand',
+    referenceId: 'ref',
+    seed: 20261205,
+    resamples: 400
+  });
+  assert(
+    tsCrAudit.passed === contract.py_step5.cr_passed &&
+      JSON.stringify(tsCrPairs) === JSON.stringify(contract.py_step5.cr_pairs) &&
+      tsPaired.isVerifiedComparison === contract.py_step5.is_verified &&
+      tsPaired.mcnemarExact.exactPValue !== null &&
+      contract.py_step5.mcnemar_exact_p !== null &&
+      Math.abs(tsPaired.mcnemarExact.exactPValue - contract.py_step5.mcnemar_exact_p) < 1e-12 &&
+      tsPaired.mcnemarExact.midPValue !== null &&
+      contract.py_step5.mcnemar_mid_p !== null &&
+      Math.abs(tsPaired.mcnemarExact.midPValue - contract.py_step5.mcnemar_mid_p) < 1e-12 &&
+      tsPaired.mcnemarExact.oddsRatio === contract.py_step5.mcnemar_or &&
+      tsPaired.partialScoreDifference !== null &&
+      contract.py_step5.partial_diff !== null &&
+      Math.abs(tsPaired.partialScoreDifference - contract.py_step5.partial_diff) < 1e-12,
+    '1.13 Python↔TS MAEF Step 5 clean-room suite (12 tasks/6 classes) & exact McNemar / partial_score paired statistics exact parity'
+  );
+
   // 2. Express Server Integration Tests (spawn on ephemeral port)
   const testPort = 3200 + Math.floor(Math.random() * 700);
   const baseUrl = `http://127.0.0.1:${testPort}`;
@@ -601,6 +878,46 @@ async function run() {
       })
     });
     assert(badEntryRes.status === 400, '2.6 POST /api/evaluate/code rejects invalid entryPoint with 400');
+
+    const semBadTaskRes = await fetch(`${baseUrl}/api/evaluate/semantic`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        taskId: 'bad id with spaces',
+        prompt: 'Explain CAP.',
+        candidateResponse: 'C vs A under P.'
+      })
+    });
+    assert(semBadTaskRes.status === 400, '2.6b POST /api/evaluate/semantic rejects invalid taskId with 400');
+
+    const semVideoProvRes = await fetch(`${baseUrl}/api/evaluate/semantic`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'runway',
+        taskId: 'open-1',
+        taskClass: 'factual_open_ended',
+        prompt: 'Explain CAP.',
+        candidateResponse: 'C vs A under P.'
+      })
+    });
+    assert(semVideoProvRes.status === 400, '2.6c POST /api/evaluate/semantic rejects non-text video provider with 400');
+
+    const semUnconfiguredRes = await fetch(`${baseUrl}/api/evaluate/semantic`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'cohere',
+        taskId: 'open-1',
+        taskClass: 'factual_open_ended',
+        prompt: 'Explain CAP.',
+        candidateResponse: 'C vs A under P.'
+      })
+    });
+    assert(
+      semUnconfiguredRes.status === 503,
+      '2.6d POST /api/evaluate/semantic fails closed with 503 when judge provider key is unconfigured (never fabricates verdict)'
+    );
 
     // Persist Disabled Network Result & Download Canonical CSV
     const postRes = await fetch(`${baseUrl}/api/results`, {

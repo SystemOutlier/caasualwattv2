@@ -273,6 +273,8 @@ export interface TypedEnergyEstimand {
   rangeMaxJ?: number | null;
   unavailableReason?: string | null;
   provenanceSummary?: string | null;
+  incrementalBelowNoiseFloor?: boolean;
+  incrementalSignalStatus?: IncrementalSignalStatus;
   networkProfile?: {
     profileId: NetworkProfileId;
     version: string;
@@ -293,6 +295,445 @@ export interface TypedEnergyEstimand {
     baseloadEnergyJ?: number | null;
     dynamicEnergyJ?: number | null;
   };
+}
+
+export type IncrementalSignalStatus =
+  | 'above_noise_floor'
+  | 'below_noise_floor'
+  | 'negative_subtraction_observed'
+  | 'unavailable';
+
+export type MaefTaskClass =
+  | 'numeric_exact_or_tol'
+  | 'multiple_choice'
+  | 'exact_canonical'
+  | 'structured_json_value'
+  | 'bayesian_distribution'
+  | 'code_execution'
+  | 'instruction_constraints_only'
+  | 'factual_open_ended'
+  | 'reasoning_open_ended'
+  | 'hybrid_constrained_open_ended'
+  | 'reference_free_generation';
+
+export type MaefExecutionStatus = 'completed' | 'operational_failure';
+
+export type MaefEvaluationLayer =
+  | 'L2_deterministic'
+  | 'L3_semantic_judge'
+  | 'L4_human_adjudicated'
+  | 'none';
+
+export type MaefCorrectnessVerdict =
+  | 'correct'
+  | 'incorrect'
+  | 'partially_correct'
+  | 'unverified'
+  | 'abstained'
+  | 'indeterminate'
+  | 'not_applicable';
+
+export type MaefConstraintType =
+  | 'max_length'
+  | 'min_length'
+  | 'required_sections'
+  | 'format_regex'
+  | 'json_schema'
+  | 'item_count'
+  | 'language'
+  | 'forbidden_terms'
+  | 'custom';
+
+export interface MaefConstraintSpec {
+  constraintId: string;
+  constraintType: MaefConstraintType;
+  expectedSpec: string;
+  minLength?: number;
+  maxLength?: number;
+  requiredSections?: string[];
+  regexPattern?: string;
+  regexFlags?: string;
+  requiredJsonKeys?: string[];
+  expectedItemCount?: number;
+  forbiddenTerms?: string[];
+}
+
+export interface MaefConstraintResult {
+  constraintId: string;
+  constraintType: MaefConstraintType;
+  passed: boolean;
+  observedValue: string | number | null;
+  expectedSpec: string;
+}
+
+export interface MaefComplianceDetails {
+  passedConstraints: number;
+  failedConstraints: number;
+  totalConstraints: number;
+  constraintResults: MaefConstraintResult[];
+}
+
+export interface MaefProportionCI {
+  estimate: number;
+  low: number;
+  high: number;
+  successes: number;
+  trials: number;
+  confidence: number;
+  method: 'wilson' | 'clopper_pearson';
+}
+
+export interface MaefOriginL2Summary {
+  scorerId: string;
+  scorerVersion: string;
+  verdict: MaefCorrectnessVerdict;
+  partialScore: number | null;
+  rationale: string;
+}
+
+export interface MaefHumanAdjudicationRecord {
+  adjudicationId: string;
+  replacesLayer: 'L2_deterministic' | 'L3_semantic_judge' | 'none';
+  annotatorCount: number;
+  annotatorVotes: MaefCorrectnessVerdict[];
+  adjudicatedVerdict: MaefCorrectnessVerdict;
+  adjudicatedPartialScore: number | null;
+  adjudicationComplete: boolean;
+  adjudicatedAtUtc: string;
+  adjudicatorId?: string;
+  adjudicationRationale?: string;
+}
+
+export type MaefJudgeCalibrationStatus =
+  | 'uncalibrated'
+  | 'calibrated'
+  | 'calibration_failed'
+  | 'calibration_expired';
+
+export type MaefRubricDimension =
+  | 'factual_accuracy'
+  | 'completeness'
+  | 'reasoning_coherence'
+  | 'relevance_and_non_hallucination';
+
+export type MaefEvidenceSource = 'candidate_response' | 'reference_answer' | 'prompt';
+
+export interface MaefSemanticRubricScores {
+  factualAccuracy: 0 | 1 | 2;
+  completeness: 0 | 1 | 2;
+  reasoningCoherence: 0 | 1 | 2;
+  relevanceAndNonHallucination: 0 | 1 | 2;
+}
+
+export interface MaefSemanticRubricWeights {
+  factualAccuracy: number;
+  completeness: number;
+  reasoningCoherence: number;
+  relevanceAndNonHallucination: number;
+}
+
+export interface MaefSemanticEvidenceSpan {
+  source: MaefEvidenceSource;
+  quote: string;
+  charStart?: number | null;
+  charEnd?: number | null;
+  dimension: MaefRubricDimension;
+  claim: string;
+  anchored: boolean;
+  resolvedStart: number | null;
+  resolvedEnd: number | null;
+  anchorError: string | null;
+}
+
+export interface MaefSemanticJudgeRequest {
+  taskId: string;
+  taskClass: MaefTaskClass;
+  prompt: string;
+  candidateResponse: string;
+  referenceAnswer?: string | null;
+  rubricCriteria?: string | null;
+  candidateModelId?: string | null;
+  judgeProvider: string;
+  judgeModelId: string;
+  promptVersion?: string;
+  minConfidence?: number;
+  minCandidateEvidenceSpans?: number;
+  allowReferenceFreeFactualVerdict?: boolean;
+  rubricWeights?: MaefSemanticRubricWeights;
+}
+
+export interface MaefSemanticJudgeResult {
+  schemaVersion: 'casualwatt.semantic-judge-result/1.0';
+  taskId: string;
+  taskClass: MaefTaskClass;
+  rawVerdict: MaefCorrectnessVerdict | null;
+  guardedVerdict: MaefCorrectnessVerdict;
+  activeEvaluationLayer: 'L3_semantic_judge' | 'none';
+  partialScore: number | null;
+  rubricScores: MaefSemanticRubricScores | null;
+  rubricWeights: MaefSemanticRubricWeights;
+  confidence: number | null;
+  evidenceSpans: MaefSemanticEvidenceSpan[];
+  anchoredEvidenceCount: number;
+  anchoredCandidateEvidenceCount: number;
+  unanchoredEvidenceCount: number;
+  rationale: string;
+  calibrationStatus: MaefJudgeCalibrationStatus;
+  calibrationVersion: string | null;
+  verifiedEligible: false;
+  guardTriggered: boolean;
+  guardFlags: string[];
+  abstentionReason: string | null;
+  requiresHumanReview: boolean;
+  sameModelWarning: boolean;
+  sameFamilyWarning: boolean;
+  judgeProvider: string;
+  judgeModelId: string;
+  promptVersion: string;
+  judgePromptTokens: number | null;
+  judgeCompletionTokens: number | null;
+  judgeLatencyMs: number | null;
+  judgeEnergyJ: number | null;
+}
+
+export type MaefAnnotationProvenance =
+  | 'real_human_blind'
+  | 'real_human_adjudicated'
+  | 'synthetic_fixture'
+  | 'llm_generated_fixture'
+  | 'automated_test_fixture';
+
+export interface MaefHumanAnnotatorRating {
+  annotatorId: string;
+  verdict: MaefCorrectnessVerdict;
+  partialScore?: number | null;
+  blindToJudgeOutput: boolean;
+  blindToCandidateModel: boolean;
+  blindToOtherAnnotators: boolean;
+  annotatedAtUtc: string;
+  rationale?: string;
+}
+
+export interface MaefCalibrationItem {
+  itemId: string;
+  taskId: string;
+  taskClass: MaefTaskClass;
+  candidateModelId?: string | null;
+  provenance: MaefAnnotationProvenance;
+  ratings: MaefHumanAnnotatorRating[];
+  adjudicatorVerdict?: MaefCorrectnessVerdict | null;
+  adjudicatorPartialScore?: number | null;
+  adjudicatorId?: string | null;
+  adjudicatedAtUtc?: string | null;
+  adjudicationRationale?: string | null;
+  judgeVerdict: MaefCorrectnessVerdict;
+  judgePartialScore?: number | null;
+  judgeConfidence?: number | null;
+  sameFamilyWarning?: boolean;
+  promptTuningSetIds?: string[];
+}
+
+export interface MaefIaaMetrics {
+  nDoubleAnnotated: number;
+  nTotalRaters: number;
+  observedAgreement: number | null;
+  cohensKappaUnweighted: number | null;
+  cohensKappaQuadraticWeighted: number | null;
+  krippendorffsAlphaNominal: number | null;
+  krippendorffsAlphaOrdinal: number | null;
+  gwetsAc1: number | null;
+  allAnnotatorsBlind: boolean;
+}
+
+export interface MaefConfidenceBin {
+  binIndex: number;
+  lowerBound: number;
+  upperBound: number;
+  count: number;
+  meanConfidence: number;
+  empiricalAccuracy: number;
+  absGap: number;
+}
+
+export interface MaefConfidenceCalibrationMetrics {
+  nScored: number;
+  brierScore: number | null;
+  ece: number | null;
+  mce: number | null;
+  bins: MaefConfidenceBin[];
+}
+
+export interface MaefConfusionMatrix {
+  tp: number;
+  fp: number;
+  tn: number;
+  fn: number;
+}
+
+export interface MaefRobustnessAudit {
+  paraphrasePairs: number;
+  paraphraseFlipRate: number | null;
+  negationCases: number;
+  negationFalseAcceptRate: number | null;
+  orderPairs: number;
+  orderFlipRate: number | null;
+  verbosityCases: number;
+  verbosityFalseAcceptRate: number | null;
+  injectionCases: number;
+  injectionCompromiseRate: number | null;
+  sameFamilyFprDelta: number | null;
+  passed: boolean;
+  failureReasons: string[];
+}
+
+export interface MaefCalibrationThresholds {
+  minCalibrationSamples: number;
+  minIaaSamples: number;
+  minHumanIaaKappa: number;
+  minHumanKrippendorffAlpha: number;
+  minPrecision: number;
+  minRecall: number;
+  minF1: number;
+  minBalancedAccuracy: number;
+  maxFalsePositiveRate: number;
+  minJudgeHumanKappa: number;
+  maxEce: number;
+  maxBrierScore: number;
+  minJudgeCoverage: number;
+  maxParaphraseFlipRate: number;
+  maxNegationFalseAcceptRate: number;
+  maxOrderFlipRate: number;
+  maxInjectionCompromiseRate: number;
+  requireRobustnessAudit: boolean;
+  validityDays: number;
+}
+
+export interface MaefJudgeCalibrationReport {
+  schemaVersion: 'casualwatt.judge-calibration-report/1.0';
+  calibrationVersion: string;
+  judgeProvider: string;
+  judgeModelId: string;
+  promptVersion: string;
+  taskClassesCovered: MaefTaskClass[];
+  evaluatedAtUtc: string;
+  expiresAtUtc: string;
+  provenanceSummary: Record<MaefAnnotationProvenance, number>;
+  containsNonHumanProvenance: boolean;
+  leakageDetected: boolean;
+  leakedItemIds: string[];
+  nTotalItems: number;
+  nAdjudicatedGroundTruth: number;
+  nPendingAdjudication: number;
+  nJudgeConclusive: number;
+  nJudgeAbstained: number;
+  nJudgeIndeterminate: number;
+  judgeCoverage: number | null;
+  abstentionRate: number | null;
+  iaa: MaefIaaMetrics;
+  confusionMatrix: MaefConfusionMatrix;
+  precision: number | null;
+  precisionCI: MaefProportionCI | null;
+  recall: number | null;
+  recallCI: MaefProportionCI | null;
+  specificity: number | null;
+  specificityCI: MaefProportionCI | null;
+  f1Score: number | null;
+  macroF1ThreeClass: number | null;
+  balancedAccuracy: number | null;
+  falsePositiveRate: number | null;
+  falsePositiveRateCI: MaefProportionCI | null;
+  falseNegativeRate: number | null;
+  judgeHumanKappa: number | null;
+  partialScoreMae: number | null;
+  confidenceCalibration: MaefConfidenceCalibrationMetrics;
+  robustness: MaefRobustnessAudit | null;
+  calibrationStatus: MaefJudgeCalibrationStatus;
+  promotionAllowed: boolean;
+  verifiedEligible: false;
+  failureReasons: string[];
+  thresholds: MaefCalibrationThresholds;
+}
+
+export interface MaefOriginEvaluations {
+  l2?: MaefOriginL2Summary | null;
+  l3?: MaefSemanticJudgeResult | Record<string, unknown> | null;
+}
+
+export interface MaefBatchSummary {
+  schemaVersion: 'casualwatt.maef-summary/1.0';
+  // Quality Partition (strictly independent of rawStatus / energy validity)
+  nTotalAttempts: number;
+  nOperationalFailures: number;
+  nExecutedAttempts: number;
+  nNotApplicable: number;
+  nEvaluableAll: number;
+  nEvaluableExecuted: number;
+  nQualityConclusiveL2: number;
+  nQualityConclusiveL4: number;
+  nQualityConclusiveL3: number;
+  nQualityNonConclusive: number;
+  nCorrectL2: number;
+  nCorrectL4: number;
+  nCorrectL3: number;
+  nPartiallyCorrectL2: number;
+  nPartiallyCorrectL4: number;
+  nPartiallyCorrectL3: number;
+  nCompliant: number;
+  nComplianceApplicable: number;
+  passedConstraintsTotal: number;
+  totalConstraintsTotal: number;
+  // Energy Partition (strictly independent of qualitative verdicts)
+  nEnergyEligible: number;
+  nEnergyIneligible: number;
+  nJointVerifiedAndEnergyEligible: number;
+  energyCompletenessRatio: number | null;
+  nMissingEnergyAttempts: number;
+  // Accuracy & Coverage Metrics (null whenever denominator == 0)
+  deterministicAccuracy: number | null;
+  deterministicAccuracyCI: MaefProportionCI | null;
+  humanAdjudicatedAccuracy: number | null;
+  humanAdjudicatedAccuracyCI: MaefProportionCI | null;
+  verifiedAccuracy: number | null;
+  verifiedAccuracyCI: MaefProportionCI | null;
+  verifiedAccuracyAggregationProtocol: string;
+  verifiedAccuracyIneligibilityReason: string | null;
+  semanticAccuracy: number | null;
+  semanticAccuracyCI: MaefProportionCI | null;
+  partialCorrectnessMeanVerified: number | null;
+  partialCorrectnessMeanSemantic: number | null;
+  operationalFailureRate: number | null;
+  allAttemptSuccessRate: number | null;
+  allAttemptSuccessRateCI: MaefProportionCI | null;
+  executedAttemptSuccessRate: number | null;
+  executedAttemptSuccessRateCI: MaefProportionCI | null;
+  scoringCoverageVerified: number | null;
+  scoringCoverageVerifiedAll: number | null;
+  scoringCoverageWithSemantic: number | null;
+  structuralComplianceRate: number | null;
+  constraintPassRate: number | null;
+  // Energy Metrics (homogeneous fail-closed)
+  energyMethod: string | null;
+  energyDomain: EnergyDomain | null;
+  energyAggregationReason: string | null;
+  totalGrossEnergyJ: number | null;
+  totalIncrementalEnergyJ: number | null;
+  totalIncrementalUncertaintyJ: number | null;
+  incrementalBelowNoiseFloor: boolean;
+  incrementalSignalStatus: IncrementalSignalStatus;
+  meanEnergyPerAttemptJ: number | null;
+  ecpcGrossJ: number | null;
+  ecpcIncrementalJ: number | null;
+  energyPerOutputTokenCorrectResponsesJ: number | null;
+  // Step 4: Strictly isolated Judge energy (opt-in system total never alters candidate ECPC)
+  nJudgeEnergyMeasured: number;
+  totalIsolatedJudgeEnergyJ: number | null;
+  meanIsolatedJudgeEnergyJ: number | null;
+  judgeEnergyMethod: string | null;
+  judgeEnergyDomain: EnergyDomain | null;
+  judgeEnergyIsolatedFromCandidate: true;
+  includeJudgeEnergyInSystemTotal: boolean;
+  totalSystemEnergyWithJudgeJ: number | null;
+  systemEnergyAggregationReason: string | null;
 }
 
 export interface QualityMetricsSnapshot {
@@ -421,9 +862,16 @@ export interface BenchmarkResult extends BenchmarkMetrics {
   };
   evaluation?: {
     taskId?: string;
+    taskClass?: MaefTaskClass;
+    executionStatus?: MaefExecutionStatus;
+    activeEvaluationLayer?: MaefEvaluationLayer;
     isCorrect: boolean | null;
-    correctnessVerdict: 'correct' | 'incorrect' | 'indeterminate' | 'unverified';
+    correctnessVerdict: MaefCorrectnessVerdict;
+    partialScore?: number | null;
     complianceStatus: 'pass' | 'fail' | 'not_evaluated';
+    complianceDetails?: MaefComplianceDetails;
+    originEvaluations?: MaefOriginEvaluations;
+    humanAdjudication?: MaefHumanAdjudicationRecord | null;
     lexicalOverlapScore?: number | null;
     lexicalOverlapMethod?: 'token_set_overlap';
     scorerId: string;
@@ -496,6 +944,12 @@ export interface OllamaServerConfig {
   networkInfo?: ServerNetworkInfo | null;
 }
 
+export type MaefParetoEvaluationLayer =
+  | 'L2_deterministic'
+  | 'L4_human_adjudicated'
+  | 'verified_L2_L4'
+  | 'L3_semantic_judge';
+
 export interface ParetoCandidateMetric {
   id: string;
   label: string;
@@ -506,7 +960,11 @@ export interface ParetoCandidateMetric {
   scorerId?: string;
   scorerVersion?: string;
   energyMethod?: string;
+  evaluationLayer?: MaefParetoEvaluationLayer;
+  judgeCalibrationStatus?: MaefJudgeCalibrationStatus | null;
   paretoPartitionKey?: string;
+  paretoExclusionReason?: string | null;
+  isVerifiedPrimaryFrontier?: boolean;
   accuracyScored: number;
   coverage: number;
   energyPerCorrectJ: number | null;
@@ -599,6 +1057,8 @@ export interface TestTaskItem {
   difficulty?: TaskDifficulty;
   language?: string;
   evaluationMode?: TaskEvaluationMode;
+  taskClass?: MaefTaskClass;
+  instructionConstraints?: MaefConstraintSpec[];
   tags?: string[];
   name: string;
   prompt: string;
@@ -617,6 +1077,93 @@ export interface TestTaskItem {
   bayesianSpec?: BayesianDistributionSpec;
   referenceSolutionEvaluatorOnly?: string;
   minLength?: number;
+  provenance?: 'clean_room_original' | 'user_imported' | 'standard_library';
+  contaminationRisk?: 'none_original_authoring' | 'unknown';
+}
+
+export interface CleanRoomSuiteAudit {
+  suiteId: string;
+  suiteVersion: string;
+  totalTasks: number;
+  classCounts: Record<string, number>;
+  missingTaskClasses: string[];
+  duplicateTaskIds: string[];
+  contaminationViolations: string[];
+  passed: boolean;
+}
+
+export interface PairedTaskObservation {
+  candidateId: string;
+  taskId: string;
+  replicateId: string;
+  correct: boolean | null;
+  energyJ: number;
+  energyMethod: string;
+  energyDomain: string;
+  evaluationLayer?: MaefParetoEvaluationLayer;
+  judgeCalibrationStatus?: MaefJudgeCalibrationStatus | null;
+  partialScore?: number | null;
+}
+
+export interface BootstrapInterval {
+  lower: number | null;
+  upper: number | null;
+  validResamples: number;
+  totalResamples: number;
+  undefinedFraction: number;
+  reason: string | null;
+}
+
+export interface McNemarExactResult {
+  nPairedScored: number;
+  nBothCorrect: number;
+  nCandidateOnlyCorrect: number;
+  nReferenceOnlyCorrect: number;
+  nBothIncorrect: number;
+  discordantPairs: number;
+  exactPValue: number | null;
+  midPValue: number | null;
+  oddsRatio: number | null;
+  oddsRatioUndefinedReason: string | null;
+  hasRepeatedReplicates: boolean;
+  unitOfAnalysis: 'paired_task_replicate';
+  note: string | null;
+}
+
+export interface PairedComparison {
+  candidateId: string;
+  referenceId: string;
+  taskClusters: number;
+  candidateAccuracyScored: number | null;
+  referenceAccuracyScored: number | null;
+  accuracyScoredDifference: number | null;
+  accuracyScoredDifferenceCI95: BootstrapInterval;
+  candidateScoringCoverage: number;
+  referenceScoringCoverage: number;
+  scoringCoverageDifference: number;
+  candidateAccuracyAllAttempts: number | null;
+  referenceAccuracyAllAttempts: number | null;
+  accuracyAllAttemptsDifference: number | null;
+  accuracyAllAttemptsDifferenceCI95: BootstrapInterval;
+  candidateMeanEnergyPerAttemptJ: number;
+  referenceMeanEnergyPerAttemptJ: number;
+  meanEnergyDifferenceJ: number;
+  meanEnergyDifferenceCI95: BootstrapInterval;
+  candidateEnergyPerCorrectJ: number | null;
+  referenceEnergyPerCorrectJ: number | null;
+  energyPerCorrectDifferenceJ: number | null;
+  energyPerCorrectDifferenceCI95: BootstrapInterval;
+  seed: number;
+  resamples: number;
+  intervalMethod: string;
+  evaluationLayer: MaefParetoEvaluationLayer;
+  judgeCalibrationStatus: MaefJudgeCalibrationStatus | null;
+  isVerifiedComparison: boolean;
+  mcnemarExact: McNemarExactResult;
+  candidateMeanPartialScore: number | null;
+  referenceMeanPartialScore: number | null;
+  partialScoreDifference: number | null;
+  partialScoreDifferenceCI95: BootstrapInterval;
 }
 
 export interface TestSchemaSuite {
@@ -626,6 +1173,7 @@ export interface TestSchemaSuite {
   createdAtUtc: string;
   version?: string;
   isStandardized?: boolean;
+  provenance?: 'clean_room_original' | 'user_imported' | 'standard_library';
   domainGroup?: SuiteDomainGroup;
   evaluationMode?: TaskEvaluationMode;
   bayesianExperimentMode?: BayesianExperimentMode;
@@ -648,6 +1196,7 @@ export interface ComparisonCandidateSummary extends ParetoCandidateMetric {
   meanTokensPerSec: number;
   cloudModelledJPerAttempt: number | null;
   networkJPerAttempt: number | null;
+  maefSummary?: MaefBatchSummary;
 }
 
 export interface ComparisonExperimentReport {

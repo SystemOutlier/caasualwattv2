@@ -6,7 +6,12 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
+import {
+  buildSemanticJudgePrompt,
+  evaluateSemanticJudgeResponse
+} from './src/utils/semanticJudge';
+import type { MaefSemanticJudgeRequest, MaefTaskClass } from './src/types';
 
 const execFileAsync = promisify(execFile);
 
@@ -460,9 +465,9 @@ function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
       : null);
 
     const row = [
-      payload.algorithmVersion ?? 'casualwatt-core/3.1.0',
+      payload.algorithmVersion ?? 'casualwatt-core/4.1.0',
       payload.baselineProtocolVersion ?? protocolObj?.baselineProtocol ?? 'baseline-v2',
-      payload.validatorVersion ?? 'deterministic-validator/3.1.0',
+      payload.validatorVersion ?? 'deterministic-validator/4.1.0',
       payload.groundTruthSource ?? evalObj?.scorerId ?? 'unverified',
       payload.energyCalculationMethod ?? gross?.method ?? 'unspecified',
       payload.reportKind ?? r.reportKind ?? 'single_run',
@@ -1930,6 +1935,245 @@ print(json.dumps({
       if (sandboxDir) {
         await fs.rm(sandboxDir, { recursive: true, force: true }).catch(() => {});
       }
+    }
+  });
+
+  const ALLOWED_SEMANTIC_TASK_CLASSES = new Set<MaefTaskClass>([
+    'numeric_exact_or_tol',
+    'multiple_choice',
+    'exact_canonical',
+    'structured_json_value',
+    'bayesian_distribution',
+    'code_execution',
+    'instruction_constraints_only',
+    'factual_open_ended',
+    'reasoning_open_ended',
+    'hybrid_constrained_open_ended',
+    'reference_free_generation'
+  ]);
+
+  const SEMANTIC_JUDGE_GEMINI_SCHEMA = {
+    type: Type.OBJECT,
+    properties: {
+      verdict: { type: Type.STRING },
+      rubric_scores: {
+        type: Type.OBJECT,
+        properties: {
+          factual_accuracy: { type: Type.INTEGER },
+          completeness: { type: Type.INTEGER },
+          reasoning_coherence: { type: Type.INTEGER },
+          relevance_and_non_hallucination: { type: Type.INTEGER }
+        },
+        required: [
+          'factual_accuracy',
+          'completeness',
+          'reasoning_coherence',
+          'relevance_and_non_hallucination'
+        ]
+      },
+      confidence: { type: Type.NUMBER },
+      evidence_spans: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            source: { type: Type.STRING },
+            quote: { type: Type.STRING },
+            char_start: { type: Type.INTEGER },
+            char_end: { type: Type.INTEGER },
+            dimension: { type: Type.STRING },
+            claim: { type: Type.STRING }
+          },
+          required: ['source', 'quote', 'dimension', 'claim']
+        }
+      },
+      rationale: { type: Type.STRING }
+    },
+    required: ['verdict', 'rubric_scores', 'confidence', 'evidence_spans', 'rationale']
+  };
+
+  app.post('/api/evaluate/semantic', async (req: Request, res: Response) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const providerRaw = typeof body.provider === 'string' ? body.provider.trim() : 'gemini';
+    if (!isCloudProviderId(providerRaw)) {
+      res.status(400).json({ error_code: 'invalid_provider', message: 'Unsupported semantic judge provider id.' });
+      return;
+    }
+    const spec = ALLOWLISTED_PROVIDERS[providerRaw];
+    if (spec.capability !== 'chat_completions') {
+      res.status(400).json({
+        error_code: 'provider_not_text_judge_capable',
+        message: `Provider "${spec.id}" does not support text semantic judge evaluation.`
+      });
+      return;
+    }
+
+    const taskId = typeof body.taskId === 'string' ? body.taskId.trim().slice(0, 128) : '';
+    const prompt = typeof body.prompt === 'string' ? body.prompt : '';
+    const candidateResponse = typeof body.candidateResponse === 'string' ? body.candidateResponse : '';
+    const referenceAnswer = typeof body.referenceAnswer === 'string' ? body.referenceAnswer : null;
+    const rubricCriteria = typeof body.rubricCriteria === 'string' ? body.rubricCriteria : null;
+    const candidateModelId = typeof body.candidateModelId === 'string' ? body.candidateModelId.trim().slice(0, 160) : null;
+    const taskClassRaw = typeof body.taskClass === 'string' ? body.taskClass.trim() : 'factual_open_ended';
+
+    if (!taskId || !/^[A-Za-z0-9._:-]{1,128}$/.test(taskId)) {
+      res.status(400).json({ error_code: 'invalid_task_id', message: 'Valid taskId is required.' });
+      return;
+    }
+    if (!ALLOWED_SEMANTIC_TASK_CLASSES.has(taskClassRaw as MaefTaskClass)) {
+      res.status(400).json({ error_code: 'invalid_task_class', message: 'Unsupported MAEF taskClass.' });
+      return;
+    }
+    if (!prompt.trim() || prompt.length > 32_000) {
+      res.status(400).json({ error_code: 'invalid_prompt', message: 'Prompt must be non-empty and under 32,000 characters.' });
+      return;
+    }
+    if (!candidateResponse.trim() || candidateResponse.length > 32_000) {
+      res.status(400).json({
+        error_code: 'invalid_candidate_response',
+        message: 'candidateResponse must be non-empty and under 32,000 characters.'
+      });
+      return;
+    }
+    if (referenceAnswer && referenceAnswer.length > 32_000) {
+      res.status(400).json({ error_code: 'invalid_reference_answer', message: 'referenceAnswer exceeds 32,000 characters.' });
+      return;
+    }
+    if (rubricCriteria && rubricCriteria.length > 8_000) {
+      res.status(400).json({ error_code: 'invalid_rubric_criteria', message: 'rubricCriteria exceeds 8,000 characters.' });
+      return;
+    }
+
+    const minConfidence =
+      typeof body.minConfidence === 'number' && Number.isFinite(body.minConfidence)
+        ? Math.min(1.0, Math.max(0.0, body.minConfidence))
+        : 0.6;
+    const allowReferenceFreeFactualVerdict = body.allowReferenceFreeFactualVerdict === true;
+    const estimateJudgeEnergy = body.estimateJudgeEnergy === true;
+
+    const requestedModel = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : spec.defaultModel;
+    const safeModel = spec.models.includes(requestedModel) ? requestedModel : spec.defaultModel;
+
+    const cfg = getProviderConfig(spec);
+    if (!cfg.configured || !cfg.apiKey) {
+      const envDesc = spec.endpointEnvVar ? `${spec.envVar} and valid ${spec.endpointEnvVar}` : spec.envVar;
+      res.status(503).json({
+        error_code: 'provider_key_missing',
+        provider: spec.id,
+        envVar: envDesc,
+        message: `Server environment configuration (${envDesc}) is missing or invalid.`
+      });
+      return;
+    }
+
+    const judgeRequest: MaefSemanticJudgeRequest = {
+      taskId,
+      taskClass: taskClassRaw as MaefTaskClass,
+      prompt,
+      candidateResponse,
+      referenceAnswer,
+      rubricCriteria,
+      candidateModelId,
+      judgeProvider: spec.id,
+      judgeModelId: safeModel,
+      minConfidence,
+      allowReferenceFreeFactualVerdict
+    };
+    const promptBundle = buildSemanticJudgePrompt(judgeRequest);
+
+    try {
+      const startedAt = performance.now();
+      let rawText = '';
+      let promptTokens: number | null = null;
+      let completionTokens: number | null = null;
+
+      if (spec.id === 'gemini') {
+        const ai = new GoogleGenAI({
+          apiKey: cfg.apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+        });
+        const response = await ai.models.generateContent({
+          model: safeModel,
+          contents: promptBundle.userPrompt,
+          config: {
+            systemInstruction: promptBundle.systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema: SEMANTIC_JUDGE_GEMINI_SCHEMA,
+            seed: 42
+          }
+        });
+        rawText = typeof response.text === 'string' ? response.text : '';
+        promptTokens =
+          typeof response.usageMetadata?.promptTokenCount === 'number'
+            ? response.usageMetadata.promptTokenCount
+            : null;
+        completionTokens =
+          typeof response.usageMetadata?.candidatesTokenCount === 'number'
+            ? response.usageMetadata.candidatesTokenCount
+            : null;
+      } else {
+        const combinedPrompt = `${promptBundle.systemInstruction}\n\n${promptBundle.userPrompt}`;
+        const output = await callCloudUpstream({
+          provider: spec.id as Exclude<CloudProviderId, 'bytedance' | 'kling_ai' | 'runway'>,
+          model: safeModel,
+          prompt: combinedPrompt,
+          maxOutputTokens: 1024,
+          temperature: 0.0,
+          apiKey: cfg.apiKey,
+          endpointUrl: cfg.endpointUrl
+        });
+        rawText = output.text;
+        promptTokens = output.promptTokens;
+        completionTokens = output.completionTokens;
+      }
+
+      const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+      let isolatedJudgeEnergyJ: number | null = null;
+      if (
+        estimateJudgeEnergy &&
+        promptTokens !== null &&
+        completionTokens !== null &&
+        (promptTokens > 0 || completionTokens > 0)
+      ) {
+        try {
+          const est = await runPythonCloudEstimate({
+            provider: spec.id,
+            model: safeModel,
+            promptTokens,
+            completionTokens,
+            durationS: latencyMs / 1000
+          });
+          const estStatus = typeof est.status === 'string' ? est.status.toUpperCase() : 'UNAVAILABLE';
+          const estJ = typeof est.total_energy_j === 'number' ? est.total_energy_j : null;
+          if (
+            estStatus !== 'UNAVAILABLE' &&
+            estStatus !== 'INVALID' &&
+            estJ !== null &&
+            Number.isFinite(estJ) &&
+            estJ >= 0
+          ) {
+            isolatedJudgeEnergyJ = Number(estJ.toFixed(6));
+          }
+        } catch {
+          // Fail closed: isolated judge energy remains null if estimation is unavailable
+          isolatedJudgeEnergyJ = null;
+        }
+      }
+      const guarded = evaluateSemanticJudgeResponse(judgeRequest, rawText, {
+        judgePromptTokens: promptTokens,
+        judgeCompletionTokens: completionTokens,
+        judgeLatencyMs: latencyMs,
+        judgeEnergyJ: isolatedJudgeEnergyJ
+      });
+      res.json(guarded);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Semantic judge evaluation failed';
+      const isKeyError = /API_KEY_INVALID|invalid api key|incorrect api key|unauthorized|authentication/i.test(message);
+      res.status(isKeyError ? 503 : 502).json({
+        error_code: isKeyError ? 'provider_key_invalid' : 'semantic_judge_upstream_error',
+        provider: spec.id,
+        message
+      });
     }
   });
 

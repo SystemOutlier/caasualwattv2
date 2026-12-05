@@ -42,9 +42,10 @@ import { resolveQuantForModel } from '../data/quantization';
 import { OllamaService } from '../services/ollamaService';
 import {
   evaluateTaskOutcomeAsync,
-  wilsonScoreInterval95,
   computeEcpcMetrics,
   computeEcpcDistributionStats,
+  computeMaefBatchSummary,
+  isRunEnergyEligible,
   ALGORITHM_VERSION,
   BASELINE_PROTOCOL_VERSION,
   VALIDATOR_VERSION,
@@ -109,6 +110,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   const [currentTaskIndex, setCurrentTaskIndex] = useState<number>(-1);
   const [enableIsolatedJudge, setEnableIsolatedJudge] = useState(true);
   const [evaluatedItems, setEvaluatedItems] = useState<EvaluatedBatchItem[]>([]);
+  const [operationalFailures, setOperationalFailures] = useState<number>(0);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [showSchemaEditor, setShowSchemaEditor] = useState(false);
@@ -413,9 +415,11 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     if (isRunning || activeSuite.tasks.length === 0) return;
     setIsRunning(true);
     setEvaluatedItems([]);
+    setOperationalFailures(0);
     setSavedNotice(null);
 
     const items: EvaluatedBatchItem[] = [];
+    let opFailuresCount = 0;
     const effectiveQuant = resolveQuantForModel(effectiveModel);
 
     for (let i = 0; i < activeSuite.tasks.length; i++) {
@@ -436,7 +440,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           host: serverConfig.host,
           bridgeHost: serverConfig.sensorBridgeHost,
           forceSimulation: effectiveModel.isCloud ? false : !serverConfig.isConnected,
-          allowCloudSimulatorFallback: true,
+          allowCloudSimulatorFallback: false,
           callbacks: {
             onToken: () => {},
             onPowerTick: () => {},
@@ -464,9 +468,15 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           ...res,
           evaluation: {
             taskId: task.id,
+            taskClass: outcome.taskClass,
+            executionStatus: 'completed',
+            activeEvaluationLayer: outcome.activeEvaluationLayer,
             isCorrect: outcome.isCorrect,
             correctnessVerdict: outcome.correctnessVerdict,
+            partialScore: outcome.partialScore,
             complianceStatus: outcome.complianceStatus,
+            complianceDetails: outcome.complianceDetails,
+            originEvaluations: outcome.originEvaluations,
             lexicalOverlapScore: outcome.lexicalOverlapScore,
             lexicalOverlapMethod: outcome.lexicalOverlapMethod,
             scorerId: `schema-validator:${task.validationMode}`,
@@ -504,39 +514,23 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         onSaveResult(enrichedResult);
       } catch (err) {
         console.error('Task error:', err);
+        opFailuresCount += 1;
+        setOperationalFailures(opFailuresCount);
       }
     }
 
     // Persist complete Batch Suite Scorecard to server & Bridge
-    if (items.length > 0) {
-      const eligible = items.filter(it => it.result.rawStatus !== 'INVALID');
-      const compliantItems = eligible.filter(it => it.result.evaluation?.complianceStatus === 'pass');
-      const verifiedItems = eligible.filter(
-        it =>
-          it.result.evaluation?.correctnessVerdict === 'correct' ||
-          it.result.evaluation?.correctnessVerdict === 'incorrect'
-      );
-      const unverifiedOrIndetCount = eligible.length - verifiedItems.length;
-      const correctItems = eligible.filter(it => it.result.evaluation?.correctnessVerdict === 'correct');
-      const correct = correctItems.length;
-      const verified = verifiedItems.length;
-      const overlapScores = eligible
+    if (items.length > 0 || opFailuresCount > 0) {
+      const batchRuns = items.map(it => it.result);
+      const maef = computeMaefBatchSummary(batchRuns, { operationalFailures: opFailuresCount });
+      const correctItems = items.filter(it => it.result.evaluation?.correctnessVerdict === 'correct');
+      const overlapScores = items
         .map(it => it.result.evaluation?.lexicalOverlapScore)
         .filter((s): s is number => typeof s === 'number');
       const meanLexicalOverlap = overlapScores.length > 0 ? Number((overlapScores.reduce((a, b) => a + b, 0) / overlapScores.length).toFixed(4)) : null;
-      const correctOutputTokens = correctItems.reduce((a, b) => a + b.result.completionTokens, 0);
-      const energyVals = eligible
-        .map(it => it.result.totalJoules)
-        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-      const totalE = energyVals.length === eligible.length && eligible.length > 0
-        ? energyVals.reduce((a, b) => a + b, 0)
-        : null;
-      const incValues = eligible
-        .map(it => it.result.incrementalJoules)
-        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-      const totalInc = incValues.length === eligible.length ? incValues.reduce((a, b) => a + b, 0) : null;
       const ecpcStats = computeEcpcDistributionStats(
         correctItems
+          .filter(it => isRunEnergyEligible(it.result))
           .map(it => it.ecpcGrossJ)
           .filter((v): v is number => typeof v === 'number')
       );
@@ -548,7 +542,8 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         baselineProtocolVersion: BASELINE_PROTOCOL_VERSION,
         validatorVersion: VALIDATOR_VERSION,
         groundTruthSource: activeSuite.isStandardized ? `standardized:${activeSuite.id}` : `custom:${activeSuite.id}`,
-        energyCalculationMethod: items[0]?.result.grossEnergy?.method || 'unspecified',
+        energyCalculationMethod: maef.energyMethod || (maef.energyAggregationReason ?? 'unspecified'),
+        energyAggregationReason: maef.energyAggregationReason,
         fileId: batchId,
         title: `${activeSuite.name} — ${effectiveModel.name}`,
         wallTimeUtc: new Date().toISOString(),
@@ -560,23 +555,31 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         hardware: selectedHardware.name,
         quantization: effectiveQuant.name,
         gridRegion: selectedRegion.name,
-        complianceRate: eligible.length > 0 ? Number((compliantItems.length / eligible.length).toFixed(4)) : 0,
-        verifiedCount: verified,
-        unverifiedCount: unverifiedOrIndetCount,
-        totalEvaluated: eligible.length,
-        accuracyScored: verified > 0 ? Number((correct / verified).toFixed(4)) : null,
-        wilsonCI95: verified > 0 ? wilsonScoreInterval95(correct, verified) : [0, 0],
+        complianceRate: maef.structuralComplianceRate ?? 0,
+        verifiedCount: maef.nQualityConclusiveL2 + maef.nQualityConclusiveL4,
+        unverifiedCount: maef.nQualityNonConclusive,
+        totalEvaluated: maef.nExecutedAttempts,
+        accuracyScored: maef.verifiedAccuracy,
+        deterministicAccuracy: maef.deterministicAccuracy,
+        humanAdjudicatedAccuracy: maef.humanAdjudicatedAccuracy,
+        verifiedAccuracy: maef.verifiedAccuracy,
+        allAttemptSuccessRate: maef.allAttemptSuccessRate,
+        operationalFailureRate: maef.operationalFailureRate,
+        scoringCoverageVerified: maef.scoringCoverageVerified,
+        energyCompletenessRatio: maef.energyCompletenessRatio,
+        wilsonCI95: maef.verifiedAccuracyCI ? [maef.verifiedAccuracyCI.low, maef.verifiedAccuracyCI.high] : null,
+        verifiedAccuracyCIMethod: maef.verifiedAccuracyCI?.method ?? null,
+        maefSummary: maef,
         meanLexicalOverlap,
         lexicalOverlapMethod: 'token_set_overlap',
-        endToEndEnergyJ: totalE !== null ? Number(totalE.toFixed(3)) : null,
-        ecpcGrossJ: correct > 0 && totalE !== null ? Number((totalE / correct).toFixed(3)) : null,
-        ecpcIncrementalJ: correct > 0 && totalInc !== null ? Number((totalInc / correct).toFixed(3)) : null,
+        endToEndEnergyJ: maef.totalGrossEnergyJ,
+        ecpcGrossJ: maef.ecpcGrossJ,
+        ecpcIncrementalJ: maef.ecpcIncrementalJ,
         ecpcMeanPerCorrectJ: ecpcStats.mean,
         ecpcMedianPerCorrectJ: ecpcStats.median,
         ecpcStdDevJ: ecpcStats.stdDev,
-        energyPerOutputTokenCorrectResponsesJ:
-          correct > 0 && totalE !== null && correctOutputTokens > 0 ? Number((totalE / correctOutputTokens).toFixed(4)) : null,
-        runs: items.map(it => it.result)
+        energyPerOutputTokenCorrectResponsesJ: maef.energyPerOutputTokenCorrectResponsesJ,
+        runs: batchRuns
       };
       const saved = await OllamaService.persistResultFile(
         reportPayload,
@@ -591,74 +594,58 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     setCurrentTaskIndex(-1);
   };
 
-  const eligibleItems = evaluatedItems.filter(it => it.result.rawStatus !== 'INVALID');
-  const compliantItems = eligibleItems.filter(it => it.result.evaluation?.complianceStatus === 'pass');
-  const complianceCount = compliantItems.length;
-  const totalEvaluated = eligibleItems.length;
-  const complianceRate = totalEvaluated > 0 ? complianceCount / totalEvaluated : 0;
-
-  // Verified Factual Correctness (unverified & indeterminate strictly excluded from binomial denominator)
-  const verifiedItems = eligibleItems.filter(
-    it => it.result.evaluation?.correctnessVerdict === 'correct' || it.result.evaluation?.correctnessVerdict === 'incorrect'
+  // MAEF v1.0.1: Quality Partition and Energy Partition are completely independent
+  // (rawStatus === 'INVALID' never excludes a response from accuracy calculations)
+  const liveMaef = useMemo(
+    () => computeMaefBatchSummary(evaluatedItems.map(it => it.result), { operationalFailures }),
+    [evaluatedItems, operationalFailures]
   );
-  const unverifiedOrIndeterminateCount = totalEvaluated - verifiedItems.length;
-  const correctItems = eligibleItems.filter(it => it.result.evaluation?.correctnessVerdict === 'correct');
-  const correctCount = correctItems.length;
-  const verifiedCount = verifiedItems.length;
-  const verifiedAccuracy = verifiedCount > 0 ? correctCount / verifiedCount : null;
-  const wilsonCI = verifiedCount > 0 ? wilsonScoreInterval95(correctCount, verifiedCount) : [0, 0];
 
-  const correctOutputTokens = correctItems.reduce((acc, it) => acc + it.result.completionTokens, 0);
-  const grossVals = eligibleItems
-    .map(it => it.result.totalJoules)
-    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  const totalEndToEndJoules: number | null =
-    grossVals.length === eligibleItems.length && eligibleItems.length > 0
-      ? grossVals.reduce((acc, v) => acc + v, 0)
-      : null;
-  const incVals = eligibleItems
-    .map(it => it.result.incrementalJoules)
-    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  const totalIncrementalJoules = incVals.length === eligibleItems.length && eligibleItems.length > 0
-    ? incVals.reduce((a, b) => a + b, 0)
-    : null;
-  const meteredJudgeVals = eligibleItems
+  const complianceCount = liveMaef.nCompliant;
+  const totalEvaluated = liveMaef.nExecutedAttempts;
+  const complianceRate = liveMaef.structuralComplianceRate ?? 0;
+
+  const verifiedCount = liveMaef.nQualityConclusiveL2 + liveMaef.nQualityConclusiveL4;
+  const correctCount = liveMaef.nCorrectL2 + liveMaef.nCorrectL4;
+  const unverifiedOrIndeterminateCount = liveMaef.nQualityNonConclusive;
+  const verifiedAccuracy = liveMaef.verifiedAccuracy;
+  const verifiedCI = liveMaef.verifiedAccuracyCI;
+
+  const totalEndToEndJoules: number | null = liveMaef.totalGrossEnergyJ;
+  const meteredJudgeVals = evaluatedItems
     .map(it => it.judgeEnergyJ)
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
   const totalJudgeJoules: number | null =
     meteredJudgeVals.length > 0 ? meteredJudgeVals.reduce((a, b) => a + b, 0) : null;
-  const ecpcJoules: number | null =
-    correctCount > 0 && totalEndToEndJoules !== null ? totalEndToEndJoules / correctCount : null;
-  const ecpcIncrementalJoules: number | null =
-    correctCount > 0 && totalIncrementalJoules !== null ? totalIncrementalJoules / correctCount : null;
+  const ecpcJoules: number | null = liveMaef.ecpcGrossJ;
+  const ecpcIncrementalJoules: number | null = liveMaef.ecpcIncrementalJ;
+  const correctItems = evaluatedItems.filter(it => it.result.evaluation?.correctnessVerdict === 'correct');
   const ecpcDistStats = useMemo(
     () =>
       computeEcpcDistributionStats(
         correctItems
+          .filter(it => isRunEnergyEligible(it.result))
           .map(it => it.ecpcGrossJ)
           .filter((v): v is number => typeof v === 'number')
       ),
     [correctItems]
   );
-  const energyPerOutputTokenCorrectResponsesJ: number | null =
-    correctCount > 0 && totalEndToEndJoules !== null && correctOutputTokens > 0
-      ? totalEndToEndJoules / correctOutputTokens
-      : null;
+  const energyPerOutputTokenCorrectResponsesJ: number | null = liveMaef.energyPerOutputTokenCorrectResponsesJ;
 
-  const overlapScores = eligibleItems
+  const overlapScores = evaluatedItems
     .map(it => it.result.evaluation?.lexicalOverlapScore)
     .filter((s): s is number => typeof s === 'number');
   const meanLexicalOverlap = overlapScores.length > 0
     ? overlapScores.reduce((a, b) => a + b, 0) / overlapScores.length
     : null;
 
-  // Category-level Breakdown
+  // Category-level Breakdown (independent quality vs energy eligibility)
   const categoryBreakdown = useMemo(() => {
     const map = new Map<
       string,
       { label: string; total: number; verified: number; correct: number; unverified: number; totalJ: number | null; missingEnergy: boolean }
     >();
-    for (const it of eligibleItems) {
+    for (const it of evaluatedItems) {
       const catKey = it.task.category;
       const cur = map.get(catKey) || {
         label: lang === 'it' ? it.task.categoryIt : it.task.category,
@@ -670,8 +657,8 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         missingEnergy: false
       };
       cur.total += 1;
-      if (typeof it.result.totalJoules === 'number' && Number.isFinite(it.result.totalJoules) && !cur.missingEnergy) {
-        cur.totalJ = (cur.totalJ ?? 0) + it.result.totalJoules;
+      if (isRunEnergyEligible(it.result) && !cur.missingEnergy) {
+        cur.totalJ = (cur.totalJ ?? 0) + (it.result.totalJoules as number);
       } else {
         cur.missingEnergy = true;
         cur.totalJ = null;
@@ -680,19 +667,19 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       if (verdict === 'correct') {
         cur.verified += 1;
         cur.correct += 1;
-      } else if (verdict === 'incorrect') {
+      } else if (verdict === 'incorrect' || verdict === 'partially_correct') {
         cur.verified += 1;
-      } else {
+      } else if (verdict !== 'not_applicable') {
         cur.unverified += 1;
       }
       map.set(catKey, cur);
     }
     return Array.from(map.values());
-  }, [eligibleItems, lang]);
+  }, [evaluatedItems, lang]);
 
   // Bayesian Aggregate Metrics
   const bayesianSummary = useMemo(() => {
-    const bnItems = eligibleItems.filter(it => it.task.validationMode === 'bayesian_distribution');
+    const bnItems = evaluatedItems.filter(it => it.task.validationMode === 'bayesian_distribution');
     if (bnItems.length === 0) return null;
     const validDistCount = bnItems.filter(it => it.outcome.distributionValid === true).length;
     const topMatches = bnItems.filter(it => it.outcome.topStateMatch === true).length;
@@ -707,10 +694,12 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       meanRmse: rmses.length > 0 ? rmses.reduce((a, b) => a + b, 0) / rmses.length : null,
       meanEvidenceConsistency: evCons.length > 0 ? evCons.reduce((a, b) => a + b, 0) / evCons.length : null
     };
-  }, [eligibleItems]);
+  }, [evaluatedItems]);
 
   const grade =
-    ecpcJoules === null ? 'N/A' : ecpcJoules < 150 ? 'A+' : ecpcJoules < 350 ? 'A' : ecpcJoules < 700 ? 'B' : ecpcJoules < 1400 ? 'C' : 'D';
+    verifiedAccuracy !== null
+      ? `${Math.round(verifiedAccuracy * 100)}%`
+      : 'N/A';
 
   const handleDownloadScorecard = () => {
     const effectiveQuant = resolveQuantForModel(effectiveModel);
@@ -721,7 +710,8 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       baselineProtocolVersion: BASELINE_PROTOCOL_VERSION,
       validatorVersion: VALIDATOR_VERSION,
       groundTruthSource: activeSuite.isStandardized ? `standardized:${activeSuite.id}` : `custom:${activeSuite.id}`,
-      energyCalculationMethod: evaluatedItems[0]?.result.grossEnergy?.method || 'unspecified',
+      energyCalculationMethod: liveMaef.energyMethod || (liveMaef.energyAggregationReason ?? 'unspecified'),
+      energyAggregationReason: liveMaef.energyAggregationReason,
       suiteName: activeSuite.name,
       suiteVersion: activeSuite.version || '1.0.0',
       isStandardizedSuite: isSuiteStandardized,
@@ -732,13 +722,21 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       gridRegion: selectedRegion.name,
       complianceRate: Number(complianceRate.toFixed(4)),
       verifiedAccuracy: verifiedAccuracy !== null ? Number(verifiedAccuracy.toFixed(4)) : null,
-      wilsonCI95: wilsonCI,
+      deterministicAccuracy: liveMaef.deterministicAccuracy,
+      humanAdjudicatedAccuracy: liveMaef.humanAdjudicatedAccuracy,
+      allAttemptSuccessRate: liveMaef.allAttemptSuccessRate,
+      operationalFailureRate: liveMaef.operationalFailureRate,
+      scoringCoverageVerified: liveMaef.scoringCoverageVerified,
+      energyCompletenessRatio: liveMaef.energyCompletenessRatio,
+      wilsonCI95: verifiedCI ? [verifiedCI.low, verifiedCI.high] : null,
+      verifiedAccuracyCIMethod: verifiedCI?.method ?? null,
+      maefSummary: liveMaef,
       verifiedCount,
       unverifiedOrIndeterminateCount,
       totalEvaluated,
       meanLexicalOverlap: meanLexicalOverlap !== null ? Number(meanLexicalOverlap.toFixed(4)) : null,
       lexicalOverlapMethod: 'token_set_overlap',
-      coverage: totalEvaluated / Math.max(1, activeSuite.tasks.length),
+      coverage: liveMaef.scoringCoverageVerifiedAll ?? 0,
       endToEndEnergyJ: totalEndToEndJoules !== null ? Number(totalEndToEndJoules.toFixed(3)) : null,
       ecpcGrossJ: ecpcJoules !== null ? Number(ecpcJoules.toFixed(3)) : null,
       ecpcIncrementalJ: ecpcIncrementalJoules !== null ? Number(ecpcIncrementalJoules.toFixed(3)) : null,
@@ -1399,15 +1397,18 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
               <span className="text-slate-400 block text-[10px] uppercase font-bold">
-                {lang === 'it' ? 'Accuratezza (Wilson 95%)' : 'Verified Accuracy (Wilson)'}
+                {lang === 'it' ? 'Verified Accuracy (L2+L4)' : 'Verified Accuracy (L2+L4)'}
               </span>
               <span className="text-xl font-bold font-mono text-white mt-1 block">
                 {verifiedAccuracy !== null ? `${(verifiedAccuracy * 100).toFixed(1)}%` : 'UNVERIFIED'}
               </span>
-              <span className="text-[10px] text-slate-400 font-mono">
-                {verifiedCount > 0
-                  ? `CI [${(wilsonCI[0] * 100).toFixed(0)}%, ${(wilsonCI[1] * 100).toFixed(0)}%] (${correctCount}/${verifiedCount})`
+              <span className="text-[10px] text-slate-400 font-mono block">
+                {verifiedCI
+                  ? `${verifiedCI.method === 'clopper_pearson' ? 'CP' : 'Wilson'} [${(verifiedCI.low * 100).toFixed(0)}%, ${(verifiedCI.high * 100).toFixed(0)}%] (${correctCount}/${verifiedCount})`
                   : lang === 'it' ? 'Nessun task verificato' : 'No verified ground truth'}
+              </span>
+              <span className="text-[10px] text-slate-500 font-mono block">
+                All-Attempt: {liveMaef.allAttemptSuccessRate !== null ? `${(liveMaef.allAttemptSuccessRate * 100).toFixed(1)}%` : 'N/A'} • Cov: {liveMaef.scoringCoverageVerified !== null ? `${(liveMaef.scoringCoverageVerified * 100).toFixed(0)}%` : 'N/A'}
               </span>
             </div>
 
@@ -1421,11 +1422,10 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                   ? `${correctCount} ok • Inc: ${ecpcIncrementalJoules !== null ? `${ecpcIncrementalJoules.toFixed(1)} J` : 'N/A'}`
                   : lang === 'it' ? 'Indefinito (0 corrette)' : 'Undefined (0 correct)'}
               </span>
-              {ecpcDistStats.count > 0 && (
-                <span className="text-[10px] text-slate-400 font-mono block">
-                  Med {ecpcDistStats.median?.toFixed(1)}J • SD {ecpcDistStats.stdDev?.toFixed(1)}J
-                </span>
-              )}
+              <span className="text-[10px] text-slate-500 font-mono block">
+                E-Valid: {liveMaef.nEnergyEligible}/{liveMaef.nTotalAttempts}
+                {ecpcDistStats.count > 0 ? ` • Med ${ecpcDistStats.median?.toFixed(1)}J` : ''}
+              </span>
             </div>
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-teal-500/30">
@@ -1457,13 +1457,13 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
               <span className="text-slate-400 block text-[10px] uppercase font-bold">
-                {lang === 'it' ? 'Unverified / Indet.' : 'Unverified / Indet.'}
+                {lang === 'it' ? 'Non-Concl. / OpFail' : 'Non-Concl. / OpFail'}
               </span>
               <span className="text-xl font-bold font-mono text-amber-300 mt-1 block">
-                {unverifiedOrIndeterminateCount}
+                {unverifiedOrIndeterminateCount} / {liveMaef.nOperationalFailures}
               </span>
               <span className="text-[10px] text-slate-400 font-mono">
-                {lang === 'it' ? 'Esclusi dal denominatore' : 'Excluded from accuracy'}
+                OpFail: {liveMaef.operationalFailureRate !== null ? `${(liveMaef.operationalFailureRate * 100).toFixed(1)}%` : '0.0%'}
               </span>
             </div>
           </div>

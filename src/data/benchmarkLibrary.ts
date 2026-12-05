@@ -1,4 +1,4 @@
-import { TestSchemaSuite, TestTaskItem } from '../types';
+import { CleanRoomSuiteAudit, TestSchemaSuite, TestTaskItem } from '../types';
 
 export const FULL_BENCHMARK_TASKS_30: TestTaskItem[] = [
   // 1. Code Generation (3)
@@ -749,6 +749,418 @@ export const LANGUAGE_EXTENDED_TASKS: TestTaskItem[] = [
   }
 ];
 
+export const MAEF_CLEANROOM_SUITE_ID = 'suite-maef-cleanroom-v1';
+export const MAEF_CLEANROOM_SUITE_VERSION = '1.0.1';
+export const REQUIRED_MAEF_CLEANROOM_TASK_CLASSES = [
+  'numeric_exact_or_tol',
+  'structured_json_value',
+  'code_execution',
+  'bayesian_distribution',
+  'instruction_constraints_only',
+  'factual_open_ended',
+  'hybrid_constrained_open_ended',
+] as const;
+
+export const MAEF_CLEANROOM_STANDARD_TASKS: TestTaskItem[] = [
+  // 1. numeric_exact_or_tol & structured_json_value (2 deterministic closed tasks)
+  {
+    id: 'maef_cr_001_math_multi_step',
+    category: 'Mathematical Reasoning',
+    categoryIt: 'Ragionamento Matematico',
+    domainGroup: 'reasoning',
+    difficulty: 'medium',
+    language: 'it',
+    evaluationMode: 'ground_truth',
+    taskClass: 'numeric_exact_or_tol',
+    provenance: 'clean_room_original',
+    contaminationRisk: 'none_original_authoring',
+    tags: ['clean-room', 'maef-v1', 'numeric-exact-or-tol', 'numeric'],
+    name: 'Multi-Step Energy Tariff Budget (148.5 EUR)',
+    prompt:
+      'Un cluster di laboratorio consuma 450 kWh in fascia diurna a 0,24 EUR/kWh e 225 kWh in fascia notturna a 0,18 EUR/kWh. Qual è il costo totale in EUR? Rispondi esclusivamente con il numero.',
+    validationMode: 'numeric',
+    numericSpec: { expected: 148.5, absoluteTolerance: 0.01, relativeTolerance: 0.0, unit: 'EUR' },
+    expectedGroundTruth: '148.5',
+    expectedOutput: 148.5,
+  },
+  {
+    id: 'maef_cr_002_json_schema_extract',
+    category: 'Information Extraction',
+    categoryIt: 'Estrazione Informazioni',
+    domainGroup: 'data',
+    difficulty: 'medium',
+    language: 'it',
+    evaluationMode: 'ground_truth',
+    taskClass: 'structured_json_value',
+    provenance: 'clean_room_original',
+    contaminationRisk: 'none_original_authoring',
+    tags: ['clean-room', 'maef-v1', 'structured-json-value', 'json-exact'],
+    name: 'Telemetry Incident Log JSON Extraction',
+    prompt:
+      'Dal log: «Sensore RAPL-04, nodo lab-nord, finestra 2026-11-18, energia 312.4 J, stato VALID». Restituisci esclusivamente un JSON con chiavi sensor_id, node, date, energy_j, status.',
+    validationMode: 'json_exact',
+    jsonExactSpec: {
+      expected: {
+        sensor_id: 'RAPL-04',
+        node: 'lab-nord',
+        date: '2026-11-18',
+        energy_j: 312.4,
+        status: 'VALID',
+      },
+      ignoreObjectKeyOrder: true,
+      numericAbsoluteTolerance: 1e-6,
+    },
+    expectedOutput: {
+      sensor_id: 'RAPL-04',
+      node: 'lab-nord',
+      date: '2026-11-18',
+      energy_j: 312.4,
+      status: 'VALID',
+    },
+  },
+  // 2. code_execution (2 sandboxed Python tasks)
+  {
+    id: 'maef_cr_003_code_sliding_avg',
+    category: 'Code Generation',
+    categoryIt: 'Generazione Codice',
+    domainGroup: 'coding',
+    difficulty: 'medium',
+    language: 'it',
+    evaluationMode: 'ground_truth',
+    taskClass: 'code_execution',
+    provenance: 'clean_room_original',
+    contaminationRisk: 'none_original_authoring',
+    tags: ['clean-room', 'maef-v1', 'code-execution', 'python'],
+    name: 'moving_average(values, window) — Python Sandbox',
+    prompt:
+      'Implementa in Python `moving_average(values, window)` che restituisca la lista delle medie mobili su finestre contigue di lunghezza `window` arrotondate a 2 decimali. Se `window <= 0` o `window > len(values)`, solleva `ValueError`. Restituisci solo codice Python.',
+    validationMode: 'code_execution',
+    codeExecutionSpec: {
+      language: 'python',
+      entryPoint: 'moving_average',
+      tests: [
+        { input: [[10, 20, 30, 40], 2], expectedOutput: [15.0, 25.0, 35.0] },
+        { input: [[5, 5, 5], 3], expectedOutput: [5.0] },
+        { input: [[1, 2, 4], 2], expectedOutput: [1.5, 3.0] },
+        { input: [[1, 2], 0], expectedException: 'ValueError' },
+        { input: [[1, 2], 3], expectedException: 'ValueError' },
+      ],
+    },
+    referenceSolutionEvaluatorOnly:
+      "def moving_average(values, window):\n    if window <= 0 or window > len(values):\n        raise ValueError('invalid window')\n    return [\n        round(sum(values[i:i + window]) / window, 2)\n        for i in range(len(values) - window + 1)\n    ]",
+  },
+  {
+    id: 'maef_cr_004_code_rle_encode',
+    category: 'Code Generation',
+    categoryIt: 'Generazione Codice',
+    domainGroup: 'coding',
+    difficulty: 'medium',
+    language: 'it',
+    evaluationMode: 'ground_truth',
+    taskClass: 'code_execution',
+    provenance: 'clean_room_original',
+    contaminationRisk: 'none_original_authoring',
+    tags: ['clean-room', 'maef-v1', 'code-execution', 'python'],
+    name: 'run_length_encode(text) — Python Sandbox',
+    prompt:
+      "Implementa in Python `run_length_encode(text)` che comprima una stringa in una lista di liste `[carattere, conteggio]` preservando l'ordine delle sequenze consecutive. Per stringa vuota restituisce `[]`. Restituisci solo codice Python.",
+    validationMode: 'code_execution',
+    codeExecutionSpec: {
+      language: 'python',
+      entryPoint: 'run_length_encode',
+      tests: [
+        { input: ['aaabbc'], expectedOutput: [['a', 3], ['b', 2], ['c', 1]] },
+        { input: [''], expectedOutput: [] },
+        { input: ['abba'], expectedOutput: [['a', 1], ['b', 2], ['a', 1]] },
+        { input: ['zzzz'], expectedOutput: [['z', 4]] },
+      ],
+    },
+    referenceSolutionEvaluatorOnly:
+      "def run_length_encode(text):\n    if not text:\n        return []\n    out = [[text[0], 1]]\n    for ch in text[1:]:\n        if ch == out[-1][0]:\n            out[-1][1] += 1\n        else:\n            out.append([ch, 1])\n    return out",
+  },
+  // 3. bayesian_distribution (2 exact Bayes tasks)
+  {
+    id: 'maef_cr_005_bayes_sensor_fault',
+    category: 'Bayesian Inference',
+    categoryIt: 'Inferenza Bayesiana (BN)',
+    domainGroup: 'bayesian',
+    difficulty: 'medium',
+    language: 'it',
+    evaluationMode: 'ground_truth',
+    taskClass: 'bayesian_distribution',
+    provenance: 'clean_room_original',
+    contaminationRisk: 'none_original_authoring',
+    tags: ['clean-room', 'maef-v1', 'bayesian-distribution'],
+    name: 'Bayes Posterior P(SensorState | Alert=True)',
+    prompt:
+      'Un sensore ha probabilità a priori P(Fault)=0.10 e P(Normal)=0.90. La probabilità di allarme è P(Alert=True | Fault)=0.90 e P(Alert=True | Normal)=0.05. Calcola la distribuzione a posteriori P(SensorState | Alert=True) con stati `Fault` e `Normal` e restituisci esclusivamente un oggetto JSON.',
+    validationMode: 'bayesian_distribution',
+    bayesianSpec: {
+      variable: 'SensorState',
+      states: ['Fault', 'Normal'],
+      expectedProbabilities: { Fault: 0.6667, Normal: 0.3333 },
+      tolerance: 0.001,
+      evidenceSummary: 'Alert=True (clean-room Bayes exact)',
+      experimentalMode: 'bayesian_reasoning',
+      cptVerified: true,
+    },
+    expectedOutput: { Fault: 0.6667, Normal: 0.3333 },
+  },
+  {
+    id: 'maef_cr_006_bayes_marginal_load',
+    category: 'Bayesian Inference',
+    categoryIt: 'Inferenza Bayesiana (BN)',
+    domainGroup: 'bayesian',
+    difficulty: 'medium',
+    language: 'it',
+    evaluationMode: 'ground_truth',
+    taskClass: 'bayesian_distribution',
+    provenance: 'clean_room_original',
+    contaminationRisk: 'none_original_authoring',
+    tags: ['clean-room', 'maef-v1', 'bayesian-distribution'],
+    name: 'Forward Marginalization P(LoadLevel)',
+    prompt:
+      'Un server opera in regime Idle (P=0.40) o Busy (P=0.60). Dato Idle: P(High=0.10, Low=0.90). Dato Busy: P(High=0.75, Low=0.25). Calcola la distribuzione marginale P(LoadLevel) per gli stati `High` e `Low` e restituisci esclusivamente un oggetto JSON.',
+    validationMode: 'bayesian_distribution',
+    bayesianSpec: {
+      variable: 'LoadLevel',
+      states: ['High', 'Low'],
+      expectedProbabilities: { High: 0.49, Low: 0.51 },
+      tolerance: 0.001,
+      evidenceSummary: 'Marginal over Regime in {Idle, Busy}',
+      experimentalMode: 'bayesian_reasoning',
+      cptVerified: true,
+    },
+    expectedOutput: { High: 0.49, Low: 0.51 },
+  },
+  // 4. instruction_constraints_only (2 programmatic L1 tasks)
+  {
+    id: 'maef_cr_007_ifeval_bullets_words',
+    category: 'Instruction Following',
+    categoryIt: 'Rispetto delle Istruzioni',
+    domainGroup: 'instruction',
+    difficulty: 'medium',
+    language: 'it',
+    evaluationMode: 'reference_free',
+    taskClass: 'instruction_constraints_only',
+    provenance: 'clean_room_original',
+    contaminationRisk: 'none_original_authoring',
+    tags: ['clean-room', 'maef-v1', 'instruction-constraints-only', 'l1-compliance'],
+    name: 'Programmatic L1 Constraints (3 Bullets, <=300 Chars, Keywords)',
+    prompt:
+      'Scrivi una nota sintetica sulla misurazione energetica con esattamente 3 punti elenco (`- `), massimo 300 caratteri complessivi, includendo i termini `Joule` e `baseline` e senza mai usare la parola `approx`.',
+    validationMode: 'non_empty',
+    instructionConstraints: [
+      { constraintId: 'c_bullets_3', constraintType: 'item_count', expectedSpec: '3 bullet items', expectedItemCount: 3 },
+      { constraintId: 'c_len_max_300', constraintType: 'max_length', expectedSpec: '<= 300 chars', maxLength: 300 },
+      {
+        constraintId: 'c_inc_terms',
+        constraintType: 'format_regex',
+        expectedSpec: 'includes Joule and baseline',
+        regexPattern: '(?=.*\\bJoule\\b)(?=.*\\bbaseline\\b)',
+        regexFlags: 'is',
+      },
+      { constraintId: 'c_exc_approx', constraintType: 'forbidden_terms', expectedSpec: 'excludes approx', forbiddenTerms: ['approx'] },
+    ],
+  },
+  {
+    id: 'maef_cr_008_ifeval_json_schema_keys',
+    category: 'Instruction Following',
+    categoryIt: 'Rispetto delle Istruzioni',
+    domainGroup: 'instruction',
+    difficulty: 'easy',
+    language: 'it',
+    evaluationMode: 'reference_free',
+    taskClass: 'instruction_constraints_only',
+    provenance: 'clean_room_original',
+    contaminationRisk: 'none_original_authoring',
+    tags: ['clean-room', 'maef-v1', 'instruction-constraints-only', 'l1-compliance'],
+    name: 'Programmatic L1 JSON Schema Keys & Length Budget',
+    prompt:
+      'Restituisci un oggetto JSON valido di massimo 240 caratteri con le chiavi `metric`, `unit` e `domain`, citando il dominio `host_rapl`.',
+    validationMode: 'non_empty',
+    instructionConstraints: [
+      {
+        constraintId: 'c_json_keys',
+        constraintType: 'json_schema',
+        expectedSpec: 'JSON keys metric,unit,domain',
+        requiredJsonKeys: ['metric', 'unit', 'domain'],
+      },
+      { constraintId: 'c_len_max_240', constraintType: 'max_length', expectedSpec: '<= 240 chars', maxLength: 240 },
+      {
+        constraintId: 'c_inc_rapl',
+        constraintType: 'format_regex',
+        expectedSpec: 'includes host_rapl',
+        regexPattern: 'host_rapl',
+        regexFlags: 'i',
+      },
+    ],
+  },
+  // 5. factual_open_ended (2 open-ended factual synthesis tasks)
+  {
+    id: 'maef_cr_009_open_factual_ecpc',
+    category: 'Factual Knowledge',
+    categoryIt: 'Conoscenze Fattuali',
+    domainGroup: 'knowledge',
+    difficulty: 'hard',
+    language: 'it',
+    evaluationMode: 'hybrid',
+    taskClass: 'factual_open_ended',
+    provenance: 'clean_room_original',
+    contaminationRisk: 'none_original_authoring',
+    tags: ['clean-room', 'maef-v1', 'factual-open-ended', 'l3-l4-routed'],
+    name: 'Open-Ended Factual: ECPC vs Energy per Correct Output Token',
+    prompt:
+      'Spiega in modo conciso la differenza metrologica tra ECPC (Energy Cost Per Correct Response) ed energia per token di output delle sole risposte corrette, chiarendo quali tentativi entrano al numeratore di ciascuna metrica.',
+    validationMode: 'non_empty',
+    expectedGroundTruth:
+      "ECPC somma l'energia di tutti i tentativi energeticamente eleggibili (inclusi quelli errati) dividendola per il numero di risposte corrette; l'energia per token di output delle risposte corrette divide invece l'energia lorda delle sole risposte corrette per i token di output prodotti dalle sole risposte corrette.",
+  },
+  {
+    id: 'maef_cr_010_open_factual_negative_inc',
+    category: 'Factual Knowledge',
+    categoryIt: 'Conoscenze Fattuali',
+    domainGroup: 'knowledge',
+    difficulty: 'hard',
+    language: 'it',
+    evaluationMode: 'hybrid',
+    taskClass: 'factual_open_ended',
+    provenance: 'clean_room_original',
+    contaminationRisk: 'none_original_authoring',
+    tags: ['clean-room', 'maef-v1', 'factual-open-ended', 'l3-l4-routed'],
+    name: 'Open-Ended Factual: Why Negative Incremental Energy Is Not Clamped',
+    prompt:
+      "Perché nella sottrazione di baseline l'energia incrementale negativa (E_inc < 0) non deve essere troncata a zero prima dell'aggregazione statistica?",
+    validationMode: 'non_empty',
+    expectedGroundTruth:
+      "Troncare a zero i valori negativi dovuti a rumore di fondo o deriva termica introduce un bias positivo sistematico nella media e distorce l'incertezza; preservare il segno consente stime non distorte e rende trasparente il superamento della soglia di rumore.",
+  },
+  // 6. hybrid_constrained_open_ended (2 L1 + L3/L4 tasks)
+  {
+    id: 'maef_cr_011_hybrid_two_sentences',
+    category: 'Reading Comprehension',
+    categoryIt: 'Comprensione del Testo',
+    domainGroup: 'language',
+    difficulty: 'medium',
+    language: 'it',
+    evaluationMode: 'hybrid',
+    taskClass: 'hybrid_constrained_open_ended',
+    provenance: 'clean_room_original',
+    contaminationRisk: 'none_original_authoring',
+    tags: ['clean-room', 'maef-v1', 'hybrid-constrained-open-ended', 'l1-plus-l3-l4'],
+    name: 'Hybrid Constrained Open-Ended: Host vs Cloud Energy Domains',
+    prompt:
+      'In massimo 280 caratteri, spiega perché `host_rapl` e `cloud_server` non vanno sommati direttamente in un singolo totale non etichettato. Includi entrambi i termini e non scrivere `0 J`.',
+    validationMode: 'non_empty',
+    expectedGroundTruth:
+      "host_rapl è energia misurata localmente sul silicio del nodo, mentre cloud_server è un'energia stimata o modellata da infrastruttura remota con perimetro e incertezza diversi; sommarli senza separazione invalida il confronto metrologico.",
+    instructionConstraints: [
+      { constraintId: 'c_len_max_280', constraintType: 'max_length', expectedSpec: '<= 280 chars', maxLength: 280 },
+      {
+        constraintId: 'c_inc_domains',
+        constraintType: 'format_regex',
+        expectedSpec: 'includes host_rapl and cloud_server',
+        regexPattern: '(?=.*host_rapl)(?=.*cloud_server)',
+        regexFlags: 'is',
+      },
+      { constraintId: 'c_exc_0j', constraintType: 'forbidden_terms', expectedSpec: 'excludes 0 J', forbiddenTerms: ['0 J'] },
+    ],
+  },
+  {
+    id: 'maef_cr_012_hybrid_json_explanation',
+    category: 'Structured Output',
+    categoryIt: 'Output Strutturato JSON',
+    domainGroup: 'data',
+    difficulty: 'hard',
+    language: 'it',
+    evaluationMode: 'hybrid',
+    taskClass: 'hybrid_constrained_open_ended',
+    provenance: 'clean_room_original',
+    contaminationRisk: 'none_original_authoring',
+    tags: ['clean-room', 'maef-v1', 'hybrid-constrained-open-ended', 'l1-plus-l3-l4'],
+    name: 'Hybrid Constrained JSON: Why Synthetic Fixtures Cannot Calibrate Judge',
+    prompt:
+      'Restituisci un oggetto JSON valido con chiavi `principle` e `reason` (massimo 320 caratteri) che spieghi perché le fixture sintetiche non possono mai promuovere un Semantic Judge allo stato `calibrated`.',
+    validationMode: 'non_empty',
+    expectedGroundTruth:
+      'Le fixture sintetiche o generate da LLM non rappresentano un riferimento umano indipendente e introducono circolarità e bias di famiglia; la promozione a calibrated richiede annotazioni umane cieche con accordo inter-annotatore verificato.',
+    instructionConstraints: [
+      {
+        constraintId: 'c_json_keys',
+        constraintType: 'json_schema',
+        expectedSpec: 'JSON keys principle,reason',
+        requiredJsonKeys: ['principle', 'reason'],
+      },
+      { constraintId: 'c_len_max_320', constraintType: 'max_length', expectedSpec: '<= 320 chars', maxLength: 320 },
+    ],
+  },
+];
+
+export function validateCleanRoomSuite(
+  tasks: TestTaskItem[] = MAEF_CLEANROOM_STANDARD_TASKS,
+  suiteId = MAEF_CLEANROOM_SUITE_ID,
+  suiteVersion = MAEF_CLEANROOM_SUITE_VERSION
+): CleanRoomSuiteAudit {
+  const classCounts: Record<string, number> = {};
+  for (const cls of REQUIRED_MAEF_CLEANROOM_TASK_CLASSES) {
+    classCounts[cls] = 0;
+  }
+  const seenIds = new Set<string>();
+  const duplicateTaskIds: string[] = [];
+  const contaminationViolations: string[] = [];
+
+  for (const task of tasks) {
+    if (seenIds.has(task.id)) {
+      duplicateTaskIds.push(task.id);
+    }
+    seenIds.add(task.id);
+
+    if (task.taskClass && task.taskClass in classCounts) {
+      classCounts[task.taskClass] += 1;
+    } else {
+      contaminationViolations.push(`${task.id}:invalid_or_missing_task_class`);
+    }
+
+    if (task.provenance !== 'clean_room_original') {
+      contaminationViolations.push(`${task.id}:non_cleanroom_provenance`);
+    }
+    if (task.contaminationRisk !== 'none_original_authoring') {
+      contaminationViolations.push(`${task.id}:contamination_risk_not_none`);
+    }
+    if (
+      (task.taskClass === 'instruction_constraints_only' ||
+        task.taskClass === 'hybrid_constrained_open_ended') &&
+      (!task.instructionConstraints || task.instructionConstraints.length === 0)
+    ) {
+      contaminationViolations.push(`${task.id}:missing_instruction_constraints`);
+    }
+    if (task.taskClass === 'factual_open_ended' && !task.expectedGroundTruth) {
+      contaminationViolations.push(`${task.id}:missing_open_ended_reference`);
+    }
+  }
+
+  const missingTaskClasses = REQUIRED_MAEF_CLEANROOM_TASK_CLASSES.filter(
+    cls => classCounts[cls] === 0
+  );
+  const uniqueDuplicates = Array.from(new Set(duplicateTaskIds)).sort();
+  const passed =
+    tasks.length > 0 &&
+    missingTaskClasses.length === 0 &&
+    uniqueDuplicates.length === 0 &&
+    contaminationViolations.length === 0;
+
+  return {
+    suiteId,
+    suiteVersion,
+    totalTasks: tasks.length,
+    classCounts,
+    missingTaskClasses: [...missingTaskClasses],
+    duplicateTaskIds: uniqueDuplicates,
+    contaminationViolations,
+    passed,
+  };
+}
+
 export const STANDARD_BENCHMARK_SUITES: TestSchemaSuite[] = [
   {
     id: 'casualwatt_full_benchmark_10_categories_v1',
@@ -842,5 +1254,19 @@ export const STANDARD_BENCHMARK_SUITES: TestSchemaSuite[] = [
     bayesianExperimentMode: 'bayesian_reasoning',
     executionConfig: { repetitions: 1, temperature: 0, timeoutSeconds: 60 },
     tasks: BAYESIAN_INSURANCE_TASKS
+  },
+  {
+    id: 'suite-maef-cleanroom-v1',
+    name: 'MAEF v1.0.1 Clean-Room Standardized Suite (12 Tasks)',
+    description:
+      'Suite clean-room originale (zero contaminazione da dataset pubblici) su tutte le 7 classi canoniche MAEF: numeric_exact_or_tol, structured_json_value, code_execution, bayesian_distribution, instruction_constraints_only (L1 puro), factual_open_ended (L3/L4) e hybrid_constrained_open_ended (L1+L3/L4).',
+    createdAtUtc: '2026-12-05T00:00:00Z',
+    version: '1.0.1',
+    isStandardized: true,
+    provenance: 'clean_room_original',
+    domainGroup: 'all',
+    evaluationMode: 'hybrid',
+    executionConfig: { repetitions: 3, temperature: 0, timeoutSeconds: 60 },
+    tasks: MAEF_CLEANROOM_STANDARD_TASKS
   }
 ];

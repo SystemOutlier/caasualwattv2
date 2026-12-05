@@ -118,10 +118,10 @@ def run_validation_suite() -> dict[str, object]:
         n_folds=6,
         fit_fn=fit_fn,
         predict_fn=predict_fn,
-        group_by=("hardware_id", "session_id", "configuration_id"),
+        group_by=("session_id", "configuration_id"),
         nominal_coverage=0.95,
         external_observation_notes=(
-            "Grouped by prompt-regime session to prevent train/test correlation leakage; validates solver generalization, not datacenter hardware truth.",
+            "Grouped by connected components over (session_id, configuration_id) within single-hardware H100 sweep; cross-hardware transfer is evaluated separately.",
         ),
     )
 
@@ -192,6 +192,9 @@ def run_validation_suite() -> dict[str, object]:
             "grouping_strategy": sweetspot_grouped_report.grouping_strategy,
             "group_count": sweetspot_grouped_report.group_count,
             "leakage_audit_passed": sweetspot_grouped_report.leakage_audit_passed,
+            "constrained_group_fields": list(sweetspot_grouped_report.constrained_group_fields),
+            "audited_disjoint_fields": list(sweetspot_grouped_report.audited_disjoint_fields),
+            "overlapping_metadata_fields": list(sweetspot_grouped_report.overlapping_metadata_fields),
             "n_folds": sweetspot_grouped_report.n_folds,
             "calibration_metrics": asdict(sweetspot_grouped_report.calibration_metrics),
             "internal_validation_metrics": asdict(sweetspot_grouped_report.generalization_metrics),

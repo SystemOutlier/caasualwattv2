@@ -56,11 +56,20 @@ class CloudEngineV4Tests(unittest.TestCase):
         assert dense_70b.decode_energy_j is not None
         assert dense_70b.range_min_j is not None
         assert dense_70b.range_max_j is not None
-        assert dense_70b.uncertainty_semi_width_j is not None
+        assert dense_70b.scenario_envelope_semi_width_j is not None
 
         self.assertEqual(dense_70b.energy.kind, EnergyKind.MODELLED)
         self.assertEqual(dense_70b.energy.domain, "cloud_server")
         self.assertFalse(dense_70b.energy.qualified_for_gum)
+        # Scenario envelope must NOT be reported as a metrological uncertainty or statistical CI
+        self.assertIsNone(dense_70b.uncertainty_semi_width_j)
+        self.assertIsNone(dense_70b.energy.uncertainty_j)
+        self.assertIsNone(dense_70b.energy.standard_uncertainty_j)
+        self.assertEqual(dense_70b.energy.uncertainty_semantics, "analytical_scenario_envelope_non_metrological")
+        self.assertFalse(dense_70b.is_statistical_confidence_interval)
+        self.assertFalse(dense_70b.is_metrological_uncertainty)
+        self.assertTrue(len(dense_70b.undocumented_parameters) > 0)
+
         self.assertAlmostEqual(
             dense_70b.it_energy_j + dense_70b.pue_overhead_j,
             dense_70b.total_energy_j,
@@ -74,25 +83,61 @@ class CloudEngineV4Tests(unittest.TestCase):
         self.assertLessEqual(dense_70b.range_min_j, dense_70b.total_energy_j)
         self.assertGreaterEqual(dense_70b.range_max_j, dense_70b.total_energy_j)
         self.assertAlmostEqual(
-            dense_70b.uncertainty_semi_width_j,
+            dense_70b.scenario_envelope_semi_width_j,
             0.5 * (dense_70b.range_max_j - dense_70b.range_min_j),
             places=6,
         )
 
-        # MoE active parameters awareness (Mixtral-8x7B 12.9B active vs Llama-70B 70.6B dense)
-        moe = estimate_roofline_cloud_energy(
+        # Algebraic coherence between phase power, duration, batch size, and IT energy
+        assert (
+            dense_70b.prefill_power_w is not None
+            and dense_70b.decode_power_w is not None
+            and dense_70b.prefill_time_s is not None
+            and dense_70b.decode_time_s is not None
+        )
+        self.assertAlmostEqual(
+            (dense_70b.prefill_power_w * dense_70b.prefill_time_s + dense_70b.decode_power_w * dense_70b.decode_time_s)
+            / dense_70b.batch_size,
+            dense_70b.it_energy_j,
+            places=6,
+        )
+
+        # MoE probabilistic routing awareness (Mixtral-8x7B: E=8, k=2)
+        moe_b1 = estimate_roofline_cloud_energy(
             model_name="mistralai/Mixtral-8x7B-Instruct-v0.1",
             prompt_tokens=512,
             completion_tokens=256,
             gpu_id="H100_SXM",
+            batch_size=1,
             pue_override=1.20,
         )
-        self.assertEqual(moe.status, "ok")
-        self.assertTrue(moe.is_moe)
-        assert moe.total_energy_j is not None
-        self.assertLess(moe.total_energy_j, dense_70b.total_energy_j)
+        moe_b4 = estimate_roofline_cloud_energy(
+            model_name="mistralai/Mixtral-8x7B-Instruct-v0.1",
+            prompt_tokens=512,
+            completion_tokens=256,
+            gpu_id="H100_SXM",
+            batch_size=4,
+            pue_override=1.20,
+        )
+        self.assertEqual(moe_b1.status, "ok")
+        self.assertTrue(moe_b1.is_moe)
+        assert moe_b1.total_energy_j is not None
+        self.assertLess(moe_b1.total_energy_j, dense_70b.total_energy_j)
+        self.assertAlmostEqual(moe_b1.moe_expected_experts_decode or 0.0, 2.0, places=6)
+        self.assertGreater(moe_b4.moe_expected_experts_decode or 0.0, 2.0)
+        self.assertLess(moe_b4.moe_expected_experts_decode or 0.0, 8.0)
+        self.assertIn("moe_routing_skew_and_expert_load_imbalance_unobserved_uniform_assumed", moe_b1.undocumented_parameters)
 
-        # Longer output context grows energy super-linearly slightly or faster per token via KV cache
+        # Single-token decode with zero prompt must still account for new KV write traffic
+        decode_only = estimate_roofline_cloud_energy(
+            model_name="meta-llama/Llama-3.1-8B-Instruct",
+            prompt_tokens=0,
+            completion_tokens=1,
+            gpu_id="H100_SXM",
+        )
+        self.assertGreater(decode_only.decode_kv_bytes or 0.0, 0.0)
+
+        # Longer output context grows energy via causal prefill + KV cache reads/writes
         short_ctx = estimate_roofline_cloud_energy(
             model_name="meta-llama/Llama-3.1-8B-Instruct",
             prompt_tokens=128,
@@ -131,10 +176,16 @@ class CloudEngineV4Tests(unittest.TestCase):
             )
         )
         self.assertEqual(res_t2.status, "QUALIFIED")
+        self.assertEqual(res_t2.qualification_status, "QUALIFIED")
+        self.assertEqual(res_t2.estimation_nature, "analytical_roofline_model")
+        self.assertEqual(res_t2.kind, "modelled")
+        self.assertFalse(res_t2.is_direct_measurement)
         self.assertEqual(res_t2.tier, "tier_2_roofline_analytical")
         self.assertIsNotNone(res_t2.total_energy_j)
         self.assertIsNotNone(res_t2.it_energy_j)
         self.assertIsNotNone(res_t2.pue_overhead_j)
+        self.assertIsNone(res_t2.uncertainty_j)
+        self.assertIsNotNone(res_t2.scenario_envelope_semi_width_j)
 
         # Tier 5 fails closed for proprietary model when no Tier 1/3/4 matches
         res_t5 = orch.estimate(
@@ -146,6 +197,9 @@ class CloudEngineV4Tests(unittest.TestCase):
             )
         )
         self.assertEqual(res_t5.status, "UNAVAILABLE")
+        self.assertEqual(res_t5.qualification_status, "UNAVAILABLE")
+        self.assertEqual(res_t5.kind, "unavailable")
+        self.assertEqual(res_t5.estimation_nature, "unavailable")
         self.assertEqual(res_t5.tier, "tier_5_unavailable")
         self.assertIsNone(res_t5.total_energy_j)
         self.assertIsNone(res_t5.energy)
@@ -182,6 +236,7 @@ class CloudEngineV4Tests(unittest.TestCase):
             )
         )
         self.assertEqual(res_t1.tier, "tier_1_calibrated_empirical")
+        self.assertEqual(res_t1.estimation_nature, "empirical_lookup_model")
         self.assertAlmostEqual(res_t1.it_energy_j or 0.0, 100 * 0.02 + 40 * 0.25, places=6)
         self.assertAlmostEqual(res_t1.total_energy_j or 0.0, 12.0 * 1.15, places=6)
 
@@ -208,6 +263,7 @@ class CloudEngineV4Tests(unittest.TestCase):
             )
         )
         self.assertEqual(res_t3.tier, "tier_3_ecologits")
+        self.assertEqual(res_t3.estimation_nature, "external_parametric_model")
         self.assertAlmostEqual(res_t3.total_energy_j or 0.0, 18.0, places=6)
         self.assertAlmostEqual(res_t3.uncertainty_j or 0.0, 4.0, places=6)
 
@@ -232,7 +288,66 @@ class CloudEngineV4Tests(unittest.TestCase):
         )
         self.assertEqual(res_t4.tier, "tier_4_parametric_documented")
         self.assertEqual(res_t4.status, "QUALIFIED")
+        self.assertEqual(res_t4.estimation_nature, "caller_parametric_model")
         self.assertGreater(res_t4.total_energy_j or 0.0, 0.0)
+
+    def test_orchestrator_uniform_input_and_output_validation_rejects_invalid_values(self) -> None:
+        emp_entry = EmpiricalCloudLookupEntry(
+            entry_id="lab-h100-llama8b-v1",
+            provider="huggingface",
+            model_id="meta-llama/Llama-3.1-8B-Instruct",
+            gpu_id="H100_SXM",
+            quantization="bf16",
+            it_energy_per_output_token_j=0.25,
+            it_energy_per_prompt_token_j=0.02,
+            pue=1.15,
+            range_rel_half_width=0.10,
+            batch_policy="steady_state_b32",
+            provenance=ParameterProvenance(
+                parameter_set_id="lab-h100-llama8b-v1",
+                source_type="calibrated_empirical",
+                calibration_scope="1x H100 SXM5",
+            ),
+        )
+        orch = CloudEnergyOrchestrator(
+            empirical_entries={("huggingface", "meta-llama/Llama-3.1-8B-Instruct", "H100_SXM"): emp_entry}
+        )
+        invalid_requests = [
+            # Tier 1 pue_override < 1.0, NaN, inf
+            CloudEstimationRequest("huggingface", "meta-llama/Llama-3.1-8B-Instruct", 100, 40, gpu_id="H100_SXM", pue_override=0.8),
+            CloudEstimationRequest("huggingface", "meta-llama/Llama-3.1-8B-Instruct", 100, 40, gpu_id="H100_SXM", pue_override=float("nan")),
+            CloudEstimationRequest("huggingface", "meta-llama/Llama-3.1-8B-Instruct", 100, 40, gpu_id="H100_SXM", pue_override=float("inf")),
+            # Negative / zero tokens, batch_size, duration_s, tp_override, dtype_bytes_override, booleans
+            CloudEstimationRequest("huggingface", "meta-llama/Llama-3.1-8B-Instruct", -10, 40),
+            CloudEstimationRequest("huggingface", "meta-llama/Llama-3.1-8B-Instruct", 0, 0),
+            CloudEstimationRequest("huggingface", "meta-llama/Llama-3.1-8B-Instruct", 100, 40, batch_size=0),
+            CloudEstimationRequest("huggingface", "meta-llama/Llama-3.1-8B-Instruct", 100, 40, duration_s=-1.0),
+            CloudEstimationRequest("huggingface", "meta-llama/Llama-3.1-8B-Instruct", 100, 40, duration_s=float("nan")),
+            CloudEstimationRequest("huggingface", "meta-llama/Llama-3.1-8B-Instruct", 100, 40, tp_override=0),
+            CloudEstimationRequest("huggingface", "meta-llama/Llama-3.1-8B-Instruct", 100, 40, dtype_bytes_override=-2.0),
+            CloudEstimationRequest("huggingface", "meta-llama/Llama-3.1-8B-Instruct", True, 40),  # type: ignore[arg-type]
+        ]
+        for bad_req in invalid_requests:
+            res = orch.estimate(bad_req)
+            self.assertEqual(res.status, "UNAVAILABLE")
+            self.assertEqual(res.qualification_status, "UNAVAILABLE")
+            self.assertEqual(res.kind, "unavailable")
+            self.assertEqual(res.estimation_nature, "unavailable")
+            self.assertIsNone(res.total_energy_j)
+            self.assertIsNone(res.energy)
+            self.assertTrue((res.unavailable_reason or "").startswith("invalid_request_parameters:"))
+
+        # Post-estimation physical guard rejects negative/impossible backend output
+        bad_eco_orch = CloudEnergyOrchestrator(
+            ecologits_estimator=EcoloCloudEstimator(
+                backend=lambda *_a: {"status": "ok", "energy_j": -12.0, "it_energy_j": 10.0, "pue": 1.2}
+            )
+        )
+        bad_out = bad_eco_orch.estimate(
+            CloudEstimationRequest("openai", "gpt-4o", 50, 50, duration_s=1.0)
+        )
+        self.assertEqual(bad_out.status, "UNAVAILABLE")
+        self.assertIsNone(bad_out.total_energy_j)
 
     def test_cli_cloud_estimate_subcommand_json_output(self) -> None:
         buf = io.StringIO()
@@ -247,6 +362,8 @@ class CloudEngineV4Tests(unittest.TestCase):
         self.assertEqual(rc, 0)
         payload = json.loads(buf.getvalue())
         self.assertEqual(payload["status"], "QUALIFIED")
+        self.assertEqual(payload["qualification_status"], "QUALIFIED")
+        self.assertEqual(payload["estimation_nature"], "analytical_roofline_model")
         self.assertEqual(payload["tier"], "tier_2_roofline_analytical")
         self.assertGreater(payload["total_energy_j"], 0.0)
 

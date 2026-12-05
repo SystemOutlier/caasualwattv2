@@ -63,10 +63,10 @@ class BaselineProtocolTests(unittest.TestCase):
         self.assertEqual(res.snapshot.baseline_type, "resident_floor")
         self.assertAlmostEqual(res.pre_median_w or 0.0, 20.2, places=6)
         self.assertAlmostEqual(res.post_median_w or 0.0, 21.0, places=6)
-        # Semi-range = |21.0 - 20.2| / 2 = 0.40 W; must be >= estimator SE
-        self.assertAlmostEqual(res.conservative_semi_range_w or 0.0, 0.4, places=6)
-        self.assertGreaterEqual(res.snapshot.uncertainty_w or 0.0, 0.4)
-        # Rev. 3 autocorrelation audit: MAD SE assumes i.i.d. -> standard_uncertainty_w MUST be None
+        # Estimate = (20.2 + 21.0)/2 = 20.6 W; enclosing conservative bound covers pre1=20.0 W (|20.0-20.6|=0.60 W)
+        self.assertAlmostEqual(res.conservative_semi_range_w or 0.0, 0.6, places=6)
+        self.assertGreaterEqual(res.snapshot.uncertainty_w or 0.0, 0.6)
+        # Rev. 3 autocorrelation audit: 4 constant samples -> ACF unverified -> standard_uncertainty_w MUST be None
         self.assertIsNone(res.snapshot.standard_uncertainty_w)
         self.assertEqual(
             res.snapshot.standard_uncertainty_reason,
@@ -75,6 +75,96 @@ class BaselineProtocolTests(unittest.TestCase):
         self.assertFalse(res.snapshot.estimator_se_autocorrelation_accounted)
         self.assertAlmostEqual(res.snapshot.conservative_bound_w or 0.0, res.snapshot.uncertainty_w or 0.0, places=9)
         self.assertEqual(res.snapshot.uncertainty_semantics, "conservative_bound_p412")
+
+    def test_autocorrelation_inflates_se_and_reduces_effective_sample_size(self) -> None:
+        cfg = BaselineProtocolConfig(min_samples_per_window=8, min_window_duration_s=1.0, max_cv_percent=15.0)
+        analyzer = SessionBaselineAnalyzer(cfg)
+        # Strongly positively autocorrelated drift-like ripple vs rapid alternating series with identical sorted values
+        ar_vals = [10.0, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9, 11.0, 11.1]
+        alt_vals = [10.0, 11.1, 10.1, 11.0, 10.2, 10.9, 10.3, 10.8, 10.4, 10.7, 10.5, 10.6]
+        ws_ar = analyzer._window_statistics(_window("ar", 0.0, ar_vals))
+        ws_alt = analyzer._window_statistics(_window("alt", 20.0, alt_vals))
+        self.assertTrue(ws_ar.acf_verified)
+        self.assertTrue(ws_alt.acf_verified)
+        self.assertGreater(ws_ar.lag1_autocorrelation or 0.0, 0.5)
+        self.assertLess(ws_ar.effective_sample_size, len(ar_vals))
+        self.assertGreater(ws_ar.robust_se_w, ws_alt.robust_se_w)
+
+    def test_low_power_baseline_true_relative_drift_not_diluted_by_1w_floor(self) -> None:
+        cfg = BaselineProtocolConfig(
+            min_samples_per_window=4,
+            min_window_duration_s=1.0,
+            max_cv_percent=10.0,
+            max_pre_post_drift_percent=15.0,
+            relative_drift_floor_w=1.0,  # Even if caller passes 1.0 W, true relative drift must NOT be diluted
+        )
+        analyzer = SessionBaselineAnalyzer(cfg)
+        pre = (_window("pre1", 0.0, [0.20, 0.20, 0.20, 0.20]),)
+        post = (_window("post1", 10.0, [0.32, 0.32, 0.32, 0.32]),)
+        res = analyzer.analyze_blocks(
+            pre=pre,
+            post=post,
+            method="low-power-rail",
+            domain="dram",
+            session_id="sess-low",
+            profile_id="prof-low",
+        )
+        # True relative drift = |0.32 - 0.20| / 0.26 * 100 = 46.1538% > 15%
+        self.assertAlmostEqual(res.pre_post_drift_percent or 0.0, (0.12 / 0.26) * 100.0, places=4)
+        self.assertAlmostEqual(res.pre_post_drift_absolute_w or 0.0, 0.12, places=6)
+        self.assertEqual(res.snapshot.stability, "unstable")
+        self.assertIn("pre_post_drift_exceeds_limit", res.reasons)
+        self.assertIn("low_power_baseline_true_relative_drift_applied", res.reasons)
+
+    def test_within_window_variability_coherent_with_governing_cv_and_bounds(self) -> None:
+        cfg = BaselineProtocolConfig(min_samples_per_window=4, min_window_duration_s=1.0, max_cv_percent=10.0)
+        analyzer = SessionBaselineAnalyzer(cfg)
+        # Identical block medians (20.0 W), so between-block CV is 0%, but huge within-window swing [15, 25] W
+        noisy = [15.0, 20.0, 20.0, 25.0]
+        pre = (_window("p1", 0.0, noisy), _window("p2", 5.0, noisy), _window("p3", 10.0, noisy))
+        post = (_window("q1", 20.0, noisy), _window("q2", 25.0, noisy), _window("q3", 30.0, noisy))
+        res = analyzer.analyze_blocks(
+            pre=pre,
+            post=post,
+            method="linux-rapl",
+            domain="cpu_package",
+            session_id="sess-noisy",
+            profile_id="prof-noisy",
+        )
+        self.assertEqual(res.snapshot.stability, "unstable")
+        self.assertAlmostEqual(res.pre_between_cv_percent or 0.0, 0.0, places=6)
+        self.assertGreater(res.pre_within_cv_max_percent or 0.0, 15.0)
+        # Governing pre_cv_percent must reflect the worst-case within-window CV, never hide it behind 0% between-block CV
+        self.assertAlmostEqual(res.pre_cv_percent or 0.0, res.pre_within_cv_max_percent or 0.0, places=6)
+        # Enclosing conservative semi-range must capture within-window half-span (5.0 W), not collapse to 0.0 W
+        self.assertGreaterEqual(res.conservative_semi_range_w or 0.0, 5.0)
+
+    def test_four_stable_blocks_with_verified_acf_enable_gum_standard_uncertainty(self) -> None:
+        cfg = BaselineProtocolConfig(min_samples_per_window=6, min_window_duration_s=1.0, max_cv_percent=10.0)
+        analyzer = SessionBaselineAnalyzer(cfg)
+        pre = tuple(
+            _window(f"pre{i}", i * 10.0, [20.0, 20.2, 19.9, 20.1, 20.3, 19.8, 20.0, 20.2])
+            for i in range(4)
+        )
+        post = tuple(
+            _window(f"post{i}", 60.0 + i * 10.0, [20.4, 20.6, 20.3, 20.5, 20.7, 20.2, 20.4, 20.6])
+            for i in range(4)
+        )
+        res = analyzer.analyze_blocks(
+            pre=pre,
+            post=post,
+            method="linux-rapl",
+            domain="cpu_package",
+            session_id="sess-n4",
+            profile_id="prof-n4",
+        )
+        self.assertEqual(res.snapshot.stability, "stable")
+        self.assertTrue(res.autocorrelation_accounted)
+        self.assertTrue(res.snapshot.estimator_se_autocorrelation_accounted)
+        self.assertIsNotNone(res.snapshot.standard_uncertainty_w)
+        self.assertEqual(res.snapshot.uncertainty_semantics, "gum_standard_k1")
+        # Type B drift component = 0.4 / (2*sqrt(3)) ~= 0.11547 W must be reflected in standard_uncertainty_w
+        self.assertGreater(res.snapshot.standard_uncertainty_w or 0.0, 0.11)
 
     def test_session_workflow_adaptive_blocks_stop_when_stable(self) -> None:
         clk = _FakeClock()

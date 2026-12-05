@@ -486,10 +486,144 @@ class WorkloadsAndEvaluationTests(unittest.TestCase):
         self.assertEqual(cv_rep.calibration_metrics.n_samples, 12)
         self.assertEqual(cv_rep.generalization_metrics.n_samples, 12)
         self.assertGreaterEqual(cv_rep.generalization_metrics.rmse_j, cv_rep.calibration_metrics.rmse_j)
-        self.assertEqual(
+        self.assertIn(
+            "PRELIMINARY_SINGLE_HOST_NON_GENERALIZABLE_OBSERVATION",
             cv_rep.external_observation_notes,
-            ("PRELIMINARY_SINGLE_HOST_NON_GENERALIZABLE_OBSERVATION",),
         )
+
+    def test_metrology_domain_guard_physical_validity_nominal_coverage_and_grouped_cv(self) -> None:
+        from casualwatt.evaluation import (
+            PredictionObservation,
+            ValidationScope,
+            cross_validate_grouped,
+            evaluate_independent_hardware_generalization,
+            evaluate_prediction_metrics,
+        )
+
+        # 1. Reject cross-domain aggregation in both wattmeter and prediction validation
+        with self.assertRaises(ValueError):
+            evaluate_metrological_validation(
+                [
+                    MetrologicalValidationSample("r1", 100.0, 100.0, domain="cpu_package"),
+                    MetrologicalValidationSample("r2", 150.0, 150.0, domain="wall_plug"),
+                ]
+            )
+
+        with self.assertRaises(ValueError):
+            evaluate_prediction_metrics(
+                [
+                    PredictionObservation("p1", 100.0, 100.0, domain="cloud_server"),
+                    PredictionObservation("p2", 100.0, 100.0, domain="cpu_package"),
+                ]
+            )
+
+        # 2. Reject negative / zero predicted energy and malformed intervals
+        with self.assertRaises(ValueError):
+            evaluate_prediction_metrics([PredictionObservation("neg", predicted_j=-5.0, observed_j=10.0)])
+        with self.assertRaises(ValueError):
+            evaluate_prediction_metrics([PredictionObservation("zero", predicted_j=0.0, observed_j=10.0)])
+        with self.assertRaises(ValueError):
+            evaluate_prediction_metrics(
+                [PredictionObservation("half", predicted_j=10.0, observed_j=10.0, lower_bound_j=8.0, upper_bound_j=None)]
+            )
+        with self.assertRaises(ValueError):
+            evaluate_prediction_metrics(
+                [PredictionObservation("neglo", predicted_j=10.0, observed_j=10.0, lower_bound_j=-1.0, upper_bound_j=12.0)]
+            )
+
+        # 3. Nominal coverage calibration assessment for PICP & MPIW
+        obs = [
+            PredictionObservation("o1", 105.0, 100.0, 90.0, 115.0),
+            PredictionObservation("o2", 180.0, 200.0, 170.0, 210.0),
+            PredictionObservation("o3", 300.0, 250.0, 260.0, 320.0),  # miss
+            PredictionObservation("o4", 150.0, 150.0, 140.0, 160.0),
+        ]
+        m95 = evaluate_prediction_metrics(obs, nominal_coverage=0.95)
+        self.assertAlmostEqual(m95.picp or 0.0, 0.75, places=4)
+        self.assertAlmostEqual(m95.nominal_coverage or 0.0, 0.95, places=4)
+        self.assertAlmostEqual(m95.coverage_error or 0.0, -0.20, places=4)
+        self.assertEqual(m95.coverage_assessment, "under_covering")
+        self.assertGreater(m95.relative_mpiw_percent or 0.0, 0.0)
+
+        m75 = evaluate_prediction_metrics(obs, nominal_coverage=0.75)
+        self.assertEqual(m75.coverage_assessment, "well_calibrated")
+
+        # 4. Grouped CV prevents session/hardware/configuration leakage
+        rows = [
+            {"hardware_id": "H100_SXM", "session_id": f"s{g}", "configuration_id": f"cfg{g}", "x": float(g * 10 + j), "y": 5.0 + 1.2 * (g * 10 + j)}
+            for g in range(1, 5)
+            for j in range(3)
+        ]
+        seen_train_sessions: list[set[str]] = []
+
+        def fit_dict(train: list[dict[str, object]]) -> tuple[float, float]:
+            seen_train_sessions.append({str(r["session_id"]) for r in train})
+            xs = [float(r["x"]) for r in train]
+            ys = [float(r["y"]) for r in train]
+            mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+            slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
+            return my - slope * mx, slope
+
+        def pred_dict(model: tuple[float, float], r: dict[str, object]) -> PredictionObservation:
+            b0, b1 = model
+            pred = max(0.01, b0 + b1 * float(r["x"]))
+            return PredictionObservation(
+                sample_id=f"{r['hardware_id']}_{r['session_id']}_{r['x']}",
+                predicted_j=pred,
+                observed_j=float(r["y"]),
+                lower_bound_j=max(0.0, pred - 1.0),
+                upper_bound_j=pred + 1.0,
+                domain="cloud_server",
+                hardware_id=str(r["hardware_id"]),
+                session_id=str(r["session_id"]),
+                configuration_id=str(r["configuration_id"]),
+            )
+
+        grp_rep = cross_validate_grouped(
+            "grouped_probe",
+            rows,
+            n_folds=4,
+            fit_fn=fit_dict,
+            predict_fn=pred_dict,
+            nominal_coverage=0.95,
+        )
+        self.assertTrue(grp_rep.leakage_audit_passed)
+        self.assertEqual(grp_rep.group_count, 4)
+        self.assertEqual(grp_rep.validation_scope, ValidationScope.INTERNAL_GROUPED_CV.value)
+        # Full fit saw all 4 sessions; each of the 4 fold fits must see strictly 3 sessions (zero leakage)
+        self.assertEqual(len(seen_train_sessions[0]), 4)
+        for fold_sessions in seen_train_sessions[1:]:
+            self.assertEqual(len(fold_sessions), 3)
+
+        # 5. Independent unseen-hardware generalization rejects overlap & separates regimes
+        with self.assertRaises(ValueError):
+            evaluate_independent_hardware_generalization(
+                "overlap_fail",
+                rows,
+                [{"hardware_id": "H100_SXM", "session_id": "s9", "configuration_id": "c9", "x": 20.0, "y": 29.0}],
+                fit_fn=fit_dict,
+                predict_fn=pred_dict,
+            )
+
+        unseen_a100 = [
+            {"hardware_id": "A100_80GB_SXM", "session_id": "a1", "configuration_id": "c1", "x": 15.0, "y": 28.0},
+            {"hardware_id": "A100_80GB_SXM", "session_id": "a2", "configuration_id": "c2", "x": 35.0, "y": 55.0},
+        ]
+        hw_rep = evaluate_independent_hardware_generalization(
+            "loho_probe",
+            rows,
+            unseen_a100,
+            fit_fn=fit_dict,
+            predict_fn=pred_dict,
+            internal_n_folds=4,
+            nominal_coverage=0.95,
+        )
+        self.assertTrue(hw_rep.hardware_disjointness_verified)
+        self.assertEqual(hw_rep.train_hardware_ids, ("H100_SXM",))
+        self.assertEqual(hw_rep.test_hardware_ids, ("A100_80GB_SXM",))
+        self.assertEqual(hw_rep.validation_scope, ValidationScope.INDEPENDENT_HARDWARE_GENERALIZATION.value)
+        self.assertIsNotNone(hw_rep.internal_validation_metrics)
+        self.assertGreater(hw_rep.independent_hardware_metrics.mape_percent, hw_rep.calibration_metrics.mape_percent)
 
 
 if __name__ == "__main__":

@@ -335,16 +335,17 @@ def main(
             return 0
         duration_raw = payload.get("duration_s", args.duration_s)
         duration_s = float(duration_raw) if duration_raw is not None else None
-        if duration_s is not None and duration_s <= 0.0:
-            duration_s = None
+        prompt_raw = payload.get("prompt_tokens", args.prompt_tokens)
+        completion_raw = payload.get("completion_tokens", args.completion_tokens)
+        batch_raw = payload.get("batch_size", args.batch_size)
         req = CloudEstimationRequest(
             provider=str(payload.get("provider") or args.provider),
             model_name=model_name,
-            prompt_tokens=max(0, int(payload.get("prompt_tokens", args.prompt_tokens) or 0)),
-            completion_tokens=max(0, int(payload.get("completion_tokens", args.completion_tokens) or 0)),
+            prompt_tokens=int(prompt_raw) if prompt_raw is not None else 0,
+            completion_tokens=int(completion_raw) if completion_raw is not None else 0,
             duration_s=duration_s,
             gpu_id=(str(payload["gpu_id"]) if payload.get("gpu_id") else args.gpu),
-            batch_size=max(1, int(payload.get("batch_size", args.batch_size) or 1)),
+            batch_size=int(batch_raw) if batch_raw is not None else 1,
             tp_override=(int(payload["tp"]) if payload.get("tp") is not None else args.tp),
             dtype_bytes_override=(float(payload["dtype_bytes"]) if payload.get("dtype_bytes") is not None else args.dtype_bytes),
             pue_override=(float(payload["pue"]) if payload.get("pue") is not None else args.pue),

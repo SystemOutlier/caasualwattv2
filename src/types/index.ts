@@ -209,6 +209,7 @@ export type UncertaintySemantics =
   | 'conservative_bound_p412'
   | 'sensor_reported_unqualified'
   | 'modelled_range_interval_semi_width'
+  | 'analytical_scenario_envelope_non_metrological'
   | 'heuristic_assumed_percent'
   | 'partial_or_unqualified'
   | 'unavailable';

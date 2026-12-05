@@ -34,9 +34,9 @@ class NvmlMonitorBackend:
         self._handle = None
         try:
             try:
-                import pynvml
-            except ImportError:
                 import nvidia_ml_py as pynvml  # type: ignore
+            except ImportError:
+                import pynvml  # type: ignore
 
             pynvml.nvmlInit()
             count = int(pynvml.nvmlDeviceGetCount())
@@ -72,9 +72,9 @@ class NvmlMonitorBackend:
             return None, None
         try:
             try:
-                import pynvml
-            except ImportError:
                 import nvidia_ml_py as pynvml  # type: ignore
+            except ImportError:
+                import pynvml  # type: ignore
 
             return float(pynvml.nvmlDeviceGetTotalEnergyConsumption(self._handle)), None
         except Exception:
@@ -86,9 +86,9 @@ class NvmlMonitorBackend:
             return None
         try:
             try:
-                import pynvml
-            except ImportError:
                 import nvidia_ml_py as pynvml  # type: ignore
+            except ImportError:
+                import pynvml  # type: ignore
 
             return float(pynvml.nvmlDeviceGetPowerUsage(self._handle))
         except Exception:
@@ -97,9 +97,9 @@ class NvmlMonitorBackend:
     def shutdown(self) -> None:
         try:
             try:
-                import pynvml
-            except ImportError:
                 import nvidia_ml_py as pynvml  # type: ignore
+            except ImportError:
+                import pynvml  # type: ignore
 
             pynvml.nvmlShutdown()
         except Exception:

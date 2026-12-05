@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 import tempfile
 import unittest
 
@@ -89,7 +90,8 @@ class ProvidersContractTests(unittest.TestCase):
 
     def test_linux_rapl_sysfs_fixture_and_wraparound(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            pkg_dir = Path(tmp) / "intel-rapl:0"
+            dir_name = "intel-rapl_0" if os.name == "nt" else "intel-rapl:0"
+            pkg_dir = Path(tmp) / dir_name
             pkg_dir.mkdir(parents=True)
             (pkg_dir / "name").write_text("package-0\n", encoding="utf-8")
             (pkg_dir / "max_energy_range_uj").write_text("1000\n", encoding="utf-8")
@@ -282,12 +284,14 @@ class ProvidersContractTests(unittest.TestCase):
             emi.read()
 
         with tempfile.TemporaryDirectory() as tmp:
-            pkg_dir = Path(tmp) / "intel-rapl:0"
+            dir_name = "intel-rapl_0" if os.name == "nt" else "intel-rapl:0"
+            pkg_dir = Path(tmp) / dir_name
             pkg_dir.mkdir(parents=True)
             (pkg_dir / "name").write_text("package-0\n", encoding="utf-8")
             (pkg_dir / "max_energy_range_uj").write_text("1000\n", encoding="utf-8")
             (pkg_dir / "energy_uj").write_text("500\n", encoding="utf-8")
-            sub_dir = Path(tmp) / "intel-rapl:0:0"
+            sub_name = "intel-rapl_0_0" if os.name == "nt" else "intel-rapl:0:0"
+            sub_dir = Path(tmp) / sub_name
             sub_dir.mkdir(parents=True)
             (sub_dir / "name").write_text("core\n", encoding="utf-8")
             (sub_dir / "energy_uj").write_text("200\n", encoding="utf-8")

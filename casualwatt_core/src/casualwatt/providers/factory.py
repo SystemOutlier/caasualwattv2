@@ -37,14 +37,24 @@ def create_energy_source(
     linux_backend_factory: Callable[[], object] | None = None,
     clock: Callable[[], float] = monotonic,
 ) -> EnergySource:
-    """Create the primary platform CPU package energy source (lazy & injectable)."""
+    """Create the primary platform energy source (lazy & injectable, with automatic GPU fallback if CPU RAPL is unavailable)."""
     os_name = (platform_name or system()).strip().casefold()
     if os_name == "windows":
         factory = windows_backend_factory or (lambda: EMICounterBackend(auto_open=True))
         return WindowsEMIEnergySource(factory(), clock=clock)
     if os_name == "linux":
         factory = linux_backend_factory or RAPLBackend
-        return LinuxRAPLEnergySource(factory(), clock=clock)
+        cpu_source = LinuxRAPLEnergySource(factory(), clock=clock)
+        if cpu_source.available:
+            return cpu_source
+        # Automatic fallback to NVIDIA GPU NVML if CPU RAPL is unavailable (e.g. Google Colab)
+        try:
+            gpu_backend = NvmlMonitorBackend(index=0)
+            if gpu_backend.available:
+                return NvmlWindowedEnergySource(gpu_backend, clock=clock)
+        except Exception:
+            pass
+        return cpu_source
     raise UnsupportedEnergyPlatform(
         f"No primary energy counter adapter configured for OS '{platform_name or os_name}'"
     )

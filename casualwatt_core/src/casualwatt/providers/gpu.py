@@ -33,7 +33,10 @@ class NvmlMonitorBackend:
         self.energy_counter_reason: Optional[str] = None
         self._handle = None
         try:
-            import pynvml
+            try:
+                import pynvml
+            except ImportError:
+                import nvidia_ml_py as pynvml  # type: ignore
 
             pynvml.nvmlInit()
             count = int(pynvml.nvmlDeviceGetCount())
@@ -56,7 +59,7 @@ class NvmlMonitorBackend:
             self.available = True
             fn = getattr(pynvml, "nvmlDeviceGetTotalEnergyConsumption", None)
             if fn is None:
-                self.energy_counter_reason = "pynvml lacks nvmlDeviceGetTotalEnergyConsumption"
+                self.energy_counter_reason = "nvml lacks nvmlDeviceGetTotalEnergyConsumption"
             else:
                 fn(self._handle)
                 self.energy_counter = True
@@ -68,7 +71,10 @@ class NvmlMonitorBackend:
         if not (self.available and self.energy_counter):
             return None, None
         try:
-            import pynvml
+            try:
+                import pynvml
+            except ImportError:
+                import nvidia_ml_py as pynvml  # type: ignore
 
             return float(pynvml.nvmlDeviceGetTotalEnergyConsumption(self._handle)), None
         except Exception:
@@ -79,7 +85,10 @@ class NvmlMonitorBackend:
         if not self.available:
             return None
         try:
-            import pynvml
+            try:
+                import pynvml
+            except ImportError:
+                import nvidia_ml_py as pynvml  # type: ignore
 
             return float(pynvml.nvmlDeviceGetPowerUsage(self._handle))
         except Exception:
@@ -87,7 +96,10 @@ class NvmlMonitorBackend:
 
     def shutdown(self) -> None:
         try:
-            import pynvml
+            try:
+                import pynvml
+            except ImportError:
+                import nvidia_ml_py as pynvml  # type: ignore
 
             pynvml.nvmlShutdown()
         except Exception:

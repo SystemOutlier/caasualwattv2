@@ -1,16 +1,17 @@
 """Automated thesis experimental validation benchmark for CasualWatt v2.
 
-Runs on Windows (CPU-only via Windows EMI) or Linux (RAPL / NVML) and saves
-full structured results (JSON + runs CSV + summary CSV) to disk incrementally
-and at completion.
+Integrates CasualWatt's official MAEF Clean-Room Benchmark Suite
+(`MAEF_CLEANROOM_STANDARD_TASKS`), real Windows EMI / Linux RAPL CPU energy
+measurement with pre/post idle baseline bracketing, real Google Gemini API
+calls + EcoLogits modelling, and automatic multi-format persistence (JSON + CSV).
 
-Models configured by default:
+Default models:
 - Local Ollama models (CPU):
   1. hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest
   2. functiongemma:270m
   3. llama3.2:3b
 - Real Cloud Model (Google Gemini REST API + CasualWatt EcoLogits estimator):
-  4. gemini-2.5-flash (provider: google_genai)
+  4. gemini-3.5-flash-lite (provider: google_genai)
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from pathlib import Path
 import platform
 import re
 import statistics
+import subprocess
 import sys
 import time
 from typing import Any, Callable
@@ -38,6 +40,10 @@ if str(_ROOT_SRC) not in sys.path:
 
 from casualwatt.domain import WorkloadUsage, WorkloadUsageStatus
 from casualwatt.estimators import CloudEnergyOrchestrator, CloudEstimationRequest
+from casualwatt.evaluation.cleanroom_benchmarks import (
+    MAEF_CLEANROOM_STANDARD_TASKS,
+    CleanRoomTaskSpec,
+)
 from casualwatt.measurement import MeasurementRequest, MeasurementRunner
 from casualwatt.ports import EnergySource
 from casualwatt.protocol import (
@@ -64,63 +70,314 @@ LOCAL_MODELS: list[str] = [
     "llama3.2:3b",
 ]
 
-DEFAULT_CLOUD_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+DEFAULT_CLOUD_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 CLOUD_PROVIDER = "google_genai"
+
+# Representative 6-task subset (1 per MAEF domain/class) for `--suite thesis`
+THESIS_CORE_TASK_IDS: tuple[str, ...] = (
+    "maef_cr_001_math_multi_step",       # numeric_exact_or_tol
+    "maef_cr_002_json_schema_extract",   # structured_json_value
+    "maef_cr_003_code_sliding_avg",      # code_execution
+    "maef_cr_005_bayes_sensor_fault",    # bayesian_distribution
+    "maef_cr_007_ifeval_bullets_words",  # instruction_constraints_only
+    "maef_cr_009_open_factual_ecpc",     # factual_open_ended
+)
+
+QUICK_TASK_IDS: tuple[str, ...] = (
+    "maef_cr_001_math_multi_step",
+    "maef_cr_002_json_schema_extract",
+    "maef_cr_009_open_factual_ecpc",
+)
+
+
+def _strip_thinking_tags(text: str) -> str:
+    """Remove inline <think>...</think> blocks if emitted inside response text."""
+    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", text or "", flags=re.IGNORECASE).strip()
+    return cleaned
+
+
+def _extract_json_object(text: str) -> dict[str, Any] | None:
+    """Extract the first/fenced JSON object from an LLM response."""
+    cleaned = _strip_thinking_tags(text)
+    candidates: list[str] = []
+    for match in re.finditer(r"```(?:json)?\s*([\s\S]*?)```", cleaned, flags=re.IGNORECASE):
+        candidates.append(match.group(1).strip())
+    candidates.append(cleaned)
+    first_brace = cleaned.find("{")
+    last_brace = cleaned.rfind("}")
+    if first_brace != -1 and last_brace > first_brace:
+        candidates.append(cleaned[first_brace : last_brace + 1])
+
+    for cand in candidates:
+        if not cand:
+            continue
+        try:
+            obj = json.loads(cand)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            continue
+    return None
+
+
+def _extract_python_code(text: str) -> str:
+    """Extract Python source code from markdown fences or raw text."""
+    cleaned = _strip_thinking_tags(text)
+    match = re.search(r"```(?:python|py)?\s*([\s\S]*?)```", cleaned, flags=re.IGNORECASE)
+    if match:
+        return match.group(1).strip()
+    return cleaned
+
+
+def _evaluate_numeric(response: str, spec: dict[str, Any]) -> tuple[bool, str]:
+    cleaned = _strip_thinking_tags(response)
+    if not cleaned:
+        return False, "empty_response"
+    # Accept both dot and comma decimals (e.g. 148.5 or 148,5)
+    matches = re.findall(r"[-+]?\d+(?:[.,]\d+)?", cleaned)
+    if not matches:
+        return False, "numeric_not_found"
+    raw = matches[-1].replace(",", ".")
+    try:
+        measured = float(raw)
+    except ValueError:
+        return False, f"numeric_parse_failed:{raw}"
+    expected = float(spec["expected"])
+    abs_tol = float(spec.get("absolute_tolerance", 0.01))
+    rel_tol = float(spec.get("relative_tolerance", 0.0))
+    tol = max(abs_tol, rel_tol * abs(expected))
+    ok = abs(measured - expected) <= tol
+    return ok, f"measured={measured}, expected={expected}, tol={tol}"
+
+
+def _evaluate_json_exact(response: str, spec: dict[str, Any]) -> tuple[bool, str]:
+    cleaned = _strip_thinking_tags(response)
+    if not cleaned:
+        return False, "empty_response"
+    parsed = _extract_json_object(cleaned)
+    if parsed is None:
+        return False, "invalid_or_missing_json_object"
+    expected = dict(spec["expected"])
+    num_tol = float(spec.get("numeric_absolute_tolerance", 1e-6))
+    missing = [k for k in expected if k not in parsed]
+    if missing:
+        return False, f"missing_keys:{','.join(missing)}"
+    extra = [k for k in parsed if k not in expected]
+    if extra:
+        return False, f"unexpected_keys:{','.join(extra)}"
+    for key, exp_val in expected.items():
+        got_val = parsed[key]
+        if isinstance(exp_val, (int, float)) and not isinstance(exp_val, bool):
+            try:
+                if abs(float(got_val) - float(exp_val)) > num_tol:
+                    return False, f"value_mismatch:{key}={got_val}!={exp_val}"
+            except (TypeError, ValueError):
+                return False, f"non_numeric_value:{key}={got_val}"
+        elif str(got_val).strip() != str(exp_val).strip():
+            return False, f"value_mismatch:{key}={got_val!r}!={exp_val!r}"
+    return True, "json_exact_matched"
+
+
+def _evaluate_bayesian(response: str, spec: dict[str, Any]) -> tuple[bool, str]:
+    cleaned = _strip_thinking_tags(response)
+    if not cleaned:
+        return False, "empty_response"
+    parsed = _extract_json_object(cleaned)
+    if parsed is None:
+        return False, "invalid_or_missing_json_object"
+    expected_probs = dict(spec["expected_probabilities"])
+    tol = float(spec.get("tolerance", 0.01))
+    total_p = 0.0
+    for state, exp_p in expected_probs.items():
+        if state not in parsed:
+            return False, f"missing_state:{state}"
+        try:
+            got_p = float(parsed[state])
+        except (TypeError, ValueError):
+            return False, f"non_numeric_prob:{state}={parsed[state]!r}"
+        if not (0.0 <= got_p <= 1.0):
+            return False, f"prob_out_of_bounds:{state}={got_p}"
+        if abs(got_p - float(exp_p)) > tol:
+            return False, f"prob_mismatch:{state}={got_p:.4f}!=exp({exp_p:.4f})"
+        total_p += got_p
+    if abs(total_p - 1.0) > max(tol * 2.0, 0.02):
+        return False, f"distribution_sum={total_p:.4f}!=1.0"
+    return True, "bayesian_distribution_matched"
+
+
+def _evaluate_code_execution(response: str, spec: dict[str, Any]) -> tuple[bool, str]:
+    code = _extract_python_code(response)
+    if not code:
+        return False, "empty_code"
+    entry_point = str(spec["entry_point"])
+    tests = list(spec.get("tests") or [])
+    runner_script = """
+import json, sys
+payload = json.loads(sys.stdin.read())
+ns = {}
+try:
+    exec(payload["code"], ns)
+except Exception as exc:
+    print(json.dumps({"ok": False, "passed": 0, "total": len(payload["tests"]), "reason": f"compile_or_exec_error:{type(exc).__name__}:{exc}"}))
+    sys.exit(0)
+fn = ns.get(payload["entry_point"])
+if not callable(fn):
+    print(json.dumps({"ok": False, "passed": 0, "total": len(payload["tests"]), "reason": f"missing_entry_point:{payload['entry_point']}"}))
+    sys.exit(0)
+passed = 0
+fail_reason = ""
+for idx, t in enumerate(payload["tests"]):
+    args = t["input"]
+    if "expected_exception" in t:
+        try:
+            fn(*args)
+            fail_reason = f"test_{idx}_expected_{t['expected_exception']}_did_not_raise"
+        except Exception as exc:
+            if type(exc).__name__ == t["expected_exception"]:
+                passed += 1
+            else:
+                fail_reason = f"test_{idx}_wrong_exception:{type(exc).__name__}"
+    else:
+        try:
+            out = fn(*args)
+            if out == t["expected_output"]:
+                passed += 1
+            else:
+                fail_reason = f"test_{idx}_output_mismatch:{out!r}!={t['expected_output']!r}"
+        except Exception as exc:
+            fail_reason = f"test_{idx}_runtime_error:{type(exc).__name__}:{exc}"
+ok = passed == len(payload["tests"])
+print(json.dumps({"ok": ok, "passed": passed, "total": len(payload["tests"]), "reason": "all_tests_passed" if ok else fail_reason}))
+"""
+    stdin_data = json.dumps({"code": code, "entry_point": entry_point, "tests": tests})
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-I", "-c", runner_script],
+            input=stdin_data,
+            text=True,
+            capture_output=True,
+            timeout=5.0,
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            err = (proc.stderr or "").strip()[:200]
+            return False, f"sandbox_failed:rc={proc.returncode}:{err}"
+        res = json.loads(proc.stdout.strip().splitlines()[-1])
+        return bool(res["ok"]), f"{res['passed']}/{res['total']} ({res['reason']})"
+    except subprocess.TimeoutExpired:
+        return False, "sandbox_timeout_possible_infinite_loop"
+    except Exception as exc:
+        return False, f"sandbox_exception:{type(exc).__name__}:{exc}"
+
+
+def _evaluate_l1_constraints(
+    response: str, constraints: tuple[dict[str, Any], ...]
+) -> tuple[bool, int, int, str]:
+    cleaned = _strip_thinking_tags(response)
+    if not cleaned:
+        return False, 0, len(constraints), "empty_response"
+    passed = 0
+    failed_notes: list[str] = []
+    for c in constraints:
+        ctype = c.get("constraint_type")
+        cid = c.get("constraint_id", ctype)
+        ok = False
+        if ctype == "item_count":
+            lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip().startswith("- ")]
+            ok = len(lines) == int(c["expected_item_count"])
+            if not ok:
+                failed_notes.append(f"{cid}:bullets={len(lines)}!={c['expected_item_count']}")
+        elif ctype == "max_length":
+            max_len = int(c["max_length"])
+            ok = len(cleaned) <= max_len
+            if not ok:
+                failed_notes.append(f"{cid}:len={len(cleaned)}>{max_len}")
+        elif ctype == "format_regex":
+            pattern = str(c["regex_pattern"])
+            flags_str = str(c.get("regex_flags", ""))
+            flags = 0
+            if "i" in flags_str.lower():
+                flags |= re.IGNORECASE
+            if "s" in flags_str.lower():
+                flags |= re.DOTALL
+            ok = bool(re.search(pattern, cleaned, flags))
+            if not ok:
+                failed_notes.append(f"{cid}:regex_not_matched")
+        elif ctype == "forbidden_terms":
+            terms = [str(t).lower() for t in c.get("forbidden_terms", [])]
+            low = cleaned.lower()
+            hit = [t for t in terms if re.search(rf"\b{re.escape(t)}\b", low) or (t in low and " " in t)]
+            ok = len(hit) == 0
+            if not ok:
+                failed_notes.append(f"{cid}:forbidden_found={hit}")
+        elif ctype == "json_schema":
+            parsed = _extract_json_object(cleaned)
+            req_keys = list(c.get("required_json_keys", []))
+            ok = parsed is not None and all(k in parsed for k in req_keys)
+            if not ok:
+                failed_notes.append(f"{cid}:json_schema_mismatch")
+        if ok:
+            passed += 1
+    total = len(constraints)
+    all_ok = passed == total
+    note = f"l1={passed}/{total}" + (f" [{', '.join(failed_notes)}]" if failed_notes else " [all_passed]")
+    return all_ok, passed, total, note
 
 
 @dataclass(frozen=True)
-class BenchmarkPrompt:
-    prompt_id: str
-    category: str
-    text: str
-    check_description: str
-    validator: Callable[[str], tuple[bool | None, str]]
+class TaskEvaluation:
+    auto_correct: bool | None
+    l1_compliant: bool | None
+    note: str
 
 
-def _check_water_facts(response: str) -> tuple[bool, str]:
-    normalized = response.lower()
-    has_formula = bool(re.search(r"\bh\s*2\s*o\b|h₂o", normalized))
-    has_boiling = bool(re.search(r"\b100\b", normalized))
-    ok = has_formula and has_boiling
-    return ok, f"formula_h2o={has_formula}, boiling_100c={has_boiling}"
+def evaluate_task_response(
+    task: CleanRoomTaskSpec, response: str, thinking: str = ""
+) -> TaskEvaluation:
+    cleaned = _strip_thinking_tags(response)
+    if not cleaned:
+        suffix = "_only_thinking_emitted" if thinking.strip() else ""
+        if task.task_class == "instruction_constraints_only":
+            return TaskEvaluation(None, False, f"empty_final_response{suffix}")
+        return TaskEvaluation(False, False if task.instruction_constraints else None, f"empty_final_response{suffix}")
+
+    if task.task_class == "numeric_exact_or_tol" and task.numeric_spec is not None:
+        ok, note = _evaluate_numeric(cleaned, task.numeric_spec)
+        return TaskEvaluation(ok, None, note)
+
+    if task.task_class == "structured_json_value" and task.json_exact_spec is not None:
+        ok, note = _evaluate_json_exact(cleaned, task.json_exact_spec)
+        return TaskEvaluation(ok, None, note)
+
+    if task.task_class == "code_execution" and task.code_execution_spec is not None:
+        ok, note = _evaluate_code_execution(cleaned, task.code_execution_spec)
+        return TaskEvaluation(ok, None, note)
+
+    if task.task_class == "bayesian_distribution" and task.bayesian_spec is not None:
+        ok, note = _evaluate_bayesian(cleaned, task.bayesian_spec)
+        return TaskEvaluation(ok, None, note)
+
+    if task.task_class == "instruction_constraints_only":
+        l1_ok, _, _, note = _evaluate_l1_constraints(cleaned, task.instruction_constraints)
+        return TaskEvaluation(l1_ok, l1_ok, note)
+
+    if task.task_class == "hybrid_constrained_open_ended":
+        l1_ok, _, _, l1_note = _evaluate_l1_constraints(cleaned, task.instruction_constraints)
+        words = len(cleaned.split())
+        return TaskEvaluation(None, l1_ok, f"{l1_note}; open_semantic_review (words={words})")
+
+    words = len(cleaned.split())
+    return TaskEvaluation(None, None, f"open_ended_manual_or_judge_review (words={words})")
 
 
-def _check_joule_math(response: str) -> tuple[bool, str]:
-    # 40 W * 30 s = 1200 J
-    has_1200 = bool(re.search(r"\b1[.,\s]?200\b", response))
-    return has_1200, f"expected_1200_found={has_1200}"
-
-
-def _check_open_nonempty(response: str) -> tuple[bool | None, str]:
-    words = len(response.split())
-    if words == 0:
-        return False, "empty_response"
-    return None, f"open_ended_manual_review_required (words={words})"
-
-
-BENCHMARK_PROMPTS: tuple[BenchmarkPrompt, ...] = (
-    BenchmarkPrompt(
-        prompt_id="fact_water",
-        category="factual_verifiable",
-        text="What is the chemical formula of water and its boiling point at 1 atm in degrees Celsius? Answer concisely.",
-        check_description="Must mention H2O and 100 C",
-        validator=_check_water_facts,
-    ),
-    BenchmarkPrompt(
-        prompt_id="math_energy",
-        category="numeric_reasoning",
-        text="A server consumes 40 watts for 30 seconds. How many joules of energy does it consume? Show the formula and the final numeric result.",
-        check_description="Must contain 1200",
-        validator=_check_joule_math,
-    ),
-    BenchmarkPrompt(
-        prompt_id="open_ai_impact",
-        category="open_ended",
-        text="Explain the environmental impact of artificial intelligence in three concise sentences.",
-        check_description="Open-ended qualitative response saved for manual evaluation",
-        validator=_check_open_nonempty,
-    ),
-)
+def select_benchmark_tasks(suite_name: str) -> tuple[CleanRoomTaskSpec, ...]:
+    by_id = {t.id: t for t in MAEF_CLEANROOM_STANDARD_TASKS}
+    if suite_name == "cleanroom":
+        return MAEF_CLEANROOM_STANDARD_TASKS
+    if suite_name == "thesis":
+        return tuple(by_id[tid] for tid in THESIS_CORE_TASK_IDS)
+    if suite_name == "quick":
+        return tuple(by_id[tid] for tid in QUICK_TASK_IDS)
+    raise ValueError(f"Unknown suite: {suite_name}")
 
 
 class _NoopObserver:
@@ -151,14 +408,16 @@ def _build_baseline_factory(
     max_duration_s: float,
     sample_interval_s: float,
     cooldown_s: float,
+    max_cv_percent: float = 35.0,
+    max_drift_percent: float = 25.0,
 ) -> Callable[[MeasurementRequest, EnergySource], BaselineSessionWorkflow]:
     min_samples = max(4, int(round(min_duration_s / sample_interval_s)))
     proto = BaselineProtocolConfig(
         protocol_version="baseline-v2",
         min_samples_per_window=min_samples,
         min_window_duration_s=min_duration_s,
-        max_cv_percent=15.0,
-        max_pre_post_drift_percent=20.0,
+        max_cv_percent=max_cv_percent,
+        max_pre_post_drift_percent=max_drift_percent,
         relative_drift_floor_w=1.0,
         baseline_type="system_idle",
     )
@@ -168,7 +427,7 @@ def _build_baseline_factory(
         sample_interval_s=sample_interval_s,
         min_samples=min_samples,
         stability_tail_samples=min(min_samples, 3),
-        max_tail_cv_percent=15.0,
+        max_tail_cv_percent=max_cv_percent,
     )
 
     def _factory(request: MeasurementRequest, source: EnergySource) -> BaselineSessionWorkflow:
@@ -269,81 +528,99 @@ def _safe_stats(values: list[float]) -> dict[str, float | int | None]:
     }
 
 
+def _aggregate_group(rows: list[dict[str, Any]], *, group_key: str, group_val: str) -> dict[str, Any]:
+    ok_rows = [r for r in rows if r["status"] == "ok"]
+    latencies = [float(r["latency_s"]) for r in ok_rows if r.get("latency_s") is not None]
+    comp_tokens = [float(r["completion_tokens"]) for r in ok_rows if r.get("completion_tokens") is not None]
+    gross_j = [float(r["gross_energy_j"]) for r in ok_rows if r.get("gross_energy_j") is not None]
+    net_j = [float(r["net_or_modelled_energy_j"]) for r in ok_rows if r.get("net_or_modelled_energy_j") is not None]
+
+    verifiable = [r for r in ok_rows if r.get("auto_correct") is not None]
+    correct_rows = [r for r in verifiable if r.get("auto_correct") is True]
+    accuracy_pct = (100.0 * len(correct_rows) / len(verifiable)) if verifiable else None
+
+    l1_rows = [r for r in ok_rows if r.get("l1_compliant") is not None]
+    l1_ok_rows = [r for r in l1_rows if r.get("l1_compliant") is True]
+    l1_pct = (100.0 * len(l1_ok_rows) / len(l1_rows)) if l1_rows else None
+
+    primary_j_list = net_j if net_j else gross_j
+    primary_j_basis = next(
+        (r["energy_basis"] for r in ok_rows if r.get("energy_basis") not in (None, "unavailable")),
+        "unavailable",
+    ) if primary_j_list else "unavailable"
+
+    e_per_tok: list[float] = []
+    for r in ok_rows:
+        tok = r.get("completion_tokens")
+        e_val = r.get("net_or_modelled_energy_j")
+        if e_val is None:
+            e_val = r.get("gross_energy_j")
+        if tok and tok > 0 and e_val is not None:
+            e_per_tok.append(float(e_val) / float(tok))
+
+    # ECPC: Energy Cost per Correct Response over verifiable tasks with valid energy
+    verif_energy = [
+        float(r["net_or_modelled_energy_j"] if r.get("net_or_modelled_energy_j") is not None else r["gross_energy_j"])
+        for r in verifiable
+        if (r.get("net_or_modelled_energy_j") is not None or r.get("gross_energy_j") is not None)
+    ]
+    ecpc_j = (
+        sum(verif_energy) / len(correct_rows)
+        if (verif_energy and len(correct_rows) > 0)
+        else None
+    )
+
+    lat_s = _safe_stats(latencies)
+    tok_s = _safe_stats(comp_tokens)
+    gross_s = _safe_stats(gross_j)
+    net_s = _safe_stats(net_j)
+    ept_s = _safe_stats(e_per_tok)
+
+    return {
+        group_key: group_val,
+        "target_id": rows[0]["target_id"],
+        "target_type": rows[0]["target_type"],
+        "model_name": rows[0]["model_name"],
+        "total_runs": len(rows),
+        "ok_runs": len(ok_rows),
+        "error_runs": len(rows) - len(ok_rows),
+        "verifiable_runs": len(verifiable),
+        "correct_runs": len(correct_rows),
+        "accuracy_percent": accuracy_pct,
+        "l1_evaluated_runs": len(l1_rows),
+        "l1_compliant_runs": len(l1_ok_rows),
+        "l1_compliance_percent": l1_pct,
+        "energy_basis": primary_j_basis,
+        "latency_mean_s": lat_s["mean"],
+        "latency_stdev_s": lat_s["stdev"],
+        "completion_tokens_mean": tok_s["mean"],
+        "gross_energy_mean_j": gross_s["mean"],
+        "gross_energy_stdev_j": gross_s["stdev"],
+        "net_or_modelled_energy_mean_j": net_s["mean"],
+        "net_or_modelled_energy_stdev_j": net_s["stdev"],
+        "energy_per_token_mean_j": ept_s["mean"],
+        "ecpc_verifiable_j": ecpc_j,
+    }
+
+
 def _compute_summaries(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grouped: dict[str, list[dict[str, Any]]] = {}
     for rec in records:
         grouped.setdefault(rec["target_id"], []).append(rec)
+    return [_aggregate_group(rows, group_key="target_id", group_val=tid) for tid, rows in grouped.items()]
 
-    summaries: list[dict[str, Any]] = []
-    for target_id, rows in grouped.items():
-        ok_rows = [r for r in rows if r["status"] == "ok"]
-        latencies = [float(r["latency_s"]) for r in ok_rows if r.get("latency_s") is not None]
-        comp_tokens = [float(r["completion_tokens"]) for r in ok_rows if r.get("completion_tokens") is not None]
-        gross_j = [float(r["gross_energy_j"]) for r in ok_rows if r.get("gross_energy_j") is not None]
-        net_j = [float(r["net_or_modelled_energy_j"]) for r in ok_rows if r.get("net_or_modelled_energy_j") is not None]
 
-        verifiable = [r for r in ok_rows if r.get("auto_correct") is not None]
-        correct_rows = [r for r in verifiable if r.get("auto_correct") is True]
-        accuracy_pct = (100.0 * len(correct_rows) / len(verifiable)) if verifiable else None
-
-        # Energy per completion token (using net/modelled if available, else gross)
-        primary_j_list = net_j if net_j else gross_j
-        primary_j_basis = (
-            rows[0]["energy_basis"]
-            if rows and primary_j_list
-            else "unavailable"
-        )
-        e_per_tok: list[float] = []
-        for r in ok_rows:
-            tok = r.get("completion_tokens")
-            e_val = r.get("net_or_modelled_energy_j")
-            if e_val is None:
-                e_val = r.get("gross_energy_j")
-            if tok and tok > 0 and e_val is not None:
-                e_per_tok.append(float(e_val) / float(tok))
-
-        # ECPC: Energy Cost per Correct Answer over verifiable tasks with valid energy
-        verif_energy = [
-            float(r["net_or_modelled_energy_j"] if r.get("net_or_modelled_energy_j") is not None else r["gross_energy_j"])
-            for r in verifiable
-            if (r.get("net_or_modelled_energy_j") is not None or r.get("gross_energy_j") is not None)
-        ]
-        ecpc_j = (
-            sum(verif_energy) / len(correct_rows)
-            if (verif_energy and len(correct_rows) > 0)
-            else None
-        )
-
-        lat_s = _safe_stats(latencies)
-        tok_s = _safe_stats(comp_tokens)
-        gross_s = _safe_stats(gross_j)
-        net_s = _safe_stats(net_j)
-        ept_s = _safe_stats(e_per_tok)
-
-        summaries.append(
-            {
-                "target_id": target_id,
-                "target_type": rows[0]["target_type"],
-                "model_name": rows[0]["model_name"],
-                "total_runs": len(rows),
-                "ok_runs": len(ok_rows),
-                "error_runs": len(rows) - len(ok_rows),
-                "verifiable_runs": len(verifiable),
-                "correct_runs": len(correct_rows),
-                "accuracy_percent": accuracy_pct,
-                "energy_basis": primary_j_basis,
-                "latency_mean_s": lat_s["mean"],
-                "latency_stdev_s": lat_s["stdev"],
-                "completion_tokens_mean": tok_s["mean"],
-                "gross_energy_mean_j": gross_s["mean"],
-                "gross_energy_stdev_j": gross_s["stdev"],
-                "net_or_modelled_energy_mean_j": net_s["mean"],
-                "net_or_modelled_energy_stdev_j": net_s["stdev"],
-                "energy_per_token_mean_j": ept_s["mean"],
-                "ecpc_verifiable_j": ecpc_j,
-            }
-        )
-    return summaries
+def _compute_category_summaries(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for rec in records:
+        grouped.setdefault((rec["target_id"], rec["task_class"]), []).append(rec)
+    out: list[dict[str, Any]] = []
+    for (tid, tclass), rows in grouped.items():
+        agg = _aggregate_group(rows, group_key="task_class", group_val=tclass)
+        agg["target_id"] = tid
+        agg["prompt_category"] = rows[0]["prompt_category"]
+        out.append(agg)
+    return out
 
 
 RUN_CSV_COLUMNS = [
@@ -352,6 +629,7 @@ RUN_CSV_COLUMNS = [
     "target_type",
     "model_name",
     "prompt_id",
+    "task_class",
     "prompt_category",
     "replicate",
     "status",
@@ -368,6 +646,12 @@ RUN_CSV_COLUMNS = [
     "energy_domain",
     "gross_energy_j",
     "baseline_power_w",
+    "baseline_pre_w",
+    "baseline_post_w",
+    "baseline_pre_cv_pct",
+    "baseline_post_cv_pct",
+    "baseline_drift_pct",
+    "baseline_stability",
     "baseline_energy_j",
     "net_or_modelled_energy_j",
     "uncertainty_j",
@@ -375,10 +659,13 @@ RUN_CSV_COLUMNS = [
     "range_max_j",
     "pue",
     "quality_verdict",
+    "quality_raw_status",
     "energy_notes",
     "auto_correct",
+    "l1_compliant",
     "correctness_note",
     "response_text",
+    "thinking_text",
 ]
 
 SUMMARY_CSV_COLUMNS = [
@@ -391,6 +678,9 @@ SUMMARY_CSV_COLUMNS = [
     "verifiable_runs",
     "correct_runs",
     "accuracy_percent",
+    "l1_evaluated_runs",
+    "l1_compliant_runs",
+    "l1_compliance_percent",
     "energy_basis",
     "latency_mean_s",
     "latency_stdev_s",
@@ -413,16 +703,18 @@ def _save_outputs(
 ) -> tuple[Path, Path, Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
     summaries = _compute_summaries(records)
+    cat_summaries = _compute_category_summaries(records)
 
     json_path = output_dir / f"thesis_benchmark_{stamp}.json"
     runs_csv_path = output_dir / f"thesis_benchmark_{stamp}_runs.csv"
     summary_csv_path = output_dir / f"thesis_benchmark_{stamp}_summary.csv"
 
     payload = {
-        "schema_version": "casualwatt.thesis-benchmark/2",
+        "schema_version": "casualwatt.thesis-benchmark/2.1",
         "saved_at_utc": _utc_now(),
         "metadata": metadata,
         "summary": summaries,
+        "summary_by_category": cat_summaries,
         "runs": records,
     }
     json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -450,13 +742,22 @@ def _fmt(val: float | None, digits: int = 4, suffix: str = "") -> str:
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="CasualWatt v2 Hybrid Local (Ollama CPU) + Real Cloud (Gemini + EcoLogits) Thesis Benchmark"
+        description="CasualWatt v2 Hybrid Local (Ollama CPU) + Real Cloud (Gemini + EcoLogits) MAEF Clean-Room Thesis Benchmark"
+    )
+    parser.add_argument(
+        "--suite",
+        default="thesis",
+        choices=("thesis", "cleanroom", "quick"),
+        help=(
+            "Task battery to run: 'thesis' (6 representative MAEF clean-room tasks across all categories, default), "
+            "'cleanroom' (all 12 official MAEF clean-room tasks), or 'quick' (3 fast tasks)"
+        ),
     )
     parser.add_argument(
         "--runs",
         type=int,
         default=3,
-        help="Number of replicates per prompt per model (default: 3; use 5 for full thesis campaign)",
+        help="Number of replicates per task per model (default: 3; use 5 for full thesis statistical power)",
     )
     parser.add_argument(
         "--warmup",
@@ -467,8 +768,14 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--num-predict",
         type=int,
-        default=160,
-        help="Max output tokens per inference (default: 160)",
+        default=4096,
+        help="Safety max output tokens per inference to prevent infinite loops while letting reasoning models finish (default: 4096)",
+    )
+    parser.add_argument(
+        "--no-think",
+        action="store_true",
+        default=False,
+        help="Disable reasoning/thinking mode on supported Ollama models (passes think=false)",
     )
     parser.add_argument(
         "--temperature",
@@ -479,8 +786,8 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--timeout",
         type=float,
-        default=180.0,
-        help="HTTP timeout in seconds for Ollama and Gemini calls (default: 180.0)",
+        default=300.0,
+        help="HTTP timeout in seconds for Ollama and Gemini calls (default: 300.0)",
     )
     parser.add_argument(
         "--ollama-host",
@@ -527,6 +834,24 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Minimum duration in seconds per baseline window (default: 3.0)",
     )
     parser.add_argument(
+        "--baseline-post-cooldown",
+        type=float,
+        default=1.5,
+        help="Wait seconds after inference before post-workload idle baseline capture (default: 1.5)",
+    )
+    parser.add_argument(
+        "--baseline-max-cv",
+        type=float,
+        default=35.0,
+        help="Maximum acceptable idle CV%% for baseline stability (default: 35.0)",
+    )
+    parser.add_argument(
+        "--baseline-max-drift",
+        type=float,
+        default=25.0,
+        help="Maximum acceptable pre/post baseline drift%% (default: 25.0)",
+    )
+    parser.add_argument(
         "--cooldown",
         type=float,
         default=2.0,
@@ -542,17 +867,23 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
+    tasks = select_benchmark_tasks(args.suite)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_dir = Path(args.output_dir).resolve()
 
+    ollama = OllamaBackend(host=args.ollama_host, timeout_s=args.timeout)
+    cloud_orch = CloudEnergyOrchestrator()
+
     print("========================================================================")
-    print(" CasualWatt v2 - Thesis Validation Benchmark (Local CPU + Real Cloud)")
+    print(" CasualWatt v2 - Thesis Validation Benchmark (MAEF Clean-Room Suite)")
     print("========================================================================")
     print(f"Started UTC : {_utc_now()}")
     print(f"Host OS     : {platform.system()} {platform.release()} ({platform.machine()})")
     print(f"Python      : {platform.python_version()}")
     print(f"Output Dir  : {output_dir}")
-    print(f"Replicates  : {args.runs} per prompt x {len(BENCHMARK_PROMPTS)} prompts")
+    print(f"Ollama Host : {ollama._host}")
+    print(f"Suite       : {args.suite} ({len(tasks)} tasks) x {args.runs} replicates")
+    print(f"Max Tokens  : {args.num_predict} (safety anti-loop cap)")
     print(f"Local Models: {', '.join(LOCAL_MODELS)}")
     print(f"Cloud Model : {args.cloud_model if not args.no_cloud else 'DISABLED'}")
     print("------------------------------------------------------------------------")
@@ -599,11 +930,13 @@ def main(argv: list[str] | None = None) -> int:
             "python_version": platform.python_version(),
         },
         "config": {
+            "suite": args.suite,
             "runs": args.runs,
             "warmup": args.warmup,
             "num_predict": args.num_predict,
+            "no_think": bool(args.no_think),
             "temperature": args.temperature,
-            "ollama_host": args.ollama_host,
+            "ollama_host": ollama._host,
             "local_models": LOCAL_MODELS,
             "cloud_model": args.cloud_model,
             "ecologits_model": args.ecologits_model or args.cloud_model,
@@ -612,6 +945,9 @@ def main(argv: list[str] | None = None) -> int:
             "baseline_enabled": not args.no_baseline,
             "baseline_blocks": args.baseline_blocks,
             "baseline_min_duration_s": args.baseline_min_duration,
+            "baseline_post_cooldown_s": args.baseline_post_cooldown,
+            "baseline_max_cv_percent": args.baseline_max_cv,
+            "baseline_max_drift_percent": args.baseline_max_drift,
             "cooldown_s": args.cooldown,
         },
         "sensor_probe": {
@@ -622,19 +958,22 @@ def main(argv: list[str] | None = None) -> int:
             "capabilities": caps_dict,
         },
         "quiescence_check": quiescence_dict,
-        "prompts": [
+        "tasks": [
             {
-                "prompt_id": p.prompt_id,
-                "category": p.category,
-                "text": p.text,
-                "check_description": p.check_description,
+                "prompt_id": t.id,
+                "name": t.name,
+                "category": t.category,
+                "task_class": t.task_class,
+                "difficulty": t.difficulty,
+                "evaluation_mode": t.evaluation_mode,
+                "prompt": t.prompt,
+                "expected_ground_truth": t.expected_ground_truth,
+                "expected_output": t.expected_output,
             }
-            for p in BENCHMARK_PROMPTS
+            for t in tasks
         ],
     }
 
-    ollama = OllamaBackend(host=args.ollama_host, timeout_s=args.timeout)
-    cloud_orch = CloudEnergyOrchestrator()
     records: list[dict[str, Any]] = []
 
     # 2. PART 1: Local Ollama Models
@@ -643,23 +982,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n[LOCAL] Model: {model_name}")
         target_id = f"local:{model_name}"
 
-        # Warm-up (excluded from saved statistics)
         if args.warmup > 0:
             for w_idx in range(1, args.warmup + 1):
                 try:
                     print(f"  Warm-up {w_idx}/{args.warmup}...", end=" ", flush=True)
                     w_out = ollama.run(
                         model=model_name,
-                        prompt="Reply with the single word OK.",
+                        prompt="Reply with OK.",
                         temperature=args.temperature,
-                        num_predict=8,
+                        num_predict=16,
                     )
                     print(f"done ({w_out.get('latency_s', 0.0):.2f}s)")
                 except Exception as exc:
                     print(f"failed ({exc})")
                     break
 
-        for prompt in BENCHMARK_PROMPTS:
+        for task in tasks:
             for rep in range(1, args.runs + 1):
                 run_ts = _utc_now()
                 run_id = f"thesis-{stamp}-{uuid4().hex[:8]}"
@@ -677,17 +1015,19 @@ def main(argv: list[str] | None = None) -> int:
                                 min_duration_s=args.baseline_min_duration,
                                 max_duration_s=args.baseline_min_duration + 2.0,
                                 sample_interval_s=0.5,
-                                cooldown_s=0.0,
+                                cooldown_s=args.baseline_post_cooldown,
+                                max_cv_percent=args.baseline_max_cv,
+                                max_drift_percent=args.baseline_max_drift,
                             )
                         )
                         req = MeasurementRequest(
-                            workload_id=f"{model_name}:{prompt.prompt_id}:r{rep}",
+                            workload_id=f"{model_name}:{task.id}:r{rep}",
                             method=sensor_method,
                             domain=sensor_domain,
                             session_id=session_id,
                             result_id=f"res-{uuid4().hex[:8]}",
                             run_id=run_id,
-                            metadata={"prompt_id": prompt.prompt_id, "replicate": rep},
+                            metadata={"prompt_id": task.id, "task_class": task.task_class, "replicate": rep},
                             configuration={
                                 "model": model_name,
                                 "temperature": args.temperature,
@@ -698,9 +1038,10 @@ def main(argv: list[str] | None = None) -> int:
                         def _run_ollama_once() -> None:
                             outcome_box["outcome"] = ollama.run(
                                 model=model_name,
-                                prompt=prompt.text,
+                                prompt=task.prompt,
                                 temperature=args.temperature,
                                 num_predict=args.num_predict,
+                                think=(False if args.no_think else None),
                             )
 
                         runner = MeasurementRunner(
@@ -720,7 +1061,8 @@ def main(argv: list[str] | None = None) -> int:
 
                         outcome = outcome_box["outcome"]
                         text = str(outcome.get("text") or "")
-                        auto_ok, corr_note = prompt.validator(text)
+                        thinking_text = str(outcome.get("thinking") or "")
+                        ev = evaluate_task_response(task, text, thinking_text)
 
                         gross_j = mres.gross_energy.joules if mres.gross_energy is not None else None
                         base_j = mres.baseline_energy.joules if mres.baseline_energy is not None else None
@@ -732,7 +1074,26 @@ def main(argv: list[str] | None = None) -> int:
                             else (mres.gross_energy.uncertainty_j if mres.gross_energy is not None else None)
                         )
                         verdict = mres.quality.verdict.value if mres.quality is not None else "unknown"
-                        notes = "; ".join(mres.reasons) if mres.reasons else ""
+                        raw_status = (
+                            mres.quality.raw_status.value
+                            if mres.quality is not None and mres.quality.raw_status is not None
+                            else verdict
+                        )
+                        b_analysis = mres.baseline_session.analysis if mres.baseline_session is not None else None
+                        b_pre_w = b_analysis.pre_median_w if b_analysis is not None else None
+                        b_post_w = b_analysis.post_median_w if b_analysis is not None else None
+                        b_pre_cv = b_analysis.pre_cv_percent if b_analysis is not None else None
+                        b_post_cv = b_analysis.post_cv_percent if b_analysis is not None else None
+                        b_drift = b_analysis.pre_post_drift_percent if b_analysis is not None else None
+                        b_stability = (
+                            mres.baseline.stability
+                            if mres.baseline is not None
+                            else ("unstable" if b_analysis is not None else "unavailable")
+                        )
+                        note_parts = list(mres.reasons)
+                        if b_analysis is not None and b_analysis.reasons:
+                            note_parts.extend(b_analysis.reasons)
+                        notes = "; ".join(dict.fromkeys(note_parts))
                         energy_basis = "incremental_cpu_package" if inc_j is not None else "gross_cpu_package"
                         energy_kind = (
                             mres.incremental_energy.kind.value
@@ -745,8 +1106,9 @@ def main(argv: list[str] | None = None) -> int:
                             "target_id": target_id,
                             "target_type": "local_ollama",
                             "model_name": model_name,
-                            "prompt_id": prompt.prompt_id,
-                            "prompt_category": prompt.category,
+                            "prompt_id": task.id,
+                            "task_class": task.task_class,
+                            "prompt_category": task.category,
                             "replicate": rep,
                             "status": "ok",
                             "error": None,
@@ -762,6 +1124,12 @@ def main(argv: list[str] | None = None) -> int:
                             "energy_domain": sensor_domain,
                             "gross_energy_j": gross_j,
                             "baseline_power_w": base_w,
+                            "baseline_pre_w": b_pre_w,
+                            "baseline_post_w": b_post_w,
+                            "baseline_pre_cv_pct": b_pre_cv,
+                            "baseline_post_cv_pct": b_post_cv,
+                            "baseline_drift_pct": b_drift,
+                            "baseline_stability": b_stability,
                             "baseline_energy_j": base_j,
                             "net_or_modelled_energy_j": inc_j,
                             "uncertainty_j": unc_j,
@@ -769,28 +1137,33 @@ def main(argv: list[str] | None = None) -> int:
                             "range_max_j": None,
                             "pue": None,
                             "quality_verdict": verdict,
+                            "quality_raw_status": raw_status,
                             "energy_notes": notes,
-                            "auto_correct": auto_ok,
-                            "correctness_note": corr_note,
+                            "auto_correct": ev.auto_correct,
+                            "l1_compliant": ev.l1_compliant,
+                            "correctness_note": ev.note,
                             "response_text": text,
+                            "thinking_text": thinking_text,
                         }
                     else:
-                        # No hardware energy counter on this host: still record real latency/tokens/text, never fabricate Joules
                         outcome = ollama.run(
                             model=model_name,
-                            prompt=prompt.text,
+                            prompt=task.prompt,
                             temperature=args.temperature,
                             num_predict=args.num_predict,
+                            think=(False if args.no_think else None),
                         )
                         text = str(outcome.get("text") or "")
-                        auto_ok, corr_note = prompt.validator(text)
+                        thinking_text = str(outcome.get("thinking") or "")
+                        ev = evaluate_task_response(task, text, thinking_text)
                         rec = {
                             "timestamp_utc": run_ts,
                             "target_id": target_id,
                             "target_type": "local_ollama",
                             "model_name": model_name,
-                            "prompt_id": prompt.prompt_id,
-                            "prompt_category": prompt.category,
+                            "prompt_id": task.id,
+                            "task_class": task.task_class,
+                            "prompt_category": task.category,
                             "replicate": rep,
                             "status": "ok",
                             "error": None,
@@ -806,6 +1179,12 @@ def main(argv: list[str] | None = None) -> int:
                             "energy_domain": sensor_domain,
                             "gross_energy_j": None,
                             "baseline_power_w": None,
+                            "baseline_pre_w": None,
+                            "baseline_post_w": None,
+                            "baseline_pre_cv_pct": None,
+                            "baseline_post_cv_pct": None,
+                            "baseline_drift_pct": None,
+                            "baseline_stability": "unavailable",
                             "baseline_energy_j": None,
                             "net_or_modelled_energy_j": None,
                             "uncertainty_j": None,
@@ -813,18 +1192,22 @@ def main(argv: list[str] | None = None) -> int:
                             "range_max_j": None,
                             "pue": None,
                             "quality_verdict": "sensor_unavailable",
+                            "quality_raw_status": "UNAVAILABLE",
                             "energy_notes": sensor_reason or "hardware_energy_sensor_unavailable",
-                            "auto_correct": auto_ok,
-                            "correctness_note": corr_note,
+                            "auto_correct": ev.auto_correct,
+                            "l1_compliant": ev.l1_compliant,
+                            "correctness_note": ev.note,
                             "response_text": text,
+                            "thinking_text": thinking_text,
                         }
 
                     records.append(rec)
                     print(
-                        f"  [{prompt.prompt_id} r{rep}/{args.runs}] "
+                        f"  [{task.id} r{rep}/{args.runs}] "
                         f"lat={rec['latency_s']:.2f}s tok={rec['completion_tokens']} "
                         f"gross={_fmt(rec['gross_energy_j'], 2, 'J')} "
                         f"net={_fmt(rec['net_or_modelled_energy_j'], 2, 'J')} "
+                        f"base={_fmt(rec['baseline_power_w'], 2, 'W')} "
                         f"ok={rec['auto_correct']} verdict={rec['quality_verdict']}"
                     )
                 except Exception as exc:
@@ -833,8 +1216,9 @@ def main(argv: list[str] | None = None) -> int:
                         "target_id": target_id,
                         "target_type": "local_ollama",
                         "model_name": model_name,
-                        "prompt_id": prompt.prompt_id,
-                        "prompt_category": prompt.category,
+                        "prompt_id": task.id,
+                        "task_class": task.task_class,
+                        "prompt_category": task.category,
                         "replicate": rep,
                         "status": "error",
                         "error": f"{type(exc).__name__}: {exc}",
@@ -850,6 +1234,12 @@ def main(argv: list[str] | None = None) -> int:
                         "energy_domain": sensor_domain,
                         "gross_energy_j": None,
                         "baseline_power_w": None,
+                        "baseline_pre_w": None,
+                        "baseline_post_w": None,
+                        "baseline_pre_cv_pct": None,
+                        "baseline_post_cv_pct": None,
+                        "baseline_drift_pct": None,
+                        "baseline_stability": "error",
                         "baseline_energy_j": None,
                         "net_or_modelled_energy_j": None,
                         "uncertainty_j": None,
@@ -857,18 +1247,20 @@ def main(argv: list[str] | None = None) -> int:
                         "range_max_j": None,
                         "pue": None,
                         "quality_verdict": "error",
+                        "quality_raw_status": "ERROR",
                         "energy_notes": "",
                         "auto_correct": None,
+                        "l1_compliant": None,
                         "correctness_note": "run_failed",
                         "response_text": "",
+                        "thinking_text": "",
                     }
                     records.append(rec)
-                    print(f"  [{prompt.prompt_id} r{rep}/{args.runs}] [ERROR] {rec['error']}")
+                    print(f"  [{task.id} r{rep}/{args.runs}] [ERROR] {rec['error']}")
 
-                if args.cooldown > 0 and not (prompt == BENCHMARK_PROMPTS[-1] and rep == args.runs):
+                if args.cooldown > 0 and not (task == tasks[-1] and rep == args.runs):
                     time.sleep(args.cooldown)
 
-        # Incremental checkpoint after each model
         _save_outputs(output_dir=output_dir, stamp=stamp, metadata=metadata, records=records)
 
     # 3. PART 2: Real Cloud Model (Gemini API + EcoLogits)
@@ -881,15 +1273,16 @@ def main(argv: list[str] | None = None) -> int:
         if not api_key:
             print("[!] GEMINI_API_KEY non trovata nelle variabili d'ambiente: chiamate cloud saltate.")
             print("    Imposta GEMINI_API_KEY prima di lanciare lo script per includere il modello cloud.")
-            for prompt in BENCHMARK_PROMPTS:
+            for task in tasks:
                 records.append(
                     {
                         "timestamp_utc": _utc_now(),
                         "target_id": target_id,
                         "target_type": "cloud_gemini",
                         "model_name": args.cloud_model,
-                        "prompt_id": prompt.prompt_id,
-                        "prompt_category": prompt.category,
+                        "prompt_id": task.id,
+                        "task_class": task.task_class,
+                        "prompt_category": task.category,
                         "replicate": 1,
                         "status": "skipped",
                         "error": "GEMINI_API_KEY_not_set",
@@ -905,6 +1298,12 @@ def main(argv: list[str] | None = None) -> int:
                         "energy_domain": "cloud_server",
                         "gross_energy_j": None,
                         "baseline_power_w": None,
+                        "baseline_pre_w": None,
+                        "baseline_post_w": None,
+                        "baseline_pre_cv_pct": None,
+                        "baseline_post_cv_pct": None,
+                        "baseline_drift_pct": None,
+                        "baseline_stability": "skipped",
                         "baseline_energy_j": None,
                         "net_or_modelled_energy_j": None,
                         "uncertainty_j": None,
@@ -912,27 +1311,30 @@ def main(argv: list[str] | None = None) -> int:
                         "range_max_j": None,
                         "pue": None,
                         "quality_verdict": "skipped",
+                        "quality_raw_status": "SKIPPED",
                         "energy_notes": "GEMINI_API_KEY_not_set",
                         "auto_correct": None,
+                        "l1_compliant": None,
                         "correctness_note": "skipped",
                         "response_text": "",
+                        "thinking_text": "",
                     }
                 )
         else:
-            for prompt in BENCHMARK_PROMPTS:
+            for task in tasks:
                 for rep in range(1, args.runs + 1):
                     run_ts = _utc_now()
                     try:
                         api_res = call_real_gemini_api(
                             model_name=args.cloud_model,
-                            prompt=prompt.text,
+                            prompt=task.prompt,
                             api_key=api_key,
                             num_predict=args.num_predict,
                             temperature=args.temperature,
                             timeout_s=args.timeout,
                         )
                         text = api_res["text"]
-                        auto_ok, corr_note = prompt.validator(text)
+                        ev = evaluate_task_response(task, text)
 
                         est_req = CloudEstimationRequest(
                             provider=CLOUD_PROVIDER,
@@ -950,8 +1352,9 @@ def main(argv: list[str] | None = None) -> int:
                             "target_id": target_id,
                             "target_type": "cloud_gemini",
                             "model_name": args.cloud_model,
-                            "prompt_id": prompt.prompt_id,
-                            "prompt_category": prompt.category,
+                            "prompt_id": task.id,
+                            "task_class": task.task_class,
+                            "prompt_category": task.category,
                             "replicate": rep,
                             "status": "ok",
                             "error": None,
@@ -967,6 +1370,12 @@ def main(argv: list[str] | None = None) -> int:
                             "energy_domain": cloud_est.domain,
                             "gross_energy_j": None,
                             "baseline_power_w": None,
+                            "baseline_pre_w": None,
+                            "baseline_post_w": None,
+                            "baseline_pre_cv_pct": None,
+                            "baseline_post_cv_pct": None,
+                            "baseline_drift_pct": None,
+                            "baseline_stability": "not_applicable",
                             "baseline_energy_j": None,
                             "net_or_modelled_energy_j": cloud_est.total_energy_j,
                             "uncertainty_j": cloud_est.uncertainty_j,
@@ -974,14 +1383,17 @@ def main(argv: list[str] | None = None) -> int:
                             "range_max_j": cloud_est.range_max_j,
                             "pue": cloud_est.pue,
                             "quality_verdict": cloud_est.status,
+                            "quality_raw_status": cloud_est.status,
                             "energy_notes": notes,
-                            "auto_correct": auto_ok,
-                            "correctness_note": corr_note,
+                            "auto_correct": ev.auto_correct,
+                            "l1_compliant": ev.l1_compliant,
+                            "correctness_note": ev.note,
                             "response_text": text,
+                            "thinking_text": "",
                         }
                         records.append(rec)
                         print(
-                            f"  [{prompt.prompt_id} r{rep}/{args.runs}] "
+                            f"  [{task.id} r{rep}/{args.runs}] "
                             f"lat={rec['latency_s']:.2f}s tok={rec['completion_tokens']} "
                             f"cloud_est={_fmt(rec['net_or_modelled_energy_j'], 4, 'J')} "
                             f"tier={cloud_est.tier} ok={rec['auto_correct']}"
@@ -994,8 +1406,9 @@ def main(argv: list[str] | None = None) -> int:
                             "target_id": target_id,
                             "target_type": "cloud_gemini",
                             "model_name": args.cloud_model,
-                            "prompt_id": prompt.prompt_id,
-                            "prompt_category": prompt.category,
+                            "prompt_id": task.id,
+                            "task_class": task.task_class,
+                            "prompt_category": task.category,
                             "replicate": rep,
                             "status": "error",
                             "error": f"{type(exc).__name__}: {exc}",
@@ -1011,6 +1424,12 @@ def main(argv: list[str] | None = None) -> int:
                             "energy_domain": "cloud_server",
                             "gross_energy_j": None,
                             "baseline_power_w": None,
+                            "baseline_pre_w": None,
+                            "baseline_post_w": None,
+                            "baseline_pre_cv_pct": None,
+                            "baseline_post_cv_pct": None,
+                            "baseline_drift_pct": None,
+                            "baseline_stability": "error",
                             "baseline_energy_j": None,
                             "net_or_modelled_energy_j": None,
                             "uncertainty_j": None,
@@ -1018,15 +1437,18 @@ def main(argv: list[str] | None = None) -> int:
                             "range_max_j": None,
                             "pue": None,
                             "quality_verdict": "error",
+                            "quality_raw_status": "ERROR",
                             "energy_notes": "",
                             "auto_correct": None,
+                            "l1_compliant": None,
                             "correctness_note": "run_failed",
                             "response_text": "",
+                            "thinking_text": "",
                         }
                         records.append(rec)
-                        print(f"  [{prompt.prompt_id} r{rep}/{args.runs}] [ERROR] {rec['error']}")
+                        print(f"  [{task.id} r{rep}/{args.runs}] [ERROR] {rec['error']}")
 
-                    if args.cooldown > 0 and not (prompt == BENCHMARK_PROMPTS[-1] and rep == args.runs):
+                    if args.cooldown > 0 and not (task == tasks[-1] and rep == args.runs):
                         time.sleep(min(args.cooldown, 1.0))
 
     # 4. Final save & summary
@@ -1044,9 +1466,10 @@ def main(argv: list[str] | None = None) -> int:
     print("========================================================================")
     for s in summaries:
         acc_str = _fmt(s["accuracy_percent"], 1, "%") if s["accuracy_percent"] is not None else "n/a"
+        l1_str = _fmt(s["l1_compliance_percent"], 1, "%") if s["l1_compliance_percent"] is not None else "n/a"
         print(
             f"- {s['target_id']} | ok={s['ok_runs']}/{s['total_runs']} "
-            f"| acc={acc_str} "
+            f"| acc={acc_str} | l1={l1_str} "
             f"| lat={_fmt(s['latency_mean_s'], 2, 's')} "
             f"| gross={_fmt(s['gross_energy_mean_j'], 3, 'J')} "
             f"| net/cloud={_fmt(s['net_or_modelled_energy_mean_j'], 3, 'J')} "

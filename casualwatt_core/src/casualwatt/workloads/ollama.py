@@ -6,11 +6,34 @@ import os
 import time
 from typing import Any, Callable
 import urllib.error
+import urllib.parse
 import urllib.request
 
 __all__ = ["OllamaBackend", "InferenceOutcome"]
 
 _DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
+_WILDCARD_HOSTS = {"0.0.0.0", "::", "*", ""}
+
+
+def _normalize_ollama_host(raw: str | None) -> str:
+    """Normalize OLLAMA_HOST (which on Windows is often a bind address like 0.0.0.0) into a connectable URL."""
+    val = (raw or "").strip().rstrip("/")
+    if not val:
+        return _DEFAULT_OLLAMA_HOST
+    if not val.startswith(("http://", "https://")):
+        val = "http://" + val
+    parsed = urllib.parse.urlsplit(val)
+    scheme = parsed.scheme or "http"
+    hostname = parsed.hostname or ""
+    if hostname in _WILDCARD_HOSTS:
+        hostname = "127.0.0.1"
+    port = parsed.port
+    if port is None and scheme == "http" and ":" not in parsed.netloc.split("]")[-1]:
+        port = 11434
+    host_fmt = f"[{hostname}]" if ":" in hostname else hostname
+    netloc = f"{host_fmt}:{port}" if port is not None else host_fmt
+    path = parsed.path.rstrip("/")
+    return f"{scheme}://{netloc}{path}"
 
 
 class InferenceOutcome(dict):
@@ -32,9 +55,7 @@ class OllamaBackend:
         keep_alive: int = -1,
         poster: Callable[..., object] | None = None,
     ):
-        self._host = (host or os.environ.get("OLLAMA_HOST", _DEFAULT_OLLAMA_HOST)).rstrip("/")
-        if not self._host.startswith(("http://", "https://")):
-            self._host = "http://" + self._host
+        self._host = _normalize_ollama_host(host or os.environ.get("OLLAMA_HOST", _DEFAULT_OLLAMA_HOST))
         self._endpoint = f"{self._host}/api/generate"
         self._timeout_s = float(timeout_s)
         self._num_ctx = int(num_ctx)
@@ -55,8 +76,9 @@ class OllamaBackend:
         prompt: str,
         temperature: float = 0.2,
         num_predict: int = 256,
+        think: bool | None = None,
     ) -> dict[str, Any]:
-        payload = {
+        payload: dict[str, Any] = {
             "model": model,
             "prompt": prompt,
             "stream": False,
@@ -67,6 +89,8 @@ class OllamaBackend:
             },
             "keep_alive": self._keep_alive,
         }
+        if think is not None:
+            payload["think"] = bool(think)
         started = time.monotonic()
         if self._poster is not None:
             response = self._poster(self._endpoint, json=payload, timeout=self._timeout_s)
@@ -91,6 +115,7 @@ class OllamaBackend:
         eval_s = float(data.get("eval_duration") or 0) / 1e9
         return InferenceOutcome(
             text=str(data.get("response") or ""),
+            thinking=str(data.get("thinking") or ""),
             prompt_tokens=int(data.get("prompt_eval_count") or 0),
             completion_tokens=int(data.get("eval_count") or 0),
             latency_s=latency_s,

@@ -49,7 +49,7 @@ import {
   TestTaskItem,
   NetworkProfileId
 } from '../types';
-import { CLOUD_MODELS } from '../data/models';
+import { CLOUD_MODELS, ECOLOGITS_SIMULATION_MODELS } from '../data/models';
 import { QUANTIZATION_LEVELS, resolveQuantForModel } from '../data/quantization';
 import { CARBON_GRID_REGIONS } from '../data/carbonIntensity';
 import {
@@ -67,6 +67,7 @@ import { OllamaService } from '../services/ollamaService';
 import { TRANSLATIONS } from '../data/translations';
 import { ExecutionTerminal, TerminalLogEntry } from './ExecutionTerminal';
 import { ExecutionModeAdvisory } from './ExecutionModeAdvisory';
+import { CloudEnvStatusPanel } from './CloudEnvStatusPanel';
 
 interface LiveTestBenchProps {
   lang: Language;
@@ -83,6 +84,9 @@ interface LiveTestBenchProps {
   setSelectedQuant: (q: QuantizationLevel) => void;
   selectedRegion: CarbonGridRegion;
   setSelectedRegion: (r: CarbonGridRegion) => void;
+  cloudProviders?: CloudProviderInfo[];
+  isCheckingCloudProviders?: boolean;
+  onRefreshCloudProviders?: () => void;
   onNavigateToComparator?: () => void;
 }
 
@@ -145,6 +149,9 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   setSelectedQuant,
   selectedRegion,
   setSelectedRegion,
+  cloudProviders: cloudProvidersProp,
+  isCheckingCloudProviders: isCheckingCloudProvidersProp,
+  onRefreshCloudProviders,
   onNavigateToComparator
 }) => {
   useEffect(() => {
@@ -163,8 +170,17 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   const [executionTarget, setExecutionTarget] = useState<ExecutionTarget>(
     selectedModel.isCloud ? 'cloud_model' : 'local_ollama'
   );
-  const [cloudProviders, setCloudProviders] = useState<CloudProviderInfo[]>([]);
-  const [allowCloudSimFallback, setAllowCloudSimFallback] = useState(true);
+  const [localCloudProviders, setLocalCloudProviders] = useState<CloudProviderInfo[]>([]);
+  const [localCheckingCloudProviders, setLocalCheckingCloudProviders] = useState(false);
+
+  const cloudProviders = cloudProvidersProp ?? localCloudProviders;
+  const isCheckingCloudProviders = isCheckingCloudProvidersProp ?? localCheckingCloudProviders;
+  const refreshCloudProviders = onRefreshCloudProviders ?? (() => {
+    setLocalCheckingCloudProviders(true);
+    return OllamaService.getCloudProviders()
+      .then(setLocalCloudProviders)
+      .finally(() => setLocalCheckingCloudProviders(false));
+  });
 
   const [promptText, setPromptText] = useState(SAMPLE_PROMPTS[0].prompt);
   const [validationMode, setValidationMode] = useState<SchemaValidationMode>(SAMPLE_PROMPTS[0].validationMode);
@@ -196,8 +212,10 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   const [showThinking, setShowThinking] = useState(true);
 
   useEffect(() => {
-    OllamaService.getCloudProviders().then(setCloudProviders);
-  }, []);
+    if (!cloudProvidersProp) {
+      OllamaService.getCloudProviders().then(setLocalCloudProviders);
+    }
+  }, [cloudProvidersProp]);
 
   useEffect(() => {
     setCurrentWatts(selectedHardware.idleWatts);
@@ -208,14 +226,58 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
     [serverConfig.modelDetails]
   );
 
+  const configuredProviderIds = useMemo(
+    () => new Set(cloudProviders.filter(p => p.configured).map(p => p.id)),
+    [cloudProviders]
+  );
+
+  const configuredLiveCloudModels = useMemo(
+    () =>
+      CLOUD_MODELS.filter(
+        m => m.cloudCapability !== 'video_impacts' && Boolean(m.cloudProviderId && configuredProviderIds.has(m.cloudProviderId))
+      ),
+    [configuredProviderIds]
+  );
+
+  const ecoLogitsTextSimModels = useMemo(
+    () => ECOLOGITS_SIMULATION_MODELS.filter(m => m.cloudCapability !== 'video_impacts'),
+    []
+  );
+
+  const ecoLogitsVideoSimModels = useMemo(
+    () => ECOLOGITS_SIMULATION_MODELS.filter(m => m.cloudCapability === 'video_impacts'),
+    []
+  );
+
+  const cloudSelectablePool = useMemo(
+    () => [...configuredLiveCloudModels, ...ECOLOGITS_SIMULATION_MODELS],
+    [configuredLiveCloudModels]
+  );
+
+  useEffect(() => {
+    if (executionTarget !== 'cloud_model') return;
+    if (!selectedModel.isCloud) {
+      const next = configuredLiveCloudModels[0] || ecoLogitsTextSimModels[0];
+      if (next) setSelectedModel(next);
+      return;
+    }
+    if (
+      cloudProviders.length > 0 &&
+      !selectedModel.isEcoLogitsSimulation &&
+      selectedModel.cloudProviderId &&
+      !configuredProviderIds.has(selectedModel.cloudProviderId)
+    ) {
+      const next = configuredLiveCloudModels[0] || ecoLogitsTextSimModels[0];
+      if (next) setSelectedModel(next);
+    }
+  }, [executionTarget, selectedModel, cloudProviders.length, configuredProviderIds, configuredLiveCloudModels, ecoLogitsTextSimModels, setSelectedModel]);
+
   const handleSwitchTarget = (nextTarget: ExecutionTarget) => {
     setExecutionTarget(nextTarget);
     setRunError(null);
     if (nextTarget === 'cloud_model' && !selectedModel.isCloud) {
-      const configuredCloud = CLOUD_MODELS.find((m) =>
-        cloudProviders.some((p) => p.id === m.cloudProviderId && p.configured)
-      );
-      setSelectedModel(configuredCloud || CLOUD_MODELS[0]);
+      const next = configuredLiveCloudModels[0] || ecoLogitsTextSimModels[0];
+      if (next) setSelectedModel(next);
     } else if (nextTarget === 'local_ollama' && selectedModel.isCloud) {
       if (installedModels.length > 0) {
         setSelectedModel(installedModels[0]);
@@ -362,8 +424,8 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
         skipWarmup: isColdStart,
         host: serverConfig.host,
         bridgeHost: serverConfig.sensorBridgeHost,
-        forceSimulation: executionTarget === 'local_ollama' ? !serverConfig.isConnected : false,
-        allowCloudSimulatorFallback: allowCloudSimFallback,
+        forceSimulation: executionTarget === 'local_ollama' ? !serverConfig.isConnected : Boolean(selectedModel.isEcoLogitsSimulation),
+        allowCloudSimulatorFallback: false,
         networkProfileId: executionTarget === 'cloud_model' ? networkProfileId : 'disabled',
         customNetworkJoulesPerByte: parsedCustomJPerByte,
         customNetworkCitation: customNetworkCitation.trim() || undefined,
@@ -572,28 +634,22 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               <span className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] ${
                 selectedModel.cloudCapability === 'video_impacts'
                   ? 'bg-purple-950/60 border-purple-500/40 text-purple-300'
-                  : activeCloudProvider?.configured
-                    ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                    : 'bg-amber-950/50 border-amber-500/40 text-amber-300'
+                  : selectedModel.isEcoLogitsSimulation
+                    ? 'bg-cyan-950/60 border-cyan-500/40 text-cyan-300'
+                    : activeCloudProvider?.configured
+                      ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                      : 'bg-amber-950/50 border-amber-500/40 text-amber-300'
               }`}>
                 {selectedModel.cloudCapability === 'video_impacts'
                   ? `${activeCloudProvider?.label || selectedModel.family}: C5 Analytical Model`
-                  : activeCloudProvider
-                    ? `${activeCloudProvider.label}: ${activeCloudProvider.configured ? 'Server Key Active' : `${activeCloudProvider.envVar} unset`}`
-                    : 'Cloud Proxy Ready'}
+                  : selectedModel.isEcoLogitsSimulation
+                    ? (lang === 'it'
+                        ? 'Simulazione EcoLogits (models.json — Senza API key)'
+                        : 'EcoLogits Simulation (models.json — Key-free)')
+                    : activeCloudProvider
+                      ? `${activeCloudProvider.label}: ${activeCloudProvider.configured ? 'Server Key Active (.env)' : `${activeCloudProvider.envVar} unset`}`
+                      : 'Cloud Proxy Ready'}
               </span>
-              {selectedModel.cloudCapability !== 'video_impacts' && (
-                <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={allowCloudSimFallback}
-                    disabled={isRunning}
-                    onChange={(e) => setAllowCloudSimFallback(e.target.checked)}
-                    className="accent-purple-500 rounded"
-                  />
-                  <span>{lang === 'it' ? 'Fallback Cloud Simulator se chiave assente' : 'Fallback to Cloud Simulator if env key unset'}</span>
-                </label>
-              )}
             </div>
           )}
         </div>
@@ -627,11 +683,16 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   {installedModels.length} live
                 </span>
               )}
+              {executionTarget === 'cloud_model' && (
+                <span className="text-[10px] text-purple-300 font-mono">
+                  {configuredLiveCloudModels.length} live
+                </span>
+              )}
             </label>
             <select
               value={selectedModel.id}
               onChange={(e) => {
-                const pool = executionTarget === 'cloud_model' ? CLOUD_MODELS : installedModels;
+                const pool = executionTarget === 'cloud_model' ? cloudSelectablePool : installedModels;
                 const found = pool.find(m => m.id === e.target.value);
                 if (found) setSelectedModel(found);
               }}
@@ -641,18 +702,30 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             >
               {executionTarget === 'cloud_model' ? (
                 <>
-                  <optgroup label={lang === 'it' ? 'EcoLogits Chat Completions (Proxy Server)' : 'EcoLogits Chat Completions (Proxy)'}>
-                    {CLOUD_MODELS.filter(m => m.cloudCapability !== 'video_impacts').map(m => {
-                      const cfg = cloudProviders.find(p => p.id === m.cloudProviderId)?.configured;
-                      return (
+                  <optgroup label={lang === 'it' ? 'API Live (Provider attivi in .env)' : 'Live APIs (Active .env Providers)'}>
+                    {configuredLiveCloudModels.length > 0 ? (
+                      configuredLiveCloudModels.map(m => (
                         <option key={m.id} value={m.id}>
-                          {cfg ? '[API LIVE] ' : '[PROXY/SIM] '}{m.name}
+                          [API LIVE] {m.name}
                         </option>
-                      );
-                    })}
+                      ))
+                    ) : (
+                      <option value="cloud:none" disabled>
+                        {lang === 'it'
+                          ? 'Nessuna chiave API attiva in .env (usa Simulazione sotto)'
+                          : 'No active .env API keys (use Simulation below)'}
+                      </option>
+                    )}
+                  </optgroup>
+                  <optgroup label={lang === 'it' ? 'Simulazione EcoLogits (models.json — Senza API Key)' : 'EcoLogits Simulation (models.json — Key-Free)'}>
+                    {ecoLogitsTextSimModels.map(m => (
+                      <option key={m.id} value={m.id}>
+                        [SIM] {m.name.replace(' [Simulazione EcoLogits]', '').replace(' [Simulazione EcoLogits / Roofline]', '')}
+                      </option>
+                    ))}
                   </optgroup>
                   <optgroup label={lang === 'it' ? 'EcoLogits Video Impacts (C5 Analitico)' : 'EcoLogits Video Impacts (C5 Analytical)'}>
-                    {CLOUD_MODELS.filter(m => m.cloudCapability === 'video_impacts').map(m => (
+                    {ecoLogitsVideoSimModels.map(m => (
                       <option key={m.id} value={m.id}>
                         [VIDEO C5] {m.name}
                       </option>
@@ -675,7 +748,13 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             </select>
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400 px-1">
               <span>{executionTarget === 'cloud_model' ? 'Active params:' : 'VRAM:'} <strong className="text-slate-200">{executionTarget === 'cloud_model' ? selectedModel.parameterLabel : `${modelVramGB} GB`}</strong></span>
-              <span>{executionTarget === 'cloud_model' ? `C5 ${selectedModel.cloudProviderId}` : (selectedModel.isInstalledOnOllama ? 'Local /api/tags' : 'Ollama Offline')}</span>
+              <span>
+                {executionTarget === 'cloud_model'
+                  ? selectedModel.isEcoLogitsSimulation
+                    ? `EcoLogits Sim (${selectedModel.cloudProviderId})`
+                    : `Live Proxy (${selectedModel.cloudProviderId})`
+                  : (selectedModel.isInstalledOnOllama ? 'Local /api/tags' : 'Ollama Offline')}
+              </span>
             </div>
 
             {onNavigateToComparator && (
@@ -780,6 +859,15 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             </div>
           </div>
         </div>
+
+        {executionTarget === 'cloud_model' && (
+          <CloudEnvStatusPanel
+            lang={lang}
+            cloudProviders={cloudProviders}
+            isChecking={isCheckingCloudProviders}
+            onRefresh={refreshCloudProviders}
+          />
+        )}
 
         {/* Protocol Strip */}
         <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -1168,11 +1256,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-3">
               <div className="text-[11px] text-slate-400 font-mono">
                 {executionTarget === 'cloud_model'
-                  ? activeCloudProvider?.configured
-                    ? `Cloud API Live (${selectedModel.cloudProviderId})`
-                    : allowCloudSimFallback
-                      ? 'Cloud Proxy (Sim fallback ready)'
-                      : 'Cloud API Key Required'
+                  ? selectedModel.isEcoLogitsSimulation
+                    ? `Simulazione EcoLogits (${selectedModel.cloudProviderId})`
+                    : activeCloudProvider?.configured
+                      ? `Cloud API Live (${selectedModel.cloudProviderId})`
+                      : 'Cloud API Key (.env) Required'
                   : serverConfig.isConnected
                     ? `Ollama Live ${serverConfig.sensorBridgeConnected ? '+ Physical Meter' : '(Modelled W)'}`
                     : 'Local Physics Simulator'}
@@ -1612,11 +1700,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
               <div className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl">
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold uppercase text-rose-400">GrossEnergy ({lastResult.grossEnergy.kind})</span>
+                  <span className="text-[10px] font-bold uppercase text-rose-400">E_totale</span>
                   <span className="text-[10px] font-mono text-slate-500">{lastResult.grossEnergy.domain}</span>
                 </div>
                 <span className="text-xl font-bold font-mono text-white block">
-                  {lastResult.grossEnergy.joules ?? 'UNAVAILABLE'} J
+                  {typeof lastResult.grossEnergy.joules === 'number' ? lastResult.grossEnergy.joules.toFixed(2) : (lastResult.grossEnergy.joules ?? 'UNAVAILABLE')} J
                 </span>
                 <span className="text-[10px] text-slate-400 font-mono block">
                   ±{lastResult.grossEnergy.uncertaintyJ ?? 'N/A'} J • {lastResult.grossEnergy.uncertaintySemantics || lastResult.grossEnergy.method}
@@ -1629,12 +1717,12 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
 
               <div className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl">
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold uppercase text-emerald-400">Incremental E_inc</span>
+                  <span className="text-[10px] font-bold uppercase text-emerald-400">E_netta</span>
                   <span className="text-[10px] font-mono text-slate-400">{lastResult.incrementalEnergy.status}</span>
                 </div>
                 <span className={`text-xl font-bold font-mono block ${(lastResult.incrementalEnergy.joules ?? 0) < 0 ? 'text-amber-400' : 'text-emerald-300'}`}>
                   {lastResult.incrementalEnergy.joules !== null
-                    ? `${lastResult.incrementalEnergy.joules >= 0 ? '+' : ''}${lastResult.incrementalEnergy.joules} J`
+                    ? `${lastResult.incrementalEnergy.joules >= 0 ? '+' : ''}${typeof lastResult.incrementalEnergy.joules === 'number' ? lastResult.incrementalEnergy.joules.toFixed(2) : lastResult.incrementalEnergy.joules} J`
                     : 'N/A (Cloud)'}
                 </span>
                 <span className="text-[10px] text-slate-400 font-mono block">

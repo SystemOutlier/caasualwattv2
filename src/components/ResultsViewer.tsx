@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   FileBarChart2,
   RefreshCw,
@@ -8,13 +8,17 @@ import {
   Award,
   Activity,
   ShieldCheck,
-  Cloud
+  Cloud,
+  Sparkles
 } from 'lucide-react';
 import {
   Language,
   OllamaServerConfig,
   SavedResultSummary,
-  BenchmarkResult
+  BenchmarkResult,
+  EnergyDomain,
+  ExecutionTarget,
+  MaefParetoEvaluationLayer
 } from '../types';
 import { OllamaService } from '../services/ollamaService';
 import {
@@ -22,7 +26,9 @@ import {
   exportCanonicalRunsToCsv,
   mapRawStatusToUiBadge,
   normalizeRawQualityStatus,
-  computeEcpcMetrics
+  computeEcpcMetrics,
+  computePartitionedParetoFrontiers,
+  ParetoPartitionGroup
 } from '../utils/energyCalculator';
 
 interface ResultsViewerProps {
@@ -36,6 +42,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
   const [selectedSummary, setSelectedSummary] = useState<SavedResultSummary | null>(null);
   const [loadedPayload, setLoadedPayload] = useState<Record<string, any> | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [paretoEnergyAxis, setParetoEnergyAxis] = useState<'ecpc' | 'mean'>('ecpc');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const refreshFiles = async () => {
@@ -97,16 +104,204 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     }
   };
 
-  const runs: BenchmarkResult[] = loadedPayload
+  const rawRuns = loadedPayload
     ? Array.isArray(loadedPayload.runs)
       ? loadedPayload.runs
       : loadedPayload.modelName || loadedPayload.runId
-        ? [loadedPayload as BenchmarkResult]
+        ? [loadedPayload]
         : []
     : [];
+
+  const runs: BenchmarkResult[] = rawRuns.map((r: any) => {
+    const gross = r.gross_energy_j ?? r.totalJoules ?? r.grossEnergy?.joules ?? null;
+    const inc = r.net_or_modelled_energy_j ?? r.incrementalJoules ?? null;
+    const compTok = r.completion_tokens ?? r.completionTokens ?? r.tokens ?? 0;
+    const promptTok = r.prompt_tokens ?? r.promptTokens ?? 0;
+    const totTok = r.total_tokens ?? r.totalTokens ?? (compTok + promptTok);
+    const respText = r.response_text ?? r.responseSnippet ?? r.response ?? '';
+    const promptTxt = r.promptText ?? r.prompt_id ?? r.prompt ?? '';
+    const rawStat = r.quality_raw_status ?? r.quality_verdict ?? r.rawStatus ?? r.qualityStatus ?? 'VALID';
+    const model = r.model_name ?? r.modelName ?? r.modelTag ?? 'unknown-model';
+    const lat = r.latency_s ?? ((r.latencyMs ?? 0) / 1000);
+    const tps = lat > 0 ? totTok / lat : 0;
+
+    return {
+      ...r,
+      id: r.id || r.runId || `run_${Math.random().toString(36).substring(2, 9)}`,
+      modelName: model,
+      modelTag: model,
+      sourceMode: r.sourceMode || r.target_type || 'local_ollama',
+      totalJoules: gross,
+      grossEnergy: r.grossEnergy || (gross !== null ? { joules: gross, basis: 'gross_cpu_package', method: r.energy_method || 'emi-counter', domain: r.energy_domain || 'cpu_package' } : undefined),
+      incrementalJoules: inc,
+      completionTokens: compTok,
+      promptTokens: promptTok,
+      totalTokens: totTok,
+      tokensPerSecond: Number(tps.toFixed(2)),
+      joulesPerTotalToken: totTok > 0 && gross !== null ? gross / totTok : undefined,
+      joulesPerOutputToken: compTok > 0 && gross !== null ? gross / compTok : undefined,
+      promptText: promptTxt,
+      responseSnippet: respText,
+      thinkingText: r.thinking_text ?? r.thinkingText,
+      rawStatus: rawStat,
+      qualityStatus: rawStat,
+      qualityBadge: r.qualityBadge || (String(rawStat).toUpperCase() === 'VALID' ? 'VALID' : 'UNAVAILABLE'),
+      evaluation: r.evaluation || (typeof r.auto_correct === 'boolean'
+        ? {
+            isCorrect: r.auto_correct,
+            correctnessVerdict: r.auto_correct ? 'correct' : 'incorrect',
+            complianceStatus: 'pass',
+            note: r.correctness_note
+          }
+        : {
+            isCorrect: null,
+            correctnessVerdict: 'unverified',
+            complianceStatus: 'not_evaluated',
+            note: r.correctness_note
+          })
+    };
+  });
+
   const candidates: Array<Record<string, any>> = loadedPayload && Array.isArray(loadedPayload.candidates)
     ? loadedPayload.candidates
     : [];
+
+  const paretoPartitions: ParetoPartitionGroup[] = useMemo(() => {
+    if (candidates.length > 0) {
+      return computePartitionedParetoFrontiers(
+        candidates.map((c, idx) => ({
+          id: String(c.id || `cand-${idx}`),
+          label: String(c.label || c.modelName || c.id || `Candidate ${idx + 1}`),
+          executionTarget: (c.executionTarget === 'cloud_model' ? 'cloud_model' : 'local_ollama') as ExecutionTarget,
+          datasetId: String(c.datasetId || loadedPayload?.suiteName || loadedPayload?.title || 'loaded-report'),
+          datasetRevision: String(c.datasetRevision || '1.0.0'),
+          split: String(c.split || 'suite'),
+          scorerId: String(c.scorerId || 'deterministic-schema-suite'),
+          scorerVersion: String(c.scorerVersion || '1.0.0'),
+          energyMethod: String(c.energyMethod || 'measured'),
+          evaluationLayer: (c.evaluationLayer || 'L2_deterministic') as MaefParetoEvaluationLayer,
+          judgeCalibrationStatus: c.judgeCalibrationStatus ?? null,
+          accuracyScored: typeof c.accuracyScored === 'number' ? c.accuracyScored : 0,
+          coverage: typeof c.coverage === 'number' ? c.coverage : 1,
+          energyPerCorrectJ:
+            paretoEnergyAxis === 'mean'
+              ? (typeof c.meanEnergyPerAttemptJ === 'number' ? c.meanEnergyPerAttemptJ : null)
+              : (typeof c.ecpcGrossJ === 'number'
+                  ? c.ecpcGrossJ
+                  : typeof c.energyPerCorrectJ === 'number'
+                    ? c.energyPerCorrectJ
+                    : null),
+          ecpcGrossJ: typeof c.ecpcGrossJ === 'number' ? c.ecpcGrossJ : (typeof c.energyPerCorrectJ === 'number' ? c.energyPerCorrectJ : null),
+          ecpcIncrementalJ: typeof c.ecpcIncrementalJ === 'number' ? c.ecpcIncrementalJ : null,
+          energyPerOutputTokenCorrectResponsesJ:
+            typeof c.energyPerOutputTokenCorrectResponsesJ === 'number' ? c.energyPerOutputTokenCorrectResponsesJ : null,
+          meanEnergyPerAttemptJ: typeof c.meanEnergyPerAttemptJ === 'number' ? c.meanEnergyPerAttemptJ : null,
+          ci95Accuracy: Array.isArray(c.ci95Accuracy) && c.ci95Accuracy.length === 2
+            ? [Number(c.ci95Accuracy[0]), Number(c.ci95Accuracy[1])]
+            : [0, 0],
+          domain: (c.domain || 'cpu_package') as EnergyDomain
+        }))
+      );
+    }
+
+    if (runs.length === 0) return [];
+
+    const grouped = new Map<string, {
+      label: string;
+      executionTarget: ExecutionTarget;
+      domain: EnergyDomain;
+      energyMethod: string;
+      evaluationLayer: MaefParetoEvaluationLayer;
+      scorerId: string;
+      runs: BenchmarkResult[];
+    }>();
+
+    for (const run of runs) {
+      const label = run.modelName || run.modelTag || 'unknown-model';
+      const isCloudSource =
+        run.sourceMode === 'cloud_api_live' ||
+        run.sourceMode === 'cloud_simulator' ||
+        String(run.sourceMode).includes('cloud');
+      const executionTarget: ExecutionTarget = isCloudSource ? 'cloud_model' : 'local_ollama';
+      const domain: EnergyDomain = (run.grossEnergy?.domain || (isCloudSource ? 'cloud_server' : 'cpu_package')) as EnergyDomain;
+      const energyMethod = String(run.grossEnergy?.method || run.sourceMode || 'measured');
+      const rawLayer = run.evaluation?.activeEvaluationLayer;
+      const evaluationLayer: MaefParetoEvaluationLayer =
+        rawLayer && rawLayer !== 'none' ? rawLayer : 'L2_deterministic';
+      const scorerId = run.evaluation?.scorerId || 'schema-validator';
+      const key = `${label}__${executionTarget}__${domain}__${energyMethod}__${evaluationLayer}`;
+      const existing = grouped.get(key);
+      if (existing) {
+        existing.runs.push(run);
+      } else {
+        grouped.set(key, {
+          label,
+          executionTarget,
+          domain,
+          energyMethod,
+          evaluationLayer,
+          scorerId,
+          runs: [run]
+        });
+      }
+    }
+
+    const datasetLabel = String(loadedPayload?.suiteName || loadedPayload?.title || 'loaded-report');
+    const derivedCandidates = Array.from(grouped.entries()).map(([key, grp]) => {
+      const totalAttempts = grp.runs.length;
+      const scoredRuns = grp.runs.filter(
+        r =>
+          r.evaluation &&
+          (r.evaluation.correctnessVerdict === 'correct' ||
+            r.evaluation.correctnessVerdict === 'incorrect' ||
+            typeof r.evaluation.isCorrect === 'boolean')
+      );
+      const correctRuns = scoredRuns.filter(
+        r => r.evaluation?.correctnessVerdict === 'correct' || r.evaluation?.isCorrect === true
+      );
+      const accuracyScored = scoredRuns.length > 0 ? correctRuns.length / scoredRuns.length : 0;
+      const coverage = totalAttempts > 0 ? scoredRuns.length / totalAttempts : 0;
+
+      const grossValues = grp.runs
+        .map(r => r.totalJoules ?? r.grossEnergy?.joules ?? null)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0);
+
+      const meanEnergyPerAttemptJ =
+        grossValues.length > 0
+          ? Number((grossValues.reduce((a, b) => a + b, 0) / grossValues.length).toFixed(2))
+          : null;
+
+      const ecpcGrossJ =
+        correctRuns.length > 0 && grossValues.length > 0
+          ? Number((grossValues.reduce((a, b) => a + b, 0) / correctRuns.length).toFixed(2))
+          : null;
+
+      return {
+        id: key,
+        label: grp.label,
+        executionTarget: grp.executionTarget,
+        datasetId: datasetLabel,
+        datasetRevision: '1.0.0',
+        split: 'suite',
+        scorerId: grp.scorerId,
+        scorerVersion: '1.0.0',
+        energyMethod: grp.energyMethod,
+        evaluationLayer: grp.evaluationLayer,
+        judgeCalibrationStatus: null,
+        accuracyScored,
+        coverage,
+        energyPerCorrectJ: paretoEnergyAxis === 'mean' ? meanEnergyPerAttemptJ : ecpcGrossJ,
+        ecpcGrossJ,
+        ecpcIncrementalJ: null,
+        energyPerOutputTokenCorrectResponsesJ: null,
+        meanEnergyPerAttemptJ,
+        ci95Accuracy: [0, 0] as [number, number],
+        domain: grp.domain
+      };
+    });
+
+    return computePartitionedParetoFrontiers(derivedCandidates);
+  }, [candidates, runs, loadedPayload, paretoEnergyAxis]);
 
   const handleDownloadHtmlReport = () => {
     if (!loadedPayload) return;
@@ -340,6 +535,178 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                 </div>
               )}
 
+              {/* Pareto Frontier Chart (Always shown above the response list when data is loaded) */}
+              {paretoPartitions.length > 0 && (
+                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-emerald-400" />
+                      {lang === 'it'
+                        ? 'Grafico di Pareto: Accuratezza vs Energia'
+                        : 'Pareto Frontier Chart: Accuracy vs Energy'}
+                    </h4>
+                    <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-[10px] font-mono">
+                      <button
+                        type="button"
+                        onClick={() => setParetoEnergyAxis('ecpc')}
+                        className={`px-2 py-1 rounded-md font-semibold transition-colors ${
+                          paretoEnergyAxis === 'ecpc'
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        ECPC (J/corretta)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setParetoEnergyAxis('mean')}
+                        className={`px-2 py-1 rounded-md font-semibold transition-colors ${
+                          paretoEnergyAxis === 'mean'
+                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {lang === 'it' ? 'Energia Media (J/run)' : 'Mean Energy (J/run)'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className={`grid gap-4 ${paretoPartitions.length > 1 ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'}`}>
+                    {paretoPartitions.map((part) => {
+                      const plottable = part.candidates.filter(
+                        c => c.energyPerCorrectJ !== null && Number.isFinite(c.energyPerCorrectJ)
+                      );
+                      const maxEnergy = Math.max(
+                        1,
+                        ...plottable.map(c => c.energyPerCorrectJ ?? 0)
+                      );
+                      const xPadMax = maxEnergy * 1.15;
+                      const frontierPts = plottable
+                        .filter(c => c.isOnFrontier)
+                        .sort((a, b) => (a.energyPerCorrectJ ?? 0) - (b.energyPerCorrectJ ?? 0))
+                        .map(c => {
+                          const x = 48 + ((c.energyPerCorrectJ ?? 0) / xPadMax) * 320;
+                          const y = 148 - c.accuracyScored * 122;
+                          return `${x.toFixed(1)},${y.toFixed(1)}`;
+                        });
+
+                      return (
+                        <div key={part.partitionKey} className="bg-slate-900/70 border border-slate-800 rounded-xl p-3.5 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+                            <span className="text-emerald-300 font-bold">
+                              {part.executionTarget} • {part.domain}
+                            </span>
+                            <span className="text-slate-400">
+                              {part.energyMethod} ({part.candidates.length} {part.candidates.length === 1 ? 'modello' : 'modelli'})
+                            </span>
+                          </div>
+
+                          <svg viewBox="0 0 400 185" className="w-full h-52 overflow-visible">
+                            {/* Axes */}
+                            <line x1="48" y1="148" x2="380" y2="148" stroke="#334155" strokeWidth="1" />
+                            <line x1="48" y1="20" x2="48" y2="148" stroke="#334155" strokeWidth="1" />
+
+                            {/* Horizontal Y gridlines */}
+                            <line x1="48" y1="26" x2="380" y2="26" stroke="#1e293b" strokeDasharray="3,3" strokeWidth="0.8" />
+                            <line x1="48" y1="87" x2="380" y2="87" stroke="#1e293b" strokeDasharray="3,3" strokeWidth="0.8" />
+                            <text x="42" y="29" fill="#64748b" fontSize="8" textAnchor="end">100%</text>
+                            <text x="42" y="90" fill="#64748b" fontSize="8" textAnchor="end">50%</text>
+                            <text x="42" y="151" fill="#64748b" fontSize="8" textAnchor="end">0%</text>
+
+                            {/* X axis ticks */}
+                            <text x="48" y="160" fill="#64748b" fontSize="8" textAnchor="middle">0 J</text>
+                            <text x="208" y="160" fill="#64748b" fontSize="8" textAnchor="middle">
+                              {(xPadMax / 2).toFixed(1)} J
+                            </text>
+                            <text x="368" y="160" fill="#64748b" fontSize="8" textAnchor="middle">
+                              {xPadMax.toFixed(1)} J
+                            </text>
+
+                            {/* Axis Titles */}
+                            <text x="214" y="176" fill="#94a3b8" fontSize="8.5" textAnchor="middle">
+                              {paretoEnergyAxis === 'mean'
+                                ? (lang === 'it' ? 'Energia Media per Run (J — minore è meglio) →' : 'Mean Energy per Run (J — lower is better) →')
+                                : (lang === 'it' ? 'ECPC — Energia per Risposta Corretta (J — minore è meglio) →' : 'ECPC — Energy per Correct Answer (J — lower is better) →')}
+                            </text>
+                            <text x="12" y="86" fill="#94a3b8" fontSize="8.5" textAnchor="middle" transform="rotate(-90 12 86)">
+                              {lang === 'it' ? 'Accuratezza (%) ↑' : 'Accuracy (%) ↑'}
+                            </text>
+
+                            {/* Pareto Frontier Polyline */}
+                            {frontierPts.length > 1 && (
+                              <polyline
+                                points={frontierPts.join(' ')}
+                                fill="none"
+                                stroke="#10b981"
+                                strokeWidth="1.6"
+                                strokeDasharray="4,3"
+                              />
+                            )}
+
+                            {/* Points */}
+                            {plottable.map((c, ptIdx) => {
+                              const x = 48 + ((c.energyPerCorrectJ ?? 0) / xPadMax) * 320;
+                              const y = 148 - c.accuracyScored * 122;
+                              const nearRight = x > 265;
+                              const labelYOffset = ptIdx % 2 === 0 ? -7 : 10;
+                              return (
+                                <g key={c.id}>
+                                  <title>
+                                    {`${c.label}: ${(c.accuracyScored * 100).toFixed(1)}% | ${c.energyPerCorrectJ?.toFixed(2)} J${c.isOnFrontier ? ' (Pareto Frontier)' : ''}`}
+                                  </title>
+                                  <circle
+                                    cx={x}
+                                    cy={y}
+                                    r={c.isOnFrontier ? 5.5 : 4}
+                                    fill={c.isOnFrontier ? '#10b981' : '#64748b'}
+                                    stroke={c.isOnFrontier ? '#a7f3d0' : '#94a3b8'}
+                                    strokeWidth="1.5"
+                                  />
+                                  <text
+                                    x={nearRight ? x - 7 : x + 7}
+                                    y={Math.max(14, Math.min(143, y + labelYOffset))}
+                                    textAnchor={nearRight ? 'end' : 'start'}
+                                    fill={c.isOnFrontier ? '#34d399' : '#cbd5e1'}
+                                    fontSize="8"
+                                    fontWeight="bold"
+                                  >
+                                    {c.label} ({(c.accuracyScored * 100).toFixed(0)}%, {c.energyPerCorrectJ?.toFixed(1)}J)
+                                  </text>
+                                </g>
+                              );
+                            })}
+                          </svg>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 pt-1 border-t border-slate-800/70">
+                            <div className="flex items-center gap-3">
+                              <span className="inline-flex items-center gap-1 text-emerald-300">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+                                {lang === 'it' ? 'Frontiera di Pareto' : 'Pareto Frontier'}
+                              </span>
+                              <span className="inline-flex items-center gap-1 text-slate-400">
+                                <span className="w-2 h-2 rounded-full bg-slate-500 inline-block" />
+                                {lang === 'it' ? 'Dominato' : 'Dominated'}
+                              </span>
+                            </div>
+                            <span>
+                              {lang === 'it' ? 'In alto a sinistra = migliore' : 'Top-left = optimal'}
+                            </span>
+                          </div>
+
+                          {plottable.length === 0 && (
+                            <p className="text-[10px] font-mono text-amber-300/90">
+                              {lang === 'it'
+                                ? 'Nessun punto plottabile con ECPC (accuratezza 0% o energia UNAVAILABLE): prova il selettore "Energia Media (J/run)".'
+                                : 'No plottable ECPC points (0% accuracy or energy UNAVAILABLE): try switching to "Mean Energy (J/run)".'}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Runs Table + Detailed Transcript / Gate Breakdown */}
               {runs.length > 0 && (
                 <div className="space-y-4">
@@ -392,14 +759,14 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
 
                           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 font-mono text-[11px] tabular-nums">
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
-                              <span className="text-slate-400 block text-[10px]">Gross / Modelled</span>
-                              <span className="text-rose-400 font-bold block">{grossVal !== null ? `${grossVal} J` : 'UNAVAILABLE'}</span>
+                              <span className="text-slate-400 block text-[10px]">Energia Totale (Lorda)</span>
+                              <span className="text-rose-400 font-bold block">{grossVal !== null ? `${typeof grossVal === 'number' ? grossVal.toFixed(2) : grossVal} J` : 'UNAVAILABLE'}</span>
                               {r.cloudModelledEnergy?.tier && (
                                 <span className="text-[9px] text-purple-300 block">{r.cloudModelledEnergy.tier}</span>
                               )}
                               {r.cloudModelledEnergy?.itEnergyJ !== null && r.cloudModelledEnergy?.itEnergyJ !== undefined && (
                                 <span className="text-[9px] text-slate-400 block">
-                                  IT {r.cloudModelledEnergy.itEnergyJ} J + PUE {r.cloudModelledEnergy.pueOverheadJ ?? 0} J
+                                  IT {typeof r.cloudModelledEnergy.itEnergyJ === 'number' ? r.cloudModelledEnergy.itEnergyJ.toFixed(2) : r.cloudModelledEnergy.itEnergyJ} J + PUE {typeof r.cloudModelledEnergy.pueOverheadJ === 'number' ? r.cloudModelledEnergy.pueOverheadJ.toFixed(2) : (r.cloudModelledEnergy.pueOverheadJ ?? 0)} J
                                 </span>
                               )}
                               {r.cloudTiming?.ttftE2eMs !== null && r.cloudTiming?.ttftE2eMs !== undefined && (
@@ -407,9 +774,9 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                               )}
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
-                              <span className="text-slate-400 block text-[10px]">E_inc (Signed)</span>
-                              <span className="text-emerald-400 font-bold">
-                                {r.incrementalJoules !== null && r.incrementalJoules !== undefined ? `${r.incrementalJoules} J` : 'N/A'}
+                              <span className="text-slate-400 block text-[10px]">Energia Netta (AI)</span>
+                              <span className="text-emerald-400 font-bold block">
+                                {r.incrementalJoules !== null && r.incrementalJoules !== undefined ? `${typeof r.incrementalJoules === 'number' ? r.incrementalJoules.toFixed(2) : r.incrementalJoules} J` : 'N/A'}
                               </span>
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
@@ -442,11 +809,15 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                               )}
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
-                              <span className="text-slate-400 block text-[10px]">Tokens / J·tok</span>
-                              <span className="text-white font-bold block">{r.totalTokens ?? 0} @ {r.tokensPerSecond ?? 0} t/s</span>
-                              <span className="text-slate-400 text-[10px]">
-                                J/tot: {r.joulesPerTotalToken !== null && r.joulesPerTotalToken !== undefined ? r.joulesPerTotalToken.toFixed(4) : '—'} | J/out:{' '}
-                                {r.joulesPerOutputToken !== null && r.joulesPerOutputToken !== undefined ? r.joulesPerOutputToken.toFixed(4) : '—'}
+                              <span className="text-slate-400 block text-[10px]">Tokens &amp; Velocità</span>
+                              <span className="text-white font-bold block text-[11px]">
+                                Tokens tot: {r.totalTokens ?? ((r.promptTokens ?? 0) + (r.completionTokens ?? 0))}
+                              </span>
+                              <span className="text-slate-300 font-mono text-[10px] block">
+                                In: {r.promptTokens ?? 0} | Out: {r.completionTokens ?? 0}
+                              </span>
+                              <span className="text-slate-400 text-[10px] block font-mono">
+                                {r.tokensPerSecond ?? 0} t/s | J/tot: {r.joulesPerTotalToken !== null && r.joulesPerTotalToken !== undefined ? r.joulesPerTotalToken.toFixed(4) : '—'}
                               </span>
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
@@ -485,28 +856,56 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                               )}
                             </div>
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
-                              <span className="text-slate-400 block text-[10px]">ECPC / J·tok⁻¹</span>
+                              <span className="text-slate-400 block text-[10px]">EPCL / EPCP</span>
                               <span className="text-emerald-300 font-bold block">
-                                {ecpcVal !== null && ecpcVal !== undefined ? `${ecpcVal} J` : 'UNDEF'}
-                                {ecpcIncVal !== null && ecpcIncVal !== undefined ? ` (${ecpcIncVal} inc)` : ''}
+                                EPCL: {ecpcVal !== null && ecpcVal !== undefined ? `${typeof ecpcVal === 'number' ? ecpcVal.toFixed(2) : ecpcVal} J` : 'UNDEF'}
                               </span>
                               <span className="text-teal-300 text-[10px] block">
-                                {perTokVal !== null && perTokVal !== undefined ? `${perTokVal} J/tok` : 'UNDEF'}
+                                EPCP: {perTokVal !== null && perTokVal !== undefined ? `${typeof perTokVal === 'number' ? perTokVal.toFixed(4) : perTokVal} J/tok` : 'UNDEF'}
                               </span>
                             </div>
                           </div>
 
-                          {r.promptText && (
-                            <div className="bg-slate-900/70 p-2.5 rounded-lg border border-slate-800/80 space-y-1">
-                              <div className="text-[10px] font-bold uppercase text-slate-400">Prompt &amp; Response Excerpt</div>
-                              <p className="text-[11px] font-mono text-slate-300 line-clamp-2">{r.promptText}</p>
-                              {r.responseSnippet && (
-                                <p className="text-[11px] text-slate-400 line-clamp-3 border-t border-slate-800 pt-1 mt-1 whitespace-pre-wrap">
-                                  {r.responseSnippet}
-                                </p>
-                              )}
-                            </div>
-                          )}
+                          {(() => {
+                            const rx = r as any;
+                            const pText = r.promptText || rx.prompt_id || rx.prompt || 'N/A';
+                            const rText = r.responseSnippet || rx.response_text || rx.response || '—';
+                            const tText = rx.thinkingText || rx.thinking_text;
+                            const lat = rx.latency_s ?? (rx.latencyMs ? rx.latencyMs / 1000 : null);
+                            const ev = rx.evaluation;
+                            const noteStr = rx.correctness_note || ev?.note || '';
+                            const match = String(noteStr).match(/expected=([^,\s]+)/i);
+                            const expectedText = match ? match[1] : (rx.expected_output || rx.expectedGroundTruth || rx.expectedAnswer || null);
+                            return (
+                              <div className="space-y-2 mt-2">
+                                {/* Row 1: Prompt */}
+                                <div className="bg-slate-900/90 p-3 rounded-lg border border-slate-800 space-y-1">
+                                  <div className="text-[10px] font-bold uppercase tracking-wider text-teal-400 flex items-center justify-between">
+                                    <span>Prompt / Task ID: {pText}</span>
+                                    <span className="text-[9px] font-mono text-slate-400">Tokens In: {r.promptTokens ?? '—'}</span>
+                                  </div>
+                                  <p className="text-[11px] font-mono text-slate-200 whitespace-pre-wrap break-words">{pText}</p>
+                                </div>
+
+                                {/* Row 2: Response */}
+                                <div className="bg-slate-900/90 p-3 rounded-lg border border-slate-800 space-y-1">
+                                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 flex items-center justify-between">
+                                    <span>
+                                      Model Response {expectedText && <span className="text-amber-300 font-normal lowercase">(risposta corretta: {expectedText})</span>}
+                                    </span>
+                                    <span className="text-[9px] font-mono text-slate-400">Tokens Out: {r.completionTokens ?? '—'} | Latency: {lat !== null ? `${lat.toFixed(2)}s` : '—'}</span>
+                                  </div>
+                                  <p className="text-[11px] font-mono text-slate-300 whitespace-pre-wrap break-words max-h-56 overflow-y-auto">{rText}</p>
+                                  {tText && (
+                                    <details className="text-[10px] font-mono text-slate-400 mt-1 border-t border-slate-800 pt-1">
+                                      <summary className="cursor-pointer text-amber-300 font-bold">Show Thinking / Chain-of-Thought</summary>
+                                      <p className="mt-1 text-slate-400 whitespace-pre-wrap max-h-40 overflow-y-auto">{tText}</p>
+                                    </details>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()}
 
                           {r.qualityMetrics?.reasons && r.qualityMetrics.reasons.length > 0 && (
                             <div className="flex items-start gap-2 text-[11px] font-mono text-slate-400">

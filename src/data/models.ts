@@ -173,259 +173,670 @@ export const OLLAMA_MODELS: OllamaModelInfo[] = [
   }
 ];
 
+interface CloudCatalogSeed {
+  idPrefix?: 'cloud' | 'ecologits-sim';
+  provider: NonNullable<OllamaModelInfo['cloudProviderId']>;
+  modelId: string;
+  name: string;
+  family: string;
+  parameterSizeB: number;
+  activeParametersB?: number;
+  parameterLabel: string;
+  quantization?: string;
+  contextLength?: number;
+  description: string;
+  capability?: OllamaModelInfo['cloudCapability'];
+  architectureType?: OllamaModelInfo['ecoLogitsArchitectureType'];
+  architectureKnown?: boolean;
+  isParameterCountEstimated?: boolean;
+  isEcoLogitsSimulation?: boolean;
+  isDeprecatedHeuristicOnly?: boolean;
+}
+
+function buildCloudCatalogEntry(seed: CloudCatalogSeed): OllamaModelInfo {
+  const prefix = seed.idPrefix || (seed.isEcoLogitsSimulation ? 'ecologits-sim' : 'cloud');
+  const activeB = seed.activeParametersB ?? seed.parameterSizeB;
+  return {
+    id: `${prefix}:${seed.provider}:${seed.modelId}`,
+    name: seed.name,
+    tag: seed.modelId,
+    family: seed.family,
+    parameterSizeB: seed.parameterSizeB,
+    activeParametersB: activeB,
+    parameterLabel: seed.parameterLabel,
+    defaultQuantization: seed.quantization || 'Cloud Managed',
+    memorySizeGB: seed.architectureKnown && seed.parameterSizeB > 0 ? Number((seed.parameterSizeB * 2).toFixed(1)) : 0,
+    contextLength: seed.contextLength ?? 128000,
+    description: seed.description,
+    category: 'cloud',
+    isCloud: true,
+    cloudProviderId: seed.provider,
+    cloudModelId: seed.modelId,
+    cloudCapability: seed.capability || 'chat_completions',
+    ecoLogitsArchitectureType: seed.architectureType || 'dense',
+    isEcoLogitsSimulation: Boolean(seed.isEcoLogitsSimulation),
+    architectureKnown: Boolean(seed.architectureKnown),
+    isParameterCountEstimated: seed.isParameterCountEstimated ?? !seed.architectureKnown,
+    isDeprecatedHeuristicOnly: Boolean(seed.isDeprecatedHeuristicOnly)
+  };
+}
+
 export const CLOUD_MODELS: OllamaModelInfo[] = [
-  // Cloud Chat Completions / Text Generation Providers (proprietary specs marked unverified)
-  {
-    id: 'cloud:gemini:gemini-4-hydrogen',
+  // Google Gemini (EcoLogits Native)
+  buildCloudCatalogEntry({
+    provider: 'gemini',
+    modelId: 'gemini-2.5-flash',
+    name: 'Google Gemini 2.5 Flash',
+    family: 'Google Gemini',
+    parameterSizeB: 0,
+    activeParametersB: 18,
+    parameterLabel: 'EcoLogits Profile (Proprietary)',
+    contextLength: 1048576,
+    description: 'Google Gemini 2.5 Flash via server proxy (GEMINI_API_KEY). Listed in EcoLogits models.json.'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'gemini',
+    modelId: 'gemini-2.5-pro',
+    name: 'Google Gemini 2.5 Pro',
+    family: 'Google Gemini',
+    parameterSizeB: 0,
+    activeParametersB: 45,
+    parameterLabel: 'EcoLogits Profile (Proprietary)',
+    contextLength: 1048576,
+    description: 'Google Gemini 2.5 Pro via server proxy (GEMINI_API_KEY). Listed in EcoLogits models.json.'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'gemini',
+    modelId: 'gemini-2.0-flash',
+    name: 'Google Gemini 2.0 Flash',
+    family: 'Google Gemini',
+    parameterSizeB: 0,
+    activeParametersB: 15,
+    parameterLabel: 'EcoLogits Profile (Proprietary)',
+    contextLength: 1048576,
+    description: 'Google Gemini 2.0 Flash via server proxy (GEMINI_API_KEY).'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'gemini',
+    modelId: 'gemini-4-hydrogen',
     name: 'Google Gemini 4 Hydrogen',
-    tag: 'gemini-4-hydrogen',
     family: 'Google Gemini',
     parameterSizeB: 0,
+    activeParametersB: 24,
     parameterLabel: 'Proprietary (Unverified Spec)',
-    defaultQuantization: 'Cloud Managed',
-    memorySizeGB: 0,
     contextLength: 1048576,
-    description: 'Google Gemini (GenAI) cloud model routed via server-side /api/cloud/generate proxy. Architecture parameters undisclosed.',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'gemini',
-    cloudModelId: 'gemini-4-hydrogen',
-    cloudCapability: 'chat_completions',
-    architectureKnown: false,
-    isParameterCountEstimated: true
-  },
-  {
-    id: 'cloud:gemini:gemini-3.1-flash-lite',
+    description: 'Google Gemini (GenAI) model routed via server-side /api/cloud/generate proxy.'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'gemini',
+    modelId: 'gemini-3.1-flash-lite',
     name: 'Google Gemini 3.1 Flash Lite',
-    tag: 'gemini-3.1-flash-lite',
     family: 'Google Gemini',
     parameterSizeB: 0,
+    activeParametersB: 10,
     parameterLabel: 'Proprietary (Unverified Spec)',
-    defaultQuantization: 'Cloud Managed',
-    memorySizeGB: 0,
     contextLength: 1048576,
-    description: 'High-throughput Google Gemini cloud model via server proxy. Architecture parameters undisclosed.',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'gemini',
-    cloudModelId: 'gemini-3.1-flash-lite',
-    cloudCapability: 'chat_completions',
-    architectureKnown: false,
-    isParameterCountEstimated: true
-  },
-  {
-    id: 'cloud:openai:gpt-4o-mini',
+    description: 'High-throughput Google Gemini model via server proxy.'
+  }),
+
+  // Groq Cloud (OpenAI-compat proxy + Tier 2 Roofline / LiteLLM EcoLogits)
+  buildCloudCatalogEntry({
+    provider: 'groq',
+    modelId: 'llama-3.3-70b-versatile',
+    name: 'Groq Llama 3.3 70B Versatile',
+    family: 'Groq Cloud',
+    parameterSizeB: 70.6,
+    activeParametersB: 70.6,
+    parameterLabel: '70.6B (Roofline Verified)',
+    quantization: 'BF16/LPU',
+    contextLength: 131072,
+    description: 'Llama 3.3 70B served on Groq via server proxy (GROQ_API_KEY). Coupled with Tier 2 Roofline / EcoLogits.',
+    architectureKnown: true,
+    isParameterCountEstimated: false
+  }),
+  buildCloudCatalogEntry({
+    provider: 'groq',
+    modelId: 'llama-3.1-8b-instant',
+    name: 'Groq Llama 3.1 8B Instant',
+    family: 'Groq Cloud',
+    parameterSizeB: 8.03,
+    activeParametersB: 8.03,
+    parameterLabel: '8.0B (Roofline Verified)',
+    quantization: 'BF16/LPU',
+    contextLength: 131072,
+    description: 'Llama 3.1 8B served on Groq via server proxy (GROQ_API_KEY). Coupled with Tier 2 Roofline / EcoLogits.',
+    architectureKnown: true,
+    isParameterCountEstimated: false
+  }),
+  buildCloudCatalogEntry({
+    provider: 'groq',
+    modelId: 'mixtral-8x7b-32768',
+    name: 'Groq Mixtral 8x7B MoE',
+    family: 'Groq Cloud',
+    parameterSizeB: 46.7,
+    activeParametersB: 12.9,
+    parameterLabel: '46.7B / 12.9B active (MoE Verified)',
+    quantization: 'BF16/LPU',
+    contextLength: 32768,
+    description: 'Mixtral 8x7B Sparse MoE served on Groq (GROQ_API_KEY). Roofline MoE-aware Tier 2 verified.',
+    architectureType: 'moe',
+    architectureKnown: true,
+    isParameterCountEstimated: false
+  }),
+  buildCloudCatalogEntry({
+    provider: 'groq',
+    modelId: 'gemma2-9b-it',
+    name: 'Groq Gemma 2 9B IT',
+    family: 'Groq Cloud',
+    parameterSizeB: 9.2,
+    activeParametersB: 9.2,
+    parameterLabel: '9.2B Dense',
+    quantization: 'BF16/LPU',
+    contextLength: 8192,
+    description: 'Gemma 2 9B IT served on Groq via server proxy (GROQ_API_KEY).'
+  }),
+
+  // OpenRouter (Unified proxy + Tier 2 Roofline / LiteLLM EcoLogits)
+  buildCloudCatalogEntry({
+    provider: 'openrouter',
+    modelId: 'meta-llama/llama-3.3-70b-instruct:free',
+    name: 'OpenRouter Llama 3.3 70B (Free)',
+    family: 'OpenRouter',
+    parameterSizeB: 70.6,
+    activeParametersB: 70.6,
+    parameterLabel: '70.6B (Roofline Verified)',
+    quantization: 'BF16/Cloud',
+    contextLength: 131072,
+    description: 'OpenRouter Llama 3.3 70B Instruct free tier (OPENROUTER_API_KEY). Roofline Tier 2 verified.',
+    architectureKnown: true,
+    isParameterCountEstimated: false
+  }),
+  buildCloudCatalogEntry({
+    provider: 'openrouter',
+    modelId: 'meta-llama/llama-3.1-8b-instruct:free',
+    name: 'OpenRouter Llama 3.1 8B (Free)',
+    family: 'OpenRouter',
+    parameterSizeB: 8.03,
+    activeParametersB: 8.03,
+    parameterLabel: '8.0B (Roofline Verified)',
+    quantization: 'BF16/Cloud',
+    contextLength: 131072,
+    description: 'OpenRouter Llama 3.1 8B Instruct free tier (OPENROUTER_API_KEY). Roofline Tier 2 verified.',
+    architectureKnown: true,
+    isParameterCountEstimated: false
+  }),
+  buildCloudCatalogEntry({
+    provider: 'openrouter',
+    modelId: 'qwen/qwen-2.5-7b-instruct:free',
+    name: 'OpenRouter Qwen 2.5 7B (Free)',
+    family: 'OpenRouter',
+    parameterSizeB: 7.62,
+    activeParametersB: 7.62,
+    parameterLabel: '7.6B (Roofline Verified)',
+    quantization: 'BF16/Cloud',
+    contextLength: 32768,
+    description: 'OpenRouter Qwen 2.5 7B Instruct free tier (OPENROUTER_API_KEY). Roofline Tier 2 verified.',
+    architectureKnown: true,
+    isParameterCountEstimated: false
+  }),
+  buildCloudCatalogEntry({
+    provider: 'openrouter',
+    modelId: 'deepseek/deepseek-chat',
+    name: 'OpenRouter DeepSeek-V3 Chat',
+    family: 'OpenRouter',
+    parameterSizeB: 671.0,
+    activeParametersB: 37.0,
+    parameterLabel: '671B / 37B active (MoE Verified)',
+    quantization: 'FP8/Cloud',
+    contextLength: 128000,
+    description: 'DeepSeek-V3 MoE via OpenRouter (OPENROUTER_API_KEY). Roofline MoE-aware Tier 2 verified.',
+    architectureType: 'moe',
+    architectureKnown: true,
+    isParameterCountEstimated: false
+  }),
+  buildCloudCatalogEntry({
+    provider: 'openrouter',
+    modelId: 'openai/gpt-4o-mini',
+    name: 'OpenRouter -> OpenAI GPT-4o mini',
+    family: 'OpenRouter',
+    parameterSizeB: 0,
+    activeParametersB: 8,
+    parameterLabel: 'EcoLogits Profile via OpenRouter',
+    contextLength: 128000,
+    description: 'GPT-4o mini routed through OpenRouter (OPENROUTER_API_KEY) with EcoLogits coupling.'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'openrouter',
+    modelId: 'anthropic/claude-3.5-sonnet',
+    name: 'OpenRouter -> Claude 3.5 Sonnet',
+    family: 'OpenRouter',
+    parameterSizeB: 0,
+    activeParametersB: 40,
+    parameterLabel: 'EcoLogits Profile via OpenRouter',
+    contextLength: 200000,
+    description: 'Claude 3.5 Sonnet routed through OpenRouter (OPENROUTER_API_KEY) with EcoLogits coupling.'
+  }),
+
+  // OpenAI (EcoLogits Native models.json)
+  buildCloudCatalogEntry({
+    provider: 'openai',
+    modelId: 'gpt-4o-mini',
     name: 'OpenAI GPT-4o mini',
-    tag: 'gpt-4o-mini',
     family: 'OpenAI',
     parameterSizeB: 0,
-    parameterLabel: 'Proprietary (Unverified Spec)',
-    defaultQuantization: 'Cloud Managed',
-    memorySizeGB: 0,
+    activeParametersB: 8,
+    parameterLabel: 'Proprietary (EcoLogits Profile)',
     contextLength: 128000,
-    description: 'OpenAI compact cloud model via server proxy (requires OPENAI_API_KEY). Architecture undisclosed.',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'openai',
-    cloudModelId: 'gpt-4o-mini',
-    cloudCapability: 'chat_completions',
-    architectureKnown: false,
-    isParameterCountEstimated: true
-  },
-  {
-    id: 'cloud:azure_openai:gpt-4o-mini',
-    name: 'Azure OpenAI GPT-4o mini',
-    tag: 'gpt-4o-mini',
-    family: 'Azure OpenAI',
+    description: 'OpenAI GPT-4o mini via server proxy (OPENAI_API_KEY). Cataloged in EcoLogits models.json.'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'openai',
+    modelId: 'gpt-4o',
+    name: 'OpenAI GPT-4o',
+    family: 'OpenAI',
     parameterSizeB: 0,
-    parameterLabel: 'Proprietary (Unverified Spec)',
-    defaultQuantization: 'Cloud Managed',
-    memorySizeGB: 0,
+    activeParametersB: 44,
+    parameterLabel: 'Proprietary (EcoLogits Profile)',
     contextLength: 128000,
-    description: 'Microsoft Azure OpenAI deployment via server proxy (requires AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT).',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'azure_openai',
-    cloudModelId: 'gpt-4o-mini',
-    cloudCapability: 'chat_completions',
-    architectureKnown: false,
-    isParameterCountEstimated: true
-  },
-  {
-    id: 'cloud:anthropic:claude-3-5-haiku-20241022',
+    description: 'OpenAI GPT-4o via server proxy (OPENAI_API_KEY). Cataloged in EcoLogits models.json.',
+    architectureType: 'moe'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'openai',
+    modelId: 'gpt-4.1-mini',
+    name: 'OpenAI GPT-4.1 mini',
+    family: 'OpenAI',
+    parameterSizeB: 0,
+    activeParametersB: 12,
+    parameterLabel: 'Proprietary (EcoLogits Profile)',
+    contextLength: 1000000,
+    description: 'OpenAI GPT-4.1 mini via server proxy (OPENAI_API_KEY).'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'openai',
+    modelId: 'o3-mini',
+    name: 'OpenAI o3-mini',
+    family: 'OpenAI',
+    parameterSizeB: 0,
+    activeParametersB: 20,
+    parameterLabel: 'Proprietary Reasoning (EcoLogits)',
+    contextLength: 200000,
+    description: 'OpenAI o3-mini reasoning model via server proxy (OPENAI_API_KEY).'
+  }),
+
+  // Anthropic (EcoLogits Native models.json)
+  buildCloudCatalogEntry({
+    provider: 'anthropic',
+    modelId: 'claude-3-5-haiku-20241022',
     name: 'Anthropic Claude 3.5 Haiku',
-    tag: 'claude-3-5-haiku-20241022',
     family: 'Anthropic',
     parameterSizeB: 0,
-    parameterLabel: 'Proprietary (Unverified Spec)',
-    defaultQuantization: 'Cloud Managed',
-    memorySizeGB: 0,
+    activeParametersB: 10,
+    parameterLabel: 'Proprietary (EcoLogits Profile)',
     contextLength: 200000,
-    description: 'Anthropic fast cloud model via server proxy (requires ANTHROPIC_API_KEY). Architecture undisclosed.',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'anthropic',
-    cloudModelId: 'claude-3-5-haiku-20241022',
-    cloudCapability: 'chat_completions',
-    architectureKnown: false,
-    isParameterCountEstimated: true
-  },
-  {
-    id: 'cloud:mistral:mistral-small-latest',
+    description: 'Anthropic Claude 3.5 Haiku via server proxy (ANTHROPIC_API_KEY).'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'anthropic',
+    modelId: 'claude-3-5-sonnet-20241022',
+    name: 'Anthropic Claude 3.5 Sonnet',
+    family: 'Anthropic',
+    parameterSizeB: 0,
+    activeParametersB: 40,
+    parameterLabel: 'Proprietary (EcoLogits Profile)',
+    contextLength: 200000,
+    description: 'Anthropic Claude 3.5 Sonnet via server proxy (ANTHROPIC_API_KEY).'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'anthropic',
+    modelId: 'claude-sonnet-4-20250514',
+    name: 'Anthropic Claude Sonnet 4',
+    family: 'Anthropic',
+    parameterSizeB: 0,
+    activeParametersB: 48,
+    parameterLabel: 'Proprietary (EcoLogits Profile)',
+    contextLength: 200000,
+    description: 'Anthropic Claude Sonnet 4 via server proxy (ANTHROPIC_API_KEY).'
+  }),
+
+  // Mistral AI (EcoLogits Native models.json)
+  buildCloudCatalogEntry({
+    provider: 'mistral',
+    modelId: 'mistral-small-latest',
     name: 'Mistral Small Latest',
-    tag: 'mistral-small-latest',
     family: 'Mistral AI',
     parameterSizeB: 0,
-    parameterLabel: 'Rolling Alias (Unverified)',
-    defaultQuantization: 'Cloud Managed',
-    memorySizeGB: 0,
+    activeParametersB: 22,
+    parameterLabel: 'Rolling Alias (EcoLogits Profile)',
     contextLength: 32768,
-    description: 'Mistral AI EU cloud inference via server proxy (requires MISTRAL_API_KEY). Rolling alias.',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'mistral',
-    cloudModelId: 'mistral-small-latest',
-    cloudCapability: 'chat_completions',
-    architectureKnown: false,
-    isParameterCountEstimated: true
-  },
-  {
-    id: 'cloud:cohere:command-a-03-2025',
+    description: 'Mistral AI EU cloud inference via server proxy (MISTRAL_API_KEY).'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'mistral',
+    modelId: 'mistral-large-latest',
+    name: 'Mistral Large Latest',
+    family: 'Mistral AI',
+    parameterSizeB: 123,
+    activeParametersB: 123,
+    parameterLabel: '123B (EcoLogits Profile)',
+    contextLength: 128000,
+    description: 'Mistral Large flagship model via server proxy (MISTRAL_API_KEY).'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'mistral',
+    modelId: 'open-mixtral-8x7b',
+    name: 'Mistral Open Mixtral 8x7B',
+    family: 'Mistral AI',
+    parameterSizeB: 46.7,
+    activeParametersB: 12.9,
+    parameterLabel: '46.7B / 12.9B active (MoE Verified)',
+    quantization: 'BF16/Cloud',
+    contextLength: 32768,
+    description: 'Open-weight Mixtral 8x7B via Mistral API (MISTRAL_API_KEY). Roofline MoE-aware Tier 2 verified.',
+    architectureType: 'moe',
+    architectureKnown: true,
+    isParameterCountEstimated: false
+  }),
+
+  // Cohere (EcoLogits Native models.json)
+  buildCloudCatalogEntry({
+    provider: 'cohere',
+    modelId: 'command-a-03-2025',
     name: 'Cohere Command A',
-    tag: 'command-a-03-2025',
     family: 'Cohere',
-    parameterSizeB: 0,
-    parameterLabel: 'Proprietary (Unverified Spec)',
-    defaultQuantization: 'Cloud Managed',
-    memorySizeGB: 0,
+    parameterSizeB: 111,
+    activeParametersB: 111,
+    parameterLabel: '111B (EcoLogits Profile)',
     contextLength: 256000,
-    description: 'Cohere enterprise chat model via server proxy (requires COHERE_API_KEY).',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'cohere',
-    cloudModelId: 'command-a-03-2025',
-    cloudCapability: 'chat_completions',
-    architectureKnown: false,
-    isParameterCountEstimated: true
-  },
-  {
-    id: 'cloud:huggingface:meta-llama/Llama-3.3-70B-Instruct',
+    description: 'Cohere Command A via server proxy (COHERE_API_KEY).'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'cohere',
+    modelId: 'command-r-plus',
+    name: 'Cohere Command R+',
+    family: 'Cohere',
+    parameterSizeB: 104,
+    activeParametersB: 104,
+    parameterLabel: '104B (EcoLogits Profile)',
+    contextLength: 128000,
+    description: 'Cohere Command R+ via server proxy (COHERE_API_KEY).'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'cohere',
+    modelId: 'command-r7b-12-2024',
+    name: 'Cohere Command R7B',
+    family: 'Cohere',
+    parameterSizeB: 8,
+    activeParametersB: 8,
+    parameterLabel: '8B (EcoLogits Profile)',
+    contextLength: 128000,
+    description: 'Cohere compact Command R7B via server proxy (COHERE_API_KEY).'
+  }),
+
+  // Hugging Face Hub (EcoLogits Native + Roofline Verified)
+  buildCloudCatalogEntry({
+    provider: 'huggingface',
+    modelId: 'meta-llama/Llama-3.3-70B-Instruct',
     name: 'Hugging Face Llama 3.3 70B',
-    tag: 'meta-llama/Llama-3.3-70B-Instruct',
     family: 'Hugging Face Hub',
-    parameterSizeB: 70.0,
-    parameterLabel: '70B (Llama-3.3 Verified)',
-    defaultQuantization: 'BF16/Hub',
-    memorySizeGB: 140.0,
+    parameterSizeB: 70.6,
+    activeParametersB: 70.6,
+    parameterLabel: '70.6B (Llama-3.3 Verified)',
+    quantization: 'BF16/Hub',
     contextLength: 131072,
-    description: 'Open-weight Llama 3.3 70B Instruct via Hugging Face Hub router (requires HF_TOKEN). Architecture verified for Roofline analysis.',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'huggingface',
-    cloudModelId: 'meta-llama/Llama-3.3-70B-Instruct',
-    cloudCapability: 'chat_completions',
+    description: 'Open-weight Llama 3.3 70B Instruct via Hugging Face Hub router (HF_TOKEN). Architecture verified for Roofline analysis.',
     architectureKnown: true,
     isParameterCountEstimated: false
-  },
-  {
-    id: 'cloud:huggingface:meta-llama/Llama-3.1-8B-Instruct',
+  }),
+  buildCloudCatalogEntry({
+    provider: 'huggingface',
+    modelId: 'meta-llama/Llama-3.1-8B-Instruct',
     name: 'Hugging Face Llama 3.1 8B',
-    tag: 'meta-llama/Llama-3.1-8B-Instruct',
     family: 'Hugging Face Hub',
-    parameterSizeB: 8.0,
-    parameterLabel: '8B (Llama-3.1 Verified)',
-    defaultQuantization: 'BF16/Hub',
-    memorySizeGB: 16.0,
+    parameterSizeB: 8.03,
+    activeParametersB: 8.03,
+    parameterLabel: '8.0B (Llama-3.1 Verified)',
+    quantization: 'BF16/Hub',
     contextLength: 131072,
-    description: 'Open-weight Llama 3.1 8B Instruct via Hugging Face Hub router (requires HF_TOKEN). Architecture verified for Roofline analysis.',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'huggingface',
-    cloudModelId: 'meta-llama/Llama-3.1-8B-Instruct',
-    cloudCapability: 'chat_completions',
+    description: 'Open-weight Llama 3.1 8B Instruct via Hugging Face Hub router (HF_TOKEN). Architecture verified for Roofline analysis.',
     architectureKnown: true,
     isParameterCountEstimated: false
-  },
-  {
-    id: 'cloud:litellm:openai/gpt-4o-mini',
+  }),
+  buildCloudCatalogEntry({
+    provider: 'huggingface',
+    modelId: 'Qwen/Qwen2.5-7B-Instruct',
+    name: 'Hugging Face Qwen 2.5 7B',
+    family: 'Hugging Face Hub',
+    parameterSizeB: 7.62,
+    activeParametersB: 7.62,
+    parameterLabel: '7.6B (Qwen2.5 Verified)',
+    quantization: 'BF16/Hub',
+    contextLength: 32768,
+    description: 'Open-weight Qwen 2.5 7B Instruct via Hugging Face Hub router (HF_TOKEN). Architecture verified for Roofline analysis.',
+    architectureKnown: true,
+    isParameterCountEstimated: false
+  }),
+  buildCloudCatalogEntry({
+    provider: 'huggingface',
+    modelId: 'mistralai/Mixtral-8x7B-Instruct-v0.1',
+    name: 'Hugging Face Mixtral 8x7B MoE',
+    family: 'Hugging Face Hub',
+    parameterSizeB: 46.7,
+    activeParametersB: 12.9,
+    parameterLabel: '46.7B / 12.9B active (MoE Verified)',
+    quantization: 'BF16/Hub',
+    contextLength: 32768,
+    description: 'Open-weight Mixtral 8x7B via Hugging Face Hub router (HF_TOKEN). Roofline MoE-aware Tier 2 verified.',
+    architectureType: 'moe',
+    architectureKnown: true,
+    isParameterCountEstimated: false
+  }),
+
+  // Azure OpenAI & LiteLLM Gateway (EcoLogits Native)
+  buildCloudCatalogEntry({
+    provider: 'azure_openai',
+    modelId: 'gpt-4o-mini',
+    name: 'Azure OpenAI GPT-4o mini',
+    family: 'Azure OpenAI',
+    parameterSizeB: 0,
+    activeParametersB: 8,
+    parameterLabel: 'Proprietary (EcoLogits Profile)',
+    contextLength: 128000,
+    description: 'Microsoft Azure OpenAI deployment via server proxy (AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT).'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'litellm',
+    modelId: 'openai/gpt-4o-mini',
     name: 'LiteLLM Proxy Gateway',
-    tag: 'openai/gpt-4o-mini',
     family: 'LiteLLM',
     parameterSizeB: 0,
-    parameterLabel: 'Gateway (Unverified Spec)',
-    defaultQuantization: 'Cloud Managed',
-    memorySizeGB: 0,
+    activeParametersB: 8,
+    parameterLabel: 'Gateway (EcoLogits Proxy)',
     contextLength: 128000,
-    description: 'Unified LiteLLM server proxy gateway (requires LITELLM_API_KEY + LITELLM_BASE_URL).',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'litellm',
-    cloudModelId: 'openai/gpt-4o-mini',
-    cloudCapability: 'chat_completions',
-    architectureKnown: false,
+    description: 'Unified LiteLLM server proxy gateway (LITELLM_API_KEY + LITELLM_BASE_URL).'
+  })
+];
+
+/**
+ * Explicit EcoLogits Parametric Simulation Catalog (sourced from mlco2/ecologits models.json).
+ * Never executes external API calls; runs strictly in analytical simulation mode (`cloud_simulator`).
+ */
+export const ECOLOGITS_SIMULATION_MODELS: OllamaModelInfo[] = [
+  buildCloudCatalogEntry({
+    idPrefix: 'ecologits-sim',
+    provider: 'openai',
+    modelId: 'gpt-4o-mini',
+    name: 'GPT-4o mini [Simulazione EcoLogits]',
+    family: 'EcoLogits Sim • OpenAI',
+    parameterSizeB: 8,
+    activeParametersB: 8,
+    parameterLabel: '~8B est. (EcoLogits models.json)',
+    description: 'Simulazione analitica EcoLogits basata sul catalogo models.json (nessuna chiamata API live).',
+    isEcoLogitsSimulation: true,
     isParameterCountEstimated: true
-  },
-  // Video Impacts (V4: legacy 42 kJ/s C5 heuristic removed; fails closed unless verified backend available)
-  {
-    id: 'cloud:bytedance:seedance-1.0-lite',
-    name: 'ByteDance Seedance 1.0 Lite [Video — Unavailable without EcoLogits]',
-    tag: 'seedance-1.0-lite',
-    family: 'ByteDance Video',
+  }),
+  buildCloudCatalogEntry({
+    idPrefix: 'ecologits-sim',
+    provider: 'openai',
+    modelId: 'gpt-4o',
+    name: 'GPT-4o [Simulazione EcoLogits]',
+    family: 'EcoLogits Sim • OpenAI',
+    parameterSizeB: 200,
+    activeParametersB: 44,
+    parameterLabel: '~200B / ~44B active MoE (EcoLogits)',
+    architectureType: 'moe',
+    description: 'Simulazione analitica EcoLogits basata su profilo MoE di models.json (nessuna chiamata API live).',
+    isEcoLogitsSimulation: true,
+    isParameterCountEstimated: true
+  }),
+  buildCloudCatalogEntry({
+    idPrefix: 'ecologits-sim',
+    provider: 'anthropic',
+    modelId: 'claude-3-5-sonnet-20241022',
+    name: 'Claude 3.5 Sonnet [Simulazione EcoLogits]',
+    family: 'EcoLogits Sim • Anthropic',
+    parameterSizeB: 175,
+    activeParametersB: 40,
+    parameterLabel: 'EcoLogits models.json Profile',
+    description: 'Simulazione analitica EcoLogits per Anthropic Claude 3.5 Sonnet (nessuna chiamata API live).',
+    isEcoLogitsSimulation: true,
+    isParameterCountEstimated: true
+  }),
+  buildCloudCatalogEntry({
+    idPrefix: 'ecologits-sim',
+    provider: 'anthropic',
+    modelId: 'claude-3-5-haiku-20241022',
+    name: 'Claude 3.5 Haiku [Simulazione EcoLogits]',
+    family: 'EcoLogits Sim • Anthropic',
+    parameterSizeB: 20,
+    activeParametersB: 10,
+    parameterLabel: 'EcoLogits models.json Profile',
+    description: 'Simulazione analitica EcoLogits per Anthropic Claude 3.5 Haiku (nessuna chiamata API live).',
+    isEcoLogitsSimulation: true,
+    isParameterCountEstimated: true
+  }),
+  buildCloudCatalogEntry({
+    idPrefix: 'ecologits-sim',
+    provider: 'gemini',
+    modelId: 'gemini-2.5-flash',
+    name: 'Gemini 2.5 Flash [Simulazione EcoLogits]',
+    family: 'EcoLogits Sim • Google',
+    parameterSizeB: 30,
+    activeParametersB: 18,
+    parameterLabel: 'EcoLogits models.json Profile',
+    description: 'Simulazione analitica EcoLogits per Google Gemini 2.5 Flash (nessuna chiamata API live).',
+    isEcoLogitsSimulation: true,
+    isParameterCountEstimated: true
+  }),
+  buildCloudCatalogEntry({
+    idPrefix: 'ecologits-sim',
+    provider: 'mistral',
+    modelId: 'mistral-large-latest',
+    name: 'Mistral Large [Simulazione EcoLogits]',
+    family: 'EcoLogits Sim • Mistral AI',
+    parameterSizeB: 123,
+    activeParametersB: 123,
+    parameterLabel: '123B Dense (EcoLogits models.json)',
+    description: 'Simulazione analitica EcoLogits per Mistral Large (nessuna chiamata API live).',
+    isEcoLogitsSimulation: true,
+    isParameterCountEstimated: true
+  }),
+  buildCloudCatalogEntry({
+    idPrefix: 'ecologits-sim',
+    provider: 'huggingface',
+    modelId: 'meta-llama/Llama-3.3-70B-Instruct',
+    name: 'Llama 3.3 70B [Simulazione EcoLogits / Roofline]',
+    family: 'EcoLogits Sim • Meta/HF',
+    parameterSizeB: 70.6,
+    activeParametersB: 70.6,
+    parameterLabel: '70.6B Dense (Verified)',
+    description: 'Simulazione analitica Tier 2 Roofline + EcoLogits su Llama 3.3 70B (nessuna chiamata API live).',
+    architectureKnown: true,
+    isEcoLogitsSimulation: true,
+    isParameterCountEstimated: false
+  }),
+  buildCloudCatalogEntry({
+    idPrefix: 'ecologits-sim',
+    provider: 'huggingface',
+    modelId: 'mistralai/Mixtral-8x7B-Instruct-v0.1',
+    name: 'Mixtral 8x7B MoE [Simulazione EcoLogits / Roofline]',
+    family: 'EcoLogits Sim • Mistral/HF',
+    parameterSizeB: 46.7,
+    activeParametersB: 12.9,
+    parameterLabel: '46.7B / 12.9B active (MoE Verified)',
+    architectureType: 'moe',
+    description: 'Simulazione analitica Tier 2 Roofline + EcoLogits su Mixtral 8x7B MoE (nessuna chiamata API live).',
+    architectureKnown: true,
+    isEcoLogitsSimulation: true,
+    isParameterCountEstimated: false
+  }),
+  buildCloudCatalogEntry({
+    idPrefix: 'ecologits-sim',
+    provider: 'cohere',
+    modelId: 'command-r-plus',
+    name: 'Cohere Command R+ [Simulazione EcoLogits]',
+    family: 'EcoLogits Sim • Cohere',
+    parameterSizeB: 104,
+    activeParametersB: 104,
+    parameterLabel: '104B (EcoLogits models.json)',
+    description: 'Simulazione analitica EcoLogits per Cohere Command R+ (nessuna chiamata API live).',
+    isEcoLogitsSimulation: true,
+    isParameterCountEstimated: true
+  }),
+  // Video Impacts (EcoLogits C5 analytical-only placeholders; fail-closed unless verified EcoLogits backend available)
+  buildCloudCatalogEntry({
+    idPrefix: 'ecologits-sim',
+    provider: 'bytedance',
+    modelId: 'seedance-1.0-lite',
+    name: 'ByteDance Seedance 1.0 Lite [Video C5 — EcoLogits]',
+    family: 'EcoLogits Video • ByteDance',
     parameterSizeB: 0,
-    parameterLabel: 'DiT Video (Undisclosed)',
-    defaultQuantization: 'Cloud Managed',
-    memorySizeGB: 0,
+    activeParametersB: 0,
+    parameterLabel: 'DiT Video (video_impacts)',
     contextLength: 4096,
-    description: 'Legacy 42 kJ/s C5 heuristic removed in V4. Returns UNAVAILABLE unless verified backend data is available.',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'bytedance',
-    cloudModelId: 'seedance-1.0-lite',
-    cloudCapability: 'video_impacts',
-    architectureKnown: false,
-    isParameterCountEstimated: true,
+    description: 'Modello video EcoLogits video_impacts (C5 analitico — UNAVAILABLE senza backend EcoLogits video).',
+    capability: 'video_impacts',
+    architectureType: 'video_dit',
+    isEcoLogitsSimulation: true,
     isDeprecatedHeuristicOnly: true
-  },
-  {
-    id: 'cloud:kling_ai:kling-1.6',
-    name: 'Kling AI 1.6 [Video — Unavailable without EcoLogits]',
-    tag: 'kling-1.6',
-    family: 'Kling AI Video',
+  }),
+  buildCloudCatalogEntry({
+    idPrefix: 'ecologits-sim',
+    provider: 'kling_ai',
+    modelId: 'kling-1.6',
+    name: 'Kling AI 1.6 [Video C5 — EcoLogits]',
+    family: 'EcoLogits Video • Kling AI',
     parameterSizeB: 0,
-    parameterLabel: 'DiT Video (Undisclosed)',
-    defaultQuantization: 'Cloud Managed',
-    memorySizeGB: 0,
+    activeParametersB: 0,
+    parameterLabel: 'DiT Video (video_impacts)',
     contextLength: 4096,
-    description: 'Legacy 42 kJ/s C5 heuristic removed in V4. Returns UNAVAILABLE unless verified backend data is available.',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'kling_ai',
-    cloudModelId: 'kling-1.6',
-    cloudCapability: 'video_impacts',
-    architectureKnown: false,
-    isParameterCountEstimated: true,
+    description: 'Modello video EcoLogits video_impacts (C5 analitico — UNAVAILABLE senza backend EcoLogits video).',
+    capability: 'video_impacts',
+    architectureType: 'video_dit',
+    isEcoLogitsSimulation: true,
     isDeprecatedHeuristicOnly: true
-  },
-  {
-    id: 'cloud:runway:gen-4-turbo',
-    name: 'Runway Gen-4 Turbo [Video — Unavailable without EcoLogits]',
-    tag: 'gen-4-turbo',
-    family: 'Runway Video',
+  }),
+  buildCloudCatalogEntry({
+    idPrefix: 'ecologits-sim',
+    provider: 'runway',
+    modelId: 'gen-4-turbo',
+    name: 'Runway Gen-4 Turbo [Video C5 — EcoLogits]',
+    family: 'EcoLogits Video • Runway',
     parameterSizeB: 0,
-    parameterLabel: 'DiT Video (Undisclosed)',
-    defaultQuantization: 'Cloud Managed',
-    memorySizeGB: 0,
+    activeParametersB: 0,
+    parameterLabel: 'DiT Video (video_impacts)',
     contextLength: 4096,
-    description: 'Legacy 42 kJ/s C5 heuristic removed in V4. Returns UNAVAILABLE unless verified backend data is available.',
-    category: 'cloud',
-    isCloud: true,
-    cloudProviderId: 'runway',
-    cloudModelId: 'gen-4-turbo',
-    cloudCapability: 'video_impacts',
-    architectureKnown: false,
-    isParameterCountEstimated: true,
+    description: 'Modello video EcoLogits video_impacts (C5 analitico — UNAVAILABLE senza backend EcoLogits video).',
+    capability: 'video_impacts',
+    architectureType: 'video_dit',
+    isEcoLogitsSimulation: true,
     isDeprecatedHeuristicOnly: true
-  }
+  })
+];
+
+export const ALL_CLOUD_CATALOG_MODELS: OllamaModelInfo[] = [
+  ...CLOUD_MODELS,
+  ...ECOLOGITS_SIMULATION_MODELS
 ];
 
 export const DEFAULT_TEST_SUITES: TestSchemaSuite[] = [

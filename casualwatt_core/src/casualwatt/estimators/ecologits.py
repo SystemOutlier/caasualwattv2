@@ -106,6 +106,11 @@ class EcoloCloudEstimator:
     ) -> dict[str, Any]:
         del prompt_tokens  # EcoLogits llm_impacts currently models energy from output tokens & request_latency
         normalized_provider = normalize_ecologits_provider(provider)
+        ecologits_model_name = model_name
+        if normalized_provider in ("groq", "openrouter"):
+            prefix = f"{normalized_provider}/"
+            ecologits_model_name = model_name if model_name.startswith(prefix) else f"{prefix}{model_name}"
+            normalized_provider = "litellm"
         if normalized_provider not in ECOLOGITS_SUPPORTED_PROVIDERS["chat_completions"]:
             return {
                 "status": "unsupported",
@@ -127,7 +132,7 @@ class EcoloCloudEstimator:
         zone = electricity_mix_zone or "WOR"
         kwargs: dict[str, Any] = {
             "provider": normalized_provider,
-            "model_name": model_name,
+            "model_name": ecologits_model_name,
             "output_token_count": int(completion_tokens),
             "electricity_mix_zone": zone,
         }

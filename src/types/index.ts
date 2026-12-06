@@ -14,6 +14,8 @@ export type ExecutionTarget = 'local_ollama' | 'cloud_model';
 
 export type CloudProviderId =
   | 'gemini'
+  | 'groq'
+  | 'openrouter'
   | 'openai'
   | 'azure_openai'
   | 'anthropic'
@@ -89,6 +91,9 @@ export interface OllamaModelInfo {
   cloudProviderId?: CloudProviderId;
   cloudModelId?: string;
   cloudCapability?: CloudProviderCapability;
+  activeParametersB?: number;
+  isEcoLogitsSimulation?: boolean;
+  ecoLogitsArchitectureType?: 'dense' | 'moe' | 'video_dit';
   architectureKnown?: boolean;
   isParameterCountEstimated?: boolean;
   isDeprecatedHeuristicOnly?: boolean;
@@ -100,6 +105,7 @@ export interface CloudProviderInfo {
   envVar: string;
   configured: boolean;
   capability: CloudProviderCapability;
+  isEcoLogitsNative?: boolean;
   defaultModel: string;
   models: string[];
 }

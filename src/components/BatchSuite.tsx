@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import {
   Layers,
   Play,
@@ -35,11 +35,13 @@ import {
   SuiteDomainGroup,
   TaskDifficulty,
   TaskEvaluationMode,
-  BayesianExperimentMode
+  BayesianExperimentMode,
+  CloudProviderInfo
 } from '../types';
-import { CLOUD_MODELS } from '../data/models';
+import { CLOUD_MODELS, ECOLOGITS_SIMULATION_MODELS } from '../data/models';
 import { resolveQuantForModel } from '../data/quantization';
 import { OllamaService } from '../services/ollamaService';
+import { CloudEnvStatusPanel } from './CloudEnvStatusPanel';
 import {
   evaluateTaskOutcomeAsync,
   computeEcpcMetrics,
@@ -66,6 +68,9 @@ interface BatchSuiteProps {
   setActiveSuiteId: (id: string) => void;
   onSaveResult: (res: BenchmarkResult) => void;
   onOpenResultsViewer: () => void;
+  cloudProviders?: CloudProviderInfo[];
+  isCheckingCloudProviders?: boolean;
+  onRefreshCloudProviders?: () => void;
 }
 
 interface EvaluatedBatchItem {
@@ -103,9 +108,13 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   activeSuiteId,
   setActiveSuiteId,
   onSaveResult,
-  onOpenResultsViewer
+  onOpenResultsViewer,
+  cloudProviders = [],
+  isCheckingCloudProviders = false,
+  onRefreshCloudProviders
 }) => {
-  const [targetOverride, setTargetOverride] = useState<'active' | string>('active');
+  const [selectedLocalIds, setSelectedLocalIds] = useState<string[]>([]);
+  const [selectedCloudIds, setSelectedCloudIds] = useState<string[]>([]);
   const [isRunning, setIsRunning] = useState(false);
   const [currentTaskIndex, setCurrentTaskIndex] = useState<number>(-1);
   const [enableIsolatedJudge, setEnableIsolatedJudge] = useState(true);
@@ -140,6 +149,31 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     [serverConfig.modelDetails]
   );
 
+  const configuredProviderIds = useMemo(
+    () => new Set(cloudProviders.filter(p => p.configured).map(p => p.id)),
+    [cloudProviders]
+  );
+
+  const configuredLiveCloudModels = useMemo(
+    () =>
+      CLOUD_MODELS.filter(
+        m => m.cloudCapability !== 'video_impacts' && Boolean(m.cloudProviderId && configuredProviderIds.has(m.cloudProviderId))
+      ),
+    [configuredProviderIds]
+  );
+
+  useEffect(() => {
+    if (cloudProviders.length === 0) return;
+    setSelectedCloudIds(prev => {
+      const next = prev.filter(
+        id =>
+          ECOLOGITS_SIMULATION_MODELS.some(m => m.id === id) ||
+          configuredLiveCloudModels.some(m => m.id === id)
+      );
+      return next.length === prev.length ? prev : next;
+    });
+  }, [cloudProviders.length, configuredLiveCloudModels]);
+
   const filteredSuites = useMemo(() => {
     return testSuites.filter((suite) => {
       if (domainFilter !== 'all') {
@@ -162,12 +196,31 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     activeSuite?.domainGroup === 'bayesian' ||
     activeSuite?.tasks.some(t => t.validationMode === 'bayesian_distribution');
 
-  const effectiveModel =
-    targetOverride === 'active'
-      ? selectedModel
-      : installedModels.find(m => m.id === targetOverride) ||
-        CLOUD_MODELS.find(m => m.id === targetOverride) ||
-        selectedModel;
+  const effectiveModels = useMemo(() => {
+    const list: OllamaModelInfo[] = [];
+    for (const id of selectedLocalIds) {
+      const found = installedModels.find(m => m.id === id);
+      if (found) list.push(found);
+    }
+    const cloudPool = [...configuredLiveCloudModels, ...ECOLOGITS_SIMULATION_MODELS];
+    for (const id of selectedCloudIds) {
+      const found = cloudPool.find(m => m.id === id);
+      if (found) list.push(found);
+    }
+    if (list.length > 0) return list;
+    if (
+      selectedModel &&
+      selectedModel.id !== 'local:none' &&
+      (!selectedModel.isCloud ||
+        selectedModel.isEcoLogitsSimulation ||
+        (selectedModel.cloudProviderId && configuredProviderIds.has(selectedModel.cloudProviderId)))
+    ) {
+      return [selectedModel];
+    }
+    return [];
+  }, [selectedLocalIds, selectedCloudIds, selectedModel, installedModels, configuredLiveCloudModels, configuredProviderIds]);
+
+  const effectiveModel = effectiveModels[0] || selectedModel;
 
   const handleDuplicateAsCustom = (suite: TestSchemaSuite) => {
     const copyId = `custom-${suite.id}-${Date.now().toString(36)}`;
@@ -412,182 +465,192 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   };
 
   const handleRunSuite = async () => {
-    if (isRunning || activeSuite.tasks.length === 0) return;
+    if (isRunning || activeSuite.tasks.length === 0 || effectiveModels.length === 0) return;
     setIsRunning(true);
     setEvaluatedItems([]);
     setOperationalFailures(0);
     setSavedNotice(null);
 
-    const items: EvaluatedBatchItem[] = [];
+    const allItems: EvaluatedBatchItem[] = [];
     let opFailuresCount = 0;
-    const effectiveQuant = resolveQuantForModel(effectiveModel);
 
-    for (let i = 0; i < activeSuite.tasks.length; i++) {
-      setCurrentTaskIndex(i);
-      const task = activeSuite.tasks[i];
+    for (const effModel of effectiveModels) {
+      const effectiveQuant = resolveQuantForModel(effModel);
 
-      try {
-        const modeTag = isBayesianSuite ? ` [${bayesianMode}]` : '';
-        const res = await OllamaService.runInference({
-          prompt: task.prompt,
-          model: effectiveModel,
-          hardware: selectedHardware,
-          quant: effectiveQuant,
-          gridRegion: selectedRegion,
-          baselineProtocol: 'baseline_v2',
-          envMode: 'quiet_lab',
-          goal: `Suite ${activeSuite.name}${modeTag}: ${task.id}`,
-          host: serverConfig.host,
-          bridgeHost: serverConfig.sensorBridgeHost,
-          forceSimulation: effectiveModel.isCloud ? false : !serverConfig.isConnected,
-          allowCloudSimulatorFallback: false,
-          callbacks: {
-            onToken: () => {},
-            onPowerTick: () => {},
-            onPhaseChange: () => {}
-          }
-        });
+      for (let i = 0; i < activeSuite.tasks.length; i++) {
+        setCurrentTaskIndex(i);
+        const task = activeSuite.tasks[i];
 
-        const outcome = await evaluateTaskOutcomeAsync(res.responseSnippet, task, {
-          sandboxRunner: (p) => OllamaService.evaluateCodeInSandbox(p)
-        });
-        const judgeEnergyJ: number | null = null;
-        const {
-          ecpcJ,
-          ecpcGrossJ,
-          ecpcIncrementalJ,
-          energyPerOutputTokenCorrectResponsesJ
-        } = computeEcpcMetrics({
-          totalJoules: res.totalJoules,
-          incrementalJoules: res.incrementalJoules,
-          isCorrect: outcome.isCorrect,
-          completionTokens: res.completionTokens
-        });
+        try {
+          const modeTag = isBayesianSuite ? ` [${bayesianMode}]` : '';
+          const res = await OllamaService.runInference({
+            prompt: task.prompt,
+            model: effModel,
+            hardware: selectedHardware,
+            quant: effectiveQuant,
+            gridRegion: selectedRegion,
+            baselineProtocol: 'baseline_v2',
+            envMode: 'quiet_lab',
+            goal: `Suite ${activeSuite.name} (${effModel.name})${modeTag}: ${task.id}`,
+            host: serverConfig.host,
+            bridgeHost: serverConfig.sensorBridgeHost,
+            forceSimulation: effModel.isCloud ? Boolean(effModel.isEcoLogitsSimulation) : !serverConfig.isConnected,
+            allowCloudSimulatorFallback: false,
+            callbacks: {
+              onToken: () => {},
+              onPowerTick: () => {},
+              onPhaseChange: () => {}
+            }
+          });
 
-        const enrichedResult: BenchmarkResult = {
-          ...res,
-          evaluation: {
-            taskId: task.id,
-            taskClass: outcome.taskClass,
-            executionStatus: 'completed',
-            activeEvaluationLayer: outcome.activeEvaluationLayer,
+          const outcome = await evaluateTaskOutcomeAsync(res.responseSnippet, task, {
+            sandboxRunner: (p) => OllamaService.evaluateCodeInSandbox(p)
+          });
+          const judgeEnergyJ: number | null = null;
+          const {
+            ecpcJ,
+            ecpcGrossJ,
+            ecpcIncrementalJ,
+            energyPerOutputTokenCorrectResponsesJ
+          } = computeEcpcMetrics({
+            totalJoules: res.totalJoules,
+            incrementalJoules: res.incrementalJoules,
             isCorrect: outcome.isCorrect,
-            correctnessVerdict: outcome.correctnessVerdict,
-            partialScore: outcome.partialScore,
-            complianceStatus: outcome.complianceStatus,
-            complianceDetails: outcome.complianceDetails,
-            originEvaluations: outcome.originEvaluations,
-            lexicalOverlapScore: outcome.lexicalOverlapScore,
-            lexicalOverlapMethod: outcome.lexicalOverlapMethod,
-            scorerId: `schema-validator:${task.validationMode}`,
-            validationReason: outcome.complianceReason,
-            complianceReason: outcome.complianceReason,
-            correctnessReason: outcome.correctnessReason,
+            completionTokens: res.completionTokens
+          });
+
+          const enrichedResult: BenchmarkResult = {
+            ...res,
+            modelName: effModel.name,
+            modelTag: effModel.tag,
+            sourceMode: effModel.isCloud
+              ? (effModel.isEcoLogitsSimulation || res.isSimulated ? 'cloud_simulator' : 'cloud_api_live')
+              : (serverConfig.isConnected ? 'sensor_bridge_live' : 'simulator'),
+            evaluation: {
+              taskId: task.id,
+              taskClass: outcome.taskClass,
+              executionStatus: 'completed',
+              activeEvaluationLayer: outcome.activeEvaluationLayer,
+              isCorrect: outcome.isCorrect,
+              correctnessVerdict: outcome.correctnessVerdict,
+              partialScore: outcome.partialScore,
+              complianceStatus: outcome.complianceStatus,
+              complianceDetails: outcome.complianceDetails,
+              originEvaluations: outcome.originEvaluations,
+              lexicalOverlapScore: outcome.lexicalOverlapScore,
+              lexicalOverlapMethod: outcome.lexicalOverlapMethod,
+              scorerId: `schema-validator:${task.validationMode}`,
+              validationReason: outcome.complianceReason,
+              complianceReason: outcome.complianceReason,
+              correctnessReason: outcome.correctnessReason,
+              judgeEnergyJ,
+              ecpcJ,
+              ecpcGrossJ,
+              ecpcIncrementalJ,
+              energyPerOutputTokenCorrectResponsesJ,
+              posteriorMae: outcome.posteriorMae,
+              posteriorRmse: outcome.posteriorRmse,
+              evidenceConsistency: outcome.evidenceConsistency,
+              topStateMatch: outcome.topStateMatch,
+              distributionValid: outcome.distributionValid,
+              testsPassed: outcome.testsPassed,
+              testsTotal: outcome.testsTotal
+            }
+          };
+
+          allItems.push({
+            task,
+            result: enrichedResult,
+            outcome,
+            isCorrect: outcome.isCorrect === true,
+            validationReason: outcome.correctnessReason || outcome.complianceReason,
             judgeEnergyJ,
             ecpcJ,
             ecpcGrossJ,
             ecpcIncrementalJ,
-            energyPerOutputTokenCorrectResponsesJ,
-            posteriorMae: outcome.posteriorMae,
-            posteriorRmse: outcome.posteriorRmse,
-            evidenceConsistency: outcome.evidenceConsistency,
-            topStateMatch: outcome.topStateMatch,
-            distributionValid: outcome.distributionValid,
-            testsPassed: outcome.testsPassed,
-            testsTotal: outcome.testsTotal
-          }
-        };
+            energyPerOutputTokenCorrectResponsesJ
+          });
+          setEvaluatedItems([...allItems]);
+          onSaveResult(enrichedResult);
+        } catch (err) {
+          console.error('Task error:', err);
+          opFailuresCount += 1;
+          setOperationalFailures(opFailuresCount);
+        }
+      }
 
-        items.push({
-          task,
-          result: enrichedResult,
-          outcome,
-          isCorrect: outcome.isCorrect === true,
-          validationReason: outcome.correctnessReason || outcome.complianceReason,
-          judgeEnergyJ,
-          ecpcJ,
-          ecpcGrossJ,
-          ecpcIncrementalJ,
-          energyPerOutputTokenCorrectResponsesJ
-        });
-        setEvaluatedItems([...items]);
-        onSaveResult(enrichedResult);
-      } catch (err) {
-        console.error('Task error:', err);
-        opFailuresCount += 1;
-        setOperationalFailures(opFailuresCount);
+      // Persist scorecard for this model
+      const modelItems = allItems.filter(it => it.result.modelName === effModel.name);
+      if (modelItems.length > 0) {
+        const batchRuns = modelItems.map(it => it.result);
+        const maef = computeMaefBatchSummary(batchRuns, { operationalFailures: 0 });
+        const correctItems = modelItems.filter(it => it.result.evaluation?.correctnessVerdict === 'correct');
+        const overlapScores = modelItems
+          .map(it => it.result.evaluation?.lexicalOverlapScore)
+          .filter((s): s is number => typeof s === 'number');
+        const meanLexicalOverlap = overlapScores.length > 0 ? Number((overlapScores.reduce((a, b) => a + b, 0) / overlapScores.length).toFixed(4)) : null;
+        const ecpcStats = computeEcpcDistributionStats(
+          correctItems
+            .filter(it => isRunEnergyEligible(it.result))
+            .map(it => it.ecpcGrossJ)
+            .filter((v): v is number => typeof v === 'number')
+        );
+        const batchId = `batch_${Date.now().toString(36)}`;
+        const reportPayload = {
+          schemaVersion: 'casualwatt.evaluation-scorecard/2.0',
+          reportKind: 'batch',
+          algorithmVersion: ALGORITHM_VERSION,
+          baselineProtocolVersion: BASELINE_PROTOCOL_VERSION,
+          validatorVersion: VALIDATOR_VERSION,
+          groundTruthSource: activeSuite.isStandardized ? `standardized:${activeSuite.id}` : `custom:${activeSuite.id}`,
+          energyCalculationMethod: maef.energyMethod || (maef.energyAggregationReason ?? 'unspecified'),
+          energyAggregationReason: maef.energyAggregationReason,
+          fileId: batchId,
+          title: `${activeSuite.name} — ${effModel.name}`,
+          wallTimeUtc: new Date().toISOString(),
+          suiteName: activeSuite.name,
+          suiteVersion: activeSuite.version || '1.0.0',
+          bayesianExperimentMode: isBayesianSuite ? bayesianMode : undefined,
+          modelName: effModel.name,
+          executionTarget: effModel.isCloud ? 'cloud_model' : 'local_ollama',
+          hardware: selectedHardware.name,
+          quantization: effectiveQuant.name,
+          gridRegion: selectedRegion.name,
+          complianceRate: maef.structuralComplianceRate ?? 0,
+          verifiedCount: maef.nQualityConclusiveL2 + maef.nQualityConclusiveL4,
+          unverifiedCount: maef.nQualityNonConclusive,
+          totalEvaluated: maef.nExecutedAttempts,
+          accuracyScored: maef.verifiedAccuracy,
+          deterministicAccuracy: maef.deterministicAccuracy,
+          humanAdjudicatedAccuracy: maef.humanAdjudicatedAccuracy,
+          verifiedAccuracy: maef.verifiedAccuracy,
+          allAttemptSuccessRate: maef.allAttemptSuccessRate,
+          operationalFailureRate: maef.operationalFailureRate,
+          scoringCoverageVerified: maef.scoringCoverageVerified,
+          energyCompletenessRatio: maef.energyCompletenessRatio,
+          wilsonCI95: maef.verifiedAccuracyCI ? [maef.verifiedAccuracyCI.low, maef.verifiedAccuracyCI.high] : null,
+          verifiedAccuracyCIMethod: maef.verifiedAccuracyCI?.method ?? null,
+          maefSummary: maef,
+          meanLexicalOverlap,
+          lexicalOverlapMethod: 'token_set_overlap',
+          endToEndEnergyJ: maef.totalGrossEnergyJ,
+          ecpcGrossJ: maef.ecpcGrossJ,
+          ecpcIncrementalJ: maef.ecpcIncrementalJ,
+          ecpcMeanPerCorrectJ: ecpcStats.mean,
+          ecpcMedianPerCorrectJ: ecpcStats.median,
+          ecpcStdDevJ: ecpcStats.stdDev,
+          energyPerOutputTokenCorrectResponsesJ: maef.energyPerOutputTokenCorrectResponsesJ,
+          runs: batchRuns
+        };
+        await OllamaService.persistResultFile(
+          reportPayload,
+          serverConfig.sensorBridgeConnected ? serverConfig.sensorBridgeHost : undefined
+        );
       }
     }
 
-    // Persist complete Batch Suite Scorecard to server & Bridge
-    if (items.length > 0 || opFailuresCount > 0) {
-      const batchRuns = items.map(it => it.result);
-      const maef = computeMaefBatchSummary(batchRuns, { operationalFailures: opFailuresCount });
-      const correctItems = items.filter(it => it.result.evaluation?.correctnessVerdict === 'correct');
-      const overlapScores = items
-        .map(it => it.result.evaluation?.lexicalOverlapScore)
-        .filter((s): s is number => typeof s === 'number');
-      const meanLexicalOverlap = overlapScores.length > 0 ? Number((overlapScores.reduce((a, b) => a + b, 0) / overlapScores.length).toFixed(4)) : null;
-      const ecpcStats = computeEcpcDistributionStats(
-        correctItems
-          .filter(it => isRunEnergyEligible(it.result))
-          .map(it => it.ecpcGrossJ)
-          .filter((v): v is number => typeof v === 'number')
-      );
-      const batchId = `batch_${Date.now().toString(36)}`;
-      const reportPayload = {
-        schemaVersion: 'casualwatt.evaluation-scorecard/2.0',
-        reportKind: 'batch',
-        algorithmVersion: ALGORITHM_VERSION,
-        baselineProtocolVersion: BASELINE_PROTOCOL_VERSION,
-        validatorVersion: VALIDATOR_VERSION,
-        groundTruthSource: activeSuite.isStandardized ? `standardized:${activeSuite.id}` : `custom:${activeSuite.id}`,
-        energyCalculationMethod: maef.energyMethod || (maef.energyAggregationReason ?? 'unspecified'),
-        energyAggregationReason: maef.energyAggregationReason,
-        fileId: batchId,
-        title: `${activeSuite.name} — ${effectiveModel.name}`,
-        wallTimeUtc: new Date().toISOString(),
-        suiteName: activeSuite.name,
-        suiteVersion: activeSuite.version || '1.0.0',
-        bayesianExperimentMode: isBayesianSuite ? bayesianMode : undefined,
-        modelName: effectiveModel.name,
-        executionTarget: effectiveModel.isCloud ? 'cloud_model' : 'local_ollama',
-        hardware: selectedHardware.name,
-        quantization: effectiveQuant.name,
-        gridRegion: selectedRegion.name,
-        complianceRate: maef.structuralComplianceRate ?? 0,
-        verifiedCount: maef.nQualityConclusiveL2 + maef.nQualityConclusiveL4,
-        unverifiedCount: maef.nQualityNonConclusive,
-        totalEvaluated: maef.nExecutedAttempts,
-        accuracyScored: maef.verifiedAccuracy,
-        deterministicAccuracy: maef.deterministicAccuracy,
-        humanAdjudicatedAccuracy: maef.humanAdjudicatedAccuracy,
-        verifiedAccuracy: maef.verifiedAccuracy,
-        allAttemptSuccessRate: maef.allAttemptSuccessRate,
-        operationalFailureRate: maef.operationalFailureRate,
-        scoringCoverageVerified: maef.scoringCoverageVerified,
-        energyCompletenessRatio: maef.energyCompletenessRatio,
-        wilsonCI95: maef.verifiedAccuracyCI ? [maef.verifiedAccuracyCI.low, maef.verifiedAccuracyCI.high] : null,
-        verifiedAccuracyCIMethod: maef.verifiedAccuracyCI?.method ?? null,
-        maefSummary: maef,
-        meanLexicalOverlap,
-        lexicalOverlapMethod: 'token_set_overlap',
-        endToEndEnergyJ: maef.totalGrossEnergyJ,
-        ecpcGrossJ: maef.ecpcGrossJ,
-        ecpcIncrementalJ: maef.ecpcIncrementalJ,
-        ecpcMeanPerCorrectJ: ecpcStats.mean,
-        ecpcMedianPerCorrectJ: ecpcStats.median,
-        ecpcStdDevJ: ecpcStats.stdDev,
-        energyPerOutputTokenCorrectResponsesJ: maef.energyPerOutputTokenCorrectResponsesJ,
-        runs: batchRuns
-      };
-      const saved = await OllamaService.persistResultFile(
-        reportPayload,
-        serverConfig.sensorBridgeConnected ? serverConfig.sensorBridgeHost : undefined
-      );
-      if (saved.fileId) {
-        setSavedNotice(`Saved ${saved.fileId}.json`);
-      }
+    if (allItems.length > 0) {
+      setSavedNotice(`Saved scorecards for ${effectiveModels.length} models.`);
     }
 
     setIsRunning(false);
@@ -778,8 +841,13 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={handleRunSuite}
-              disabled={isRunning || activeSuite.tasks.length === 0}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold shadow-lg transition-all ${
+              disabled={isRunning || activeSuite.tasks.length === 0 || effectiveModels.length === 0}
+              title={
+                effectiveModels.length === 0
+                  ? (lang === 'it' ? 'Seleziona almeno un modello locale o cloud' : 'Select at least one local or cloud model')
+                  : undefined
+              }
+              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
                 isRunning
                   ? 'bg-amber-500 text-slate-950 animate-pulse'
                   : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
@@ -793,7 +861,9 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               ) : (
                 <>
                   <Play className="w-4 h-4 fill-slate-950" />
-                  {lang === 'it' ? 'Avvia Suite Schema' : 'Run Schema Suite'}
+                  {lang === 'it'
+                    ? `Avvia Suite Schema (${effectiveModels.length} ${effectiveModels.length === 1 ? 'modello' : 'modelli'})`
+                    : `Run Schema Suite (${effectiveModels.length} ${effectiveModels.length === 1 ? 'model' : 'models'})`}
                 </>
               )}
             </button>
@@ -903,35 +973,116 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             </select>
           </div>
 
-          <div className="md:col-span-4">
-            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-              {lang === 'it' ? 'Modello Target Suite' : 'Suite Target Model'}
-            </label>
-            <select
-              value={targetOverride}
-              disabled={isRunning}
-              onChange={(e) => setTargetOverride(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-semibold"
-            >
-              <option value="active">Active Bench Model ({selectedModel.name})</option>
-              {installedModels.length > 0 && (
-                <optgroup label={lang === 'it' ? 'Ollama Locale (Installati sul PC)' : 'Local Ollama (Installed on PC)'}>
-                  {installedModels.map(lm => (
-                    <option key={lm.id} value={lm.id}>[LIVE] {lm.name} ({lm.parameterLabel})</option>
-                  ))}
-                </optgroup>
+          <div className="md:col-span-4 space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-[10px] font-bold uppercase text-slate-400">
+                {lang === 'it' ? '1. Modelli Locali Ollama (Installati)' : '1. Local Ollama Models (Installed)'}
+              </label>
+              <span className="text-[10px] font-mono text-emerald-400">
+                {selectedLocalIds.length} sel.
+              </span>
+            </div>
+            <div className="bg-slate-950 border border-slate-700 rounded-xl p-2.5 max-h-52 overflow-y-auto space-y-1 text-xs">
+              {installedModels.length > 0 ? (
+                installedModels.map(lm => (
+                  <label key={lm.id} className="flex items-center gap-2 cursor-pointer p-1 hover:bg-slate-900 rounded">
+                    <input
+                      type="checkbox"
+                      disabled={isRunning}
+                      checked={selectedLocalIds.includes(lm.id)}
+                      onChange={(e) => {
+                        if (e.target.checked) setSelectedLocalIds(prev => [...prev, lm.id]);
+                        else setSelectedLocalIds(prev => prev.filter(id => id !== lm.id));
+                      }}
+                      className="rounded border-slate-700 text-teal-500 focus:ring-0"
+                    />
+                    <span className="text-slate-200">[LIVE] {lm.name} ({lm.parameterLabel})</span>
+                  </label>
+                ))
+              ) : (
+                <p className="text-[10px] text-slate-500 p-1">
+                  {lang === 'it'
+                    ? 'Nessun modello Ollama locale installato rilevato.'
+                    : 'No local Ollama models detected.'}
+                </p>
               )}
-              <optgroup label="EcoLogits Chat Completions (Proxy)">
-                {CLOUD_MODELS.filter(cm => cm.cloudCapability !== 'video_impacts').map(cm => (
-                  <option key={cm.id} value={cm.id}>{cm.name}</option>
+            </div>
+          </div>
+
+          <div className="md:col-span-4 space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-[10px] font-bold uppercase text-slate-400">
+                {lang === 'it' ? '2. Modelli Cloud (Live .env + Simulazione EcoLogits)' : '2. Cloud Models (Live .env + EcoLogits Sim)'}
+              </label>
+              <span className="text-[10px] font-mono text-purple-300">
+                {selectedCloudIds.length} sel.
+              </span>
+            </div>
+            <div className="bg-slate-950 border border-slate-700 rounded-xl p-2.5 max-h-52 overflow-y-auto space-y-2 text-xs">
+              <div>
+                <div className="text-[9px] font-bold uppercase tracking-wider text-emerald-400 px-1 pb-1 border-b border-slate-800/80 mb-1">
+                  {lang === 'it' ? 'API Live (Provider attivi in .env)' : 'Live APIs (Active .env Providers)'}
+                </div>
+                {configuredLiveCloudModels.length > 0 ? (
+                  configuredLiveCloudModels.map(cm => (
+                    <label key={cm.id} className="flex items-center gap-2 cursor-pointer p-1 hover:bg-slate-900 rounded">
+                      <input
+                        type="checkbox"
+                        disabled={isRunning}
+                        checked={selectedCloudIds.includes(cm.id)}
+                        onChange={(e) => {
+                          if (e.target.checked) setSelectedCloudIds(prev => [...prev, cm.id]);
+                          else setSelectedCloudIds(prev => prev.filter(id => id !== cm.id));
+                        }}
+                        className="rounded border-slate-700 text-emerald-500 focus:ring-0"
+                      />
+                      <span className="text-slate-200">
+                        <span className="text-emerald-400 font-mono text-[10px] mr-1">[LIVE]</span>
+                        {cm.name} <span className="text-slate-400 text-[10px]">({cm.cloudProviderId})</span>
+                      </span>
+                    </label>
+                  ))
+                ) : (
+                  <p className="text-[10px] text-slate-500 px-1 py-1">
+                    {lang === 'it'
+                      ? 'Nessun provider cloud attivo nel file .env del server. Aggiungi una chiave in .env e clicca Aggiorna qui sotto.'
+                      : 'No active cloud provider in server .env. Add a key in .env and click Refresh below.'}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <div className="text-[9px] font-bold uppercase tracking-wider text-cyan-400 px-1 pb-1 border-b border-slate-800/80 mb-1">
+                  {lang === 'it' ? 'Simulazione EcoLogits (models.json — Senza API Key)' : 'EcoLogits Simulation (models.json — Key-Free)'}
+                </div>
+                {ECOLOGITS_SIMULATION_MODELS.filter(m => m.cloudCapability !== 'video_impacts').map(cm => (
+                  <label key={cm.id} className="flex items-center gap-2 cursor-pointer p-1 hover:bg-slate-900 rounded">
+                    <input
+                      type="checkbox"
+                      disabled={isRunning}
+                      checked={selectedCloudIds.includes(cm.id)}
+                      onChange={(e) => {
+                        if (e.target.checked) setSelectedCloudIds(prev => [...prev, cm.id]);
+                        else setSelectedCloudIds(prev => prev.filter(id => id !== cm.id));
+                      }}
+                      className="rounded border-slate-700 text-cyan-500 focus:ring-0"
+                    />
+                    <span className="text-slate-200">
+                      <span className="text-cyan-400 font-mono text-[10px] mr-1">[SIM]</span>
+                      {cm.name.replace(' [Simulazione EcoLogits]', '').replace(' [Simulazione EcoLogits / Roofline]', '')}
+                    </span>
+                  </label>
                 ))}
-              </optgroup>
-              <optgroup label="EcoLogits Video Impacts (C5)">
-                {CLOUD_MODELS.filter(cm => cm.cloudCapability === 'video_impacts').map(cm => (
-                  <option key={cm.id} value={cm.id}>{cm.name}</option>
-                ))}
-              </optgroup>
-            </select>
+              </div>
+            </div>
+
+            <CloudEnvStatusPanel
+              lang={lang}
+              cloudProviders={cloudProviders}
+              isChecking={isCheckingCloudProviders}
+              onRefresh={onRefreshCloudProviders}
+              compact
+            />
           </div>
 
           <div className="md:col-span-4 flex flex-wrap items-end gap-2">

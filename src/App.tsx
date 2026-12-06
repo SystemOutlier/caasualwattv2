@@ -17,10 +17,11 @@ import {
   QuantizationLevel,
   CarbonGridRegion,
   BenchmarkResult,
-  TestSchemaSuite
+  TestSchemaSuite,
+  CloudProviderInfo
 } from './types';
 import { HARDWARE_PROFILES } from './data/hardware';
-import { DEFAULT_TEST_SUITES, CLOUD_MODELS } from './data/models';
+import { DEFAULT_TEST_SUITES, ALL_CLOUD_CATALOG_MODELS } from './data/models';
 import { resolveQuantForModel } from './data/quantization';
 import { CARBON_GRID_REGIONS } from './data/carbonIntensity';
 import { OllamaService } from './services/ollamaService';
@@ -66,12 +67,14 @@ export function App() {
 
   const [selectedModel, setSelectedModel] = useState<OllamaModelInfo>(() => {
     const savedId = localStorage.getItem('casualwatt_model');
-    if (savedId && savedId.startsWith('cloud:')) {
-      const cloudMatch = CLOUD_MODELS.find(m => m.id === savedId);
+    if (savedId && (savedId.startsWith('cloud:') || savedId.startsWith('ecologits-sim:'))) {
+      const cloudMatch = ALL_CLOUD_CATALOG_MODELS.find(m => m.id === savedId);
       if (cloudMatch) return cloudMatch;
     }
     return EMPTY_LOCAL_MODEL_PLACEHOLDER;
   });
+  const [cloudProviders, setCloudProviders] = useState<CloudProviderInfo[]>([]);
+  const [isCheckingCloudProviders, setIsCheckingCloudProviders] = useState(false);
 
   const [selectedQuant, setSelectedQuant] = useState<QuantizationLevel>(() => resolveQuantForModel(selectedModel));
   const [selectedRegion, setSelectedRegion] = useState<CarbonGridRegion>(CARBON_GRID_REGIONS[0]);
@@ -158,9 +161,20 @@ export function App() {
   const [showHostModal, setShowHostModal] = useState(false);
   const [tempHost, setTempHost] = useState(serverConfig.host);
 
+  const refreshCloudProviders = async () => {
+    setIsCheckingCloudProviders(true);
+    try {
+      const list = await OllamaService.getCloudProviders();
+      setCloudProviders(list);
+    } finally {
+      setIsCheckingCloudProviders(false);
+    }
+  };
+
   useEffect(() => {
     detectAndApplyHardware();
     checkConnections(serverConfig.host, serverConfig.sensorBridgeHost);
+    refreshCloudProviders();
   }, []);
 
   useEffect(() => {
@@ -297,6 +311,9 @@ export function App() {
             setSelectedQuant={setSelectedQuant}
             selectedRegion={selectedRegion}
             setSelectedRegion={setSelectedRegion}
+            cloudProviders={cloudProviders}
+            isCheckingCloudProviders={isCheckingCloudProviders}
+            onRefreshCloudProviders={refreshCloudProviders}
             onNavigateToComparator={() => setCurrentTab('comparator')}
           />
         )}
@@ -340,6 +357,9 @@ export function App() {
             setActiveSuiteId={setActiveSuiteId}
             onSaveResult={handleSaveResult}
             onOpenResultsViewer={() => setCurrentTab('results')}
+            cloudProviders={cloudProviders}
+            isCheckingCloudProviders={isCheckingCloudProviders}
+            onRefreshCloudProviders={refreshCloudProviders}
           />
         )}
 

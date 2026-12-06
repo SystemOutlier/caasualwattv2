@@ -2,7 +2,7 @@ import express, { Request, Response } from 'express';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -17,6 +17,8 @@ const execFileAsync = promisify(execFile);
 
 type CloudProviderId =
   | 'gemini'
+  | 'groq'
+  | 'openrouter'
   | 'openai'
   | 'azure_openai'
   | 'anthropic'
@@ -36,6 +38,8 @@ interface ProviderSpec {
   envVar: string;
   endpointEnvVar?: string;
   capability: CloudProviderCapability;
+  isEcoLogitsNative: boolean;
+  allowCustomModels?: boolean;
   defaultModel: string;
   models: string[];
 }
@@ -46,16 +50,61 @@ const ALLOWLISTED_PROVIDERS: Record<CloudProviderId, ProviderSpec> = {
     label: 'Google Gemini (GenAI)',
     envVar: 'GEMINI_API_KEY',
     capability: 'chat_completions',
-    defaultModel: 'gemini-4-hydrogen',
-    models: ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+    isEcoLogitsNative: true,
+    defaultModel: 'gemini-2.5-flash',
+    models: [
+      'gemini-2.5-flash',
+      'gemini-2.5-pro',
+      'gemini-2.0-flash',
+      'gemini-1.5-pro',
+      'gemini-1.5-flash',
+      'gemini-4-hydrogen',
+      'gemini-3.1-flash-lite'
+    ]
+  },
+  groq: {
+    id: 'groq',
+    label: 'Groq Cloud (EcoLogits/Roofline)',
+    envVar: 'GROQ_API_KEY',
+    capability: 'chat_completions',
+    isEcoLogitsNative: false,
+    allowCustomModels: true,
+    defaultModel: 'llama-3.3-70b-versatile',
+    models: [
+      'llama-3.3-70b-versatile',
+      'llama-3.1-8b-instant',
+      'mixtral-8x7b-32768',
+      'gemma2-9b-it',
+      'qwen/qwen3-32b'
+    ]
+  },
+  openrouter: {
+    id: 'openrouter',
+    label: 'OpenRouter (EcoLogits/Roofline)',
+    envVar: 'OPENROUTER_API_KEY',
+    capability: 'chat_completions',
+    isEcoLogitsNative: false,
+    allowCustomModels: true,
+    defaultModel: 'meta-llama/llama-3.3-70b-instruct:free',
+    models: [
+      'meta-llama/llama-3.3-70b-instruct:free',
+      'meta-llama/llama-3.1-8b-instruct:free',
+      'qwen/qwen-2.5-7b-instruct:free',
+      'mistralai/mixtral-8x7b-instruct',
+      'deepseek/deepseek-chat',
+      'openai/gpt-4o-mini',
+      'anthropic/claude-3.5-sonnet',
+      'google/gemini-2.0-flash-001'
+    ]
   },
   openai: {
     id: 'openai',
     label: 'OpenAI',
     envVar: 'OPENAI_API_KEY',
     capability: 'chat_completions',
+    isEcoLogitsNative: true,
     defaultModel: 'gpt-4o-mini',
-    models: ['gpt-4o-mini', 'gpt-4o']
+    models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1', 'o3-mini', 'gpt-3.5-turbo']
   },
   azure_openai: {
     id: 'azure_openai',
@@ -63,40 +112,65 @@ const ALLOWLISTED_PROVIDERS: Record<CloudProviderId, ProviderSpec> = {
     envVar: 'AZURE_OPENAI_API_KEY',
     endpointEnvVar: 'AZURE_OPENAI_ENDPOINT',
     capability: 'chat_completions',
+    isEcoLogitsNative: true,
+    allowCustomModels: true,
     defaultModel: 'gpt-4o-mini',
-    models: ['gpt-4o-mini', 'gpt-4o']
+    models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini']
   },
   anthropic: {
     id: 'anthropic',
     label: 'Anthropic',
     envVar: 'ANTHROPIC_API_KEY',
     capability: 'chat_completions',
+    isEcoLogitsNative: true,
     defaultModel: 'claude-3-5-haiku-20241022',
-    models: ['claude-3-5-haiku-20241022', 'claude-sonnet-4-20250514']
+    models: [
+      'claude-3-5-haiku-20241022',
+      'claude-3-5-sonnet-20241022',
+      'claude-sonnet-4-20250514',
+      'claude-3-7-sonnet-20250219',
+      'claude-3-opus-20240229'
+    ]
   },
   mistral: {
     id: 'mistral',
     label: 'Mistral AI',
     envVar: 'MISTRAL_API_KEY',
     capability: 'chat_completions',
+    isEcoLogitsNative: true,
     defaultModel: 'mistral-small-latest',
-    models: ['mistral-small-latest', 'mistral-large-latest']
+    models: [
+      'mistral-small-latest',
+      'mistral-medium-latest',
+      'mistral-large-latest',
+      'open-mixtral-8x7b',
+      'codestral-latest'
+    ]
   },
   cohere: {
     id: 'cohere',
     label: 'Cohere',
     envVar: 'COHERE_API_KEY',
     capability: 'chat_completions',
+    isEcoLogitsNative: true,
     defaultModel: 'command-a-03-2025',
-    models: ['command-a-03-2025', 'command-r7b-12-2024']
+    models: ['command-a-03-2025', 'command-r-plus', 'command-r', 'command-r7b-12-2024']
   },
   huggingface: {
     id: 'huggingface',
     label: 'Hugging Face Hub',
     envVar: 'HF_TOKEN',
     capability: 'chat_completions',
+    isEcoLogitsNative: true,
+    allowCustomModels: true,
     defaultModel: 'meta-llama/Llama-3.3-70B-Instruct',
-    models: ['meta-llama/Llama-3.3-70B-Instruct', 'Qwen/Qwen2.5-7B-Instruct']
+    models: [
+      'meta-llama/Llama-3.3-70B-Instruct',
+      'meta-llama/Llama-3.1-8B-Instruct',
+      'Qwen/Qwen2.5-7B-Instruct',
+      'mistralai/Mixtral-8x7B-Instruct-v0.1',
+      'deepseek-ai/DeepSeek-V3'
+    ]
   },
   litellm: {
     id: 'litellm',
@@ -104,14 +178,22 @@ const ALLOWLISTED_PROVIDERS: Record<CloudProviderId, ProviderSpec> = {
     envVar: 'LITELLM_API_KEY',
     endpointEnvVar: 'LITELLM_BASE_URL',
     capability: 'chat_completions',
+    isEcoLogitsNative: true,
+    allowCustomModels: true,
     defaultModel: 'openai/gpt-4o-mini',
-    models: ['openai/gpt-4o-mini', 'anthropic/claude-3-5-haiku-20241022']
+    models: [
+      'openai/gpt-4o-mini',
+      'anthropic/claude-3-5-haiku-20241022',
+      'groq/llama-3.3-70b-versatile',
+      'openrouter/anthropic/claude-3.5-sonnet'
+    ]
   },
   bytedance: {
     id: 'bytedance',
     label: 'ByteDance (EcoLogits video_impacts)',
     envVar: 'ANALYTICAL_VIDEO_C5',
     capability: 'video_impacts',
+    isEcoLogitsNative: true,
     defaultModel: 'seedance-1.0-lite',
     models: ['seedance-1.0-lite']
   },
@@ -120,6 +202,7 @@ const ALLOWLISTED_PROVIDERS: Record<CloudProviderId, ProviderSpec> = {
     label: 'Kling AI (EcoLogits video_impacts)',
     envVar: 'ANALYTICAL_VIDEO_C5',
     capability: 'video_impacts',
+    isEcoLogitsNative: true,
     defaultModel: 'kling-1.6',
     models: ['kling-1.6']
   },
@@ -128,6 +211,7 @@ const ALLOWLISTED_PROVIDERS: Record<CloudProviderId, ProviderSpec> = {
     label: 'Runway (EcoLogits video_impacts)',
     envVar: 'ANALYTICAL_VIDEO_C5',
     capability: 'video_impacts',
+    isEcoLogitsNative: true,
     defaultModel: 'gen-4-turbo',
     models: ['gen-4-turbo']
   }
@@ -314,17 +398,66 @@ function isAllowedBridgeSubpath(subpath: string): boolean {
   return false;
 }
 
-function getProviderConfig(spec: ProviderSpec): { configured: boolean; apiKey: string | null; endpointUrl: string | null } {
+function readDotEnvOverrides(): Record<string, string> {
+  const result: Record<string, string> = {};
+  try {
+    const envPath = path.resolve(process.cwd(), '.env');
+    if (!fsSync.existsSync(envPath)) return result;
+    const raw = fsSync.readFileSync(envPath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1).trim();
+      }
+      if (val.length > 0) {
+        result[key] = val;
+      }
+    }
+  } catch {
+    // Ignore unreadable .env file; rely on process.env
+  }
+  return result;
+}
+
+function getEffectiveEnvValue(varName: string, dotEnvCache?: Record<string, string>): string | undefined {
+  const procVal = process.env[varName];
+  if (typeof procVal === 'string' && procVal.trim().length > 0) {
+    return procVal.trim();
+  }
+  const map = dotEnvCache ?? readDotEnvOverrides();
+  const dotVal = map[varName];
+  return typeof dotVal === 'string' && dotVal.trim().length > 0 ? dotVal.trim() : undefined;
+}
+
+function resolveValidatedCloudModel(spec: ProviderSpec, requestedModel: unknown): string {
+  const raw = typeof requestedModel === 'string' ? requestedModel.trim() : '';
+  if (!raw) return spec.defaultModel;
+  if (spec.models.includes(raw)) return raw;
+  if (spec.allowCustomModels && /^[A-Za-z0-9._:/-]{1,160}$/.test(raw)) {
+    return raw;
+  }
+  return spec.defaultModel;
+}
+
+function getProviderConfig(
+  spec: ProviderSpec,
+  dotEnvCache?: Record<string, string>
+): { configured: boolean; apiKey: string | null; endpointUrl: string | null } {
   if (spec.capability === 'video_impacts') {
     return { configured: true, apiKey: null, endpointUrl: null };
   }
-  const rawKey = process.env[spec.envVar];
-  const apiKey = typeof rawKey === 'string' && rawKey.trim().length > 0 ? rawKey.trim() : null;
+  const apiKey = getEffectiveEnvValue(spec.envVar, dotEnvCache) ?? null;
   if (!spec.endpointEnvVar) {
     return { configured: Boolean(apiKey), apiKey, endpointUrl: null };
   }
   const requireHttps = spec.id === 'azure_openai';
-  const endpointUrl = validateServerEndpointUrl(process.env[spec.endpointEnvVar], requireHttps);
+  const endpointUrl = validateServerEndpointUrl(getEffectiveEnvValue(spec.endpointEnvVar, dotEnvCache), requireHttps);
   return {
     configured: Boolean(apiKey && endpointUrl),
     apiKey,
@@ -962,10 +1095,12 @@ async function callCloudUpstream(params: {
     };
   }
 
-  const fixedEndpoints: Record<'openai' | 'mistral' | 'huggingface', string> = {
+  const fixedEndpoints: Record<'openai' | 'mistral' | 'huggingface' | 'groq' | 'openrouter', string> = {
     openai: 'https://api.openai.com/v1/chat/completions',
     mistral: 'https://api.mistral.ai/v1/chat/completions',
-    huggingface: 'https://router.huggingface.co/v1/chat/completions'
+    huggingface: 'https://router.huggingface.co/v1/chat/completions',
+    groq: 'https://api.groq.com/openai/v1/chat/completions',
+    openrouter: 'https://openrouter.ai/api/v1/chat/completions'
   };
 
   let targetEndpoint: string;
@@ -987,9 +1122,12 @@ async function callCloudUpstream(params: {
     messages: [{ role: 'user', content: prompt }]
   };
   const bodyJson = JSON.stringify(bodyObj);
-  const reqHeaders = {
+  const reqHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${apiKey}`
+    Authorization: `Bearer ${apiKey}`,
+    ...(provider === 'openrouter'
+      ? { 'HTTP-Referer': 'https://casualwatt.local', 'X-Title': 'CasualWatt' }
+      : {})
   };
   const res = await fetch(targetEndpoint, {
     method: 'POST',
@@ -1348,10 +1486,12 @@ async function streamCloudUpstream(params: {
       'api-key': apiKey
     };
   } else {
-    const fixedEndpoints: Record<'openai' | 'mistral' | 'huggingface', string> = {
+    const fixedEndpoints: Record<'openai' | 'mistral' | 'huggingface' | 'groq' | 'openrouter', string> = {
       openai: 'https://api.openai.com/v1/chat/completions',
       mistral: 'https://api.mistral.ai/v1/chat/completions',
-      huggingface: 'https://router.huggingface.co/v1/chat/completions'
+      huggingface: 'https://router.huggingface.co/v1/chat/completions',
+      groq: 'https://api.groq.com/openai/v1/chat/completions',
+      openrouter: 'https://openrouter.ai/api/v1/chat/completions'
     };
     if (provider === 'litellm') {
       if (!endpointUrl) {
@@ -1365,7 +1505,10 @@ async function streamCloudUpstream(params: {
     }
     reqHeaders = {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`
+      Authorization: `Bearer ${apiKey}`,
+      ...(provider === 'openrouter'
+        ? { 'HTTP-Referer': 'https://casualwatt.local', 'X-Title': 'CasualWatt' }
+        : {})
     };
   }
 
@@ -2051,8 +2194,7 @@ print(json.dumps({
     const allowReferenceFreeFactualVerdict = body.allowReferenceFreeFactualVerdict === true;
     const estimateJudgeEnergy = body.estimateJudgeEnergy === true;
 
-    const requestedModel = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : spec.defaultModel;
-    const safeModel = spec.models.includes(requestedModel) ? requestedModel : spec.defaultModel;
+    const safeModel = resolveValidatedCloudModel(spec, body.model);
 
     const cfg = getProviderConfig(spec);
     if (!cfg.configured || !cfg.apiKey) {
@@ -2186,20 +2328,149 @@ print(json.dumps({
     }
   });
 
-  app.get('/api/cloud/providers', (_req: Request, res: Response) => {
+  function isStrictLocalDesktopRequest(req: Request): boolean {
+    if (process.env.K_SERVICE || process.env.CLOUD_RUN_JOB) {
+      return false;
+    }
+    if (req.headers['x-forwarded-for'] || req.headers['x-forwarded-host']) {
+      return false;
+    }
+    const remoteAddr = String(req.socket.remoteAddress || '').trim();
+    const isLoopbackRemote =
+      remoteAddr === '127.0.0.1' ||
+      remoteAddr === '::1' ||
+      remoteAddr === '::ffff:127.0.0.1';
+    if (!isLoopbackRemote) {
+      return false;
+    }
+    const rawHost = String(req.headers.host || '').trim().toLowerCase();
+    const hostWithoutPort = rawHost.startsWith('[')
+      ? rawHost.slice(1, rawHost.indexOf(']') > 0 ? rawHost.indexOf(']') : rawHost.length)
+      : rawHost.split(':')[0];
+    if (hostWithoutPort !== 'localhost' && hostWithoutPort !== '127.0.0.1' && hostWithoutPort !== '::1') {
+      return false;
+    }
+    const originHeader = req.headers.origin;
+    if (typeof originHeader === 'string' && originHeader.trim()) {
+      try {
+        const originUrl = new URL(originHeader);
+        const originHost = originUrl.hostname.toLowerCase();
+        if (originHost !== 'localhost' && originHost !== '127.0.0.1' && originHost !== '[::1]' && originHost !== '::1') {
+          return false;
+        }
+      } catch {
+        return false;
+      }
+    }
+    if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
+      return false;
+    }
+    return (
+      process.platform === 'win32' ||
+      process.platform === 'darwin' ||
+      process.platform === 'linux'
+    );
+  }
+
+  app.get('/api/cloud/providers', (req: Request, res: Response) => {
+    const dotEnvCache = readDotEnvOverrides();
     const providers = (Object.values(ALLOWLISTED_PROVIDERS) as ProviderSpec[]).map((spec) => {
-      const cfg = getProviderConfig(spec);
+      const cfg = getProviderConfig(spec, dotEnvCache);
       return {
         id: spec.id,
         label: spec.label,
         envVar: spec.endpointEnvVar ? `${spec.envVar} + ${spec.endpointEnvVar}` : spec.envVar,
         configured: cfg.configured,
         capability: spec.capability,
+        isEcoLogitsNative: spec.isEcoLogitsNative,
         defaultModel: spec.defaultModel,
         models: spec.models
       };
     });
-    res.json({ providers });
+    res.json({
+      providers,
+      canOpenLocalEnv: isStrictLocalDesktopRequest(req)
+    });
+  });
+
+  app.post('/api/cloud/open-env', async (req: Request, res: Response) => {
+    if (req.headers['x-requested-with'] !== 'CasualWatt-UI' || !isStrictLocalDesktopRequest(req)) {
+      res.status(403).json({
+        error: 'Apertura locale di .env consentita solo da desktop su localhost (non disponibile in anteprima cloud).'
+      });
+      return;
+    }
+
+    try {
+      const baseDir = path.resolve(process.cwd());
+      const envPath = path.resolve(baseDir, '.env');
+      const envExamplePath = path.resolve(baseDir, '.env.example');
+
+      if (!envPath.startsWith(baseDir + path.sep) || !envExamplePath.startsWith(baseDir + path.sep)) {
+        res.status(400).json({ error: 'Invalid .env path confinement' });
+        return;
+      }
+
+      let created = false;
+      try {
+        await fs.access(envPath);
+      } catch {
+        let initialTemplate = '# CasualWatt Local Environment\n';
+        try {
+          initialTemplate = await fs.readFile(envExamplePath, 'utf8');
+        } catch {
+          // Use minimal template if .env.example is absent
+        }
+        try {
+          await fs.writeFile(envPath, initialTemplate, { encoding: 'utf8', flag: 'wx' });
+          created = true;
+        } catch (writeErr: unknown) {
+          const code = (writeErr as { code?: string })?.code;
+          if (code !== 'EEXIST') throw writeErr;
+        }
+      }
+
+      let cmd: string;
+      let args: string[];
+      if (process.platform === 'win32') {
+        cmd = 'notepad.exe';
+        args = [envPath];
+      } else if (process.platform === 'darwin') {
+        cmd = 'open';
+        args = ['-t', envPath];
+      } else {
+        cmd = 'xdg-open';
+        args = [envPath];
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(cmd, args, {
+          detached: true,
+          stdio: 'ignore',
+          shell: false
+        });
+        let settled = false;
+        child.once('error', (err) => {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        });
+        child.once('spawn', () => {
+          if (!settled) {
+            settled = true;
+            child.unref();
+            resolve();
+          }
+        });
+      });
+
+      res.json({ ok: true, created });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Impossibile aprire il file .env nell editor di sistema'
+      });
+    }
   });
 
   async function runPythonCloudEstimate(input: {
@@ -2345,8 +2616,7 @@ print(json.dumps({
       return;
     }
 
-    const requestedModel = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : spec.defaultModel;
-    const safeModel = spec.models.includes(requestedModel) ? requestedModel : spec.defaultModel;
+    const safeModel = resolveValidatedCloudModel(spec, body.model);
     const maxOutputTokens = typeof body.maxTokens === 'number' && Number.isFinite(body.maxTokens)
       ? Math.min(4096, Math.max(16, Math.round(body.maxTokens)))
       : 512;
@@ -2441,8 +2711,7 @@ print(json.dumps({
       return;
     }
 
-    const requestedModel = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : spec.defaultModel;
-    const safeModel = spec.models.includes(requestedModel) ? requestedModel : spec.defaultModel;
+    const safeModel = resolveValidatedCloudModel(spec, body.model);
     const maxOutputTokens = typeof body.maxTokens === 'number' && Number.isFinite(body.maxTokens)
       ? Math.min(4096, Math.max(16, Math.round(body.maxTokens)))
       : 512;

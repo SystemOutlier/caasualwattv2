@@ -205,6 +205,8 @@ export class OllamaService {
     }
   }
 
+  static canOpenLocalEnvFlag = false;
+
   /**
    * Queries server-side cloud provider availability (never exposes API keys).
    */
@@ -212,10 +214,49 @@ export class OllamaService {
     try {
       const res = await fetch('/api/cloud/providers');
       if (!res.ok) return [];
-      const parsed = await this.parseJsonResponse<{ providers?: CloudProviderInfo[] }>(res);
-      return parsed.okJson && Array.isArray(parsed.data?.providers) ? parsed.data.providers : [];
+      const parsed = await this.parseJsonResponse<{
+        providers?: CloudProviderInfo[];
+        canOpenLocalEnv?: boolean;
+      }>(res);
+      if (parsed.okJson && parsed.data) {
+        this.canOpenLocalEnvFlag = Boolean(parsed.data.canOpenLocalEnv);
+        return Array.isArray(parsed.data.providers) ? parsed.data.providers : [];
+      }
+      return [];
     } catch {
       return [];
+    }
+  }
+
+  /**
+   * Asks a local desktop server (strictly localhost) to open `.env` in the OS text editor.
+   * Never reads, transmits, or accepts API keys from the browser.
+   */
+  static async openLocalEnvFile(): Promise<{ ok: boolean; created?: boolean; error?: string }> {
+    try {
+      const res = await fetch('/api/cloud/open-env', {
+        method: 'POST',
+        headers: {
+          'X-Requested-With': 'CasualWatt-UI'
+        }
+      });
+      const parsed = await this.parseJsonResponse<{
+        ok?: boolean;
+        created?: boolean;
+        error?: string;
+      }>(res);
+      if (!res.ok || !parsed.okJson || !parsed.data?.ok) {
+        return {
+          ok: false,
+          error: parsed.data?.error || `HTTP ${res.status}`
+        };
+      }
+      return { ok: true, created: Boolean(parsed.data.created) };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Request failed'
+      };
     }
   }
 
@@ -529,7 +570,7 @@ export class OllamaService {
       latencyMs = 250;
       responseBytes = new TextEncoder().encode(text).length;
       callbacks.onPowerTick(hardware.idleWatts, completionTokens, latencyMs);
-    } else if (!forceCloudSimulator) {
+    } else if (!forceCloudSimulator && !model.isEcoLogitsSimulation) {
       const requestBodyJson = JSON.stringify({
         provider,
         model: cloudModelId,
@@ -830,37 +871,37 @@ export class OllamaService {
     }
 
     const estStatus = typeof cloudEnergyEstimate?.status === 'string' ? cloudEnergyEstimate.status : 'UNAVAILABLE';
-    const estTotalJ =
+    let estTotalJ =
       estStatus === 'QUALIFIED' &&
       typeof cloudEnergyEstimate?.total_energy_j === 'number' &&
       Number.isFinite(cloudEnergyEstimate.total_energy_j)
         ? Number((cloudEnergyEstimate.total_energy_j as number).toFixed(6))
         : null;
-    const estTier = typeof cloudEnergyEstimate?.tier === 'string' ? cloudEnergyEstimate.tier : 'tier_5_unavailable';
-    const estMethod =
+    let estTier = typeof cloudEnergyEstimate?.tier === 'string' ? cloudEnergyEstimate.tier : 'tier_5_unavailable';
+    let estMethod =
       typeof cloudEnergyEstimate?.method === 'string'
         ? cloudEnergyEstimate.method
         : isVideoModel
           ? 'unavailable_removed_heuristic_video_c5'
           : 'unavailable_tier5_fail_closed';
-    const estUncJ =
+    let estUncJ =
       typeof cloudEnergyEstimate?.uncertainty_j === 'number' && Number.isFinite(cloudEnergyEstimate.uncertainty_j)
         ? Number((cloudEnergyEstimate.uncertainty_j as number).toFixed(6))
         : null;
-    const estUncSem = (
+    let estUncSem = (
       typeof cloudEnergyEstimate?.uncertainty_semantics === 'string'
         ? cloudEnergyEstimate.uncertainty_semantics
         : 'unavailable'
     ) as UncertaintySemantics;
-    const estItJ =
+    let estItJ =
       typeof cloudEnergyEstimate?.it_energy_j === 'number' && Number.isFinite(cloudEnergyEstimate.it_energy_j)
         ? Number((cloudEnergyEstimate.it_energy_j as number).toFixed(6))
         : null;
-    const estPue =
+    let estPue =
       typeof cloudEnergyEstimate?.pue === 'number' && Number.isFinite(cloudEnergyEstimate.pue)
         ? Number((cloudEnergyEstimate.pue as number).toFixed(4))
         : null;
-    const estPueOvJ =
+    let estPueOvJ =
       typeof cloudEnergyEstimate?.pue_overhead_j === 'number' && Number.isFinite(cloudEnergyEstimate.pue_overhead_j)
         ? Number((cloudEnergyEstimate.pue_overhead_j as number).toFixed(6))
         : null;
@@ -872,16 +913,39 @@ export class OllamaService {
       typeof cloudEnergyEstimate?.decode_energy_j === 'number' && Number.isFinite(cloudEnergyEstimate.decode_energy_j)
         ? Number((cloudEnergyEstimate.decode_energy_j as number).toFixed(6))
         : null;
-    const estRangeMinJ =
+    let estRangeMinJ =
       typeof cloudEnergyEstimate?.range_min_j === 'number' && Number.isFinite(cloudEnergyEstimate.range_min_j)
         ? Number((cloudEnergyEstimate.range_min_j as number).toFixed(6))
         : null;
-    const estRangeMaxJ =
+    let estRangeMaxJ =
       typeof cloudEnergyEstimate?.range_max_j === 'number' && Number.isFinite(cloudEnergyEstimate.range_max_j)
         ? Number((cloudEnergyEstimate.range_max_j as number).toFixed(6))
         : null;
-    const estProvenanceSummary =
+    let estProvenanceSummary =
       typeof cloudEnergyEstimate?.provenance_summary === 'string' ? cloudEnergyEstimate.provenance_summary : null;
+
+    // When the user explicitly selects a model under "Simulazione EcoLogits" and Python Tier 1-3 is unavailable
+    // (e.g. closed-weight model without local pip `ecologits`), apply EcoLogits' published parametric equation
+    // from models.json strictly as an analytical simulation (`cloud_simulator`), never for live API runs.
+    if (estTotalJ === null && model.isEcoLogitsSimulation && !isVideoModel && completionTokens > 0) {
+      const activeB = Math.max(1, model.activeParametersB ?? (model.parameterSizeB || 16));
+      const pueVal = 1.2;
+      const gpuJPerTok = 0.32076 * activeB + 5.148;
+      const itJ = Number((gpuJPerTok * completionTokens).toFixed(6));
+      const totJ = Number((itJ * pueVal).toFixed(6));
+      estItJ = itJ;
+      estPue = pueVal;
+      estPueOvJ = Number((totJ - itJ).toFixed(6));
+      estTotalJ = totJ;
+      estRangeMinJ = Number((totJ * 0.78).toFixed(6));
+      estRangeMaxJ = Number((totJ * 1.22).toFixed(6));
+      estUncJ = Number((0.5 * (estRangeMaxJ - estRangeMinJ)).toFixed(6));
+      estUncSem = 'modelled_range_interval_semi_width';
+      estTier = 'tier_3_ecologits_sim';
+      estMethod = 'ecologits-models-json-parametric-sim';
+      estProvenanceSummary = `EcoLogits models.json analytical simulation (active_params=${activeB}B, PUE=${pueVal}, non-live)`;
+    }
+
     const cloudUnavailableReason =
       estTotalJ !== null
         ? undefined

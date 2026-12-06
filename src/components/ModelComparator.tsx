@@ -27,7 +27,7 @@ import {
   ComparisonCandidateSummary,
   ComparisonExperimentReport
 } from '../types';
-import { CLOUD_MODELS } from '../data/models';
+import { CLOUD_MODELS, ECOLOGITS_SIMULATION_MODELS } from '../data/models';
 import { QUANTIZATION_LEVELS, resolveQuantForModel } from '../data/quantization';
 import { ExecutionTerminal, TerminalLogEntry } from './ExecutionTerminal';
 import { ExecutionModeAdvisory } from './ExecutionModeAdvisory';
@@ -96,7 +96,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
     [serverConfig.modelDetails]
   );
   const allModelsPool = useMemo(
-    () => [...installedModels, ...CLOUD_MODELS],
+    () => [...installedModels, ...CLOUD_MODELS, ...ECOLOGITS_SIMULATION_MODELS],
     [installedModels]
   );
 
@@ -744,14 +744,19 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                         {lang === 'it' ? 'Nessun modello Ollama rilevato sul PC' : 'No local Ollama models detected'}
                       </option>
                     )}
-                    <optgroup label="EcoLogits Chat Completions (Proxy)">
+                    <optgroup label={lang === 'it' ? 'Cloud API Live (Catalogo EcoLogits / Proxy)' : 'Cloud Live APIs (EcoLogits / Proxy)'}>
                       {CLOUD_MODELS.filter(m => m.cloudCapability !== 'video_impacts').map(m => (
                         <option key={m.id} value={m.id}>{m.name}</option>
                       ))}
                     </optgroup>
+                    <optgroup label={lang === 'it' ? 'Simulazione EcoLogits (models.json)' : 'EcoLogits Simulation (models.json)'}>
+                      {ECOLOGITS_SIMULATION_MODELS.filter(m => m.cloudCapability !== 'video_impacts').map(m => (
+                        <option key={m.id} value={m.id}>[SIM] {m.name.replace(' [Simulazione EcoLogits]', '').replace(' [Simulazione EcoLogits / Roofline]', '')}</option>
+                      ))}
+                    </optgroup>
                     <optgroup label="EcoLogits Video Impacts (C5)">
-                      {CLOUD_MODELS.filter(m => m.cloudCapability === 'video_impacts').map(m => (
-                        <option key={m.id} value={m.id}>{m.name}</option>
+                      {ECOLOGITS_SIMULATION_MODELS.filter(m => m.cloudCapability === 'video_impacts').map(m => (
+                        <option key={m.id} value={m.id}>[VIDEO C5] {m.name}</option>
                       ))}
                     </optgroup>
                   </select>

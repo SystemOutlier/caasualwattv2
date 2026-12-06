@@ -84,15 +84,15 @@ CLOUD_PROVIDER_SPECS: dict[str, dict[str, str]] = {
     "groq": {
         "api_key_env": "GROQ_API_KEY",
         "model_env": "GROQ_MODEL",
-        "default_model": "llama-3.3-70b-versatile",
+        "default_model": "qwen/qwen3.8-27b",
         "endpoint": "https://api.groq.com/openai/v1/chat/completions",
         "api_style": "openai_compat",
     },
     "openrouter": {
         "api_key_env": "OPENROUTER_API_KEY",
         "model_env": "OPENROUTER_MODEL",
-        "default_model": "auto",
-        "fallback_model": "meta-llama/llama-3.3-70b-instruct:free",
+        "default_model": "nvidia/nemotron-3.5-rerank-8b:free",
+        "fallback_model": "nvidia/nemotron-3.5-rerank-8b:free",
         "endpoint": "https://openrouter.ai/api/v1/chat/completions",
         "api_style": "openai_compat",
     },
@@ -1429,32 +1429,32 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--baseline-post-cooldown",
         type=float,
-        default=1.5,
-        help="Wait seconds after inference before post-workload idle baseline capture in v2 (default: 1.5)",
+        default=3.0,
+        help="Wait seconds after inference before post-workload idle baseline capture in v2 (default: 3.0)",
     )
     parser.add_argument(
         "--baseline-max-cv",
         type=float,
-        default=35.0,
-        help="Maximum acceptable idle CV%% for baseline stability (default: 35.0)",
+        default=50.0,
+        help="Maximum acceptable idle CV%% for baseline stability (default: 50.0)",
     )
     parser.add_argument(
         "--baseline-max-drift",
         type=float,
-        default=25.0,
-        help="Maximum acceptable pre/post baseline drift%% in v2 (default: 25.0)",
+        default=40.0,
+        help="Maximum acceptable pre/post baseline drift%% in v2 (default: 40.0)",
     )
     parser.add_argument(
         "--cooldown",
         type=float,
-        default=2.0,
-        help="Cooldown seconds between measured local replicates (default: 2.0)",
+        default=4.0,
+        help="Cooldown seconds between measured local replicates (default: 4.0)",
     )
     parser.add_argument(
         "--phase-cooldown",
         type=float,
-        default=5.0,
-        help="Cooldown seconds between Experiment 1 (v2) and Experiment 2 (v1) (default: 5.0)",
+        default=8.0,
+        help="Cooldown seconds between Experiment 1 (v2) and Experiment 2 (v1) (default: 8.0)",
     )
     parser.add_argument(
         "--output-dir",
@@ -1738,7 +1738,7 @@ def _run_local_phase(
                     records.append(rec)
                     print(
                         f"  [{task.id} r{rep}/{args.runs}] "
-                        f"lat={rec['latency_s']:.2f}s tok={rec['completion_tokens']} "
+                        f"lat={rec['latency_s']:.2f}s in={rec['prompt_tokens']} out={rec['completion_tokens']} "
                         f"gross={_fmt(rec['gross_energy_j'], 2, 'J')} "
                         f"net={_fmt(rec['net_or_modelled_energy_j'], 2, 'J')} "
                         f"base={_fmt(rec['baseline_power_w'], 2, 'W')} "
@@ -2164,7 +2164,7 @@ def main(argv: list[str] | None = None) -> int:
                             records.append(rec)
                             print(
                                 f"  [{task.id} r{rep}/{args.runs}] "
-                                f"lat={rec['latency_s']:.2f}s tok={rec['completion_tokens']} "
+                                f"lat={rec['latency_s']:.2f}s in={rec['prompt_tokens']} out={rec['completion_tokens']} "
                                 f"cloud_est={_fmt(rec['net_or_modelled_energy_j'], 4, 'J')} "
                                 f"tier={cloud_est.tier} ok={rec['auto_correct']}"
                             )

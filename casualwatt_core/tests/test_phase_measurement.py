@@ -190,6 +190,37 @@ class PhaseMeasurementTest(unittest.TestCase):
         )
         self.assertEqual(decode_seg.quality.raw_status, RawQualityStatus.VALID)
         self.assertTrue(summary.conservation_verified)
+        # INCONCLUSIVE prefill segment must be excluded from aggregated prefill_energy_j / per-token ratio
+        self.assertIsNone(summary.prefill_energy_j)
+        self.assertIsNone(summary.prefill_j_per_input_token)
+        self.assertAlmostEqual(summary.decode_energy_j or 0.0, 100.0, places=6)
+
+        # Negative gross segment (counter regression) must fail conservation_verified
+        r_bad_end = self._reading(3.0, 200.0)
+        bad_summary = aggregate_phase_breakdown(
+            start_reading=r0,
+            end_reading=r_bad_end,
+            checkpoints=[
+                PhaseCheckpoint(InferencePhase.DECODE, "start", r0),
+                PhaseCheckpoint(InferencePhase.DECODE, "end", r_bad_end),
+            ],
+            baseline=baseline,
+            baseline_analysis=analysis,
+        )
+        # r0=100, r_bad_end=200 is positive; use regressed end reading < r0 to test negative gross
+        r_regressed = self._reading(3.0, 50.0)
+        reg_summary = aggregate_phase_breakdown(
+            start_reading=r0,
+            end_reading=r_regressed,
+            checkpoints=[
+                PhaseCheckpoint(InferencePhase.DECODE, "start", r0),
+                PhaseCheckpoint(InferencePhase.DECODE, "end", r_regressed),
+            ],
+            baseline=baseline,
+            baseline_analysis=analysis,
+        )
+        self.assertTrue(bad_summary.conservation_verified)
+        self.assertFalse(reg_summary.conservation_verified)
 
     def test_negative_incremental_phase_energy_is_never_clamped_to_zero(self) -> None:
         r0 = self._reading(0.0, 500.0)

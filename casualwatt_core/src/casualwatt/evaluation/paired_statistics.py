@@ -43,6 +43,7 @@ class PairedTaskObservation:
     evaluation_layer: str = "L2_deterministic"
     judge_calibration_status: str | None = None
     partial_score: float | None = None
+    allow_signed_energy: bool = False
 
     def __post_init__(self) -> None:
         for name in ("candidate_id", "task_id", "replicate_id", "energy_method", "energy_domain"):
@@ -52,8 +53,8 @@ class PairedTaskObservation:
         if self.correct is not None and not isinstance(self.correct, bool):
             raise ValueError("correct must be bool or None (abstention/unscored attempt)")
         energy = float(self.energy_j)
-        if not math.isfinite(energy) or energy < 0:
-            raise ValueError("energy_j must be finite and non-negative")
+        if not math.isfinite(energy) or (energy < 0 and not self.allow_signed_energy):
+            raise ValueError("energy_j must be finite and non-negative (unless allow_signed_energy=True)")
         object.__setattr__(self, "energy_j", energy)
         if self.evaluation_layer not in VALID_PAIRED_EVALUATION_LAYERS:
             raise ValueError(

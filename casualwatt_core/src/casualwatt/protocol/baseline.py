@@ -593,8 +593,12 @@ class SessionBaselineAnalyzer:
         stable = bool(pre_s["stable"]) and bool(post_s["stable"]) and drift_ok
         stability = "insufficient_data" if not enough else "stable" if stable else "unstable"
 
-        # Combined estimator SE: pre/post average SE + GUM Type B rectangular drift component
+        # Combined estimator SE: pre/post average SE + GUM 4.3.7 Type B rectangular drift component
+        # (explicitly assumes workload baseline lies uniformly between pre_center and post_center;
+        # distinct from P4.12 small-sample conservative semi-ranges which are never converted via 1/sqrt(3)).
         drift_type_b_se = abs_drift_w / (2.0 * sqrt(3.0))
+        if abs_drift_w > 0.0:
+            reasons.append("pre_post_drift_modeled_as_gum_type_b_rectangular_between_pre_and_post")
         standard_error = sqrt(0.25 * (pre_se * pre_se + post_se * post_se) + drift_type_b_se * drift_type_b_se)
 
         # Enclosing conservative semi-range around `estimate` covering every block median and

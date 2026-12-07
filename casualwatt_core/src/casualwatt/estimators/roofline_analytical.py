@@ -177,7 +177,12 @@ def _estimate_single_corner(
     tp_f = float(tp)
 
     active_params = arch.active_params_b * 1e9
-    peak_flops_node = tp_f * gpu.peak_bf16_tflops * 1e12
+    effective_peak_tflops = (
+        gpu.peak_fp8_tflops
+        if (dtype_bytes <= 1.0 and gpu.peak_fp8_tflops is not None)
+        else gpu.peak_bf16_tflops
+    )
+    peak_flops_node = tp_f * effective_peak_tflops * 1e12
     peak_bw_node = tp_f * gpu.hbm_bandwidth_gbs * 1e9
     eff_peak_flops = mfu_prefill * peak_flops_node
     eff_hbm_bw = mbu_decode * peak_bw_node
@@ -436,8 +441,45 @@ def estimate_roofline_cloud_energy(
         * float(prompt_tokens + completion_tokens)
     ) / 1e9
     min_tp_for_vram = max(1, int(math.ceil((weight_gb * 1.15 + peak_kv_gb) / gpu.vram_gb)))
-    requested_tp = tp_override if tp_override is not None else arch.recommended_tp
-    tp = max(min_tp_for_vram, requested_tp)
+
+    def _is_valid_tp(candidate_tp: int) -> bool:
+        if candidate_tp < 1:
+            return False
+        if arch.n_heads % candidate_tp != 0:
+            return False
+        if candidate_tp <= arch.n_kv_heads and arch.n_kv_heads % candidate_tp != 0:
+            return False
+        return True
+
+    def _next_valid_tp(min_tp: int) -> int:
+        cand = max(1, int(min_tp))
+        while cand <= arch.n_heads:
+            if _is_valid_tp(cand):
+                return cand
+            cand += 1
+        # If VRAM requires more GPUs than attention heads, round up to next power-of-2 multiple
+        p2 = 1
+        while p2 < min_tp:
+            p2 *= 2
+        return p2
+
+    if tp_override is not None:
+        if not _is_valid_tp(int(tp_override)):
+            return _unavailable_estimate(
+                reason=(
+                    f"invalid_tp_override:{tp_override}_incompatible_with_"
+                    f"n_heads={arch.n_heads}_n_kv_heads={arch.n_kv_heads}"
+                ),
+                missing_fields=("valid_tensor_parallel_degree",),
+                model_id=arch.model_id,
+                gpu_id=gpu.gpu_id,
+                batch_size=batch_size,
+                dtype_bytes=dtype_bytes,
+                is_moe=arch.is_moe,
+            )
+        tp = _next_valid_tp(max(min_tp_for_vram, int(tp_override)))
+    else:
+        tp = _next_valid_tp(max(min_tp_for_vram, arch.recommended_tp))
 
     pue_nom = float(pue_override) if pue_override is not None else gpu.default_pue
     pue_corners = (pue_nom,) if pue_override is not None else (

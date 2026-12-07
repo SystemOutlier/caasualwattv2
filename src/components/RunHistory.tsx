@@ -108,8 +108,9 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
         })
       );
 
-      if (Array.isArray(run.rawSamples)) {
+      if (run.executionTarget !== 'cloud_model' && Array.isArray(run.rawSamples)) {
         for (const sample of run.rawSamples) {
+          if (sample.domain === 'cloud_server') continue;
           lines.push(
             JSON.stringify({
               record_type: 'raw_sample',

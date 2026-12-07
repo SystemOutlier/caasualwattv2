@@ -15,6 +15,92 @@ import type { MaefSemanticJudgeRequest, MaefTaskClass } from './src/types';
 
 const execFileAsync = promisify(execFile);
 
+interface PythonCommandSpec {
+  cmd: string;
+  prefixArgs: string[];
+}
+
+let cachedPythonCommand: PythonCommandSpec | null = null;
+
+async function resolvePythonCommand(): Promise<PythonCommandSpec> {
+  if (cachedPythonCommand) return cachedPythonCommand;
+
+  const envOverride = (process.env.CASUALWATT_PYTHON || process.env.PYTHON || '').trim();
+  const candidates: PythonCommandSpec[] = [];
+  if (envOverride) {
+    candidates.push({ cmd: envOverride, prefixArgs: [] });
+  }
+  if (process.platform === 'win32') {
+    candidates.push(
+      { cmd: 'python', prefixArgs: [] },
+      { cmd: 'py', prefixArgs: ['-3'] },
+      { cmd: 'python3', prefixArgs: [] }
+    );
+  } else {
+    candidates.push(
+      { cmd: 'python3', prefixArgs: [] },
+      { cmd: 'python', prefixArgs: [] }
+    );
+  }
+
+  for (const candidate of candidates) {
+    try {
+      await execFileAsync(candidate.cmd, [...candidate.prefixArgs, '--version'], {
+        timeout: 2_500,
+        maxBuffer: 64 * 1024
+      });
+      cachedPythonCommand = candidate;
+      return candidate;
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  return process.platform === 'win32'
+    ? { cmd: 'python', prefixArgs: [] }
+    : { cmd: 'python3', prefixArgs: [] };
+}
+
+function buildPythonChildEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    PATH:
+      process.platform === 'win32'
+        ? process.env.PATH || process.env.Path || ''
+        : process.env.PATH || '/usr/bin:/bin:/usr/local/bin',
+    PYTHONDONTWRITEBYTECODE: '1',
+    PYTHONNOUSERSITE: '1',
+    PYTHONIOENCODING: 'utf-8',
+    LC_ALL: 'C.UTF-8'
+  };
+  if (process.platform === 'win32') {
+    for (const key of ['SystemRoot', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'PATHEXT']) {
+      if (process.env[key]) env[key] = process.env[key];
+    }
+  }
+  return { ...env, ...extra };
+}
+
+function requireOptionalApiToken(req: Request, res: Response): boolean {
+  const expected = (process.env.CASUALWATT_API_TOKEN || '').trim();
+  if (!expected) return true;
+
+  const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader);
+  const supplied = match ? match[1].trim() : '';
+  if (!supplied) {
+    res.status(401).json({ error: 'Unauthorized: valid Bearer token required.' });
+    return false;
+  }
+
+  const expectedDigest = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  const suppliedDigest = crypto.createHash('sha256').update(supplied, 'utf8').digest();
+  if (!crypto.timingSafeEqual(expectedDigest, suppliedDigest)) {
+    res.status(401).json({ error: 'Unauthorized: invalid Bearer token.' });
+    return false;
+  }
+  return true;
+}
+
 type CloudProviderId =
   | 'gemini'
   | 'groq'
@@ -218,6 +304,8 @@ const ALLOWLISTED_PROVIDERS: Record<CloudProviderId, ProviderSpec> = {
 };
 
 const RESULTS_BASE_DIR = path.resolve(process.cwd(), 'casualwatt_v2_runs', 'ui_results');
+const CAMPAIGNS_BASE_DIR = path.resolve(process.cwd(), 'casualwatt_v2_runs', 'thesis_campaigns');
+const LOCAL_THESIS_RESULTS_DIR = path.resolve(process.cwd(), 'thesis_results');
 const SAFE_ID_REGEX = /^[A-Za-z0-9._-]{1,120}$/;
 
 function isCloudProviderId(value: unknown): value is CloudProviderId {
@@ -231,6 +319,17 @@ function getSafeResultPath(id: string, ext: '.json' | '.csv'): string {
   const resolved = path.resolve(RESULTS_BASE_DIR, `${id}${ext}`);
   if (!resolved.startsWith(RESULTS_BASE_DIR + path.sep)) {
     throw new Error('Path escapes results directory');
+  }
+  return resolved;
+}
+
+function getSafeCampaignPath(id: string, baseDir: string = CAMPAIGNS_BASE_DIR): string {
+  if (!SAFE_ID_REGEX.test(id)) {
+    throw new Error('Invalid campaign identifier');
+  }
+  const resolved = path.resolve(baseDir, `${id}.json`);
+  if (!resolved.startsWith(baseDir + path.sep)) {
+    throw new Error('Path escapes campaign directory');
   }
   return resolved;
 }
@@ -515,6 +614,17 @@ function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
     'incremental_standard_uncertainty_j',
     'incremental_conservative_bound_j',
     'partial_baseline_conservative_bound_j',
+    'cold_load_energy_j',
+    'warm_up_energy_j',
+    'prefill_energy_j',
+    'decode_energy_j',
+    'teardown_energy_j',
+    'prefill_j_per_input_token',
+    'decode_j_per_output_token',
+    'lifecycle_overhead_j',
+    'marginal_inference_energy_j',
+    'phase_conservation_verified',
+    'phase_conservation_residual_j',
     'network_profile_id',
     'network_source_doi',
     'network_model_family',
@@ -597,6 +707,20 @@ function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
       ? (net.networkProfile as Record<string, unknown>)
       : null);
 
+    const pb =
+      (r.phaseBreakdown && typeof r.phaseBreakdown === 'object'
+        ? (r.phaseBreakdown as Record<string, unknown>)
+        : r.phase_breakdown && typeof r.phase_breakdown === 'object'
+          ? (r.phase_breakdown as Record<string, unknown>)
+          : null);
+    const pbVal = (camel: string, snake: string): unknown => {
+      if (pb && pb[camel] !== undefined && pb[camel] !== null) return pb[camel];
+      if (pb && pb[snake] !== undefined && pb[snake] !== null) return pb[snake];
+      if (r[snake] !== undefined && r[snake] !== null) return r[snake];
+      return '';
+    };
+    const pbConsVerified = pbVal('conservationVerified', 'conservation_verified');
+
     const row = [
       payload.algorithmVersion ?? 'casualwatt-core/4.1.0',
       payload.baselineProtocolVersion ?? protocolObj?.baselineProtocol ?? 'baseline-v2',
@@ -646,6 +770,17 @@ function jsonToCanonicalCsv(payload: Record<string, unknown>): string {
       inc?.standardUncertaintyJ ?? '',
       inc?.conservativeBoundJ ?? '',
       inc?.partialBaselineConservativeBoundJ ?? '',
+      pbVal('coldLoadEnergyJ', 'cold_load_energy_j'),
+      pbVal('warmUpEnergyJ', 'warm_up_energy_j'),
+      pbVal('prefillEnergyJ', 'prefill_energy_j'),
+      pbVal('decodeEnergyJ', 'decode_energy_j'),
+      pbVal('teardownEnergyJ', 'teardown_energy_j'),
+      pbVal('prefillJPerInputToken', 'prefill_j_per_input_token'),
+      pbVal('decodeJPerOutputToken', 'decode_j_per_output_token'),
+      pbVal('lifecycleOverheadJ', 'lifecycle_overhead_j'),
+      pbVal('marginalInferenceEnergyJ', 'marginal_inference_energy_j'),
+      pbConsVerified !== '' ? String(pbConsVerified) : '',
+      pbVal('conservationResidualJ', 'conservation_residual_j'),
       netProf?.profileId ?? 'disabled',
       netProf?.doi ?? '',
       netProf?.modelFamily ?? (net ? 'volume_based' : 'none'),
@@ -1825,7 +1960,15 @@ async function startServer() {
     try {
       const upstreamUrl = `${targetUrl}${subpath}`;
       const method = req.method.toUpperCase();
+      if (method === 'POST' && !requireOptionalApiToken(req, res)) {
+        return;
+      }
+
       const headers: Record<string, string> = {};
+      const bridgeToken = (process.env.CASUALWATT_BRIDGE_TOKEN || '').trim();
+      if (bridgeToken) {
+        headers['Authorization'] = `Bearer ${bridgeToken}`;
+      }
       let body: string | undefined;
 
       if (method === 'POST') {
@@ -1878,6 +2021,7 @@ async function startServer() {
   });
 
   app.post('/api/evaluate/code', async (req: Request, res: Response) => {
+    if (!requireOptionalApiToken(req, res)) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const language = typeof body.language === 'string' ? body.language.toLowerCase() : 'python';
     if (language !== 'python') {
@@ -1935,7 +2079,10 @@ async function startServer() {
       };
 
       const runnerScript = `
+import ast
+import builtins as _py_builtins
 import copy
+import importlib
 import json
 import os
 import sys
@@ -1950,6 +2097,77 @@ try:
     resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
 except Exception:
     pass
+
+_ALLOWED_STDLIB_MODULES = frozenset({
+    "math", "cmath", "decimal", "fractions", "statistics",
+    "itertools", "functools", "collections", "heapq", "bisect",
+    "re", "string", "typing", "dataclasses", "enum", "operator",
+    "random", "json", "copy", "datetime", "array",
+})
+
+_BLOCKED_ATTRS = frozenset({
+    "__subclasses__", "__builtins__", "__globals__", "__class__",
+    "__bases__", "__mro__", "__import__", "__loader__", "__spec__",
+    "__code__", "__closure__", "__dict__", "__getattribute__",
+    "__setattr__", "__delattr__", "__reduce__", "__reduce_ex__",
+    "gi_frame", "cr_frame", "ag_frame", "f_globals", "f_locals",
+    "f_builtins", "f_back",
+})
+
+_BLOCKED_NAMES = frozenset({
+    "__import__", "eval", "exec", "compile", "open", "input",
+    "breakpoint", "globals", "locals", "vars", "getattr",
+    "setattr", "delattr", "memoryview",
+})
+
+def _validate_ast(source_text):
+    tree = ast.parse(source_text, filename="candidate.py", mode="exec")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = (alias.name or "").split(".", 1)[0]
+                if root not in _ALLOWED_STDLIB_MODULES:
+                    raise ImportError(f"Import of module '{alias.name}' is blocked in sandbox")
+        elif isinstance(node, ast.ImportFrom):
+            if node.level and node.level > 0:
+                raise ImportError("Relative imports are blocked in sandbox")
+            root = (node.module or "").split(".", 1)[0]
+            if root not in _ALLOWED_STDLIB_MODULES:
+                raise ImportError(f"Import from module '{node.module}' is blocked in sandbox")
+        elif isinstance(node, ast.Attribute):
+            if node.attr in _BLOCKED_ATTRS:
+                raise SecurityError(f"Access to restricted attribute '{node.attr}' is blocked")
+        elif isinstance(node, ast.Name):
+            if node.id in _BLOCKED_NAMES:
+                raise SecurityError(f"Use of restricted symbol '{node.id}' is blocked")
+    return tree
+
+class SecurityError(Exception):
+    pass
+
+def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
+    if level != 0:
+        raise ImportError("Relative imports are blocked in sandbox")
+    root = (name or "").split(".", 1)[0]
+    if root not in _ALLOWED_STDLIB_MODULES:
+        raise ImportError(f"Import of module '{name}' is blocked in sandbox")
+    return importlib.import_module(name) if not fromlist else _py_builtins.__import__(name, globals, locals, fromlist, 0)
+
+_SAFE_BUILTIN_NAMES = (
+    "abs", "all", "any", "ascii", "bin", "bool", "bytearray", "bytes",
+    "callable", "chr", "complex", "dict", "divmod", "enumerate", "filter",
+    "float", "format", "frozenset", "hash", "hex", "int", "isinstance",
+    "issubclass", "iter", "len", "list", "map", "max", "min", "next",
+    "object", "oct", "ord", "pow", "print", "range", "repr", "reversed",
+    "round", "set", "slice", "sorted", "str", "sum", "tuple", "type", "zip",
+    "Exception", "ValueError", "TypeError", "KeyError", "IndexError",
+    "ZeroDivisionError", "RuntimeError", "StopIteration", "AssertionError",
+    "ArithmeticError", "LookupError", "NotImplementedError", "OverflowError",
+    "__build_class__",
+)
+
+_SAFE_BUILTINS = {k: getattr(_py_builtins, k) for k in _SAFE_BUILTIN_NAMES if hasattr(_py_builtins, k)}
+_SAFE_BUILTINS["__import__"] = _safe_import
 
 # Block network, dynamic native loading, and subprocess modules in candidate execution
 for blocked in ("socket", "ssl", "http", "urllib", "subprocess", "shutil", "ctypes", "multiprocessing", "ftplib", "smtplib"):
@@ -1966,7 +2184,7 @@ def strict_equal(a, b):
         return abs(float(a) - float(b)) <= 1e-9
     return type(a) is type(b) and a == b
 
-ns = {"__name__": "candidate_module"}
+ns = {"__name__": "candidate_module", "__builtins__": _SAFE_BUILTINS}
 with open(os.path.join(BASE_DIR, "candidate.py"), "r", encoding="utf-8") as fh:
     src = fh.read()
 
@@ -1975,7 +2193,8 @@ test_cases = spec["tests"]
 results = []
 
 try:
-    code_obj = compile(src, "candidate.py", "exec")
+    tree = _validate_ast(src)
+    code_obj = compile(tree, "candidate.py", "exec")
     exec(code_obj, ns, ns)
 except Exception as exc:
     print(json.dumps({
@@ -2039,16 +2258,12 @@ print(json.dumps({
         fs.writeFile(runnerPath, runnerScript, 'utf8')
       ]);
 
-      const { stdout } = await execFileAsync('python3', ['-I', '-B', runnerPath], {
+      const py = await resolvePythonCommand();
+      const { stdout } = await execFileAsync(py.cmd, [...py.prefixArgs, '-I', '-B', runnerPath], {
         cwd: sandboxDir,
         timeout: timeoutSeconds * 1000 + 500,
         maxBuffer: 256 * 1024,
-        env: {
-          PATH: '/usr/bin:/bin:/usr/local/bin',
-          PYTHONDONTWRITEBYTECODE: '1',
-          PYTHONNOUSERSITE: '1',
-          LC_ALL: 'C.UTF-8'
-        }
+        env: buildPythonChildEnv()
       });
 
       const parsed = JSON.parse(stdout.trim() || '{}') as Record<string, unknown>;
@@ -2136,6 +2351,7 @@ print(json.dumps({
   };
 
   app.post('/api/evaluate/semantic', async (req: Request, res: Response) => {
+    if (!requireOptionalApiToken(req, res)) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const providerRaw = typeof body.provider === 'string' ? body.provider.trim() : 'gemini';
     if (!isCloudProviderId(providerRaw)) {
@@ -2526,16 +2742,12 @@ print(json.dumps({
     }
 
     const coreSrc = path.resolve(process.cwd(), 'casualwatt_core', 'src');
-    const { stdout } = await execFileAsync('python3', args, {
+    const py = await resolvePythonCommand();
+    const { stdout } = await execFileAsync(py.cmd, [...py.prefixArgs, ...args], {
       cwd: process.cwd(),
       timeout: 5_000,
       maxBuffer: 256 * 1024,
-      env: {
-        PATH: process.env.PATH || '/usr/bin:/bin:/usr/local/bin',
-        PYTHONPATH: coreSrc,
-        PYTHONDONTWRITEBYTECODE: '1',
-        LC_ALL: 'C.UTF-8'
-      }
+      env: buildPythonChildEnv({ PYTHONPATH: coreSrc })
     });
     return JSON.parse(stdout.trim() || '{}') as Record<string, unknown>;
   }
@@ -2593,6 +2805,7 @@ print(json.dumps({
   });
 
   app.post('/api/cloud/generate', async (req: Request, res: Response) => {
+    if (!requireOptionalApiToken(req, res)) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const providerRaw = body.provider;
     if (!isCloudProviderId(providerRaw)) {
@@ -2688,6 +2901,7 @@ print(json.dumps({
   });
 
   app.post('/api/cloud/generate-stream', async (req: Request, res: Response) => {
+    if (!requireOptionalApiToken(req, res)) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const providerRaw = body.provider;
     if (!isCloudProviderId(providerRaw)) {
@@ -2862,6 +3076,7 @@ print(json.dumps({
   });
 
   app.post('/api/results', async (req: Request, res: Response) => {
+    if (!requireOptionalApiToken(req, res)) return;
     try {
       const payload = req.body;
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
@@ -2927,6 +3142,118 @@ print(json.dumps({
         res.setHeader('Content-Disposition', `attachment; filename="${fileId}.csv"`);
         res.type('text/csv; charset=utf-8').send(generated);
       }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Not found';
+      res.status(msg.includes('Invalid') || msg.includes('escapes') ? 400 : 404).json({ error: msg });
+    }
+  });
+
+  app.get('/api/campaigns', async (_req: Request, res: Response) => {
+    try {
+      await fs.mkdir(CAMPAIGNS_BASE_DIR, { recursive: true });
+      const scanDirs: Array<{ dir: string; source: 'archive' | 'thesis_results' }> = [
+        { dir: CAMPAIGNS_BASE_DIR, source: 'archive' }
+      ];
+      if (fsSync.existsSync(LOCAL_THESIS_RESULTS_DIR)) {
+        scanDirs.push({ dir: LOCAL_THESIS_RESULTS_DIR, source: 'thesis_results' });
+      }
+
+      const items: Array<{
+        fileId: string;
+        fileName: string;
+        source: 'archive' | 'thesis_results';
+        environmentProfile: string;
+        savedAtUtc: string;
+        totalRuns: number;
+        phaseProfilesCount: number;
+        sizeBytes: number;
+        mtimeMs: number;
+      }> = [];
+
+      for (const entry of scanDirs) {
+        const dirEntries = await fs.readdir(entry.dir, { withFileTypes: true });
+        for (const d of dirEntries) {
+          if (!d.isFile() || !d.name.endsWith('.json') || d.name.endsWith('_report.json')) continue;
+          const stem = d.name.slice(0, -5);
+          if (!SAFE_ID_REGEX.test(stem)) continue;
+          try {
+            const fullPath = getSafeCampaignPath(stem, entry.dir);
+            const [stat, content] = await Promise.all([fs.stat(fullPath), fs.readFile(fullPath, 'utf8')]);
+            const parsed = JSON.parse(content) as Record<string, unknown>;
+            const meta = (parsed.metadata && typeof parsed.metadata === 'object'
+              ? (parsed.metadata as Record<string, unknown>)
+              : {}) as Record<string, unknown>;
+            const envProfile = String(parsed.environment_profile || meta.environment_profile || 'unknown');
+            const runsArr = Array.isArray(parsed.runs) ? parsed.runs : [];
+            const phaseArr = Array.isArray(parsed.phase_profiles) ? parsed.phase_profiles : [];
+            items.push({
+              fileId: stem,
+              fileName: d.name,
+              source: entry.source,
+              environmentProfile: envProfile,
+              savedAtUtc: String(parsed.saved_at_utc || meta.started_at_utc || stat.mtime.toISOString()),
+              totalRuns: runsArr.length,
+              phaseProfilesCount: phaseArr.length,
+              sizeBytes: stat.size,
+              mtimeMs: stat.mtimeMs
+            });
+          } catch {
+            // Skip unreadable JSON
+          }
+        }
+      }
+
+      items.sort((a, b) => b.mtimeMs - a.mtimeMs);
+      res.json({
+        campaigns: items.map(({ mtimeMs: _omit, ...rest }) => rest),
+        storageDir: 'casualwatt_v2_runs/thesis_campaigns'
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to list campaigns' });
+    }
+  });
+
+  app.post('/api/campaigns', async (req: Request, res: Response) => {
+    if (!requireOptionalApiToken(req, res)) return;
+    try {
+      const payload = req.body;
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        res.status(400).json({ error: 'Campaign payload must be a JSON object.' });
+        return;
+      }
+      const rawObj = payload as Record<string, unknown>;
+      const fileId = sanitizeFileId(rawObj.fileId || rawObj.campaignId || `thesis_campaign_${Date.now()}`);
+      const savedAtUtc = new Date().toISOString();
+      const enriched: Record<string, unknown> = {
+        ...rawObj,
+        fileId,
+        saved_at_utc: rawObj.saved_at_utc || savedAtUtc
+      };
+      await fs.mkdir(CAMPAIGNS_BASE_DIR, { recursive: true });
+      const target = getSafeCampaignPath(fileId, CAMPAIGNS_BASE_DIR);
+      await fs.writeFile(target, JSON.stringify(enriched, null, 2), 'utf8');
+      res.status(201).json({
+        fileId,
+        fileName: `${fileId}.json`,
+        savedAtUtc,
+        storageDir: 'casualwatt_v2_runs/thesis_campaigns'
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save campaign' });
+    }
+  });
+
+  app.get('/api/campaigns/:id', async (req: Request, res: Response) => {
+    try {
+      const fileId = String(req.params.id || '');
+      const source = String(req.query.source || 'archive');
+      const baseDir =
+        source === 'thesis_results' && fsSync.existsSync(LOCAL_THESIS_RESULTS_DIR)
+          ? LOCAL_THESIS_RESULTS_DIR
+          : CAMPAIGNS_BASE_DIR;
+      const target = getSafeCampaignPath(fileId, baseDir);
+      const content = await fs.readFile(target, 'utf8');
+      res.type('application/json').send(content);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Not found';
       res.status(msg.includes('Invalid') || msg.includes('escapes') ? 400 : 404).json({ error: msg });

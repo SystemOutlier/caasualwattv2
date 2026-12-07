@@ -17,7 +17,7 @@ class _Unreliable(Exception):
 
 
 class _Zone:
-    __slots__ = ("name", "path", "max_uj", "base_uj", "last_uj", "wraps")
+    __slots__ = ("name", "path", "max_uj", "base_uj", "last_uj", "wraps", "last_t")
 
     def __init__(self, name: str, path: Path, max_uj: Optional[int], base_uj: int) -> None:
         self.name = name
@@ -26,6 +26,7 @@ class _Zone:
         self.base_uj = base_uj
         self.last_uj = base_uj
         self.wraps = 0
+        self.last_t = monotonic()
 
 
 class RAPLBackend:
@@ -111,11 +112,20 @@ class RAPLBackend:
             raise _Unreliable(
                 f"counter {zone.name} exceeded max_energy_range_uj ({current} > {zone.max_uj})"
             )
+        now = monotonic()
         if current < zone.last_uj:
             if zone.max_uj is None:
                 raise _Unreliable(f"counter {zone.name} wrapped without max_energy_range_uj")
+            dt = max(now - zone.last_t, 1e-6)
+            wrap_delta_j = ((zone.max_uj - zone.last_uj) + current) / 1e6
+            if zone.last_uj < 0.5 * zone.max_uj and (wrap_delta_j / dt) > 5000.0:
+                raise _Unreliable(
+                    f"counter {zone.name} decreased implausibly ({zone.last_uj} -> {current} uJ, "
+                    f"max={zone.max_uj} uJ in {dt:.4f}s); likely counter reset rather than wraparound"
+                )
             zone.wraps += 1
         zone.last_uj = current
+        zone.last_t = now
         total_uj = zone.wraps * (zone.max_uj or 0) + (current - zone.base_uj)
         return total_uj / 1e6
 

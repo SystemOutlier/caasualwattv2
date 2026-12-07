@@ -7,6 +7,7 @@ import { BatchSuite } from './components/BatchSuite';
 import { RunHistory } from './components/RunHistory';
 import { ResultsViewer } from './components/ResultsViewer';
 import { OllamaSetupGuide } from './components/OllamaSetupGuide';
+import { ThesisCampaignStudio } from './components/ThesisCampaignStudio';
 import {
   AppTab,
   Language,
@@ -318,6 +319,22 @@ export function App() {
           />
         )}
 
+        {currentTab === 'campaign' && (
+          <ThesisCampaignStudio
+            lang={lang}
+            serverConfig={serverConfig}
+            selectedHardware={selectedHardware}
+            selectedQuant={selectedQuant}
+            selectedRegion={selectedRegion}
+            testSuites={testSuites}
+            onRefreshConnection={() => {
+              detectAndApplyHardware();
+              checkConnections(serverConfig.host, serverConfig.sensorBridgeHost);
+            }}
+            onSaveResult={handleSaveResult}
+          />
+        )}
+
         {currentTab === 'comparator' && (
           <ModelComparator
             lang={lang}
@@ -404,6 +421,13 @@ export function App() {
 
           <div className="flex items-center gap-4 text-[11px]">
             <span>SystemOutlier / Massimo Danilo Giuliana</span>
+            <span>•</span>
+            <button
+              onClick={() => setCurrentTab('campaign')}
+              className="text-slate-400 hover:text-emerald-400 transition-colors"
+            >
+              {lang === 'it' ? 'Campagna Tesi' : 'Thesis Campaign'}
+            </button>
             <span>•</span>
             <button
               onClick={() => setCurrentTab('results')}

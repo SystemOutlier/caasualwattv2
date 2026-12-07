@@ -393,9 +393,11 @@ class EcoloCloudEstimator:
         if pue_overhead_j is not None:
             raw_notes.append(f"pue_overhead_j={pue_overhead_j:.6f}")
 
+        if prompt_tokens is not None and self._backend is None:
+            raw_notes.append("prompt_tokens_supplied_but_not_used_by_ecologits_backend")
         notes = tuple(dict.fromkeys(str(n) for n in raw_notes))
         inputs = ["model_name", "completion_tokens", "provider"]
-        if prompt_tokens is not None:
+        if prompt_tokens is not None and self._backend is not None:
             inputs.append("prompt_tokens")
         if validated_duration is not None:
             inputs.append("duration_s")

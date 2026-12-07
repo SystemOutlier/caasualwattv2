@@ -331,6 +331,7 @@ def _evaluate_phase_segment(
         else None
     )
 
+    gross_semantics = "sensor_reported_unqualified" if gross_u is not None else "unavailable"
     gross_q = (
         EnergyQuantity(
             joules=gross_j,
@@ -338,10 +339,23 @@ def _evaluate_phase_segment(
             method=r_end.method,
             domain=r_end.domain,
             uncertainty_j=gross_u,
+            uncertainty_semantics=gross_semantics,
+            qualified_for_gum=False,
+            partial_gross_uncertainty_j=gross_u,
         )
         if duration_s > 0 and monotonic_ok and identity_ok
         else None
     )
+    if dual_budget is not None and dual_budget.standard_uncertainty_j is not None:
+        inc_semantics = "gum_standard_k1"
+    elif inc_u is not None:
+        inc_semantics = "combined_unqualified_legacy_rss"
+    elif gross_u is None and baseline is not None and baseline.uncertainty_w is not None:
+        inc_semantics = "partial_baseline_only"
+    elif gross_u is not None and (baseline is None or baseline.uncertainty_w is None):
+        inc_semantics = "partial_gross_only"
+    else:
+        inc_semantics = "unavailable"
     inc_q = (
         EnergyQuantity(
             joules=incremental_j,
@@ -349,6 +363,20 @@ def _evaluate_phase_segment(
             method="gross_minus_session_baseline",
             domain=r_end.domain,
             uncertainty_j=inc_u,
+            uncertainty_semantics=inc_semantics,
+            coverage_factor_k=1.0 if (dual_budget is not None and dual_budget.standard_uncertainty_j is not None) else None,
+            qualified_for_gum=bool(dual_budget is not None and dual_budget.standard_uncertainty_j is not None),
+            standard_uncertainty_j=dual_budget.standard_uncertainty_j if dual_budget is not None else None,
+            conservative_bound_j=dual_budget.conservative_bound_j if dual_budget is not None else None,
+            partial_baseline_standard_uncertainty_j=(
+                dual_budget.partial_baseline_standard_uncertainty_j if dual_budget is not None else None
+            ),
+            partial_baseline_conservative_bound_j=(
+                dual_budget.partial_baseline_conservative_bound_j if dual_budget is not None else None
+            ),
+            partial_gross_uncertainty_j=(
+                dual_budget.partial_gross_unqualified_uncertainty_j if dual_budget is not None else None
+            ),
         )
         if incremental_j is not None and gross_q is not None
         else None
@@ -551,11 +579,28 @@ def aggregate_phase_breakdown(
 
     sum_gross = sum(s.gross_energy_j for s in segments if s.gross_energy_j is not None)
     residual = abs(sum_gross - total_gross_j)
-    conservation_ok = residual <= 1e-6
+    physically_valid_segments = (
+        bool(segments)
+        and total_gross_j >= 0.0
+        and all(
+            s.gross_energy_j is not None
+            and isfinite(s.gross_energy_j)
+            and s.gross_energy_j >= 0.0
+            and s.duration_s >= 0.0
+            and s.quality.raw_status is not RawQualityStatus.INVALID
+            for s in segments
+        )
+    )
+    conservation_ok = residual <= 1e-6 and physically_valid_segments
+
+    eligible_statuses = {RawQualityStatus.VALID, RawQualityStatus.QUALIFIED}
 
     def _phase_energy(target: InferencePhase) -> float | None:
         matched = [s for s in segments if s.phase is target]
         if not matched:
+            return None
+        # Fail-closed: never aggregate INCONCLUSIVE, INVALID, or UNAVAILABLE segments into phase totals
+        if not all(s.quality.raw_status in eligible_statuses for s in matched):
             return None
         # Prefer incremental energy when available, else gross energy
         if all(s.incremental_energy_j is not None for s in matched):
@@ -570,10 +615,25 @@ def aggregate_phase_breakdown(
     decode_e = _phase_energy(InferencePhase.DECODE)
     teardown_e = _phase_energy(InferencePhase.TEARDOWN)
 
-    prefill_segs = [s for s in segments if s.phase is InferencePhase.PREFILL and s.joules_per_token is not None]
-    decode_segs = [s for s in segments if s.phase is InferencePhase.DECODE and s.joules_per_token is not None]
-    prefill_j_tok = prefill_segs[0].joules_per_token if prefill_segs else None
-    decode_j_tok = decode_segs[0].joules_per_token if decode_segs else None
+    def _phase_j_per_token(target: InferencePhase) -> float | None:
+        matched = [
+            s
+            for s in segments
+            if s.phase is target
+            and s.quality.raw_status in eligible_statuses
+            and s.incremental_energy_j is not None
+            and s.tokens is not None
+            and s.tokens > 0
+        ]
+        if not matched:
+            return None
+        total_tok = sum(int(s.tokens) for s in matched if s.tokens is not None)
+        if total_tok <= 0:
+            return None
+        return sum(float(s.incremental_energy_j) for s in matched if s.incremental_energy_j is not None) / float(total_tok)
+
+    prefill_j_tok = _phase_j_per_token(InferencePhase.PREFILL)
+    decode_j_tok = _phase_j_per_token(InferencePhase.DECODE)
 
     overhead_parts = [v for v in (cold_e, teardown_e) if v is not None]
     lifecycle_overhead_j = sum(overhead_parts) if overhead_parts else None

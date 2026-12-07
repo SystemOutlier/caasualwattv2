@@ -13,6 +13,7 @@ from .attribution import SystemProcessTreeUsageObserver
 from .bridge import create_bridge_server
 from .domain import MeasurementStatus, WorkloadUsage, WorkloadUsageStatus
 from .estimators import CloudEnergyOrchestrator, CloudEstimationRequest
+from .evaluation.thesis_report import write_thesis_report_bundle
 from .measurement import (
     CandidateSpec,
     ExperimentConfig,
@@ -296,6 +297,14 @@ def main(
         help="Read request payload JSON from stdin instead of CLI flags",
     )
 
+    p_trep = sub.add_parser(
+        "thesis-report",
+        help="Merge 1..N multi-environment campaign JSONs into LaTeX, Markdown, HTML, and lossless phases CSV",
+    )
+    p_trep.add_argument("inputs", nargs="+", help="One or more campaign JSON paths (Windows EMI, Linux RAPL, Colab T4)")
+    p_trep.add_argument("--output-dir", default="thesis_results")
+    p_trep.add_argument("--stem", default="thesis_multi_env")
+
     args = parser.parse_args(argv)
 
     if args.command == "probe":
@@ -353,6 +362,12 @@ def main(
         )
         res = CloudEnergyOrchestrator().estimate(req)
         print(json.dumps(res.to_dict(), indent=2))
+        return 0
+
+    if args.command == "thesis-report":
+        campaigns = [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.inputs]
+        written = write_thesis_report_bundle(campaigns, Path(args.output_dir), stem=args.stem)
+        print(json.dumps({k: str(v) for k, v in written.items()}, indent=2))
         return 0
 
     if args.command == "experiment":

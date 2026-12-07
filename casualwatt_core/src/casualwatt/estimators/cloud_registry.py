@@ -45,6 +45,7 @@ class DatacenterGpuSpec:
     default_pue: float
     pue_range: tuple[float, float]
     provenance: ParameterProvenance
+    peak_fp8_tflops: float | None = None
 
     def __post_init__(self) -> None:
         if not self.gpu_id.strip():
@@ -53,6 +54,8 @@ class DatacenterGpuSpec:
             raise ValueError("invalid GPU power bounds")
         if self.peak_bf16_tflops <= 0.0 or self.hbm_bandwidth_gbs <= 0.0 or self.vram_gb <= 0.0:
             raise ValueError("peak_bf16_tflops, hbm_bandwidth_gbs, and vram_gb must be positive")
+        if self.peak_fp8_tflops is not None and (not math.isfinite(self.peak_fp8_tflops) or self.peak_fp8_tflops <= 0.0):
+            raise ValueError("peak_fp8_tflops must be finite and positive when provided")
         for rng in (self.mfu_prefill_range, self.mbu_decode_range):
             lo, nom, hi = rng
             if not (0.0 < lo <= nom <= hi <= 1.0):
@@ -150,11 +153,12 @@ DATACENTER_GPU_REGISTRY: dict[str, DatacenterGpuSpec] = {
         provenance=ParameterProvenance(
             parameter_set_id="nvidia-h100-sxm5-datasheet-2023",
             source_type="hardware_datasheet",
-            calibration_scope="Single-GPU SXM5 700W TDP, HBM3 3.35 TB/s, dense BF16 989 TFLOP/s",
+            calibration_scope="Single-GPU SXM5 700W TDP, HBM3 3.35 TB/s, dense BF16 989 TFLOP/s, dense FP8 1979 TFLOP/s",
             hardware_context="NVIDIA HGX H100 SXM5 80GB",
             citation="NVIDIA H100 Tensor Core GPU Architecture Whitepaper & Datasheet (2023)",
-            notes=("Dense BF16 rating (without 2:4 sparsity).", "Conservative hyperscale PUE envelope [1.10, 1.35]."),
+            notes=("Dense BF16/FP8 ratings (without 2:4 sparsity).", "Conservative hyperscale PUE envelope [1.10, 1.35]."),
         ),
+        peak_fp8_tflops=1979.0,  # Dense FP8 Tensor Core without sparsity
     ),
     "H200_SXM": DatacenterGpuSpec(
         gpu_id="H200_SXM",
@@ -173,10 +177,11 @@ DATACENTER_GPU_REGISTRY: dict[str, DatacenterGpuSpec] = {
         provenance=ParameterProvenance(
             parameter_set_id="nvidia-h200-sxm-datasheet-2024",
             source_type="hardware_datasheet",
-            calibration_scope="Single-GPU SXM 700W TDP, HBM3e 4.8 TB/s, dense BF16 989 TFLOP/s",
+            calibration_scope="Single-GPU SXM 700W TDP, HBM3e 4.8 TB/s, dense BF16 989 TFLOP/s, dense FP8 1979 TFLOP/s",
             hardware_context="NVIDIA HGX H200 SXM 141GB",
             citation="NVIDIA H200 Tensor Core GPU Datasheet (2024)",
         ),
+        peak_fp8_tflops=1979.0,  # Dense FP8 Tensor Core without sparsity
     ),
     "A100_80GB_SXM": DatacenterGpuSpec(
         gpu_id="A100_80GB_SXM",
@@ -195,10 +200,11 @@ DATACENTER_GPU_REGISTRY: dict[str, DatacenterGpuSpec] = {
         provenance=ParameterProvenance(
             parameter_set_id="nvidia-a100-sxm4-80gb-datasheet-2021",
             source_type="hardware_datasheet",
-            calibration_scope="Single-GPU SXM4 400W TDP, HBM2e 2039 GB/s, dense BF16 312 TFLOP/s",
+            calibration_scope="Single-GPU SXM4 400W TDP, HBM2e 2039 GB/s, dense BF16 312 TFLOP/s (no native FP8)",
             hardware_context="NVIDIA HGX A100 80GB SXM4",
             citation="NVIDIA A100 Tensor Core GPU Datasheet (2021)",
         ),
+        peak_fp8_tflops=None,
     ),
     "L40S": DatacenterGpuSpec(
         gpu_id="L40S",
@@ -217,10 +223,11 @@ DATACENTER_GPU_REGISTRY: dict[str, DatacenterGpuSpec] = {
         provenance=ParameterProvenance(
             parameter_set_id="nvidia-l40s-datasheet-2023",
             source_type="hardware_datasheet",
-            calibration_scope="Single-GPU PCIe 350W TDP, GDDR6 864 GB/s, dense BF16 362 TFLOP/s",
+            calibration_scope="Single-GPU PCIe 350W TDP, GDDR6 864 GB/s, dense BF16 362 TFLOP/s, dense FP8 733 TFLOP/s",
             hardware_context="NVIDIA L40S 48GB PCIe",
             citation="NVIDIA L40S GPU Datasheet (2023)",
         ),
+        peak_fp8_tflops=733.0,  # Dense FP8 Tensor Core without sparsity
     ),
 }
 
@@ -459,9 +466,9 @@ def resolve_model_architecture(model_name: str) -> tuple[ModelArchitectureSpec |
         return _MODEL_ALIAS_INDEX[cleaned], None
     if cleaned in PROPRIETARY_OPAQUE_MODELS:
         return None, PROPRIETARY_OPAQUE_MODELS[cleaned]
-    # Check suffix after slash (e.g. "huggingface/meta-llama/Llama-3.3-70B-Instruct")
+    # Check delimiter-bounded suffix only (e.g. "huggingface/meta-llama/Llama-3.3-70B-Instruct")
     for alias, spec in _MODEL_ALIAS_INDEX.items():
-        if cleaned.endswith("/" + alias) or cleaned.endswith(alias):
+        if cleaned.endswith("/" + alias) or cleaned.endswith(":" + alias):
             return spec, None
     return None, f"unregistered_or_opaque_architecture:{model_name}"
 
@@ -471,17 +478,31 @@ def lookup_empirical_cloud_entry(
     provider: str,
     model_name: str,
     gpu_id: str | None = None,
+    quantization: str | None = None,
+    batch_policy: str | None = None,
+    calibration_scope: str | None = None,
     custom_entries: Mapping[tuple[str, str, str], EmpiricalCloudLookupEntry] | None = None,
 ) -> EmpiricalCloudLookupEntry | None:
-    """Look up a verified calibrated empirical entry matching provider/model/gpu."""
+    """Look up a verified calibrated empirical entry matching provider/model/gpu and optional scope constraints."""
     pool = custom_entries if custom_entries is not None else CAL_EMPIRICAL_LOOKUP_REGISTRY
     if not pool:
         return None
     norm_prov = (provider or "").strip().lower()
     norm_model = (model_name or "").strip().lower()
     norm_gpu = (gpu_id or "").strip().lower()
+    norm_quant = (quantization or "").strip().lower()
+    norm_batch = (batch_policy or "").strip().lower()
+    norm_scope = (calibration_scope or "").strip().lower()
     for (p, m, g), entry in pool.items():
-        if p.lower() == norm_prov and m.lower() == norm_model:
-            if not norm_gpu or g.lower() == norm_gpu or g == "*":
-                return entry
+        if p.lower() != norm_prov or m.lower() != norm_model:
+            continue
+        if norm_gpu and g.lower() != norm_gpu and g != "*":
+            continue
+        if norm_quant and entry.quantization.strip().lower() != norm_quant:
+            continue
+        if norm_batch and entry.batch_policy.strip().lower() != norm_batch:
+            continue
+        if norm_scope and entry.provenance.calibration_scope.strip().lower() != norm_scope:
+            continue
+        return entry
     return None

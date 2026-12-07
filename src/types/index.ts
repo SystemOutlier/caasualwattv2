@@ -1,6 +1,6 @@
 export type Language = 'en' | 'it';
 
-export type AppTab = 'bench' | 'comparator' | 'hardware' | 'batch' | 'history' | 'results' | 'guide';
+export type AppTab = 'bench' | 'campaign' | 'comparator' | 'hardware' | 'batch' | 'history' | 'results' | 'guide';
 
 export type HardwareCategory = 'apple_silicon' | 'nvidia_gpu' | 'amd_gpu' | 'cpu_only' | 'custom';
 

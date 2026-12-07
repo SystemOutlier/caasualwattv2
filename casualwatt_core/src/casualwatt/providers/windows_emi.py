@@ -465,6 +465,15 @@ class WindowsEMIEnergySource(EnergySource):
             raise EnergySourceUnavailable(
                 f"Windows EMI driver timestamp regressed ({ts_100ns} < {self._last_ts_100ns})"
             )
+        if (
+            self._last_ts_100ns is not None
+            and ts_100ns == self._last_ts_100ns
+            and self._last_raw_pwh is not None
+            and raw_pwh == self._last_raw_pwh
+        ):
+            raise EnergySourceUnavailable(
+                f"Windows EMI stale/frozen counter sample (ts_100ns={ts_100ns}, raw_pwh={raw_pwh})"
+            )
         self._last_raw_pwh = int(raw_pwh)
         self._last_ts_100ns = int(ts_100ns)
         return EnergyReading(

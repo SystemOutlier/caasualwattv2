@@ -159,11 +159,31 @@ class EnvironmentQuiescenceProbe:
         elif on_ac is None:
             warnings.append("ac_power_status_unavailable")
 
-        if cpu_busy is not None and mode is ExecutionEnvironmentMode.QUIET_LAB:
+        if cpu_busy is None:
+            warnings.append("cpu_busy_percent_unavailable")
+        elif mode is ExecutionEnvironmentMode.QUIET_LAB:
             if cpu_busy > self.max_quiet_cpu_busy_pct:
                 warnings.append(
                     f"background_cpu_busy_exceeds_quiet_threshold ({cpu_busy:.1f}% > {self.max_quiet_cpu_busy_pct:.1f}%)"
                 )
+
+        if os_name == "windows" and scheme is None:
+            warnings.append("windows_power_scheme_unavailable")
+
+        if mode is ExecutionEnvironmentMode.QUIET_LAB:
+            quiet_ready = (
+                len(blockers) == 0
+                and on_ac is True
+                and cpu_busy is not None
+                and cpu_busy <= self.max_quiet_cpu_busy_pct
+                and (os_name != "windows" or scheme is not None)
+            )
+        else:
+            quiet_ready = (
+                len(blockers) == 0
+                and cpu_busy is not None
+                and not any("background_cpu_busy" in w for w in warnings)
+            )
 
         return QuiescenceReport(
             os_name=os_name,
@@ -172,7 +192,7 @@ class EnvironmentQuiescenceProbe:
             cpu_idle_percent=cpu_idle,
             cpu_busy_percent=cpu_busy,
             active_power_scheme=scheme,
-            quiet_ready=(len(blockers) == 0 and not any("background_cpu_busy" in w for w in warnings)),
+            quiet_ready=quiet_ready,
             warnings=tuple(warnings),
             blockers=tuple(blockers),
         )

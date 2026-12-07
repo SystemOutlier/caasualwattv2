@@ -49,10 +49,14 @@ jobs:
         run: bun scripts/test_server_and_contracts.ts
 
   windows-emi:
-    name: Windows 11 EMI Metrology & Contracts
+    name: Windows 11 EMI Metrology, Server & Contracts
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -63,3 +67,9 @@ jobs:
           $env:PYTHONPATH = "casualwatt_core/src"
           python -m unittest discover -s casualwatt_core/tests -v
           python -m casualwatt.cli probe
+      - name: Install JS/TS dependencies on Windows
+        run: bun install --frozen-lockfile
+      - name: Run evaluation methods & server contract tests on Windows
+        run: |
+          bun scripts/test_evaluation_methods.ts
+          bun scripts/test_server_and_contracts.ts

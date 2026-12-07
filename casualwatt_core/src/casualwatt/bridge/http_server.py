@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hmac
 import json
 from math import hypot
 import os
@@ -472,6 +473,16 @@ class BridgeCoordinator:
             if duration_s > 0
             else None
         )
+        if dual_budget is not None and dual_budget.standard_uncertainty_j is not None:
+            inc_semantics = "gum_standard_k1"
+        elif inc_u is not None:
+            inc_semantics = "combined_unqualified_legacy_rss"
+        elif gross_u is None and snapshot is not None and snapshot.uncertainty_w is not None:
+            inc_semantics = "partial_baseline_only"
+        elif gross_u is not None and (snapshot is None or snapshot.uncertainty_w is None):
+            inc_semantics = "partial_gross_only"
+        else:
+            inc_semantics = "unavailable"
         inc_q = (
             EnergyQuantity(
                 incremental_j,
@@ -479,9 +490,9 @@ class BridgeCoordinator:
                 "gross_minus_session_baseline",
                 end_reading.domain,
                 inc_u,
-                uncertainty_semantics="partial_or_unqualified",
-                coverage_factor_k=None,
-                qualified_for_gum=False,
+                uncertainty_semantics=inc_semantics,
+                coverage_factor_k=1.0 if (dual_budget is not None and dual_budget.standard_uncertainty_j is not None) else None,
+                qualified_for_gum=bool(dual_budget is not None and dual_budget.standard_uncertainty_j is not None),
                 standard_uncertainty_j=dual_budget.standard_uncertainty_j if dual_budget else None,
                 conservative_bound_j=dual_budget.conservative_bound_j if dual_budget else None,
                 partial_baseline_standard_uncertainty_j=(
@@ -689,27 +700,78 @@ class BridgeServer(ThreadingHTTPServer):
     daemon_threads = True
 
 
+class _PayloadTooLargeError(ValueError):
+    """Raised when an HTTP bridge request exceeds max_body_bytes."""
+
+
+_LOOPBACK_ORIGIN_RE = re.compile(
+    r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$",
+    re.IGNORECASE,
+)
+
+
+def _origin_is_allowed(origin: str | None, extra_allowed: tuple[str, ...]) -> bool:
+    if not origin:
+        return False
+    cleaned = origin.strip()
+    if _LOOPBACK_ORIGIN_RE.fullmatch(cleaned):
+        return True
+    return cleaned in extra_allowed
+
+
 def create_bridge_server(
     host: str = "127.0.0.1",
     port: int = 8765,
     *,
     coordinator: BridgeCoordinator | None = None,
+    allowed_origins: tuple[str, ...] | None = None,
+    auth_token: str | None = None,
+    max_body_bytes: int = 5 * 1024 * 1024,
 ) -> BridgeServer:
-    """Create the localhost HTTP bridge server."""
+    """Create the localhost HTTP bridge server with allowlisted CORS, body cap, and optional Bearer auth."""
     coord = coordinator or BridgeCoordinator()
+    env_origins = tuple(
+        o.strip()
+        for o in (os.environ.get("CASUALWATT_BRIDGE_ALLOWED_ORIGINS") or "").split(",")
+        if o.strip()
+    )
+    extra_allowed_origins = tuple(allowed_origins) if allowed_origins is not None else env_origins
+    expected_token = (
+        auth_token if auth_token is not None else (os.environ.get("CASUALWATT_BRIDGE_TOKEN") or "").strip()
+    ) or None
+    body_limit = max(1024, int(max_body_bytes))
 
     class _Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
             return  # silent stdout unless debugging
 
+        def _resolve_allowed_origin(self) -> str | None:
+            origin = self.headers.get("Origin")
+            if origin and _origin_is_allowed(origin, extra_allowed_origins):
+                return origin.strip()
+            return None
+
         def _send_cors(self) -> None:
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header(
-                "Access-Control-Allow-Headers",
-                "Content-Type, Authorization, Access-Control-Request-Private-Network",
-            )
-            self.send_header("Access-Control-Allow-Private-Network", "true")
+            allowed_origin = self._resolve_allowed_origin()
+            if allowed_origin:
+                self.send_header("Access-Control-Allow-Origin", allowed_origin)
+                self.send_header("Vary", "Origin")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header(
+                    "Access-Control-Allow-Headers",
+                    "Content-Type, Authorization, Access-Control-Request-Private-Network",
+                )
+                self.send_header("Access-Control-Allow-Private-Network", "true")
+
+        def _check_auth(self) -> bool:
+            if not expected_token:
+                return True
+            auth_header = (self.headers.get("Authorization") or "").strip()
+            prefix = "Bearer "
+            if not auth_header.startswith(prefix):
+                return False
+            provided = auth_header[len(prefix):].strip()
+            return hmac.compare_digest(provided, expected_token)
 
         def _send_json(self, code: int, payload: dict[str, Any]) -> None:
             body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
@@ -721,8 +783,20 @@ def create_bridge_server(
             self.wfile.write(body)
 
         def _read_json_body(self) -> dict[str, Any]:
-            length = int(self.headers.get("Content-Length") or 0)
-            if length <= 0:
+            raw_len = self.headers.get("Content-Length")
+            if raw_len is None or raw_len == "":
+                return {}
+            try:
+                length = int(raw_len)
+            except ValueError as exc:
+                raise ValueError("Invalid Content-Length header") from exc
+            if length < 0:
+                raise ValueError("Content-Length must be non-negative")
+            if length > body_limit:
+                raise _PayloadTooLargeError(
+                    f"Request body exceeds maximum allowed size ({length} > {body_limit} bytes)"
+                )
+            if length == 0:
                 return {}
             raw = self.rfile.read(length)
             if not raw.strip():
@@ -733,6 +807,10 @@ def create_bridge_server(
             return parsed
 
         def do_OPTIONS(self) -> None:  # noqa: N802
+            if self.headers.get("Origin") and not self._resolve_allowed_origin():
+                self.send_response(403)
+                self.end_headers()
+                return
             self.send_response(204)
             self._send_cors()
             self.end_headers()
@@ -749,8 +827,12 @@ def create_bridge_server(
                         "service": "casualwatt-sensor-bridge",
                         "acquisition_policy": "experiment_governed_only",
                         "active_sessions": active_sessions,
+                        "auth_required": bool(expected_token),
                     },
                 )
+                return
+            if not self._check_auth():
+                self._send_json(401, {"error": "Unauthorized: valid Bearer token required"})
                 return
             if path == "/probe":
                 self._send_json(200, coord.probe())
@@ -772,12 +854,17 @@ def create_bridge_server(
             self._send_json(404, {"error": f"unknown GET endpoint: {path}"})
 
         def do_POST(self) -> None:  # noqa: N802
+            if not self._check_auth():
+                self._send_json(401, {"error": "Unauthorized: valid Bearer token required"})
+                return
             path = urlparse(self.path).path
             if path == "/session/begin":
                 try:
                     body = self._read_json_body()
                     result = coord.begin_session(body)
                     self._send_json(200, result)
+                except _PayloadTooLargeError as exc:
+                    self._send_json(413, {"error": str(exc)})
                 except Exception as exc:
                     self._send_json(400, {"error": f"{type(exc).__name__}: {exc}"})
                 return
@@ -787,6 +874,8 @@ def create_bridge_server(
                     body = self._read_json_body()
                     saved = coord.save_result_file(body)
                     self._send_json(201, saved)
+                except _PayloadTooLargeError as exc:
+                    self._send_json(413, {"error": str(exc)})
                 except Exception as exc:
                     self._send_json(400, {"error": f"{type(exc).__name__}: {exc}"})
                 return
@@ -801,6 +890,8 @@ def create_bridge_server(
                         self._send_json(404, {"error": f"session not found: {session_id}"})
                         return
                     self._send_json(200, result)
+                except _PayloadTooLargeError as exc:
+                    self._send_json(413, {"error": str(exc)})
                 except ValueError as exc:
                     self._send_json(400, {"error": str(exc)})
                 except Exception as exc:
@@ -816,6 +907,8 @@ def create_bridge_server(
                         self._send_json(404, {"error": f"session not found: {session_id}"})
                         return
                     self._send_json(200, result)
+                except _PayloadTooLargeError as exc:
+                    self._send_json(413, {"error": str(exc)})
                 except ValueError as exc:
                     self._send_json(400, {"error": str(exc)})
                 except Exception as exc:

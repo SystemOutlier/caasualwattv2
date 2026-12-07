@@ -85,15 +85,44 @@ async function waitForServer(url: string, timeoutMs = 15000): Promise<void> {
   throw new Error(`Timed out waiting for server at ${url}`);
 }
 
+async function resolvePythonInvocation(): Promise<{ cmd: string; prefixArgs: string[] }> {
+  const candidates: Array<{ cmd: string; prefixArgs: string[] }> = [];
+  const envPy = process.env.CASUALWATT_PYTHON || process.env.PYTHON;
+  if (envPy && envPy.trim()) candidates.push({ cmd: envPy.trim(), prefixArgs: [] });
+  if (process.platform === 'win32') {
+    candidates.push(
+      { cmd: 'python', prefixArgs: [] },
+      { cmd: 'py', prefixArgs: ['-3'] },
+      { cmd: 'python3', prefixArgs: [] }
+    );
+  } else {
+    candidates.push(
+      { cmd: 'python3', prefixArgs: [] },
+      { cmd: 'python', prefixArgs: [] }
+    );
+  }
+  for (const cand of candidates) {
+    try {
+      await execFileAsync(cand.cmd, [...cand.prefixArgs, '--version'], { timeout: 3000 });
+      return cand;
+    } catch {
+      // Try next Python executable candidate
+    }
+  }
+  throw new Error('No working Python 3 executable found (checked CASUALWATT_PYTHON, python3, python, py -3)');
+}
+
 async function run() {
   console.log('====================================================');
   console.log('🔗 CasualWatt - Server & Python↔TypeScript Contract Tests');
   console.log('====================================================\n');
 
   // 1. Python <-> TypeScript Contract Parity
+  const pyExec = await resolvePythonInvocation();
   const pyCheck = await execFileAsync(
-    'python3',
+    pyExec.cmd,
     [
+      ...pyExec.prefixArgs,
       '-c',
       [
         'import csv, io, json',
@@ -711,11 +740,17 @@ async function run() {
   // 2. Express Server Integration Tests (spawn on ephemeral port)
   const testPort = 3200 + Math.floor(Math.random() * 700);
   const baseUrl = `http://127.0.0.1:${testPort}`;
-  const tsxBin = path.resolve(process.cwd(), 'node_modules/.bin/tsx');
+  const tsxBin = path.resolve(
+    process.cwd(),
+    'node_modules',
+    '.bin',
+    process.platform === 'win32' ? 'tsx.cmd' : 'tsx'
+  );
   const serverProc = spawn(tsxBin, ['server.ts'], {
     env: { ...process.env, PORT: String(testPort), NODE_ENV: 'test' },
     stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true
+    detached: process.platform !== 'win32',
+    shell: process.platform === 'win32'
   });
 
   const testFileId = `ci_contract_${Date.now().toString(36)}`;
@@ -1108,9 +1143,13 @@ async function run() {
     );
   } finally {
     if (serverProc.pid) {
-      try {
-        process.kill(-serverProc.pid, 'SIGTERM');
-      } catch {
+      if (process.platform !== 'win32') {
+        try {
+          process.kill(-serverProc.pid, 'SIGTERM');
+        } catch {
+          serverProc.kill('SIGTERM');
+        }
+      } else {
         serverProc.kill('SIGTERM');
       }
     } else {

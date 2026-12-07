@@ -129,6 +129,19 @@ from .judge_calibration import (
     evaluate_robustness_suite,
     plan_stratified_calibration_sample,
 )
+from .thesis_report import (
+    AMORTIZATION_NS,
+    ENVIRONMENT_LABELS_IT,
+    PHASE_SEGMENT_CSV_COLUMNS,
+    build_multi_env_thesis_report,
+    export_phase_segments_csv,
+    extract_phase_segment_rows,
+    infer_environment_profile,
+    render_thesis_html,
+    render_thesis_latex,
+    render_thesis_markdown,
+    write_thesis_report_bundle,
+)
 from .uncertainty import (
     SampleStatistics,
     bootstrap_percentile_ci,
@@ -140,8 +153,11 @@ from .uncertainty import (
 
 __all__ = [
     "ALGORITHM_VERSION",
+    "AMORTIZATION_NS",
     "AnnotationProvenance",
     "BASELINE_PROTOCOL_VERSION",
+    "ENVIRONMENT_LABELS_IT",
+    "PHASE_SEGMENT_CSV_COLUMNS",
     "BayesianEvaluationResult",
     "BootstrapInterval",
     "CalibrationItem",
@@ -256,7 +272,15 @@ __all__ = [
     "summarize_maef_evaluations",
     "validate_cleanroom_suite",
     "verify_evidence_anchors",
+    "build_multi_env_thesis_report",
+    "export_phase_segments_csv",
+    "extract_phase_segment_rows",
+    "infer_environment_profile",
+    "render_thesis_html",
+    "render_thesis_latex",
+    "render_thesis_markdown",
     "wilson_ci_proportion",
     "wilson_interval",
     "winkler_interval_score",
+    "write_thesis_report_bundle",
 ]

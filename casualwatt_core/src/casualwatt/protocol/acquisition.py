@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from math import isfinite
 from statistics import stdev
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from time import monotonic, sleep
 from typing import Callable, Protocol
 
@@ -34,6 +34,7 @@ class CumulativeCounterPowerSampler:
         *,
         minimum_interval_s: float = 0.05,
         sleeper: Callable[[float], None] = sleep,
+        allow_zero_delta: bool = False,
     ):
         value = float(minimum_interval_s)
         if not isfinite(value) or value <= 0:
@@ -41,6 +42,7 @@ class CumulativeCounterPowerSampler:
         self._source = source
         self._minimum_interval_s = value
         self._sleep = sleeper
+        self._allow_zero_delta = bool(allow_zero_delta)
         self._previous: EnergyReading | None = None
         self.last_interval: tuple[EnergyReading, EnergyReading] | None = None
 
@@ -64,6 +66,15 @@ class CumulativeCounterPowerSampler:
         delta_j = current.value_j - previous.value_j
         if delta_j < 0:
             raise ValueError("cumulative energy counter decreased (reset/wrap)")
+        if not self._allow_zero_delta and delta_j == 0.0:
+            if (
+                previous.raw_value is not None
+                and current.raw_value is not None
+                and current.raw_value == previous.raw_value
+            ) or elapsed >= self._minimum_interval_s:
+                raise ValueError(
+                    "cumulative energy counter did not advance across sampling interval (stale/frozen register)"
+                )
         self._previous = current
         self.last_interval = (previous, current)
         return delta_j / elapsed
@@ -273,6 +284,7 @@ class ContinuousPowerRecorder:
         self._sampler = CumulativeCounterPowerSampler(source, minimum_interval_s=interval_s)
         self._interval_s = interval_s
         self._stop = Event()
+        self._lock = Lock()
         self._thread: Thread | None = None
         self.samples: list[PowerObservation] = []
         self.errors: list[str] = []
@@ -282,13 +294,15 @@ class ContinuousPowerRecorder:
         return self._interval_s
 
     def start(self) -> None:
-        self.samples.clear()
-        self.errors.clear()
+        with self._lock:
+            self.samples.clear()
+            self.errors.clear()
         self._stop.clear()
         try:
             self._sampler.prepare()
         except Exception as exc:
-            self.errors.append(f"prepare: {type(exc).__name__}: {exc}")
+            with self._lock:
+                self.errors.append(f"prepare: {type(exc).__name__}: {exc}")
             return
 
         def _loop() -> None:
@@ -302,18 +316,19 @@ class ContinuousPowerRecorder:
                         if ci and getattr(ci[1], "wall_time_utc", None)
                         else _utc_now_iso()
                     )
-                    self.samples.append(
-                        PowerObservation(
-                            t,
-                            w,
-                            ci[0] if ci else None,
-                            ci[1] if ci else None,
-                            timestamp_utc=ts_utc,
-                            requested_interval_s=self._interval_s,
-                        )
+                    obs = PowerObservation(
+                        t,
+                        w,
+                        ci[0] if ci else None,
+                        ci[1] if ci else None,
+                        timestamp_utc=ts_utc,
+                        requested_interval_s=self._interval_s,
                     )
+                    with self._lock:
+                        self.samples.append(obs)
                 except Exception as exc:
-                    self.errors.append(f"{type(exc).__name__}: {exc}")
+                    with self._lock:
+                        self.errors.append(f"{type(exc).__name__}: {exc}")
                     break
 
         self._thread = Thread(target=_loop, daemon=True)
@@ -321,7 +336,12 @@ class ContinuousPowerRecorder:
 
     def stop(self) -> tuple[PowerObservation, ...]:
         self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=2.0)
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=2.0)
+            if thread.is_alive():
+                with self._lock:
+                    self.errors.append("recorder_thread_did_not_terminate_within_timeout")
             self._thread = None
-        return tuple(self.samples)
+        with self._lock:
+            return tuple(self.samples)

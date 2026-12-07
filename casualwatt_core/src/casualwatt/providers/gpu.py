@@ -194,6 +194,7 @@ class _GpuBoardEnergySource(EnergySource):
         self._wall_clock = wall_clock or _utc_now
         self._last_raw_value: float | None = None
         self._last_t: float | None = None
+        self._last_device_ts: int | float | None = None
         self.sample_intervals_s: list[float] = []
 
     @property
@@ -237,7 +238,7 @@ class _GpuBoardEnergySource(EnergySource):
                 or "energy counter unavailable"
             )
             raise EnergySourceUnavailable(f"{self.method} source unavailable: {reason}")
-        value, _ = self._backend.read_energy()
+        value, device_ts = self._backend.read_energy()
         if value is None:
             raise EnergySourceUnavailable(f"{self.method} counter read returned no value")
         raw = float(value)
@@ -249,12 +250,27 @@ class _GpuBoardEnergySource(EnergySource):
             if dt <= 0:
                 raise EnergySourceUnavailable(f"{self.method} monotonic clock did not advance (dt={dt})")
             self.sample_intervals_s.append(dt)
+        if device_ts is not None and self._last_device_ts is not None:
+            if device_ts < self._last_device_ts:
+                raise EnergySourceUnavailable(
+                    f"{self.method} device timestamp regressed ({device_ts} < {self._last_device_ts})"
+                )
+            if (
+                device_ts == self._last_device_ts
+                and self._last_raw_value is not None
+                and raw == self._last_raw_value
+            ):
+                raise EnergySourceUnavailable(
+                    f"{self.method} stale/frozen counter reading (device_ts={device_ts}, raw={raw})"
+                )
         if self._last_raw_value is not None and raw < self._last_raw_value:
             raise EnergySourceUnavailable(
                 f"{self.method} counter reset or decreased ({raw} < {self._last_raw_value})"
             )
         self._last_raw_value = raw
         self._last_t = now
+        if device_ts is not None:
+            self._last_device_ts = device_ts
         return EnergyReading(
             value_j=raw * self._j_per_unit,
             monotonic_s=now,

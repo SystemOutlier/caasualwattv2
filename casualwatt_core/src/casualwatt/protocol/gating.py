@@ -27,12 +27,25 @@ class MetrologicalGateConfig:
     min_duration_s: float = 0.01
 
     def __post_init__(self) -> None:
+        for name in (
+            "valid_max_cv_percent",
+            "uncertain_max_cv_percent",
+            "valid_max_drift_percent",
+            "uncertain_max_drift_percent",
+            "min_snr_valid",
+            "min_duration_s",
+        ):
+            val = float(getattr(self, name))
+            if not isfinite(val):
+                raise ValueError(f"{name} must be finite")
         if self.valid_max_cv_percent <= 0 or self.uncertain_max_cv_percent < self.valid_max_cv_percent:
             raise ValueError("invalid CV thresholds")
         if self.valid_max_drift_percent <= 0 or self.uncertain_max_drift_percent < self.valid_max_drift_percent:
             raise ValueError("invalid drift thresholds")
         if self.min_snr_valid <= 0:
             raise ValueError("min_snr_valid must be positive")
+        if self.min_duration_s <= 0:
+            raise ValueError("min_duration_s must be positive")
 
 
 def rectangular_semi_range_to_standard_u(
@@ -42,7 +55,8 @@ def rectangular_semi_range_to_standard_u(
 ) -> float:
     """Convert a documented rectangular semi-range a to GUM Type B standard uncertainty a / sqrt(3).
 
-    Never infer rectangularity automatically from P4.12 baseline semi-ranges.
+    Never infer rectangularity automatically from P4.12 small-sample conservative semi-ranges
+    (which are worst-case envelopes rather than documented rectangular distributions).
     """
     if documented_distribution != "rectangular":
         raise ValueError("a/sqrt(3) conversion is only valid when documented_distribution == 'rectangular'")
@@ -192,19 +206,21 @@ def propagate_incremental_uncertainty_j(
     baseline_uncertainty_w: float | None,
     duration_s: float,
 ) -> float | None:
-    """Legacy scalar propagator preserved for P4.12 gating backwards compatibility."""
+    """Combined scalar RSS propagator requiring BOTH gross and baseline uncertainty components.
+
+    Fail-closed invariant: never silently promote a single partial component (baseline-only or
+    gross-only) to a total incremental uncertainty. Partial components belong exclusively in the
+    dedicated partial fields of ``IncrementalUncertaintyBudget``.
+    """
     if not isfinite(duration_s) or duration_s <= 0:
         return None
-    terms: list[float] = []
-    if gross_uncertainty_j is not None and isfinite(gross_uncertainty_j):
-        terms.append(abs(float(gross_uncertainty_j)))
-    if baseline_uncertainty_w is not None and isfinite(baseline_uncertainty_w):
-        terms.append(abs(float(baseline_uncertainty_w)) * duration_s)
-    if not terms:
+    if gross_uncertainty_j is None or baseline_uncertainty_w is None:
         return None
-    if len(terms) == 1:
-        return terms[0]
-    return hypot(terms[0], terms[1])
+    g = float(gross_uncertainty_j)
+    b = float(baseline_uncertainty_w)
+    if not (isfinite(g) and isfinite(b)):
+        return None
+    return hypot(abs(g), abs(b) * duration_s)
 
 
 def _assessment(
@@ -244,8 +260,12 @@ def evaluate_quality_gate(
 ) -> QualityAssessment:
     """Evaluate 5-state raw_status and map to 3-state UI badge (VALID/UNCERTAIN/UNAVAILABLE).
 
-    Non-bypassable rule: an estimated/modelled reading, an anomalous sensor window, or an
-    unverified device/counter/domain/unit pair can NEVER return RawQualityStatus.VALID.
+    Non-bypassable fail-closed rules:
+    - An estimated/modelled reading, an anomalous sensor window, or an unverified
+      device/counter/domain/unit pair can NEVER return RawQualityStatus.VALID.
+    - Missing baseline stability evidence (baseline_analysis is None or both drift and CV
+      are unavailable) or missing/partial incremental uncertainty (no computable SNR)
+      can NEVER return RawQualityStatus.VALID.
     """
     cfg = config or MetrologicalGateConfig()
     reasons: list[str] = []
@@ -296,8 +316,21 @@ def evaluate_quality_gate(
     cvs = [v for v in (pre_cv, post_cv) if v is not None]
     max_cv = max(cvs) if cvs else None
 
+    inc_sem = (incremental_energy.uncertainty_semantics or "").strip().lower()
+    uncertainty_is_partial_or_unavailable = inc_sem in {
+        "unavailable",
+        "partial_baseline_only",
+        "partial_gross_only",
+        "partial_only",
+    }
+
     snr: float | None = None
-    if incremental_energy.uncertainty_j is not None and incremental_energy.uncertainty_j > 0:
+    if (
+        not uncertainty_is_partial_or_unavailable
+        and incremental_energy.uncertainty_j is not None
+        and isfinite(incremental_energy.uncertainty_j)
+        and incremental_energy.uncertainty_j > 0
+    ):
         snr = abs(incremental_energy.joules) / incremental_energy.uncertainty_j
 
     if incremental_energy.joules < 0:
@@ -321,6 +354,12 @@ def evaluate_quality_gate(
 
     inconclusive = False
     qualified = False
+    if baseline_analysis is None or (drift is None and max_cv is None):
+        inconclusive = True
+        reasons.append("baseline_analysis_unavailable")
+    if snr is None:
+        inconclusive = True
+        reasons.append("incremental_uncertainty_unavailable_or_partial")
     if incremental_energy.joules < 0:
         inconclusive = True
     if gross_energy.kind is EnergyKind.MODELLED or incremental_energy.kind is EnergyKind.MODELLED:

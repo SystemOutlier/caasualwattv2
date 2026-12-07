@@ -564,6 +564,88 @@ class CloudEngineV4Tests(unittest.TestCase):
         self.assertEqual(payload["tier"], "tier_2_roofline_analytical")
         self.assertGreater(payload["total_energy_j"], 0.0)
 
+    def test_alias_boundary_fp8_tp_divisibility_and_empirical_filters(self) -> None:
+        # Substring/suffix collision without delimiter must fail closed
+        arch_bad, reason_bad = resolve_model_architecture("xllama-3.3-70b")
+        self.assertIsNone(arch_bad)
+        self.assertIsNotNone(reason_bad)
+
+        # Llama-3.3-70B (n_kv_heads=8) on H100 80GB BF16 requires >= 3 GPUs for VRAM -> must round to valid TP=4
+        llama_70b = estimate_roofline_cloud_energy(
+            model_name="meta-llama/Llama-3.3-70B-Instruct",
+            prompt_tokens=256,
+            completion_tokens=128,
+            gpu_id="H100_SXM",
+            dtype_bytes_override=2.0,
+        )
+        self.assertEqual(llama_70b.status, "ok")
+        self.assertEqual(llama_70b.tp, 4)
+
+        # Explicit invalid TP=3 that does not divide n_kv_heads=8 must fail closed
+        llama_bad_tp = estimate_roofline_cloud_energy(
+            model_name="meta-llama/Llama-3.3-70B-Instruct",
+            prompt_tokens=256,
+            completion_tokens=128,
+            gpu_id="H100_SXM",
+            tp_override=3,
+        )
+        self.assertEqual(llama_bad_tp.status, "unavailable")
+
+        # FP8 on H100 uses higher peak_fp8_tflops -> faster prefill than BF16
+        llama_fp8 = estimate_roofline_cloud_energy(
+            model_name="meta-llama/Llama-3.3-70B-Instruct",
+            prompt_tokens=2048,
+            completion_tokens=64,
+            gpu_id="H100_SXM",
+            tp_override=4,
+            dtype_bytes_override=1.0,
+        )
+        llama_bf16 = estimate_roofline_cloud_energy(
+            model_name="meta-llama/Llama-3.3-70B-Instruct",
+            prompt_tokens=2048,
+            completion_tokens=64,
+            gpu_id="H100_SXM",
+            tp_override=4,
+            dtype_bytes_override=2.0,
+        )
+        assert llama_fp8.prefill_time_s is not None and llama_bf16.prefill_time_s is not None
+        self.assertLess(llama_fp8.prefill_time_s, llama_bf16.prefill_time_s)
+
+        # Empirical lookup respects quantization & batch_policy filters
+        emp_bf16 = EmpiricalCloudLookupEntry(
+            entry_id="lab-h100-bf16",
+            provider="huggingface",
+            model_id="meta-llama/Llama-3.1-8B-Instruct",
+            gpu_id="H100_SXM",
+            quantization="bf16",
+            it_energy_per_output_token_j=0.25,
+            it_energy_per_prompt_token_j=0.02,
+            pue=1.15,
+            range_rel_half_width=0.10,
+            batch_policy="steady_state_b32",
+            provenance=ParameterProvenance(
+                parameter_set_id="lab-h100-bf16",
+                source_type="calibrated_empirical",
+                calibration_scope="1x H100 SXM5",
+            ),
+        )
+        orch = CloudEnergyOrchestrator(
+            empirical_entries={("huggingface", "meta-llama/Llama-3.1-8B-Instruct", "H100_SXM"): emp_bf16},
+            ecologits_estimator=EcoloCloudEstimator(backend=lambda *_a: {"status": "unavailable"}),
+        )
+        # Mismatched quantization must skip Tier 1 and fall through to Tier 2 Roofline
+        res_mismatch = orch.estimate(
+            CloudEstimationRequest(
+                provider="huggingface",
+                model_name="meta-llama/Llama-3.1-8B-Instruct",
+                prompt_tokens=100,
+                completion_tokens=40,
+                gpu_id="H100_SXM",
+                quantization="fp8",
+            )
+        )
+        self.assertEqual(res_mismatch.tier, "tier_2_roofline_analytical")
+
 
 if __name__ == "__main__":
     unittest.main()

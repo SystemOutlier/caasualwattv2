@@ -169,16 +169,17 @@ def wilson_interval(
     successes: int, trials: int, confidence: float = 0.95
 ) -> tuple[float, float] | None:
     """Two-sided Wilson score interval for a binomial proportion (None when trials <= 0)."""
-    if trials <= 0 or successes < 0 or successes > trials or not (0.0 < confidence < 1.0):
+    if (
+        trials <= 0
+        or successes < 0
+        or successes > trials
+        or not math.isfinite(confidence)
+        or not (0.0 < confidence < 1.0)
+    ):
         return None
-    if abs(confidence - 0.95) < 1e-9:
-        z = 1.959963984540054
-    elif abs(confidence - 0.99) < 1e-9:
-        z = 2.5758293035489004
-    elif abs(confidence - 0.90) < 1e-9:
-        z = 1.6448536269514722
-    else:
-        z = 1.959963984540054
+    from statistics import NormalDist
+
+    z = NormalDist().inv_cdf(0.5 + confidence / 2.0)
     proportion = successes / trials
     denominator = 1.0 + z * z / trials
     center = (proportion + z * z / (2.0 * trials)) / denominator
@@ -423,6 +424,7 @@ class EvaluationSummary:
     energy_per_request_j: float | None
     energy_per_correct_answer_j: float | None
     energy_reason: str | None
+    partially_correct_count: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
@@ -930,9 +932,10 @@ def summarize_evaluations(
 
     correct = sum(row.outcome is EvaluationOutcome.CORRECT for row in rows)
     incorrect = sum(row.outcome is EvaluationOutcome.INCORRECT for row in rows)
+    partially_correct = sum(row.outcome is EvaluationOutcome.PARTIALLY_CORRECT for row in rows)
     abstained = sum(row.outcome is EvaluationOutcome.ABSTAINED for row in rows)
     excluded = sum(row.outcome is EvaluationOutcome.EXCLUDED for row in rows)
-    scored_count = correct + incorrect
+    scored_count = correct + incorrect + partially_correct
     attempted_count = scored_count + abstained
     accuracy_scored = correct / scored_count if scored_count else None
     accuracy_all = correct / attempted_count if attempted_count else None
@@ -994,4 +997,5 @@ def summarize_evaluations(
         energy_per_request,
         energy_per_correct,
         energy_reason,
+        partially_correct,
     )

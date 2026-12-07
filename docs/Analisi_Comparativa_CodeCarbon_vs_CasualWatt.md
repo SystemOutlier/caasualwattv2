@@ -9,27 +9,27 @@ Sulla base dei dati metrologici reali raccolti durante l'esecuzione del workload
 
 ## 2. Differenze Metodologiche Chiave
 
-### A. Modello di Acquisizione: Stima Software vs Misura Fisica
+### A. Modello di Acquisizione: Integrazione Software Periodica vs Contatore Cumulativo Firmware
 - **CodeCarbon (Stima tramite Integrazione Temporale):**
-  Interroga la potenza istantanea della GPU (in Watt) a intervalli periodici tramite le API driver. Successivamente, assume che tale livello di potenza sia rimasto costante nell'intervallo temporale e integra matematicamente la potenza nel tempo per stimare i kWh. Se il workload presenta picchi o transitori rapidi sub-secondari, l'integrazione a campionamento sporadico perde queste fluttuazioni.
-- **CasualWatt v2 (Misura Cumulata Hardware):**
-  Estrae i registri hardware cumulativi effettivi del firmware (es. tramite `nvmlDeviceGetTotalEnergyConsumption`). Questi contatori hardware interni integrano la potenza a frequenze altissime direttamente sul silicio della scheda, garantendo precisione metrologica assoluta.
+  Interroga la potenza istantanea della GPU (in Watt) a intervalli periodici tramite le API driver (es. NVML) e assume che tale livello di potenza sia rimasto costante nell'intervallo temporale per integrare i kWh. Su workload brevi o con picchi sub-secondari, il campionamento sporadico a intervalli lunghi può sottostimare o perdere del tutto i transitori.
+- **CasualWatt v2 (Contatore Cumulativo Hardware/Firmware con Guardrail Temporali):**
+  Legge i contatori cumulativi esposti dal firmware/driver (es. `nvmlDeviceGetTotalEnergyConsumption` su GPU NVIDIA, RAPL su CPU Linux, EMI su Windows). L'accumulo in millijoule avviene lato scheda/firmware, riducendo l'errore di discretizzazione da polling software rispetto all'integrazione $W \times \Delta t$; ciò non implica tuttavia "precisione metrologica assoluta", poiché il contatore NVML resta soggetto alla cadenza interna di aggiornamento e al campionamento *part-time* del sensore su finestre sub-secondarie (da cui la soglia conservativa $\Delta t_{\min} = 1.0\text{ s}$ adottata in CasualWatt v2).
 
 ### B. Filosofia Energetica: Consumo Lordo (Gross) vs Consumo Netto (Net)
 - **L'Approccio di CodeCarbon (Lordo Totale):**
-  Traccia tutto ciò che la GPU consuma mentre il tracciatore è attivo, includendo l'energia per l'algoritmo, l'idle di fondo (baseload), i processi concorrenti e l'interfaccia grafica di Colab.
+  Traccia tutto ciò che la GPU consuma mentre il tracciatore è attivo, includendo l'energia per l'algoritmo, l'idle di fondo (baseload) e i processi concorrenti nell'ambiente condiviso.
 - **L'Approccio di CasualWatt v2 (Isolamento Incrementale):**
-  Tramite il protocollo scientifico `baseline-v2`, CasualWatt esegue una fase di quiescenza per calcolare la potenza media in idle prima e dopo il workload. Sottraendo questo rumore di fondo dall'energia lorda, CasualWatt isola l'**Energia Incrementale Netta** (77.54 J), quantificando l'impronta carbonica attribuibile esclusivamente all'esecuzione dell'algoritmo.
+  Tramite il protocollo `baseline-v2`, CasualWatt esegue finestre di quiete prima e dopo il workload per stimare la potenza basale ($P_{\text{idle}}$) e la relativa incertezza/deriva. Sottraendo $P_{\text{idle}} \times \Delta t$ dall'energia lorda, CasualWatt stima l'**Energia Incrementale Netta** (77.54 J nell'esempio su finestra di task mirata), pur restando soggetta a rumore residuo e variabilità di ambiente virtualizzato.
 
 ## 3. Matrice di Sintesi Comparativa
 
-| Caratteristica Metrologica | CodeCarbon | CasualWatt v2 | NVML Nativo (Controllo) |
+| Caratteristica Metrologica | CodeCarbon | CasualWatt v2 | NVML Diretto (Cross-check stesso contatore) |
 | :--- | :--- | :--- | :--- |
-| **Sorgente Metrica** | Calcolo software (Integrazione $W \times t$) | Lettura registro hardware firmware | Lettura registro hardware firmware |
-| **Risoluzione Temporale** | Bassa (secondi o decine di secondi) | Altissima (campionamento firmware) | Istantanea (sincrona a livello di API) |
-| **Consumo Rilevato** | Solo Lordo | Lordo + Netto (Isolato) | Solo Lordo |
-| **Sensibilità ai Transitori** | Scarsa (rischia di perdere i picchi) | Eccellente (cattura ogni micro-picco) | Eccellente (misura l'accumulo totale) |
-| **Caso d'Uso Ottimale** | Monitoraggio a lungo termine (ore/giorni) | Micro-benchmarking di precisione (token LLM, singoli passaggi PyTorch) | Validazione a basso livello dei sensori |
+| **Sorgente Metrica** | Integrazione software periodica ($W \times \Delta t$) | Lettura contatore cumulativo hardware/firmware | Lettura diretta dello stesso contatore cumulativo NVML (non ground-truth indipendente) |
+| **Risoluzione Temporale** | Bassa (secondi o decine di secondi di polling) | Limitata dalla cadenza del firmware/driver (guardrail $\Delta t_{\min} = 1.0\text{ s}$ su NVML) | Limitata dalla cadenza interna del firmware NVML (non realmente istantanea) |
+| **Consumo Rilevato** | Solo Lordo | Lordo + Netto (con propagazione incertezza e Quality Gate) | Solo Lordo |
+| **Sensibilità ai Transitori** | Scarsa su finestre brevi (dipende dal periodo di polling) | Buona su finestre $\ge 1\text{ s}$ (soggetta a campionamento *part-time* NVML sotto il secondo) | Equivalente sul lordo (accumulo firmware con gli stessi limiti sub-secondari) |
+| **Caso d'Uso Ottimale** | Monitoraggio a lungo termine (ore/giorni) | Benchmarking comparativo di workload con isolamento incrementale e controllo qualità | Verifica di coerenza sul lordo rispetto al wrapper CasualWatt |
 
 ---
 

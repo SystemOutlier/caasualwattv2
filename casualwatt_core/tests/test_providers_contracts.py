@@ -322,6 +322,75 @@ class ProvidersContractTests(unittest.TestCase):
         with self.assertRaises(EnergySourceUnavailable):
             nv.read()
 
+    def test_dcgm_fail_closed_stale_counters_and_rapl_reset_guard(self) -> None:
+        from casualwatt.providers.gpu_secondary import NvidiaDcgmBackend
+
+        dcgm_backend = NvidiaDcgmBackend(gpu_id=0)
+        self.assertFalse(dcgm_backend.available)
+        self.assertFalse(dcgm_backend.energy_counter)
+        self.assertIsNotNone(dcgm_backend.error)
+
+        # Stale/frozen GPU reading (identical device_ts and raw energy) must fail closed
+        class _StaleGpuMock:
+            available = True
+            energy_counter = True
+            index = 0
+            name = "RTX Stale"
+            _uuid = "GPU-STALE"
+
+            def read_energy(self):
+                return 5000.0, 12345.0
+
+        nv_stale = NvidiaNVMLEnergySource(_StaleGpuMock(), clock=_FakeClock())
+        nv_stale.read()
+        with self.assertRaises(EnergySourceUnavailable):
+            nv_stale.read()
+
+        # Stale/frozen EMI reading (identical ts_100ns and raw_pwh) must fail closed
+        meta = EmiMetadata(
+            version=2,
+            hardware_oem="MockOEM",
+            hardware_model="MockCPU",
+            hardware_revision=1,
+            channels=(EmiChannel(0, "RAPL_Package0_PKG", UNIT_PWH, "pkg"),),
+        )
+
+        class _StaleEmiBackend:
+            available = True
+            device_path = "\\\\?\\emi0"
+            metadata = meta
+            pkg_channel = meta.channels[0]
+            last_error = None
+
+            def read_domains(self):
+                return {"pkg": (10.0, 5555, 1000)}
+
+            def close(self) -> None:
+                pass
+
+        emi_stale = WindowsEMIEnergySource(_StaleEmiBackend(), clock=_FakeClock())
+        emi_stale.read()
+        with self.assertRaises(EnergySourceUnavailable):
+            emi_stale.read()
+
+        # Implausible mid-range RAPL drop (likely counter reset) must raise instead of wraparound inflation
+        with tempfile.TemporaryDirectory() as tmp:
+            dir_name = "intel-rapl_0" if os.name == "nt" else "intel-rapl:0"
+            pkg_dir = Path(tmp) / dir_name
+            pkg_dir.mkdir(parents=True)
+            (pkg_dir / "name").write_text("package-0\n", encoding="utf-8")
+            (pkg_dir / "max_energy_range_uj").write_text("100000000000\n", encoding="utf-8")  # 100 kJ
+            energy_file = pkg_dir / "energy_uj"
+            energy_file.write_text("1000000000\n", encoding="utf-8")  # 1 kJ (< 50% of max)
+
+            backend = RAPLBackend(root=Path(tmp))
+            src = LinuxRAPLEnergySource(backend, clock=_FakeClock())
+            src.read()
+            # Drop to 100 J over 0.5s -> wraparound would imply ~200 kW (> 5000 W guard)
+            energy_file.write_text("100000000\n", encoding="utf-8")
+            with self.assertRaises(EnergySourceUnavailable):
+                src.read()
+
 
 if __name__ == "__main__":
     unittest.main()

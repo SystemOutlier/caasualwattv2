@@ -176,13 +176,13 @@ def _extract_network_csv_cells(record: Mapping[str, Any]) -> dict[str, str]:
         (net_profile_raw or {}).get("model_family")
         or (net_profile_raw or {}).get("modelFamily")
         or notes_map.get("model_family")
-        or (known.model_family if known else "volume_based")
+        or (known.model_family if known else "unknown")
     )
     temporal_status = (
         (net_profile_raw or {}).get("temporal_status")
         or (net_profile_raw or {}).get("temporalStatus")
         or notes_map.get("temporal_status")
-        or (known.temporal_status if known else "user_supplied")
+        or (known.temporal_status if known else "unverified")
     )
     baseload_j = (
         (net_profile_raw or {}).get("baseload_energy_j")

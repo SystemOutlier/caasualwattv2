@@ -52,7 +52,19 @@ from casualwatt.evaluation.cleanroom_benchmarks import (
     MAEF_CLEANROOM_STANDARD_TASKS,
     CleanRoomTaskSpec,
 )
-from casualwatt.measurement import MeasurementRequest, MeasurementRunner
+from casualwatt.evaluation.thesis_report import (
+    AMORTIZATION_NS,
+    export_phase_segments_csv,
+    infer_environment_profile,
+    write_thesis_report_bundle,
+)
+from casualwatt.measurement import (
+    InferencePhase,
+    MeasurementRequest,
+    MeasurementRunner,
+    PhaseCheckpoint,
+    aggregate_phase_breakdown,
+)
 from casualwatt.ports import EnergySource
 from casualwatt.protocol import (
     AdaptiveBaselineWindowCollector,
@@ -899,7 +911,11 @@ def _aggregate_group(rows: list[dict[str, Any]], *, group_key: str, group_val: s
     latencies = [float(r["latency_s"]) for r in ok_rows if r.get("latency_s") is not None]
     comp_tokens = [float(r["completion_tokens"]) for r in ok_rows if r.get("completion_tokens") is not None]
     gross_j = [float(r["gross_energy_j"]) for r in ok_rows if r.get("gross_energy_j") is not None]
-    net_j = [float(r["net_or_modelled_energy_j"]) for r in ok_rows if r.get("net_or_modelled_energy_j") is not None]
+    net_rows = [r for r in ok_rows if r.get("net_or_modelled_energy_j") is not None]
+    net_j = [float(r["net_or_modelled_energy_j"]) for r in net_rows]
+    gross_on_net_subset_j = [
+        float(r["gross_energy_j"]) for r in net_rows if r.get("gross_energy_j") is not None
+    ]
     base_w = [float(r["baseline_power_w"]) for r in ok_rows if r.get("baseline_power_w") is not None]
     drift_pct = [float(r["baseline_drift_pct"]) for r in ok_rows if r.get("baseline_drift_pct") is not None]
     unc_j = [float(r["uncertainty_j"]) for r in ok_rows if r.get("uncertainty_j") is not None]
@@ -916,41 +932,57 @@ def _aggregate_group(rows: list[dict[str, Any]], *, group_key: str, group_val: s
     l1_ok_rows = [r for r in l1_rows if r.get("l1_compliant") is True]
     l1_pct = (100.0 * len(l1_ok_rows) / len(l1_rows)) if l1_rows else None
 
-    primary_j_list = net_j if net_j else gross_j
-    primary_j_basis = next(
-        (r["energy_basis"] for r in ok_rows if r.get("energy_basis") not in (None, "unavailable")),
-        "unavailable",
-    ) if primary_j_list else "unavailable"
+    # Determine single homogeneous primary energy basis (fail-closed when mixed)
+    def _row_basis_and_energy(r: dict[str, Any]) -> tuple[str | None, float | None]:
+        basis = r.get("energy_basis")
+        if basis in (None, "", "unavailable"):
+            return None, None
+        if r.get("net_or_modelled_energy_j") is not None:
+            return str(basis), float(r["net_or_modelled_energy_j"])
+        if r.get("gross_energy_j") is not None:
+            return str(basis), float(r["gross_energy_j"])
+        return None, None
 
-    e_per_tok: list[float] = []
-    for r in ok_rows:
-        tok = r.get("completion_tokens")
-        e_val = r.get("net_or_modelled_energy_j")
-        if e_val is None:
-            e_val = r.get("gross_energy_j")
-        if tok and tok > 0 and e_val is not None:
-            e_per_tok.append(float(e_val) / float(tok))
+    row_basis_pairs = [_row_basis_and_energy(r) for r in ok_rows]
+    distinct_bases = sorted({b for b, e in row_basis_pairs if b is not None and e is not None})
+    if len(distinct_bases) == 1:
+        primary_j_basis = distinct_bases[0]
+        energy_homogeneous = True
+    elif len(distinct_bases) > 1:
+        primary_j_basis = "mixed_ineligible"
+        energy_homogeneous = False
+    else:
+        primary_j_basis = "unavailable"
+        energy_homogeneous = False
 
-    verif_energy = [
-        float(r["net_or_modelled_energy_j"] if r.get("net_or_modelled_energy_j") is not None else r["gross_energy_j"])
-        for r in verifiable
-        if (r.get("net_or_modelled_energy_j") is not None or r.get("gross_energy_j") is not None)
-    ]
-    ecpc_j = (
-        sum(verif_energy) / len(correct_rows)
-        if (verif_energy and len(correct_rows) > 0)
-        else None
-    )
+    # Ratio-of-sums energy per token strictly on a single homogeneous basis
+    ept_energy_sum = 0.0
+    ept_token_sum = 0.0
+    if energy_homogeneous:
+        for r in ok_rows:
+            tok = r.get("completion_tokens")
+            b, e_val = _row_basis_and_energy(r)
+            if b == primary_j_basis and e_val is not None and tok is not None and float(tok) > 0:
+                ept_energy_sum += e_val
+                ept_token_sum += float(tok)
+    energy_per_token_ratio_j = (ept_energy_sum / ept_token_sum) if ept_token_sum > 0 else None
+
+    # ECPC strictly requires single homogeneous basis AND 100% energy coverage across all verifiable rows
+    ecpc_j: float | None = None
+    if energy_homogeneous and verifiable and len(correct_rows) > 0:
+        verif_pairs = [_row_basis_and_energy(r) for r in verifiable]
+        if all(b == primary_j_basis and e is not None for b, e in verif_pairs):
+            ecpc_j = sum(float(e) for _b, e in verif_pairs if e is not None) / len(correct_rows)
 
     lat_s = _safe_stats(latencies)
     tok_s = _safe_stats(comp_tokens)
     gross_s = _safe_stats(gross_j)
+    gross_net_sub_s = _safe_stats(gross_on_net_subset_j)
     net_s = _safe_stats(net_j)
     base_s = _safe_stats(base_w)
     drift_s = _safe_stats(drift_pct)
     unc_s = _safe_stats(unc_j)
     env_s = _safe_stats(env_j)
-    ept_s = _safe_stats(e_per_tok)
 
     return {
         group_key: group_val,
@@ -970,6 +1002,9 @@ def _aggregate_group(rows: list[dict[str, Any]], *, group_key: str, group_val: s
         "l1_compliant_runs": len(l1_ok_rows),
         "l1_compliance_percent": l1_pct,
         "energy_basis": primary_j_basis,
+        "energy_basis_homogeneous": energy_homogeneous,
+        "gross_energy_coverage_runs": len(gross_j),
+        "net_energy_coverage_runs": len(net_j),
         "latency_mean_s": lat_s["mean"],
         "latency_stdev_s": lat_s["stdev"],
         "completion_tokens_mean": tok_s["mean"],
@@ -977,11 +1012,13 @@ def _aggregate_group(rows: list[dict[str, Any]], *, group_key: str, group_val: s
         "baseline_drift_mean_pct": drift_s["mean"],
         "gross_energy_mean_j": gross_s["mean"],
         "gross_energy_stdev_j": gross_s["stdev"],
-        "net_or_modelled_energy_mean_j": net_s["mean"],
-        "net_or_modelled_energy_stdev_j": net_s["stdev"],
+        "gross_energy_mean_on_net_subset_j": gross_net_sub_s["mean"],
+        "net_or_modelled_energy_mean_j": net_s["mean"] if len(net_j) == len(ok_rows) and ok_rows else None,
+        "net_or_modelled_energy_stdev_j": net_s["stdev"] if len(net_j) == len(ok_rows) and ok_rows else None,
+        "net_or_modelled_energy_partial_subset_mean_j": net_s["mean"],
         "uncertainty_mean_j": unc_s["mean"],
         "scenario_envelope_mean_j": env_s["mean"],
-        "energy_per_token_mean_j": ept_s["mean"],
+        "energy_per_token_mean_j": energy_per_token_ratio_j,
         "ecpc_verifiable_j": ecpc_j,
     }
 
@@ -1073,6 +1110,7 @@ def _compute_baseline_comparison(summaries: list[dict[str, Any]]) -> list[dict[s
 
 RUN_CSV_COLUMNS = [
     "timestamp_utc",
+    "environment_profile",
     "experiment_phase",
     "baseline_protocol",
     "target_id",
@@ -1089,6 +1127,7 @@ RUN_CSV_COLUMNS = [
     "load_duration_s",
     "prompt_eval_duration_s",
     "eval_duration_s",
+    "ttft_s",
     "prompt_tokens",
     "completion_tokens",
     "energy_basis",
@@ -1106,8 +1145,17 @@ RUN_CSV_COLUMNS = [
     "baseline_energy_j",
     "net_or_modelled_energy_j",
     "it_energy_j",
+    "cold_load_energy_j",
+    "warm_up_energy_j",
     "prefill_energy_j",
     "decode_energy_j",
+    "teardown_energy_j",
+    "prefill_j_per_input_token",
+    "decode_j_per_output_token",
+    "lifecycle_overhead_j",
+    "marginal_inference_energy_j",
+    "conservation_verified",
+    "conservation_residual_j",
     "uncertainty_j",
     "scenario_envelope_j",
     "range_min_j",
@@ -1191,24 +1239,29 @@ def _save_outputs(
     stamp: str,
     metadata: dict[str, Any],
     records: list[dict[str, Any]],
-) -> tuple[Path, Path, Path, Path | None]:
+    phase_profiles: list[dict[str, Any]] | None = None,
+) -> tuple[Path, Path, Path, Path | None, Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
     summaries = _compute_summaries(records)
     cat_summaries = _compute_category_summaries(records)
     comparisons = _compute_baseline_comparison(summaries)
+    env_profile = str(metadata.get("environment_profile") or infer_environment_profile(metadata, records))
 
     json_path = output_dir / f"thesis_benchmark_{stamp}.json"
     runs_csv_path = output_dir / f"thesis_benchmark_{stamp}_runs.csv"
+    phases_csv_path = output_dir / f"thesis_benchmark_{stamp}_phases.csv"
     summary_csv_path = output_dir / f"thesis_benchmark_{stamp}_summary.csv"
     comp_csv_path: Path | None = None
 
     payload = {
-        "schema_version": "casualwatt.thesis-benchmark/2.2",
+        "schema_version": "casualwatt.thesis-benchmark/2.3",
         "saved_at_utc": _utc_now(),
+        "environment_profile": env_profile,
         "metadata": metadata,
         "summary": summaries,
         "summary_by_category": cat_summaries,
         "baseline_comparison": comparisons,
+        "phase_profiles": list(phase_profiles or []),
         "runs": records,
     }
     json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -1218,6 +1271,8 @@ def _save_outputs(
         writer.writeheader()
         for rec in records:
             writer.writerow(rec)
+
+    phases_csv_path.write_text(export_phase_segments_csv([payload]), encoding="utf-8")
 
     with summary_csv_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=SUMMARY_CSV_COLUMNS, extrasaction="ignore")
@@ -1233,7 +1288,7 @@ def _save_outputs(
             for row in comparisons:
                 writer.writerow(row)
 
-    return json_path, runs_csv_path, summary_csv_path, comp_csv_path
+    return json_path, runs_csv_path, summary_csv_path, comp_csv_path, phases_csv_path
 
 
 def _fmt(val: float | None, digits: int = 4, suffix: str = "") -> str:
@@ -1457,11 +1512,217 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Cooldown seconds between Experiment 1 (v2) and Experiment 2 (v1) (default: 8.0)",
     )
     parser.add_argument(
+        "--environment-profile",
+        default="auto",
+        choices=("auto", "windows_cpu_emi", "linux_live_cpu_rapl", "colab_gpu_nvml"),
+        help="Explicit campaign environment label (default: auto-detected from OS & sensor)",
+    )
+    phase_group = parser.add_mutually_exclusive_group()
+    phase_group.add_argument(
+        "--enable-phases",
+        dest="enable_phases",
+        action="store_true",
+        default=True,
+        help="Capture 5-phase lifecycle decomposition (cold_load/warm_up/prefill/decode/teardown) and per-run TTFT checkpoints (default: enabled)",
+    )
+    phase_group.add_argument(
+        "--no-phases",
+        dest="enable_phases",
+        action="store_false",
+        help="Disable 5-phase lifecycle checkpoints",
+    )
+    parser.add_argument(
+        "--teardown-tail",
+        type=float,
+        default=1.5,
+        help="Power-tail observation window in seconds after keep_alive=0 model unload during teardown phase (default: 1.5)",
+    )
+    parser.add_argument(
         "--output-dir",
         default="thesis_results",
-        help="Directory where JSON and CSV files are saved (default: thesis_results)",
+        help="Directory where JSON, CSV, and thesis report files are saved (default: thesis_results)",
     )
     return parser.parse_args(argv)
+
+
+def _measure_model_lifecycle_phases(
+    *,
+    model_name: str,
+    probe_task: CleanRoomTaskSpec,
+    ollama: OllamaBackend,
+    args: argparse.Namespace,
+    env_profile: str,
+    baseline_protocol: str,
+    source_factory: Callable[[], EnergySource] = create_energy_source,
+) -> dict[str, Any] | None:
+    """Measure complete 5-phase lifecycle (cold_load -> warm_up -> prefill -> decode -> teardown) with keep_alive=0."""
+    source: EnergySource | None = None
+    try:
+        # 1. Force cold state before opening counter window
+        try:
+            ollama.unload_model(model_name)
+            time.sleep(min(2.0, max(0.5, float(args.teardown_tail))))
+        except Exception:
+            pass
+
+        source = source_factory()
+        if not source.available:
+            return None
+
+        use_baseline = baseline_protocol in {"baseline-v2", "baseline-legacy-v1"}
+        capture_post = baseline_protocol == "baseline-v2"
+        baseline_snap = None
+        baseline_analysis = None
+        b_workflow = None
+        if use_baseline:
+            req_stub = MeasurementRequest(
+                workload_id=f"phase_probe:{model_name}",
+                method=getattr(source, "method", "unknown"),
+                domain=getattr(source, "domain", "unknown"),
+                session_id=f"phase-sess-{uuid4().hex[:8]}",
+                result_id=f"phase-res-{uuid4().hex[:8]}",
+                run_id=f"phase-run-{uuid4().hex[:8]}",
+            )
+            b_factory = _build_baseline_factory(
+                run_id=req_stub.run_id,
+                protocol_version=baseline_protocol,
+                capture_post_phase=capture_post,
+                blocks=args.baseline_blocks,
+                min_duration_s=args.baseline_min_duration,
+                max_duration_s=args.baseline_min_duration + 2.0,
+                sample_interval_s=0.5,
+                cooldown_s=args.baseline_post_cooldown,
+                max_cv_percent=args.baseline_max_cv,
+                max_drift_percent=args.baseline_max_drift,
+            )
+            b_workflow = b_factory(req_stub, source)
+            b_workflow.capture_pre()
+
+        checkpoints: list[PhaseCheckpoint] = []
+        start_reading = source.read()
+
+        # Phase 1: cold_load (minimal 1-token request to isolate deserialization/allocation)
+        checkpoints.append(PhaseCheckpoint(InferencePhase.COLD_LOAD, "start", start_reading))
+        cold_out = ollama.run(
+            model=model_name,
+            prompt="Hi",
+            temperature=args.temperature,
+            num_predict=1,
+            think=(False if args.no_think else None),
+            stream=False,
+        )
+        r_after_cold = source.read()
+        checkpoints.append(PhaseCheckpoint(InferencePhase.COLD_LOAD, "end", r_after_cold))
+
+        # Phase 2: warm_up
+        checkpoints.append(PhaseCheckpoint(InferencePhase.WARM_UP, "start", r_after_cold))
+        ollama.run(
+            model=model_name,
+            prompt="Reply with OK.",
+            temperature=args.temperature,
+            num_predict=16,
+            think=(False if args.no_think else None),
+            stream=False,
+        )
+        r_after_warm = source.read()
+        checkpoints.append(PhaseCheckpoint(InferencePhase.WARM_UP, "end", r_after_warm))
+
+        # Phases 3 & 4: prefill -> decode separated at exact streaming first-token arrival (TTFT)
+        checkpoints.append(PhaseCheckpoint(InferencePhase.PREFILL, "start", r_after_warm))
+        first_tok_marked = {"done": False}
+
+        def _on_first_token() -> None:
+            if not first_tok_marked["done"]:
+                first_tok_marked["done"] = True
+                try:
+                    checkpoints.append(PhaseCheckpoint(InferencePhase.DECODE, "start", source.read()))
+                except Exception:
+                    pass
+
+        inf_out = ollama.run(
+            model=model_name,
+            prompt=probe_task.prompt,
+            temperature=args.temperature,
+            num_predict=args.num_predict,
+            think=(False if args.no_think else None),
+            stream=True,
+            on_first_token=_on_first_token,
+        )
+        r_after_decode = source.read()
+        checkpoints.append(
+            PhaseCheckpoint(
+                InferencePhase.DECODE if first_tok_marked["done"] else InferencePhase.PREFILL,
+                "end",
+                r_after_decode,
+            )
+        )
+
+        # Phase 5: teardown (keep_alive=0 + power-tail observation)
+        checkpoints.append(PhaseCheckpoint(InferencePhase.TEARDOWN, "start", r_after_decode))
+        try:
+            ollama.unload_model(model_name)
+        except Exception:
+            pass
+        if args.teardown_tail > 0:
+            time.sleep(float(args.teardown_tail))
+        end_reading = source.read()
+        checkpoints.append(PhaseCheckpoint(InferencePhase.TEARDOWN, "end", end_reading))
+
+        if b_workflow is not None:
+            session_rec = b_workflow.finish()
+            baseline_snap = session_rec.snapshot
+            baseline_analysis = session_rec.analysis
+
+        breakdown = aggregate_phase_breakdown(
+            start_reading=start_reading,
+            end_reading=end_reading,
+            checkpoints=checkpoints,
+            baseline=baseline_snap,
+            baseline_analysis=baseline_analysis,
+            token_counts={
+                "prompt_tokens": int(inf_out.get("prompt_tokens") or 0),
+                "completion_tokens": int(inf_out.get("completion_tokens") or 0),
+            },
+            ollama_durations_s={
+                "cold_load": float(cold_out.get("load_duration_s") or 0.0),
+                "prefill": float(inf_out.get("prompt_eval_duration_s") or 0.0),
+                "decode": float(inf_out.get("eval_duration_s") or 0.0),
+            },
+        )
+        amort_curve = {
+            str(n): (
+                round(val, 6)
+                if (val := breakdown.amortized_energy_per_request(n)) is not None
+                else None
+            )
+            for n in AMORTIZATION_NS
+        }
+        return {
+            "recorded_at_utc": _utc_now(),
+            "environment_profile": env_profile,
+            "model_name": model_name,
+            "baseline_protocol": baseline_protocol,
+            "prompt_id": probe_task.id,
+            "energy_method": getattr(source, "method", "unknown"),
+            "energy_domain": getattr(source, "domain", "unknown"),
+            "prompt_tokens": int(inf_out.get("prompt_tokens") or 0),
+            "completion_tokens": int(inf_out.get("completion_tokens") or 0),
+            "teardown_tail_s": float(args.teardown_tail),
+            "baseline_power_w": baseline_snap.power_w if baseline_snap is not None else None,
+            "amortization_curve": amort_curve,
+            "phase_breakdown": breakdown.as_dict(),
+        }
+    except Exception as exc:
+        print(f"  [PHASE-PROBE] Avviso: profilo 5-fasi non riuscito per {model_name} ({exc})")
+        return None
+    finally:
+        if source is not None:
+            close_fn = getattr(source, "close", None)
+            if callable(close_fn):
+                try:
+                    close_fn()
+                except Exception:
+                    pass
 
 
 def _run_local_phase(
@@ -1469,6 +1730,7 @@ def _run_local_phase(
     phase_index: int,
     phase_label: str,
     baseline_protocol: str,
+    env_profile: str,
     local_models: list[str],
     tasks: tuple[CleanRoomTaskSpec, ...],
     args: argparse.Namespace,
@@ -1481,17 +1743,41 @@ def _run_local_phase(
     output_dir: Path,
     metadata: dict[str, Any],
     records: list[dict[str, Any]],
+    phase_profiles: list[dict[str, Any]],
 ) -> None:
     capture_post = baseline_protocol == "baseline-v2"
     use_baseline = baseline_protocol in {"baseline-v2", "baseline-legacy-v1"}
 
     print(
-        f"\n--- [LOCAL EXPERIMENT {phase_index}] Baseline={baseline_protocol} "
-        f"(capture_post={capture_post}) ---"
+        f"\n--- [LOCAL EXPERIMENT {phase_index}] Env={env_profile} Baseline={baseline_protocol} "
+        f"(capture_post={capture_post}, phases={bool(args.enable_phases)}) ---"
     )
     for model_name in local_models:
-        print(f"\n[LOCAL | {baseline_protocol}] Model: {model_name}")
+        print(f"\n[LOCAL | {env_profile} | {baseline_protocol}] Model: {model_name}")
         target_id = f"local:{model_name}"
+
+        # Capture full 5-phase lifecycle probe once per model during first phase (baseline-v2)
+        if phase_index == 1 and sensor_available and args.enable_phases and tasks:
+            print("  [PHASE-PROBE] Misura 5 fasi (cold_load/warm_up/prefill/decode/teardown)...", flush=True)
+            prof = _measure_model_lifecycle_phases(
+                model_name=model_name,
+                probe_task=tasks[0],
+                ollama=ollama,
+                args=args,
+                env_profile=env_profile,
+                baseline_protocol=baseline_protocol,
+            )
+            if prof is not None:
+                phase_profiles.append(prof)
+                bd = prof["phase_breakdown"]
+                print(
+                    f"  [PHASE-PROBE] cold={_fmt(bd.get('cold_load_energy_j'), 2, 'J')} "
+                    f"warm={_fmt(bd.get('warm_up_energy_j'), 2, 'J')} "
+                    f"prefill={_fmt(bd.get('prefill_energy_j'), 2, 'J')} "
+                    f"decode={_fmt(bd.get('decode_energy_j'), 2, 'J')} "
+                    f"teardown={_fmt(bd.get('teardown_energy_j'), 2, 'J')} "
+                    f"tel_ok={bd.get('conservation_verified')}"
+                )
 
         if args.warmup > 0:
             for w_idx in range(1, args.warmup + 1):
@@ -1514,6 +1800,7 @@ def _run_local_phase(
                 run_id = f"thesis-{stamp}-{uuid4().hex[:8]}"
                 session_id = f"sess-{uuid4().hex[:8]}"
                 outcome_box: dict[str, Any] = {}
+                phase_box: dict[str, Any] = {"checkpoints": [], "start": None, "end": None}
 
                 try:
                     if sensor_available:
@@ -1541,6 +1828,7 @@ def _run_local_phase(
                             result_id=f"res-{uuid4().hex[:8]}",
                             run_id=run_id,
                             metadata={
+                                "environment_profile": env_profile,
                                 "experiment_phase": phase_label,
                                 "baseline_protocol": baseline_protocol,
                                 "prompt_id": task.id,
@@ -1555,18 +1843,63 @@ def _run_local_phase(
                             },
                         )
 
+                        shared_source_box: dict[str, EnergySource | None] = {"src": None}
+
+                        def _make_shared_source() -> EnergySource:
+                            src = create_energy_source()
+                            shared_source_box["src"] = src
+                            return src
+
                         def _run_ollama_once() -> None:
-                            outcome_box["outcome"] = ollama.run(
-                                model=model_name,
-                                prompt=task.prompt,
-                                temperature=args.temperature,
-                                num_predict=args.num_predict,
-                                think=(False if args.no_think else None),
-                            )
+                            src = shared_source_box["src"]
+                            if args.enable_phases and src is not None and src.available:
+                                r_start = src.read()
+                                phase_box["start"] = r_start
+                                phase_box["checkpoints"].append(
+                                    PhaseCheckpoint(InferencePhase.PREFILL, "start", r_start)
+                                )
+                                marked = {"done": False}
+
+                                def _mark_first_tok() -> None:
+                                    if not marked["done"]:
+                                        marked["done"] = True
+                                        try:
+                                            phase_box["checkpoints"].append(
+                                                PhaseCheckpoint(InferencePhase.DECODE, "start", src.read())
+                                            )
+                                        except Exception:
+                                            pass
+
+                                outcome_box["outcome"] = ollama.run(
+                                    model=model_name,
+                                    prompt=task.prompt,
+                                    temperature=args.temperature,
+                                    num_predict=args.num_predict,
+                                    think=(False if args.no_think else None),
+                                    stream=True,
+                                    on_first_token=_mark_first_tok,
+                                )
+                                r_end = src.read()
+                                phase_box["end"] = r_end
+                                phase_box["checkpoints"].append(
+                                    PhaseCheckpoint(
+                                        InferencePhase.DECODE if marked["done"] else InferencePhase.PREFILL,
+                                        "end",
+                                        r_end,
+                                    )
+                                )
+                            else:
+                                outcome_box["outcome"] = ollama.run(
+                                    model=model_name,
+                                    prompt=task.prompt,
+                                    temperature=args.temperature,
+                                    num_predict=args.num_predict,
+                                    think=(False if args.no_think else None),
+                                )
 
                         runner = MeasurementRunner(
                             observer=_NoopObserver(),
-                            source_factory=create_energy_source,
+                            source_factory=_make_shared_source,
                             baseline_session_factory=b_factory,
                         )
                         mres = runner.run(
@@ -1614,15 +1947,42 @@ def _run_local_phase(
                         if b_analysis is not None and b_analysis.reasons:
                             note_parts.extend(b_analysis.reasons)
                         notes = "; ".join(dict.fromkeys(note_parts))
-                        energy_basis = "incremental_cpu_package" if inc_j is not None else "gross_cpu_package"
+                        energy_basis = (
+                            f"incremental_{sensor_domain}" if inc_j is not None else f"gross_{sensor_domain}"
+                        )
                         energy_kind = (
                             mres.incremental_energy.kind.value
                             if mres.incremental_energy is not None
                             else (mres.gross_energy.kind.value if mres.gross_energy is not None else "unavailable")
                         )
 
+                        run_phase_dict: dict[str, Any] | None = None
+                        if (
+                            args.enable_phases
+                            and phase_box["start"] is not None
+                            and phase_box["end"] is not None
+                            and phase_box["checkpoints"]
+                        ):
+                            run_bd = aggregate_phase_breakdown(
+                                start_reading=phase_box["start"],
+                                end_reading=phase_box["end"],
+                                checkpoints=phase_box["checkpoints"],
+                                baseline=mres.baseline,
+                                baseline_analysis=b_analysis,
+                                token_counts={
+                                    "prompt_tokens": int(outcome.get("prompt_tokens") or 0),
+                                    "completion_tokens": int(outcome.get("completion_tokens") or 0),
+                                },
+                                ollama_durations_s={
+                                    "prefill": float(outcome.get("prompt_eval_duration_s") or 0.0),
+                                    "decode": float(outcome.get("eval_duration_s") or 0.0),
+                                },
+                            )
+                            run_phase_dict = run_bd.as_dict()
+
                         rec = {
                             "timestamp_utc": run_ts,
+                            "environment_profile": env_profile,
                             "experiment_phase": phase_label,
                             "baseline_protocol": baseline_protocol,
                             "target_id": target_id,
@@ -1639,6 +1999,7 @@ def _run_local_phase(
                             "load_duration_s": float(outcome.get("load_duration_s") or 0.0),
                             "prompt_eval_duration_s": float(outcome.get("prompt_eval_duration_s") or 0.0),
                             "eval_duration_s": float(outcome.get("eval_duration_s") or 0.0),
+                            "ttft_s": float(outcome.get("ttft_s") or 0.0),
                             "prompt_tokens": int(outcome.get("prompt_tokens") or 0),
                             "completion_tokens": int(outcome.get("completion_tokens") or 0),
                             "energy_basis": energy_basis,
@@ -1656,8 +2017,18 @@ def _run_local_phase(
                             "baseline_energy_j": base_j,
                             "net_or_modelled_energy_j": inc_j,
                             "it_energy_j": None,
-                            "prefill_energy_j": None,
-                            "decode_energy_j": None,
+                            "cold_load_energy_j": run_phase_dict.get("cold_load_energy_j") if run_phase_dict else None,
+                            "warm_up_energy_j": run_phase_dict.get("warm_up_energy_j") if run_phase_dict else None,
+                            "prefill_energy_j": run_phase_dict.get("prefill_energy_j") if run_phase_dict else None,
+                            "decode_energy_j": run_phase_dict.get("decode_energy_j") if run_phase_dict else None,
+                            "teardown_energy_j": run_phase_dict.get("teardown_energy_j") if run_phase_dict else None,
+                            "prefill_j_per_input_token": run_phase_dict.get("prefill_j_per_input_token") if run_phase_dict else None,
+                            "decode_j_per_output_token": run_phase_dict.get("decode_j_per_output_token") if run_phase_dict else None,
+                            "lifecycle_overhead_j": run_phase_dict.get("lifecycle_overhead_j") if run_phase_dict else None,
+                            "marginal_inference_energy_j": run_phase_dict.get("marginal_inference_energy_j") if run_phase_dict else None,
+                            "conservation_verified": run_phase_dict.get("conservation_verified") if run_phase_dict else None,
+                            "conservation_residual_j": run_phase_dict.get("conservation_residual_j") if run_phase_dict else None,
+                            "phase_breakdown": run_phase_dict,
                             "uncertainty_j": unc_j,
                             "scenario_envelope_j": None,
                             "range_min_j": None,
@@ -1802,7 +2173,13 @@ def _run_local_phase(
                 if args.cooldown > 0 and not (task == tasks[-1] and rep == args.runs):
                     time.sleep(args.cooldown)
 
-        _save_outputs(output_dir=output_dir, stamp=stamp, metadata=metadata, records=records)
+        _save_outputs(
+            output_dir=output_dir,
+            stamp=stamp,
+            metadata=metadata,
+            records=records,
+            phase_profiles=phase_profiles,
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1905,8 +2282,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(f"[QUIET ] quiet_ready={quiescence.quiet_ready}")
 
+    resolved_env_profile = (
+        args.environment_profile
+        if args.environment_profile != "auto"
+        else infer_environment_profile(
+            {
+                "host": {"system": platform.system()},
+                "sensor_probe": {
+                    "primary_method": sensor_method,
+                    "primary_domain": sensor_domain,
+                },
+            }
+        )
+    )
+    print(f"[ENV   ] environment_profile={resolved_env_profile} phases={bool(args.enable_phases)}")
+
     metadata: dict[str, Any] = {
         "started_at_utc": _utc_now(),
+        "environment_profile": resolved_env_profile,
         "host": {
             "system": platform.system(),
             "release": platform.release(),
@@ -1916,6 +2309,9 @@ def main(argv: list[str] | None = None) -> int:
             "python_version": platform.python_version(),
         },
         "config": {
+            "environment_profile": resolved_env_profile,
+            "enable_phases": bool(args.enable_phases),
+            "teardown_tail_s": float(args.teardown_tail),
             "suite": args.suite,
             "runs": args.runs,
             "warmup": args.warmup,
@@ -1976,6 +2372,7 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     records: list[dict[str, Any]] = []
+    phase_profiles: list[dict[str, Any]] = []
 
     # 2. Local Experiments (1 or 2 identical back-to-back phases for v2 vs v1)
     if not args.only_cloud:
@@ -1985,6 +2382,7 @@ def main(argv: list[str] | None = None) -> int:
                 phase_index=p_idx,
                 phase_label=phase_label,
                 baseline_protocol=b_proto,
+                env_profile=resolved_env_profile,
                 local_models=local_models,
                 tasks=tasks,
                 args=args,
@@ -1997,6 +2395,7 @@ def main(argv: list[str] | None = None) -> int:
                 output_dir=output_dir,
                 metadata=metadata,
                 records=records,
+                phase_profiles=phase_profiles,
             )
             if p_idx < len(baseline_phases) and args.phase_cooldown > 0:
                 print(
@@ -2228,22 +2627,35 @@ def main(argv: list[str] | None = None) -> int:
                         if cloud_cooldown_s > 0 and not (task == tasks[-1] and rep == args.runs):
                             time.sleep(cloud_cooldown_s)
 
-            _save_outputs(output_dir=output_dir, stamp=stamp, metadata=metadata, records=records)
+            _save_outputs(
+                output_dir=output_dir,
+                stamp=stamp,
+                metadata=metadata,
+                records=records,
+                phase_profiles=phase_profiles,
+            )
 
-    # 4. Final save & summary
+    # 4. Final save & summary + automatic Thesis Report Bundle (MD / LaTeX / HTML / Phases CSV)
     metadata["finished_at_utc"] = _utc_now()
-    json_path, runs_csv_path, summary_csv_path, comp_csv_path = _save_outputs(
+    json_path, runs_csv_path, summary_csv_path, comp_csv_path, phases_csv_path = _save_outputs(
         output_dir=output_dir,
         stamp=stamp,
         metadata=metadata,
         records=records,
+        phase_profiles=phase_profiles,
+    )
+    saved_campaign = json.loads(json_path.read_text(encoding="utf-8"))
+    report_bundle = write_thesis_report_bundle(
+        [saved_campaign],
+        output_dir,
+        stem=f"thesis_benchmark_{stamp}",
     )
 
     summaries = _compute_summaries(records)
     comparisons = _compute_baseline_comparison(summaries)
 
     print("\n========================================================================")
-    print(" RIEPILOGO AGGREGATO PER LA TESI (LOCAL CPU v2/v1 vs REAL CLOUD)")
+    print(" RIEPILOGO AGGREGATO PER LA TESI (MULTI-AMBIENTE + 5-FASI)")
     print("========================================================================")
     for s in summaries:
         acc_str = _fmt(s["accuracy_percent"], 1, "%") if s["accuracy_percent"] is not None else "n/a"
@@ -2272,12 +2684,16 @@ def main(argv: list[str] | None = None) -> int:
             )
 
     print("\n------------------------------------------------------------------------")
-    print(" RISULTATI SALVATI SU DISCO:")
-    print(f"   JSON completo   : {json_path}")
-    print(f"   CSV repliche    : {runs_csv_path}")
-    print(f"   CSV riepilogo   : {summary_csv_path}")
+    print(" RISULTATI SALVATI SU DISCO (LOSSLESS + REPORT TESI):")
+    print(f"   JSON completo     : {json_path}")
+    print(f"   CSV repliche      : {runs_csv_path}")
+    print(f"   CSV segmenti fasi : {phases_csv_path}")
+    print(f"   CSV riepilogo     : {summary_csv_path}")
     if comp_csv_path is not None:
-        print(f"   CSV confronto   : {comp_csv_path}")
+        print(f"   CSV confronto     : {comp_csv_path}")
+    print(f"   Report Markdown   : {report_bundle['markdown']}")
+    print(f"   Tabelle LaTeX     : {report_bundle['latex']}")
+    print(f"   Report HTML       : {report_bundle['html']}")
     print("========================================================================")
     return 0
 

@@ -2136,7 +2136,9 @@ export function propagateDualIncrementalUncertainty(params: {
 }
 
 /**
- * Legacy scalar propagator preserved for P4.12 gating backwards compatibility.
+ * Combined scalar RSS propagator requiring BOTH gross and baseline uncertainty components.
+ * Fail-closed parity with Python ``propagate_incremental_uncertainty_j``: never promotes a
+ * single partial component to a total incremental uncertainty.
  */
 export function propagateIncrementalUncertaintyJ(
   grossUncertaintyJ: number | null,
@@ -2144,16 +2146,15 @@ export function propagateIncrementalUncertaintyJ(
   durationSec: number
 ): number | null {
   if (!Number.isFinite(durationSec) || durationSec <= 0) return null;
-  const terms: number[] = [];
-  if (grossUncertaintyJ !== null && Number.isFinite(grossUncertaintyJ)) {
-    terms.push(Math.abs(grossUncertaintyJ));
+  if (
+    grossUncertaintyJ === null ||
+    baselineUncertaintyW === null ||
+    !Number.isFinite(grossUncertaintyJ) ||
+    !Number.isFinite(baselineUncertaintyW)
+  ) {
+    return null;
   }
-  if (baselineUncertaintyW !== null && Number.isFinite(baselineUncertaintyW)) {
-    terms.push(Math.abs(baselineUncertaintyW) * durationSec);
-  }
-  if (terms.length === 0) return null;
-  if (terms.length === 1) return terms[0];
-  return Math.hypot(terms[0], terms[1]);
+  return Math.hypot(Math.abs(grossUncertaintyJ), Math.abs(baselineUncertaintyW) * durationSec);
 }
 
 /**
@@ -3565,7 +3566,6 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
     'incremental_standard_uncertainty_j',
     'incremental_conservative_bound_j',
     'partial_baseline_conservative_bound_j',
-    ...NETWORK_CSV_TAIL_COLUMNS,
     'cold_load_energy_j',
     'warm_up_energy_j',
     'prefill_energy_j',
@@ -3573,7 +3573,11 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
     'teardown_energy_j',
     'prefill_j_per_input_token',
     'decode_j_per_output_token',
-    'phase_conservation_verified'
+    'lifecycle_overhead_j',
+    'marginal_inference_energy_j',
+    'phase_conservation_verified',
+    'phase_conservation_residual_j',
+    ...NETWORK_CSV_TAIL_COLUMNS
   ];
 
   const rows = runs.map((r) => {
@@ -3649,12 +3653,6 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
       r.incrementalEnergy?.standardUncertaintyJ ?? '',
       r.incrementalEnergy?.conservativeBoundJ ?? '',
       r.incrementalEnergy?.partialBaselineConservativeBoundJ ?? '',
-      r.networkEnergy?.networkProfile?.profileId ?? 'disabled',
-      r.networkEnergy?.networkProfile?.doi ?? '',
-      r.networkEnergy?.networkProfile?.modelFamily ?? (r.networkEnergy ? 'volume_based' : 'none'),
-      r.networkEnergy?.networkProfile?.temporalStatus ?? (r.networkEnergy ? 'user_supplied' : 'default_disabled'),
-      r.networkEnergy?.networkProfile?.baseloadEnergyJ ?? '',
-      r.networkEnergy?.networkProfile?.dynamicEnergyJ ?? '',
       r.phaseBreakdown?.coldLoadEnergyJ ?? '',
       r.phaseBreakdown?.warmUpEnergyJ ?? '',
       r.phaseBreakdown?.prefillEnergyJ ?? '',
@@ -3662,7 +3660,16 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
       r.phaseBreakdown?.teardownEnergyJ ?? '',
       r.phaseBreakdown?.prefillJPerInputToken ?? '',
       r.phaseBreakdown?.decodeJPerOutputToken ?? '',
-      r.phaseBreakdown ? String(r.phaseBreakdown.conservationVerified) : ''
+      r.phaseBreakdown?.lifecycleOverheadJ ?? '',
+      r.phaseBreakdown?.marginalInferenceEnergyJ ?? '',
+      r.phaseBreakdown ? String(r.phaseBreakdown.conservationVerified) : '',
+      r.phaseBreakdown?.conservationResidualJ ?? '',
+      r.networkEnergy?.networkProfile?.profileId ?? 'disabled',
+      r.networkEnergy?.networkProfile?.doi ?? '',
+      r.networkEnergy?.networkProfile?.modelFamily ?? (r.networkEnergy ? 'volume_based' : 'none'),
+      r.networkEnergy?.networkProfile?.temporalStatus ?? (r.networkEnergy ? 'user_supplied' : 'default_disabled'),
+      r.networkEnergy?.networkProfile?.baseloadEnergyJ ?? '',
+      r.networkEnergy?.networkProfile?.dynamicEnergyJ ?? ''
     ].map(escapeCsvCell);
   });
 

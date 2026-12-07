@@ -228,26 +228,17 @@ class NvidiaDcgmBackend:
             import pydcgm  # type: ignore[import-not-found]
             import dcgm_fields  # type: ignore[import-not-found]
 
-            self._handle = pydcgm.DcgmHandle(ipAddress="127.0.0.1")
-            self._dcgm_fields = dcgm_fields
-            self.available = True
-            self.energy_counter = hasattr(dcgm_fields, "DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION")
-            if not self.energy_counter:
-                self.energy_counter_reason = "DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION unavailable"
+            del pydcgm, dcgm_fields
+            self.available = False
+            self.energy_counter = False
+            self.error = "DCGM field-group telemetry reader not implemented (fail-closed)"
+            self.energy_counter_reason = self.error
         except Exception as exc:
             self.error = f"{type(exc).__name__}: {exc}"
             self.energy_counter_reason = self.error
 
     def read_energy_mj(self) -> float | None:
-        if not (self.available and self.energy_counter and self._handle is not None):
-            return None
-        try:
-            system_obj = self._handle.GetSystem()
-            vals = system_obj.discovery.GetGpuAttributes(self.index)
-            del vals
-            return None
-        except Exception:
-            return None
+        return None
 
     def read_power_w(self) -> float | None:
         return None

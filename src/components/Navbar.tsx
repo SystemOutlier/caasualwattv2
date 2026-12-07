@@ -11,7 +11,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   FileBarChart2,
-  Activity
+  Activity,
+  FlaskConical
 } from 'lucide-react';
 import { AppTab, Language, OllamaServerConfig } from '../types';
 import { TRANSLATIONS } from '../data/translations';
@@ -38,6 +39,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const tabs: { id: AppTab; label: string; icon: React.ReactNode }[] = [
     { id: 'bench', label: t.nav.testBench, icon: <Play className="w-3.5 h-3.5" /> },
+    { id: 'campaign', label: t.nav.campaign, icon: <FlaskConical className="w-3.5 h-3.5" /> },
     { id: 'comparator', label: t.nav.comparator, icon: <Sliders className="w-3.5 h-3.5" /> },
     { id: 'hardware', label: t.nav.hardware, icon: <Cpu className="w-3.5 h-3.5" /> },
     { id: 'batch', label: t.nav.batch, icon: <Layers className="w-3.5 h-3.5" /> },
@@ -71,12 +73,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Navigation Tabs */}
-          <nav className="hidden lg:flex items-center gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800/80 text-xs font-semibold">
+          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800/80 text-[11px] xl:text-xs font-semibold overflow-x-auto">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setCurrentTab(tab.id)}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-all whitespace-nowrap ${
+                className={`flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 rounded-lg transition-all whitespace-nowrap shrink-0 ${
                   currentTab === tab.id
                     ? 'bg-emerald-500 text-slate-950 shadow-sm font-bold'
                     : 'text-slate-300 hover:text-white hover:bg-slate-800/60'

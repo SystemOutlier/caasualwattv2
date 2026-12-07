@@ -1086,30 +1086,8 @@ export class OllamaService {
       ],
       protocolRecord,
       baselineEvidence,
-      rawSamples: [
-        {
-          seq: 0,
-          monotonicMs: 0,
-          wallTimeUtc: new Date(now - latencyMs).toISOString(),
-          watts: hardware.idleWatts,
-          phase: 'prefill',
-          domain: 'cloud_server',
-          tokensSoFar: 0
-        },
-        {
-          seq: 1,
-          monotonicMs: latencyMs,
-          wallTimeUtc: new Date(now).toISOString(),
-          watts: hardware.idleWatts,
-          phase: 'decoding',
-          domain: 'cloud_server',
-          tokensSoFar: completionTokens
-        }
-      ],
-      powerHistory: [
-        { timestamp: 0, watts: hardware.idleWatts, tokens: 0 },
-        { timestamp: latencyMs, watts: hardware.idleWatts, tokens: completionTokens }
-      ],
+      rawSamples: [],
+      powerHistory: [],
       cloudTiming,
       httpByteAttribution,
       promptTokens,
@@ -1212,17 +1190,19 @@ export class OllamaService {
             phase: 'prefill',
             durationS: Math.max(0.001, (cloudTiming?.ttftE2eMs ?? latencyMs * 0.25) / 1000),
             powerW: null,
-            grossEnergyJ: estPrefillJ ?? (grossEnergyJ !== null ? Number((grossEnergyJ * 0.22).toFixed(6)) : null),
+            grossEnergyJ: estPrefillJ ?? null,
             tokens: promptTokens,
-            provenance: 'modelled_timing_split'
+            provenance: estPrefillJ !== null ? 'modelled_timing_split' : 'not_applicable',
+            notApplicableReason: estPrefillJ === null ? 'cloud_estimator_does_not_provide_phase_energy_split' : undefined
           },
           {
             phase: 'decode',
             durationS: Math.max(0.001, (cloudTiming?.decodeDurationMs ?? latencyMs * 0.75) / 1000),
             powerW: null,
-            grossEnergyJ: estDecodeJ ?? (grossEnergyJ !== null ? Number((grossEnergyJ * 0.78).toFixed(6)) : null),
+            grossEnergyJ: estDecodeJ ?? null,
             tokens: completionTokens,
-            provenance: 'modelled_timing_split'
+            provenance: estDecodeJ !== null ? 'modelled_timing_split' : 'not_applicable',
+            notApplicableReason: estDecodeJ === null ? 'cloud_estimator_does_not_provide_phase_energy_split' : undefined
           },
           {
             phase: 'teardown',

@@ -60,6 +60,9 @@ class CloudEstimationRequest:
     dtype_bytes_override: float | None = None
     pue_override: float | None = None
     electricity_mix_zone: str | None = "WOR"
+    quantization: str | None = None
+    batch_policy: str | None = None
+    calibration_scope: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -370,6 +373,9 @@ class CloudEnergyOrchestrator:
             provider=req.provider,
             model_name=req.model_name,
             gpu_id=req.gpu_id,
+            quantization=req.quantization,
+            batch_policy=req.batch_policy,
+            calibration_scope=req.calibration_scope,
             custom_entries=self._empirical_entries,
         )
         if lookup is not None:

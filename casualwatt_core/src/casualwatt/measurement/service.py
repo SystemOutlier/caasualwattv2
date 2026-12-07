@@ -340,6 +340,16 @@ class MeasurementService:
                 gross_unqualified_uncertainty_j=gross_u,
                 independence_assumed=True,
             )
+            if dual_budget.standard_uncertainty_j is not None:
+                inc_semantics = "gum_standard_k1"
+            elif incremental_u is not None:
+                inc_semantics = "combined_unqualified_legacy_rss"
+            elif gross_u is None and usable_baseline.uncertainty_w is not None:
+                inc_semantics = "partial_baseline_only"
+            elif gross_u is not None and usable_baseline.uncertainty_w is None:
+                inc_semantics = "partial_gross_only"
+            else:
+                inc_semantics = "unavailable"
             incremental = EnergyQuantity(
                 gross.joules - baseline_j,
                 EnergyKind.MODELLED if is_modelled_source else EnergyKind.DERIVED,
@@ -351,11 +361,7 @@ class MeasurementService:
                     "signed value retained; total GUM and total conservative bound remain None when any component is missing/unqualified",
                     *dual_budget.reasons,
                 ),
-                uncertainty_semantics=(
-                    "gum_standard_k1"
-                    if dual_budget.standard_uncertainty_j is not None
-                    else "partial_or_unqualified"
-                ),
+                uncertainty_semantics=inc_semantics,
                 coverage_factor_k=1.0 if dual_budget.standard_uncertainty_j is not None else None,
                 qualified_for_gum=dual_budget.standard_uncertainty_j is not None,
                 standard_uncertainty_j=dual_budget.standard_uncertainty_j,

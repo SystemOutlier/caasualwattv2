@@ -403,9 +403,14 @@ class PairedExperimentOrchestrator:
                     source_factory=self._source_factory,
                     baseline_session_factory=self._baseline_session_factory,
                 )
+                def _prepare_cold(c: CandidateSpec = cand) -> None:
+                    if self._workload_executor is None and c.backend_type == "ollama":
+                        model_name = c.model or c.candidate_id
+                        OllamaBackend(host=c.configuration.get("ollama_host")).unload_model(model_name)
+
                 res = runner.run(
                     req,
-                    prepare=lambda: None,
+                    prepare=_prepare_cold,
                     start=lambda: None,
                     completion=lambda c=cand, t=first_task: self._run_workload(c, t, "cold_load"),
                     cleanup=lambda: None,
@@ -542,8 +547,9 @@ class PairedExperimentOrchestrator:
                     results_by_cand[cand.candidate_id].append(res)
                     evals_by_cand[cand.candidate_id].append(ev)
 
-                    qty = getattr(res, config.energy_basis, None) or res.gross_energy
-                    if qty is not None and qty.joules >= 0:
+                    qty = getattr(res, config.energy_basis, None)
+                    allow_signed = config.energy_basis == "incremental_energy"
+                    if qty is not None and (allow_signed or qty.joules >= 0):
                         paired_observations.append(
                             PairedTaskObservation(
                                 candidate_id=cand.candidate_id,
@@ -557,6 +563,7 @@ class PairedExperimentOrchestrator:
                                 energy_j=qty.joules,
                                 energy_method=qty.method,
                                 energy_domain=qty.domain,
+                                allow_signed_energy=allow_signed,
                             )
                         )
 

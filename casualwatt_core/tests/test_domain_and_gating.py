@@ -285,6 +285,122 @@ class DomainAndGatingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sum_non_overlapping_energies([pkg, gpu], hardware_topology="apu")
 
+    def test_gate_config_validation_and_fail_closed_uncertainty(self) -> None:
+        from casualwatt.domain import MeasurementResult
+
+        for bad_kwargs in (
+            {"min_duration_s": 0.0},
+            {"min_duration_s": float("nan")},
+            {"min_snr_valid": -1.0},
+            {"valid_max_cv_percent": float("inf")},
+        ):
+            with self.assertRaises(ValueError):
+                MetrologicalGateConfig(**bad_kwargs)
+
+        # Single-component uncertainty must never be silently promoted to combined incremental u
+        self.assertIsNone(
+            propagate_incremental_uncertainty_j(
+                gross_uncertainty_j=None,
+                baseline_uncertainty_w=0.5,
+                duration_s=2.0,
+            )
+        )
+        self.assertIsNone(
+            propagate_incremental_uncertainty_j(
+                gross_uncertainty_j=1.0,
+                baseline_uncertainty_w=None,
+                duration_s=2.0,
+            )
+        )
+
+        snap = BaselineSnapshot(
+            power_w=10.0,
+            method="linux-rapl",
+            domain="cpu_package",
+            session_id="s1",
+            profile_id="p1",
+            uncertainty_w=0.2,
+            stability="stable",
+            standard_uncertainty_w=0.2,
+            conservative_bound_w=0.3,
+            uncertainty_semantics="gum_standard_k1",
+            estimator_se_autocorrelation_accounted=True,
+        )
+        gross = EnergyQuantity(
+            200.0,
+            EnergyKind.MEASURED,
+            "linux-rapl",
+            "cpu_package",
+            1.0,
+            standard_uncertainty_j=1.0,
+            conservative_bound_j=1.5,
+            qualified_for_gum=True,
+            uncertainty_semantics="gum_standard_k1",
+        )
+        analysis_ok = BaselineAnalysisEvidence(10.0, 10.1, 1.5, 1.5, 1.0, 0.1, 0.1)
+
+        # Missing baseline_analysis must fail closed (INCONCLUSIVE), never VALID
+        inc_ok = EnergyQuantity(
+            100.0,
+            EnergyKind.DERIVED,
+            "gross_minus_session_baseline",
+            "cpu_package",
+            2.0,
+            standard_uncertainty_j=2.0,
+            qualified_for_gum=True,
+            uncertainty_semantics="gum_standard_k1",
+        )
+        q_no_analysis = evaluate_quality_gate(
+            gross_energy=gross,
+            incremental_energy=inc_ok,
+            baseline=snap,
+            baseline_analysis=None,
+            duration_s=10.0,
+        )
+        self.assertEqual(q_no_analysis.raw_status, RawQualityStatus.INCONCLUSIVE)
+
+        # Partial uncertainty semantics must refuse SNR and fail closed (INCONCLUSIVE)
+        inc_partial = EnergyQuantity(
+            100.0,
+            EnergyKind.DERIVED,
+            "gross_minus_session_baseline",
+            "cpu_package",
+            2.0,
+            uncertainty_semantics="partial_baseline_only",
+        )
+        q_partial = evaluate_quality_gate(
+            gross_energy=gross,
+            incremental_energy=inc_partial,
+            baseline=snap,
+            baseline_analysis=analysis_ok,
+            duration_s=10.0,
+        )
+        self.assertEqual(q_partial.raw_status, RawQualityStatus.INCONCLUSIVE)
+        self.assertIsNone(q_partial.snr)
+
+        # Serialization preserves uncertainty qualification metadata
+        from casualwatt.domain import MeasurementStatus, TimeInterval
+
+        res = MeasurementResult(
+            result_id="m-ser",
+            interval=TimeInterval(0.0, 10.0),
+            status=MeasurementStatus.COMPLETE,
+            gross_energy=gross,
+            baseline_energy=None,
+            incremental_energy=inc_ok,
+            attribution=None,
+            baseline=snap,
+            start_reading=None,
+            end_reading=None,
+            workload_usage=None,
+            quality=q_partial,
+        )
+        payload = res.as_dict()
+        self.assertEqual(payload["gross_energy"]["uncertainty_semantics"], "gum_standard_k1")
+        self.assertTrue(payload["gross_energy"]["qualified_for_gum"])
+        self.assertEqual(payload["baseline"]["standard_uncertainty_w"], 0.2)
+        self.assertEqual(payload["baseline"]["uncertainty_semantics"], "gum_standard_k1")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -35,9 +35,16 @@ def create_energy_source(
     platform_name: str | None = None,
     windows_backend_factory: Callable[[], object] | None = None,
     linux_backend_factory: Callable[[], object] | None = None,
+    allow_gpu_fallback: bool = False,
+    gpu_index: int = 0,
+    expected_window_s: float | None = 1.0,
     clock: Callable[[], float] = monotonic,
 ) -> EnergySource:
-    """Create the primary platform energy source (lazy & injectable, with automatic GPU fallback if CPU RAPL is unavailable)."""
+    """Create the primary platform CPU-package energy source (lazy & injectable).
+
+    Fail-closed domain policy: NEVER silently switch measurement domain from ``cpu_package``
+    to ``gpu_board`` unless the caller explicitly sets ``allow_gpu_fallback=True``.
+    """
     os_name = (platform_name or system()).strip().casefold()
     if os_name == "windows":
         factory = windows_backend_factory or (lambda: EMICounterBackend(auto_open=True))
@@ -45,13 +52,17 @@ def create_energy_source(
     if os_name == "linux":
         factory = linux_backend_factory or RAPLBackend
         cpu_source = LinuxRAPLEnergySource(factory(), clock=clock)
-        if cpu_source.available:
+        if cpu_source.available or not allow_gpu_fallback:
             return cpu_source
-        # Automatic fallback to NVIDIA GPU NVML if CPU RAPL is unavailable (e.g. Google Colab)
+        # Explicit opt-in fallback to NVIDIA GPU NVML when CPU RAPL is unavailable (e.g. cloud GPU VM)
         try:
-            gpu_backend = NvmlMonitorBackend(index=0)
+            gpu_backend = NvmlMonitorBackend(index=int(gpu_index))
             if gpu_backend.available:
-                return NvmlWindowedEnergySource(gpu_backend, clock=clock)
+                return NvmlWindowedEnergySource(
+                    gpu_backend,
+                    expected_window_s=expected_window_s,
+                    clock=clock,
+                )
         except Exception:
             pass
         return cpu_source
@@ -60,9 +71,15 @@ def create_energy_source(
     )
 
 
-def probe_capabilities(*, platform_name: str | None = None) -> dict[str, CapabilityDescriptor]:
+def probe_capabilities(
+    *,
+    platform_name: str | None = None,
+    gpu_index: int = 0,
+    expected_window_s: float | None = 1.0,
+) -> dict[str, CapabilityDescriptor]:
     """Probe CPU and GPU providers cleanly without throwing on unavailable hardware."""
     os_name = (platform_name or system()).strip().casefold()
+    idx = int(gpu_index)
     providers: dict[str, object] = {}
 
     if os_name == "windows":
@@ -76,11 +93,15 @@ def probe_capabilities(*, platform_name: str | None = None) -> dict[str, Capabil
             reason=f"no_native_cpu_package_counter_on_{os_name}",
         )
 
-    providers["gpu_nvidia"] = NvmlWindowedEnergySource(NvmlMonitorBackend(index=0))
-    providers["gpu_nvidia_dcgm"] = NvidiaDcgmEnergySource(NvidiaDcgmBackend(gpu_id=0))
-    providers["gpu_amd"] = AmdSmiEnergySource(AmdSmiMonitorBackend(index=0))
-    providers["gpu_amd_hwmon"] = AmdgpuHwmonEnergySource(AmdgpuHwmonBackend(index=0))
-    providers["gpu_amd_adl"] = WindowsAdlEnergySource(WindowsAdlBackend(adapter_index=0))
+    providers["gpu_nvidia"] = NvmlWindowedEnergySource(
+        NvmlMonitorBackend(index=idx), expected_window_s=expected_window_s
+    )
+    providers["gpu_nvidia_dcgm"] = NvidiaDcgmEnergySource(
+        NvidiaDcgmBackend(gpu_id=idx), expected_window_s=expected_window_s
+    )
+    providers["gpu_amd"] = AmdSmiEnergySource(AmdSmiMonitorBackend(index=idx))
+    providers["gpu_amd_hwmon"] = AmdgpuHwmonEnergySource(AmdgpuHwmonBackend(index=idx))
+    providers["gpu_amd_adl"] = WindowsAdlEnergySource(WindowsAdlBackend(adapter_index=idx))
 
     return build_capability_matrix(providers)
 

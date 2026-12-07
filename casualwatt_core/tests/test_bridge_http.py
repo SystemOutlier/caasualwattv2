@@ -82,19 +82,41 @@ class BridgeHttpTests(unittest.TestCase):
             base = f"http://{host}:{port}"
 
             try:
-                # Verify OPTIONS preflight includes Private Network Access header
+                # Verify OPTIONS preflight includes Private Network Access header ONLY for allowlisted local origins
                 opt_req = urllib.request.Request(
                     f"{base}/probe",
-                    headers={"Access-Control-Request-Private-Network": "true"},
+                    headers={
+                        "Origin": "http://localhost:3000",
+                        "Access-Control-Request-Private-Network": "true",
+                    },
                     method="OPTIONS",
                 )
                 with urllib.request.urlopen(opt_req, timeout=2.0) as resp:
                     self.assertEqual(resp.status, 204)
-                    self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "*")
+                    self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "http://localhost:3000")
                     self.assertEqual(resp.headers.get("Access-Control-Allow-Private-Network"), "true")
 
-                with urllib.request.urlopen(f"{base}/health", timeout=2.0) as resp:
+                # Untrusted third-party Origin must be rejected on preflight
+                evil_opt = urllib.request.Request(
+                    f"{base}/probe",
+                    headers={
+                        "Origin": "https://evil.example",
+                        "Access-Control-Request-Private-Network": "true",
+                    },
+                    method="OPTIONS",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as evil_ctx:
+                    urllib.request.urlopen(evil_opt, timeout=2.0)
+                self.assertEqual(evil_ctx.exception.code, 403)
+                evil_ctx.exception.close()
+
+                health_req = urllib.request.Request(
+                    f"{base}/health",
+                    headers={"Origin": "http://localhost:3000"},
+                )
+                with urllib.request.urlopen(health_req, timeout=2.0) as resp:
                     self.assertEqual(resp.status, 200)
+                    self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "http://localhost:3000")
                     self.assertEqual(resp.headers.get("Access-Control-Allow-Private-Network"), "true")
                     health_data = json.loads(resp.read().decode("utf-8"))
                     self.assertEqual(health_data["acquisition_policy"], "experiment_governed_only")
@@ -197,6 +219,63 @@ class BridgeHttpTests(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
                     urllib.request.urlopen(req_missing, timeout=2.0)
                 self.assertEqual(ctx.exception.code, 404)
+                ctx.exception.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_bridge_body_size_limit_and_optional_bearer_auth(self) -> None:
+        clk = _ThreadSafeClock()
+        with tempfile.TemporaryDirectory() as tmp:
+            coord = BridgeCoordinator(
+                source_factory=lambda: _BridgeMockSource(clk),
+                capability_prober=lambda: {},
+                quiescence_probe=EnvironmentQuiescenceProbe(),
+                clock=clk.monotonic,
+                sleeper=clk.sleep,
+                results_dir=tmp,
+            )
+            server = create_bridge_server(
+                "127.0.0.1",
+                0,
+                coordinator=coord,
+                auth_token="secret-bridge-token",
+                max_body_bytes=1024,
+            )
+            host, port = server.server_address
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            base = f"http://{host}:{port}"
+            try:
+                # Unauthenticated /probe rejected with 401
+                with self.assertRaises(urllib.error.HTTPError) as ctx401:
+                    urllib.request.urlopen(f"{base}/probe", timeout=2.0)
+                self.assertEqual(ctx401.exception.code, 401)
+                ctx401.exception.close()
+
+                # Authenticated /probe succeeds
+                auth_req = urllib.request.Request(
+                    f"{base}/probe",
+                    headers={"Authorization": "Bearer secret-bridge-token"},
+                )
+                with urllib.request.urlopen(auth_req, timeout=2.0) as resp:
+                    self.assertEqual(resp.status, 200)
+
+                # Oversized body rejected with 413
+                big_payload = json.dumps({"runId": "r1", "blob": "x" * 2048}).encode("utf-8")
+                big_req = urllib.request.Request(
+                    f"{base}/results",
+                    data=big_payload,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": "Bearer secret-bridge-token",
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx413:
+                    urllib.request.urlopen(big_req, timeout=2.0)
+                self.assertEqual(ctx413.exception.code, 413)
+                ctx413.exception.close()
             finally:
                 server.shutdown()
                 server.server_close()

@@ -23,6 +23,10 @@ interface NavbarProps {
   lang: Language;
   setLang: (lang: Language) => void;
   serverConfig: OllamaServerConfig;
+  isStartingBridge?: boolean;
+  isStartingOllama?: boolean;
+  onAutoConnectBridge?: () => Promise<{ ok: boolean; error?: string }>;
+  onAutoConnectOllama?: () => Promise<{ ok: boolean; error?: string; suggestion?: string }>;
   onRefreshConnection: () => void;
   onOpenHostSettings: () => void;
 }
@@ -33,6 +37,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   lang,
   setLang,
   serverConfig,
+  isStartingBridge = false,
+  isStartingOllama = false,
+  onAutoConnectBridge,
+  onAutoConnectOllama,
   onOpenHostSettings
 }) => {
   const t = TRANSLATIONS[lang];
@@ -94,29 +102,71 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setCurrentTab('guide')}
-              className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
+              disabled={isStartingBridge}
+              onClick={() => {
+                if (!serverConfig.sensorBridgeConnected && onAutoConnectBridge) {
+                  void onAutoConnectBridge().then((res) => {
+                    if (!res.ok) setCurrentTab('guide');
+                  });
+                } else {
+                  setCurrentTab('guide');
+                }
+              }}
+              className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all cursor-pointer disabled:opacity-60 ${
                 serverConfig.sensorBridgeConnected
                   ? 'bg-teal-950/60 border-teal-500/40 text-teal-300 hover:bg-teal-900/60'
-                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                  : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-teal-500/50 hover:text-teal-300'
               }`}
-              title={serverConfig.sensorBridgeConnected ? `Bridge active: ${serverConfig.sensorBridgeProvider}` : 'Sensor Bridge offline'}
+              title={
+                serverConfig.sensorBridgeConnected
+                  ? `Bridge active: ${serverConfig.sensorBridgeProvider}`
+                  : lang === 'it'
+                    ? 'Clicca per avviare e connettere automaticamente il Sensor Bridge'
+                    : 'Click to auto-start and connect Sensor Bridge'
+              }
             >
-              <Activity className={`w-3.5 h-3.5 ${serverConfig.sensorBridgeConnected ? 'text-teal-400' : 'text-slate-500'}`} />
-              <span>{serverConfig.sensorBridgeConnected ? 'Bridge Live' : 'Bridge Off'}</span>
+              {isStartingBridge ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-teal-400" />
+              ) : (
+                <Activity className={`w-3.5 h-3.5 ${serverConfig.sensorBridgeConnected ? 'text-teal-400' : 'text-slate-500'}`} />
+              )}
+              <span>
+                {isStartingBridge
+                  ? lang === 'it'
+                    ? 'Avvio Bridge...'
+                    : 'Starting...'
+                  : serverConfig.sensorBridgeConnected
+                    ? 'Bridge Live'
+                    : lang === 'it'
+                      ? 'Connetti Bridge'
+                      : 'Connect Bridge'}
+              </span>
             </button>
 
             <button
               type="button"
-              onClick={onOpenHostSettings}
-              className={`cursor-pointer flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
+              disabled={isStartingOllama}
+              onClick={() => {
+                if (!serverConfig.isConnected && onAutoConnectOllama) {
+                  void onAutoConnectOllama().then((res) => {
+                    if (!res.ok) onOpenHostSettings();
+                  });
+                } else {
+                  onOpenHostSettings();
+                }
+              }}
+              className={`cursor-pointer flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all disabled:opacity-60 ${
                 serverConfig.isConnected
                   ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60'
                   : 'bg-amber-950/50 border-amber-500/30 text-amber-300 hover:bg-amber-900/50'
               }`}
-              title={serverConfig.isConnected ? 'Connected to local Ollama' : 'Click to configure Ollama connection'}
+              title={
+                serverConfig.isConnected
+                  ? 'Connected to local Ollama'
+                  : serverConfig.ollamaDiagnostic?.suggestion || 'Click to auto-start Ollama or configure connection'
+              }
             >
-              {serverConfig.isChecking ? (
+              {serverConfig.isChecking || isStartingOllama ? (
                 <RefreshCw className="w-3.5 h-3.5 animate-spin text-slate-400" />
               ) : serverConfig.isConnected ? (
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -124,11 +174,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
               )}
               <span className="hidden sm:inline">
-                {serverConfig.isConnected ? (
-                  <>Ollama {serverConfig.version ? `(${serverConfig.version})` : 'Live'}</>
-                ) : (
-                  <>Simulator</>
-                )}
+                {isStartingOllama
+                  ? lang === 'it'
+                    ? 'Avvio Ollama...'
+                    : 'Starting Ollama...'
+                  : serverConfig.isConnected
+                    ? <>Ollama {serverConfig.version ? `(${serverConfig.version})` : 'Live'}</>
+                    : lang === 'it'
+                      ? 'Connetti Ollama'
+                      : 'Connect Ollama'}
               </span>
             </button>
 

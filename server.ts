@@ -2,7 +2,7 @@ import express, { Request, Response } from 'express';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -495,6 +495,710 @@ function isAllowedBridgeSubpath(subpath: string): boolean {
     return true;
   }
   return false;
+}
+
+interface BridgeEnsureResult {
+  ok: boolean;
+  running: boolean;
+  started?: boolean;
+  alreadyRunning?: boolean;
+  managedByServer: boolean;
+  pid: number | null;
+  targetUrl: string | null;
+  error?: string;
+}
+
+const managedBridgeState: {
+  child: ChildProcess | null;
+  pid: number | null;
+  startedAt: string | null;
+  lastError: string | null;
+  lastExitCode: number | null;
+  stderrLines: string[];
+  startPromise: Promise<BridgeEnsureResult> | null;
+} = {
+  child: null,
+  pid: null,
+  startedAt: null,
+  lastError: null,
+  lastExitCode: null,
+  stderrLines: [],
+  startPromise: null
+};
+
+let bridgeCleanupRegistered = false;
+
+function registerBridgeExitCleanup() {
+  if (bridgeCleanupRegistered) return;
+  bridgeCleanupRegistered = true;
+  const cleanup = () => {
+    for (const child of [managedBridgeState.child, managedOllamaState.child]) {
+      if (child && !child.killed) {
+        try {
+          child.kill('SIGTERM');
+        } catch {
+          // ignore cleanup errors
+        }
+      }
+    }
+  };
+  process.once('exit', cleanup);
+  process.once('SIGINT', () => {
+    cleanup();
+    process.exit(0);
+  });
+  process.once('SIGTERM', () => {
+    cleanup();
+    process.exit(0);
+  });
+}
+
+function parseLoopbackBridgeHostPort(targetUrl: string): { host: string; port: number } | null {
+  try {
+    const parsed = new URL(targetUrl);
+    const hostname = parsed.hostname.toLowerCase();
+    const isLoopback =
+      hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1' || hostname === '[::1]';
+    if (!isLoopback) return null;
+    const cleanHost = hostname.replace(/^\[|\]$/g, '');
+    const port = parsed.port ? Number(parsed.port) : 8765;
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) return null;
+    return { host: cleanHost, port };
+  } catch {
+    return null;
+  }
+}
+
+async function probeBridgeHealth(targetUrl: string, timeoutMs = 800): Promise<boolean> {
+  try {
+    const res = await fetch(`${targetUrl}/health`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function ensureSensorBridgeRunning(): Promise<BridgeEnsureResult> {
+  if (managedBridgeState.startPromise) {
+    return managedBridgeState.startPromise;
+  }
+
+  const run = async (): Promise<BridgeEnsureResult> => {
+    const { targetUrl, error } = resolveValidatedBridgeTarget();
+    if (!targetUrl) {
+      return {
+        ok: false,
+        running: false,
+        managedByServer: Boolean(managedBridgeState.child),
+        pid: managedBridgeState.pid,
+        targetUrl: null,
+        error: error || 'Sensor Bridge target URL is invalid.'
+      };
+    }
+
+    if (await probeBridgeHealth(targetUrl, 800)) {
+      return {
+        ok: true,
+        running: true,
+        alreadyRunning: true,
+        managedByServer: Boolean(managedBridgeState.child),
+        pid: managedBridgeState.pid,
+        targetUrl
+      };
+    }
+
+    const loopback = parseLoopbackBridgeHostPort(targetUrl);
+    if (!loopback) {
+      return {
+        ok: false,
+        running: false,
+        managedByServer: false,
+        pid: null,
+        targetUrl,
+        error: 'Sensor Bridge target is remote and cannot be auto-started locally.'
+      };
+    }
+
+    const coreSrcDir = path.resolve(process.cwd(), 'casualwatt_core', 'src');
+    if (!fsSync.existsSync(coreSrcDir)) {
+      const msg = 'casualwatt_core/src directory not found in workspace.';
+      managedBridgeState.lastError = msg;
+      return {
+        ok: false,
+        running: false,
+        managedByServer: false,
+        pid: null,
+        targetUrl,
+        error: msg
+      };
+    }
+
+    registerBridgeExitCleanup();
+
+    // Terminate stale dead reference if any
+    if (managedBridgeState.child && !managedBridgeState.child.killed) {
+      try {
+        managedBridgeState.child.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      managedBridgeState.child = null;
+      managedBridgeState.pid = null;
+    }
+
+    const py = await resolvePythonCommand();
+    const bridgeToken = (process.env.CASUALWATT_BRIDGE_TOKEN || '').trim();
+    const extraEnv: Record<string, string> = {
+      PYTHONPATH: coreSrcDir
+    };
+    if (bridgeToken) {
+      extraEnv.CASUALWATT_BRIDGE_TOKEN = bridgeToken;
+    }
+
+    managedBridgeState.stderrLines = [];
+    managedBridgeState.lastError = null;
+    managedBridgeState.lastExitCode = null;
+
+    let child: ChildProcess;
+    try {
+      child = spawn(
+        py.cmd,
+        [...py.prefixArgs, '-m', 'casualwatt.cli', 'bridge', '--host', loopback.host, '--port', String(loopback.port)],
+        {
+          cwd: process.cwd(),
+          env: buildPythonChildEnv(extraEnv),
+          shell: false,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          windowsHide: true
+        }
+      );
+    } catch (spawnErr) {
+      const msg = spawnErr instanceof Error ? spawnErr.message : 'Failed to spawn Python Sensor Bridge.';
+      managedBridgeState.lastError = msg;
+      return {
+        ok: false,
+        running: false,
+        managedByServer: false,
+        pid: null,
+        targetUrl,
+        error: msg
+      };
+    }
+
+    managedBridgeState.child = child;
+    managedBridgeState.pid = child.pid ?? null;
+    managedBridgeState.startedAt = new Date().toISOString();
+
+    let exitedEarly = false;
+    let spawnErrorMsg: string | null = null;
+
+    const pushLog = (chunk: Buffer | string) => {
+      const lines = String(chunk)
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length > 0) {
+        managedBridgeState.stderrLines = [...managedBridgeState.stderrLines, ...lines].slice(-20);
+      }
+    };
+
+    child.stdout?.on('data', pushLog);
+    child.stderr?.on('data', pushLog);
+    child.on('error', (err) => {
+      spawnErrorMsg = err.message;
+      managedBridgeState.lastError = err.message;
+      exitedEarly = true;
+      if (managedBridgeState.child === child) {
+        managedBridgeState.child = null;
+        managedBridgeState.pid = null;
+      }
+    });
+    child.on('exit', (code) => {
+      exitedEarly = true;
+      managedBridgeState.lastExitCode = code;
+      if (managedBridgeState.child === child) {
+        managedBridgeState.child = null;
+        managedBridgeState.pid = null;
+      }
+    });
+
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      if (await probeBridgeHealth(targetUrl, 500)) {
+        return {
+          ok: true,
+          running: true,
+          started: true,
+          managedByServer: true,
+          pid: managedBridgeState.pid,
+          targetUrl
+        };
+      }
+      if (exitedEarly) break;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+
+    const tail = managedBridgeState.stderrLines.slice(-4).join(' | ');
+    const errMsg =
+      spawnErrorMsg ||
+      (tail ? `Sensor Bridge failed to start: ${tail}` : 'Timed out waiting for Python Sensor Bridge /health.');
+    managedBridgeState.lastError = errMsg;
+    return {
+      ok: false,
+      running: false,
+      managedByServer: Boolean(managedBridgeState.child),
+      pid: managedBridgeState.pid,
+      targetUrl,
+      error: errMsg
+    };
+  };
+
+  managedBridgeState.startPromise = run().finally(() => {
+    managedBridgeState.startPromise = null;
+  });
+  return managedBridgeState.startPromise;
+}
+
+function stopManagedSensorBridge(): boolean {
+  const child = managedBridgeState.child;
+  if (!child) return false;
+  try {
+    child.kill('SIGTERM');
+  } catch {
+    // ignore
+  }
+  managedBridgeState.child = null;
+  managedBridgeState.pid = null;
+  return true;
+}
+
+type OllamaBackendCode =
+  | 'ok'
+  | 'no_models'
+  | 'not_installed'
+  | 'remote_host'
+  | 'port_in_use'
+  | 'start_failed';
+
+interface OllamaEnsureResult {
+  ok: boolean;
+  running: boolean;
+  started?: boolean;
+  alreadyRunning?: boolean;
+  managedByServer: boolean;
+  pid: number | null;
+  targetUrl: string | null;
+  binaryFound: boolean;
+  binaryVersion?: string | null;
+  version?: string | null;
+  modelCount?: number;
+  code: OllamaBackendCode;
+  error?: string;
+  suggestion?: string;
+}
+
+const managedOllamaState: {
+  child: ChildProcess | null;
+  pid: number | null;
+  startedAt: string | null;
+  binaryFound: boolean;
+  binaryVersion: string | null;
+  lastCode: OllamaBackendCode | null;
+  lastError: string | null;
+  lastSuggestion: string | null;
+  lastExitCode: number | null;
+  stderrLines: string[];
+  startPromise: Promise<OllamaEnsureResult> | null;
+} = {
+  child: null,
+  pid: null,
+  startedAt: null,
+  binaryFound: false,
+  binaryVersion: null,
+  lastCode: null,
+  lastError: null,
+  lastSuggestion: null,
+  lastExitCode: null,
+  stderrLines: [],
+  startPromise: null
+};
+
+function resolveValidatedOllamaTarget(): { targetUrl: string | null; error?: string } {
+  const rawEnv = (process.env.CASUALWATT_OLLAMA_URL || process.env.OLLAMA_HOST || 'http://127.0.0.1:11434').trim();
+  const normalized = /^https?:\/\//i.test(rawEnv) ? rawEnv : `http://${rawEnv}`;
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.username || parsed.password) {
+      return { targetUrl: null, error: 'Ollama URL must not include embedded credentials.' };
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { targetUrl: null, error: 'Ollama URL scheme must be http or https.' };
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    if (hostname === '169.254.169.254' || hostname === 'metadata.google.internal' || hostname.startsWith('169.254.')) {
+      return { targetUrl: null, error: 'Ollama URL cannot point to link-local metadata endpoints.' };
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    return { targetUrl: `${parsed.origin}${cleanPath}` };
+  } catch {
+    return { targetUrl: null, error: 'Invalid OLLAMA_HOST / CASUALWATT_OLLAMA_URL format.' };
+  }
+}
+
+function parseLoopbackOllamaHostPort(targetUrl: string): { host: string; port: number } | null {
+  try {
+    const parsed = new URL(targetUrl);
+    const hostname = parsed.hostname.toLowerCase();
+    const isLoopback =
+      hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1' || hostname === '[::1]';
+    if (!isLoopback) return null;
+    const cleanHost = hostname.replace(/^\[|\]$/g, '');
+    const port = parsed.port ? Number(parsed.port) : 11434;
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) return null;
+    return { host: cleanHost, port };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveOllamaBinary(): Promise<{ found: boolean; cmd?: string; version?: string }> {
+  const candidates: string[] = [];
+  const envBin = (process.env.CASUALWATT_OLLAMA_BIN || '').trim();
+  if (envBin) candidates.push(envBin);
+  candidates.push('ollama');
+
+  if (process.platform === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA || '';
+    if (localAppData) {
+      candidates.push(path.join(localAppData, 'Programs', 'Ollama', 'ollama.exe'));
+    }
+    const programFiles = process.env.ProgramFiles || '';
+    if (programFiles) {
+      candidates.push(path.join(programFiles, 'Ollama', 'ollama.exe'));
+    }
+  } else {
+    candidates.push('/usr/local/bin/ollama', '/opt/homebrew/bin/ollama', '/usr/bin/ollama');
+  }
+
+  const seen = new Set<string>();
+  for (const cmd of candidates) {
+    if (!cmd || seen.has(cmd)) continue;
+    seen.add(cmd);
+    if (path.isAbsolute(cmd) && !fsSync.existsSync(cmd)) continue;
+    try {
+      const { stdout, stderr } = await execFileAsync(cmd, ['--version'], {
+        timeout: 2_500,
+        maxBuffer: 64 * 1024
+      });
+      const rawVer = String(stdout || stderr || '').trim();
+      managedOllamaState.binaryFound = true;
+      managedOllamaState.binaryVersion = rawVer || 'installed';
+      return { found: true, cmd, version: rawVer || 'installed' };
+    } catch {
+      // try next candidate
+    }
+  }
+
+  managedOllamaState.binaryFound = false;
+  managedOllamaState.binaryVersion = null;
+  return { found: false };
+}
+
+function buildOllamaChildEnv(host: string, port: number): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  env.OLLAMA_ORIGINS = '*';
+  env.OLLAMA_MAX_QUEUE = '1';
+  env.OLLAMA_HOST = `${host}:${port}`;
+  return env;
+}
+
+async function probeOllamaServer(
+  targetUrl: string,
+  timeoutMs = 900
+): Promise<{ reachable: boolean; version?: string; modelCount?: number }> {
+  try {
+    const [verRes, tagsRes] = await Promise.allSettled([
+      fetch(`${targetUrl}/api/version`, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) }),
+      fetch(`${targetUrl}/api/tags`, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) })
+    ]);
+
+    const verOk = verRes.status === 'fulfilled' && verRes.value.ok;
+    const tagsOk = tagsRes.status === 'fulfilled' && tagsRes.value.ok;
+    if (!verOk && !tagsOk) return { reachable: false };
+
+    let version: string | undefined;
+    if (verOk) {
+      const verJson = (await verRes.value.json().catch(() => ({}))) as { version?: string };
+      if (typeof verJson.version === 'string') version = verJson.version;
+    }
+
+    let modelCount: number | undefined;
+    if (tagsOk) {
+      const tagsJson = (await tagsRes.value.json().catch(() => ({}))) as { models?: unknown[] };
+      if (Array.isArray(tagsJson.models)) modelCount = tagsJson.models.length;
+    }
+
+    return { reachable: true, version, modelCount };
+  } catch {
+    return { reachable: false };
+  }
+}
+
+async function ensureOllamaRunning(): Promise<OllamaEnsureResult> {
+  if (managedOllamaState.startPromise) {
+    return managedOllamaState.startPromise;
+  }
+
+  const run = async (): Promise<OllamaEnsureResult> => {
+    const { targetUrl, error } = resolveValidatedOllamaTarget();
+    if (!targetUrl) {
+      const suggestion = 'Verifica OLLAMA_HOST o CASUALWATT_OLLAMA_URL (es. http://127.0.0.1:11434).';
+      managedOllamaState.lastCode = 'start_failed';
+      managedOllamaState.lastError = error || 'Invalid Ollama URL.';
+      managedOllamaState.lastSuggestion = suggestion;
+      return {
+        ok: false,
+        running: false,
+        managedByServer: Boolean(managedOllamaState.child),
+        pid: managedOllamaState.pid,
+        targetUrl: null,
+        binaryFound: managedOllamaState.binaryFound,
+        binaryVersion: managedOllamaState.binaryVersion,
+        code: 'start_failed',
+        error: managedOllamaState.lastError,
+        suggestion
+      };
+    }
+
+    const existing = await probeOllamaServer(targetUrl, 900);
+    if (existing.reachable) {
+      const noModels = existing.modelCount === 0;
+      const code: OllamaBackendCode = noModels ? 'no_models' : 'ok';
+      const suggestion = noModels
+        ? 'Ollama è attivo ma non ha modelli scaricati: esegui "ollama pull llama3.2:1b" nel terminale.'
+        : undefined;
+      managedOllamaState.lastCode = code;
+      managedOllamaState.lastError = null;
+      managedOllamaState.lastSuggestion = suggestion || null;
+      return {
+        ok: true,
+        running: true,
+        alreadyRunning: true,
+        managedByServer: Boolean(managedOllamaState.child),
+        pid: managedOllamaState.pid,
+        targetUrl,
+        binaryFound: true,
+        binaryVersion: managedOllamaState.binaryVersion,
+        version: existing.version ?? null,
+        modelCount: existing.modelCount,
+        code,
+        suggestion
+      };
+    }
+
+    const loopback = parseLoopbackOllamaHostPort(targetUrl);
+    if (!loopback) {
+      const msg = 'Ollama target is remote and cannot be started by the local server.';
+      const suggestion = 'Avvia Ollama con OLLAMA_ORIGINS="*" sull’host remoto configurato o imposta http://localhost:11434.';
+      managedOllamaState.lastCode = 'remote_host';
+      managedOllamaState.lastError = msg;
+      managedOllamaState.lastSuggestion = suggestion;
+      return {
+        ok: false,
+        running: false,
+        managedByServer: false,
+        pid: null,
+        targetUrl,
+        binaryFound: managedOllamaState.binaryFound,
+        binaryVersion: managedOllamaState.binaryVersion,
+        code: 'remote_host',
+        error: msg,
+        suggestion
+      };
+    }
+
+    const bin = await resolveOllamaBinary();
+    if (!bin.found || !bin.cmd) {
+      const msg = 'Eseguibile "ollama" non trovato nel sistema.';
+      const suggestion =
+        'Installa Ollama da https://ollama.com/download (poi scarica un modello es. "ollama pull llama3.2:1b") oppure usa la modalità Cloud / Simulatore.';
+      managedOllamaState.lastCode = 'not_installed';
+      managedOllamaState.lastError = msg;
+      managedOllamaState.lastSuggestion = suggestion;
+      return {
+        ok: false,
+        running: false,
+        managedByServer: false,
+        pid: null,
+        targetUrl,
+        binaryFound: false,
+        binaryVersion: null,
+        code: 'not_installed',
+        error: msg,
+        suggestion
+      };
+    }
+
+    registerBridgeExitCleanup();
+
+    if (managedOllamaState.child && !managedOllamaState.child.killed) {
+      try {
+        managedOllamaState.child.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      managedOllamaState.child = null;
+      managedOllamaState.pid = null;
+    }
+
+    managedOllamaState.stderrLines = [];
+    managedOllamaState.lastError = null;
+    managedOllamaState.lastSuggestion = null;
+    managedOllamaState.lastCode = null;
+    managedOllamaState.lastExitCode = null;
+
+    let child: ChildProcess;
+    try {
+      child = spawn(bin.cmd, ['serve'], {
+        cwd: process.cwd(),
+        env: buildOllamaChildEnv(loopback.host, loopback.port),
+        shell: false,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true
+      });
+    } catch (spawnErr) {
+      const msg = spawnErr instanceof Error ? spawnErr.message : 'Impossibile avviare "ollama serve".';
+      const suggestion = 'Verifica che Ollama sia installato correttamente ed esegui "OLLAMA_ORIGINS=* ollama serve" manualmente.';
+      managedOllamaState.lastCode = 'start_failed';
+      managedOllamaState.lastError = msg;
+      managedOllamaState.lastSuggestion = suggestion;
+      return {
+        ok: false,
+        running: false,
+        managedByServer: false,
+        pid: null,
+        targetUrl,
+        binaryFound: true,
+        binaryVersion: bin.version ?? null,
+        code: 'start_failed',
+        error: msg,
+        suggestion
+      };
+    }
+
+    managedOllamaState.child = child;
+    managedOllamaState.pid = child.pid ?? null;
+    managedOllamaState.startedAt = new Date().toISOString();
+
+    let exitedEarly = false;
+    let spawnErrorMsg: string | null = null;
+
+    const pushLog = (chunk: Buffer | string) => {
+      const lines = String(chunk)
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length > 0) {
+        managedOllamaState.stderrLines = [...managedOllamaState.stderrLines, ...lines].slice(-20);
+      }
+    };
+
+    child.stdout?.on('data', pushLog);
+    child.stderr?.on('data', pushLog);
+    child.on('error', (err) => {
+      spawnErrorMsg = err.message;
+      exitedEarly = true;
+      if (managedOllamaState.child === child) {
+        managedOllamaState.child = null;
+        managedOllamaState.pid = null;
+      }
+    });
+    child.on('exit', (code) => {
+      exitedEarly = true;
+      managedOllamaState.lastExitCode = code;
+      if (managedOllamaState.child === child) {
+        managedOllamaState.child = null;
+        managedOllamaState.pid = null;
+      }
+    });
+
+    const deadline = Date.now() + 6_500;
+    while (Date.now() < deadline) {
+      const probed = await probeOllamaServer(targetUrl, 600);
+      if (probed.reachable) {
+        const noModels = probed.modelCount === 0;
+        const code: OllamaBackendCode = noModels ? 'no_models' : 'ok';
+        const suggestion = noModels
+          ? 'Ollama avviato ma nessun modello presente: esegui "ollama pull llama3.2:1b".'
+          : undefined;
+        managedOllamaState.lastCode = code;
+        managedOllamaState.lastError = null;
+        managedOllamaState.lastSuggestion = suggestion || null;
+        return {
+          ok: true,
+          running: true,
+          started: true,
+          managedByServer: true,
+          pid: managedOllamaState.pid,
+          targetUrl,
+          binaryFound: true,
+          binaryVersion: bin.version ?? null,
+          version: probed.version ?? null,
+          modelCount: probed.modelCount,
+          code,
+          suggestion
+        };
+      }
+      if (exitedEarly) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+
+    const tail = managedOllamaState.stderrLines.slice(-4).join(' | ');
+    const isPortInUse = /address already in use|bind|11434/i.test(tail);
+    const code: OllamaBackendCode = isPortInUse ? 'port_in_use' : 'start_failed';
+    const errMsg =
+      spawnErrorMsg ||
+      (tail ? `Ollama ha restituito un errore all'avvio: ${tail}` : 'Timeout in attesa che "ollama serve" risponda su /api/version.');
+    const suggestion = isPortInUse
+      ? 'La porta 11434 è già occupata da un’altra istanza di Ollama (probabilmente senza CORS). Chiudi Ollama dalla barra di sistema (System Tray) e riprova con "Avvia & Connetti Ollama".'
+      : 'Controlla i permessi o esegui manualmente nel terminale: OLLAMA_ORIGINS="*" OLLAMA_MAX_QUEUE=1 ollama serve';
+    managedOllamaState.lastCode = code;
+    managedOllamaState.lastError = errMsg;
+    managedOllamaState.lastSuggestion = suggestion;
+    return {
+      ok: false,
+      running: false,
+      managedByServer: Boolean(managedOllamaState.child),
+      pid: managedOllamaState.pid,
+      targetUrl,
+      binaryFound: true,
+      binaryVersion: bin.version ?? null,
+      code,
+      error: errMsg,
+      suggestion
+    };
+  };
+
+  managedOllamaState.startPromise = run().finally(() => {
+    managedOllamaState.startPromise = null;
+  });
+  return managedOllamaState.startPromise;
+}
+
+function stopManagedOllama(): boolean {
+  const child = managedOllamaState.child;
+  if (!child) return false;
+  try {
+    child.kill('SIGTERM');
+  } catch {
+    // ignore
+  }
+  managedOllamaState.child = null;
+  managedOllamaState.pid = null;
+  return true;
 }
 
 function readDotEnvOverrides(): Record<string, string> {
@@ -2008,6 +2712,50 @@ async function startServer() {
   app.get('/api/bridge', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'Specify a Sensor Bridge route such as /api/bridge/probe' });
   });
+
+  app.get('/api/bridge/status', async (_req: Request, res: Response) => {
+    const { targetUrl, error } = resolveValidatedBridgeTarget();
+    const running = targetUrl ? await probeBridgeHealth(targetUrl, 700) : false;
+    res.json({
+      running,
+      managedByServer: Boolean(managedBridgeState.child),
+      pid: managedBridgeState.pid,
+      targetUrl,
+      startedAt: managedBridgeState.startedAt,
+      lastError: error || managedBridgeState.lastError,
+      lastExitCode: managedBridgeState.lastExitCode
+    });
+  });
+
+  app.post('/api/bridge/start', async (req: Request, res: Response) => {
+    if (!requireOptionalApiToken(req, res)) return;
+    const result = await ensureSensorBridgeRunning();
+    let probe: unknown = null;
+    if (result.running && result.targetUrl) {
+      try {
+        const headers: Record<string, string> = {};
+        const bridgeToken = (process.env.CASUALWATT_BRIDGE_TOKEN || '').trim();
+        if (bridgeToken) headers['Authorization'] = `Bearer ${bridgeToken}`;
+        const probeRes = await fetch(`${result.targetUrl}/probe`, {
+          headers,
+          signal: AbortSignal.timeout(2_500)
+        });
+        if (probeRes.ok) {
+          probe = await probeRes.json();
+        }
+      } catch {
+        // leave probe null if /probe temporarily fails
+      }
+    }
+    res.status(result.ok ? 200 : 500).json({ ...result, probe });
+  });
+
+  app.post('/api/bridge/stop', (req: Request, res: Response) => {
+    if (!requireOptionalApiToken(req, res)) return;
+    const stopped = stopManagedSensorBridge();
+    res.json({ ok: true, stopped });
+  });
+
   app.use('/api/bridge', (req: Request, res: Response, next) => {
     if (req.method === 'GET' || req.method === 'POST') {
       void handleBridgeProxy(req, res);
@@ -2018,6 +2766,48 @@ async function startServer() {
       return;
     }
     next();
+  });
+
+  app.get('/api/ollama/status', async (_req: Request, res: Response) => {
+    const { targetUrl, error } = resolveValidatedOllamaTarget();
+    const probed = targetUrl ? await probeOllamaServer(targetUrl, 800) : { reachable: false };
+    if (!probed.reachable && !managedOllamaState.binaryFound && managedOllamaState.lastCode === null) {
+      await resolveOllamaBinary();
+    }
+    res.json({
+      running: probed.reachable,
+      managedByServer: Boolean(managedOllamaState.child),
+      pid: managedOllamaState.pid,
+      targetUrl,
+      binaryFound: probed.reachable ? true : managedOllamaState.binaryFound,
+      binaryVersion: managedOllamaState.binaryVersion,
+      version: probed.version ?? null,
+      modelCount: probed.modelCount ?? null,
+      startedAt: managedOllamaState.startedAt,
+      lastCode: probed.reachable
+        ? probed.modelCount === 0
+          ? 'no_models'
+          : 'ok'
+        : managedOllamaState.lastCode,
+      lastError: error || (probed.reachable ? null : managedOllamaState.lastError),
+      lastSuggestion: probed.reachable
+        ? probed.modelCount === 0
+          ? 'Ollama è attivo ma non ha modelli scaricati: esegui "ollama pull llama3.2:1b".'
+          : null
+        : managedOllamaState.lastSuggestion
+    });
+  });
+
+  app.post('/api/ollama/start', async (req: Request, res: Response) => {
+    if (!requireOptionalApiToken(req, res)) return;
+    const result = await ensureOllamaRunning();
+    res.status(result.ok ? 200 : 500).json(result);
+  });
+
+  app.post('/api/ollama/stop', (req: Request, res: Response) => {
+    if (!requireOptionalApiToken(req, res)) return;
+    const stopped = stopManagedOllama();
+    res.json({ ok: true, stopped });
   });
 
   app.post('/api/evaluate/code', async (req: Request, res: Response) => {
@@ -3291,6 +4081,36 @@ print(json.dumps({
       );
     } else {
       console.log(`CasualWatt server listening on http://${netCfg.host}:${netCfg.port} [${netCfg.bindOrigin}]`);
+    }
+
+    const autoStartRaw = (process.env.CASUALWATT_AUTO_START_BRIDGE ?? 'true').trim().toLowerCase();
+    if (autoStartRaw !== 'false' && autoStartRaw !== '0') {
+      void ensureSensorBridgeRunning().then((bridgeRes) => {
+        if (bridgeRes.ok) {
+          const modeLabel = bridgeRes.alreadyRunning
+            ? 'detected running'
+            : `auto-started (pid ${bridgeRes.pid ?? 'n/a'})`;
+          console.log(`CasualWatt Sensor Bridge ${modeLabel} at ${bridgeRes.targetUrl}`);
+        } else if (bridgeRes.error) {
+          console.warn(`CasualWatt Sensor Bridge auto-start skipped: ${bridgeRes.error}`);
+        }
+      });
+    }
+
+    const autoStartOllamaRaw = (process.env.CASUALWATT_AUTO_START_OLLAMA ?? 'true').trim().toLowerCase();
+    if (autoStartOllamaRaw !== 'false' && autoStartOllamaRaw !== '0') {
+      void ensureOllamaRunning().then((ollamaRes) => {
+        if (ollamaRes.ok) {
+          const modeLabel = ollamaRes.alreadyRunning
+            ? 'detected running'
+            : `auto-started (pid ${ollamaRes.pid ?? 'n/a'})`;
+          console.log(
+            `CasualWatt Ollama ${modeLabel} at ${ollamaRes.targetUrl}${ollamaRes.version ? ` (v${ollamaRes.version})` : ''}`
+          );
+        } else if (ollamaRes.error) {
+          console.warn(`CasualWatt Ollama auto-start skipped: ${ollamaRes.error}`);
+        }
+      });
     }
   });
 }

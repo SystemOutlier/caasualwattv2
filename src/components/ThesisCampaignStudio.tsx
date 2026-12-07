@@ -54,6 +54,10 @@ interface ThesisCampaignStudioProps {
   selectedQuant: QuantizationLevel;
   selectedRegion: CarbonGridRegion;
   testSuites: TestSchemaSuite[];
+  isStartingBridge?: boolean;
+  isStartingOllama?: boolean;
+  onAutoConnectBridge?: () => Promise<{ ok: boolean; error?: string }>;
+  onAutoConnectOllama?: () => Promise<{ ok: boolean; error?: string; suggestion?: string }>;
   onRefreshConnection: () => void;
   onSaveResult: (res: BenchmarkResult) => void;
 }
@@ -104,11 +108,45 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
   selectedQuant,
   selectedRegion,
   testSuites,
+  isStartingBridge = false,
+  isStartingOllama = false,
+  onAutoConnectBridge,
+  onAutoConnectOllama,
   onRefreshConnection,
   onSaveResult
 }) => {
   const isIt = lang === 'it';
   const [stage, setStage] = useState<StudioStage>('preflight');
+  const [bridgeConnectErr, setBridgeConnectErr] = useState<string | null>(null);
+  const [ollamaConnectErr, setOllamaConnectErr] = useState<string | null>(null);
+
+  const handleAutoConnectBridgeClick = async () => {
+    if (!onAutoConnectBridge) return;
+    setBridgeConnectErr(null);
+    const res = await onAutoConnectBridge();
+    if (!res.ok) {
+      setBridgeConnectErr(
+        res.error ||
+          (isIt
+            ? 'Avvio automatico Sensor Bridge non riuscito.'
+            : 'Automatic Sensor Bridge startup failed.')
+      );
+    }
+  };
+
+  const handleAutoConnectOllamaClick = async () => {
+    if (!onAutoConnectOllama) return;
+    setOllamaConnectErr(null);
+    const res = await onAutoConnectOllama();
+    if (!res.ok) {
+      setOllamaConnectErr(
+        [res.error, res.suggestion].filter(Boolean).join(' — ') ||
+          (isIt
+            ? 'Avvio automatico Ollama non riuscito.'
+            : 'Automatic Ollama startup failed.')
+      );
+    }
+  };
   const [config, setConfig] = useState<ThesisCampaignConfig>(() => ({
     environment: 'windows_cpu_emi',
     suite: 'thesis',
@@ -821,15 +859,34 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
               })}
             </div>
 
-            <div className="pt-3 border-t border-slate-800 flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={onRefreshConnection}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${serverConfig.isChecking ? 'animate-spin' : ''}`} />
-                {isIt ? 'Ricontrolla Host' : 'Re-Probe Host'}
-              </button>
+            <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onRefreshConnection}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${serverConfig.isChecking ? 'animate-spin' : ''}`} />
+                  {isIt ? 'Ricontrolla Host' : 'Re-Probe Host'}
+                </button>
+                {onAutoConnectBridge && !serverConfig.sensorBridgeConnected && config.environment !== 'colab_gpu_nvml' && (
+                  <button
+                    type="button"
+                    disabled={isStartingBridge}
+                    onClick={() => void handleAutoConnectBridgeClick()}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-teal-500/50 bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isStartingBridge ? 'animate-spin' : 'hidden'}`} />
+                    {isStartingBridge
+                      ? isIt
+                        ? 'Avvio Bridge...'
+                        : 'Starting Bridge...'
+                      : isIt
+                        ? 'Connetti Sensor Bridge'
+                        : 'Connect Sensor Bridge'}
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setStage('protocol')}
@@ -838,6 +895,11 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 {isIt ? 'Configura Protocollo →' : 'Configure Protocol →'}
               </button>
             </div>
+            {bridgeConnectErr && (
+              <p className="text-xs font-mono text-amber-300 bg-amber-950/40 border border-amber-500/30 rounded-lg px-3 py-2">
+                {bridgeConnectErr}
+              </p>
+            )}
           </div>
 
           {/* Right Stage: Diagnostic Matrix & Environment-Specific Checklist */}
@@ -870,24 +932,46 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                         ? `${serverConfig.availableModels.length} modelli rilevati (${serverConfig.version || 'live'})`
                         : config.environment === 'colab_gpu_nvml'
                           ? 'Su Google Colab Ollama viene avviato automaticamente dallo script generato allo stadio 03.'
-                          : 'Non raggiungibile dal browser: usa il launcher headless o avvia ollama serve.'}
+                          : ollamaConnectErr ||
+                            serverConfig.ollamaDiagnostic?.suggestion ||
+                            'Non raggiungibile dal browser: clicca Avvia Ollama o usa il launcher headless.'}
                     </div>
                   </div>
-                  <span
-                    className={`font-mono whitespace-nowrap shrink-0 ${
-                      serverConfig.isConnected
-                        ? 'text-emerald-400'
+                  <div className="flex items-center gap-2 shrink-0">
+                    {!serverConfig.isConnected &&
+                      onAutoConnectOllama &&
+                      config.environment !== 'colab_gpu_nvml' && (
+                        <button
+                          type="button"
+                          disabled={isStartingOllama}
+                          onClick={() => void handleAutoConnectOllamaClick()}
+                          className="px-2.5 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-xs whitespace-nowrap cursor-pointer"
+                        >
+                          {isStartingOllama
+                            ? isIt
+                              ? 'Avvio...'
+                              : 'Starting...'
+                            : isIt
+                              ? 'Avvia Ollama'
+                              : 'Start Ollama'}
+                        </button>
+                      )}
+                    <span
+                      className={`font-mono whitespace-nowrap shrink-0 ${
+                        serverConfig.isConnected
+                          ? 'text-emerald-400'
+                          : config.environment === 'colab_gpu_nvml'
+                            ? 'text-cyan-400'
+                            : 'text-amber-400'
+                      }`}
+                    >
+                      {serverConfig.isConnected
+                        ? '● Nominale'
                         : config.environment === 'colab_gpu_nvml'
-                          ? 'text-cyan-400'
-                          : 'text-amber-400'
-                    }`}
-                  >
-                    {serverConfig.isConnected
-                      ? '● Nominale'
-                      : config.environment === 'colab_gpu_nvml'
-                        ? '● Gestito da Colab'
-                        : '▲ Offline nel browser'}
-                  </span>
+                          ? '● Gestito da Colab'
+                          : '▲ Offline nel browser'}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Check 2: Physical Sensor Channel */}
@@ -900,23 +984,43 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                       {envMeta.sensorLabel}
                     </div>
                   </div>
-                  <span
-                    className={`font-mono whitespace-nowrap shrink-0 ${
-                      (config.environment === 'windows_cpu_emi' && hasEmiCap) ||
+                  <div className="flex items-center gap-2 shrink-0">
+                    {!serverConfig.sensorBridgeConnected &&
+                      onAutoConnectBridge &&
+                      config.environment !== 'colab_gpu_nvml' && (
+                        <button
+                          type="button"
+                          disabled={isStartingBridge}
+                          onClick={() => void handleAutoConnectBridgeClick()}
+                          className="px-2.5 py-1 rounded-md bg-teal-500 hover:bg-teal-400 disabled:opacity-50 text-slate-950 font-semibold text-xs whitespace-nowrap cursor-pointer"
+                        >
+                          {isStartingBridge
+                            ? isIt
+                              ? 'Avvio...'
+                              : 'Starting...'
+                            : isIt
+                              ? 'Connetti ora'
+                              : 'Connect now'}
+                        </button>
+                      )}
+                    <span
+                      className={`font-mono whitespace-nowrap shrink-0 ${
+                        (config.environment === 'windows_cpu_emi' && hasEmiCap) ||
+                        (config.environment === 'linux_live_cpu_rapl' && hasRaplCap) ||
+                        (config.environment === 'colab_gpu_nvml' && hasNvmlCap)
+                          ? 'text-emerald-400'
+                          : 'text-amber-400'
+                      }`}
+                    >
+                      {(config.environment === 'windows_cpu_emi' && hasEmiCap) ||
                       (config.environment === 'linux_live_cpu_rapl' && hasRaplCap) ||
                       (config.environment === 'colab_gpu_nvml' && hasNvmlCap)
-                        ? 'text-emerald-400'
-                        : 'text-amber-400'
-                    }`}
-                  >
-                    {(config.environment === 'windows_cpu_emi' && hasEmiCap) ||
-                    (config.environment === 'linux_live_cpu_rapl' && hasRaplCap) ||
-                    (config.environment === 'colab_gpu_nvml' && hasNvmlCap)
-                      ? '● Rilevato via Bridge'
-                      : serverConfig.sensorBridgeConnected
-                        ? '▲ Bridge attivo (altro OS/sensore)'
-                        : '▲ Verifica via CLI sull’host target'}
-                  </span>
+                        ? '● Rilevato via Bridge'
+                        : serverConfig.sensorBridgeConnected
+                          ? '▲ Bridge attivo (altro OS/sensore)'
+                          : '▲ Verifica via CLI sull’host target'}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Check 3: OS Quiescence */}
@@ -1408,19 +1512,47 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 <span className="text-slate-400">Ambiente:</span>
                 <span className="text-slate-100">{envMeta.shortLabel}</span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-400">Ollama:</span>
-                <span className={serverConfig.isConnected ? 'text-emerald-400' : 'text-amber-400'}>
-                  {serverConfig.isConnected ? '● Connesso' : '▲ Modalità Simulatore'}
-                </span>
+                <div className="flex items-center gap-2">
+                  {!serverConfig.isConnected &&
+                    onAutoConnectOllama &&
+                    config.environment !== 'colab_gpu_nvml' && (
+                      <button
+                        type="button"
+                        disabled={isStartingOllama}
+                        onClick={() => void handleAutoConnectOllamaClick()}
+                        className="px-2 py-0.5 rounded bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-sans font-semibold text-[11px] cursor-pointer"
+                      >
+                        {isStartingOllama ? (isIt ? 'Avvio...' : 'Starting...') : isIt ? 'Avvia' : 'Start'}
+                      </button>
+                    )}
+                  <span className={serverConfig.isConnected ? 'text-emerald-400' : 'text-amber-400'}>
+                    {serverConfig.isConnected ? '● Connesso' : '▲ Modalità Simulatore'}
+                  </span>
+                </div>
               </div>
-              <div className="flex justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-400">Sensor Bridge:</span>
-                <span className={serverConfig.sensorBridgeConnected ? 'text-emerald-400' : 'text-amber-400'}>
-                  {serverConfig.sensorBridgeConnected
-                    ? `● ${serverConfig.sensorBridgeProvider || 'Live'}`
-                    : '▲ Non connesso'}
-                </span>
+                <div className="flex items-center gap-2">
+                  {!serverConfig.sensorBridgeConnected &&
+                    onAutoConnectBridge &&
+                    config.environment !== 'colab_gpu_nvml' && (
+                      <button
+                        type="button"
+                        disabled={isStartingBridge}
+                        onClick={() => void handleAutoConnectBridgeClick()}
+                        className="px-2 py-0.5 rounded bg-teal-500 hover:bg-teal-400 disabled:opacity-50 text-slate-950 font-sans font-semibold text-[11px] cursor-pointer"
+                      >
+                        {isStartingBridge ? (isIt ? 'Avvio...' : 'Starting...') : isIt ? 'Connetti' : 'Connect'}
+                      </button>
+                    )}
+                  <span className={serverConfig.sensorBridgeConnected ? 'text-emerald-400' : 'text-amber-400'}>
+                    {serverConfig.sensorBridgeConnected
+                      ? `● ${serverConfig.sensorBridgeProvider || 'Live'}`
+                      : '▲ Non connesso'}
+                  </span>
+                </div>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Run pianificati:</span>

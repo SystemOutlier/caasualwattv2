@@ -999,6 +999,24 @@ export interface QuiescenceReport {
   recommended_actions?: string[];
 }
 
+export type OllamaDiagnosticCode =
+  | 'ok'
+  | 'cors_blocked'
+  | 'not_installed'
+  | 'port_in_use'
+  | 'start_failed'
+  | 'no_models'
+  | 'remote_host'
+  | 'unreachable';
+
+export interface OllamaDiagnostic {
+  code: OllamaDiagnosticCode;
+  message: string;
+  suggestion: string;
+  serverReachable?: boolean;
+  binaryFound?: boolean;
+}
+
 export interface OllamaServerConfig {
   host: string;
   isConnected: boolean;
@@ -1014,6 +1032,7 @@ export interface OllamaServerConfig {
   bridgeCapabilities?: Record<string, BridgeCapabilityInfo>;
   bridgeQuiescence?: QuiescenceReport | null;
   networkInfo?: ServerNetworkInfo | null;
+  ollamaDiagnostic?: OllamaDiagnostic | null;
 }
 
 export type MaefParetoEvaluationLayer =

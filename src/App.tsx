@@ -19,14 +19,15 @@ import {
   CarbonGridRegion,
   BenchmarkResult,
   TestSchemaSuite,
-  CloudProviderInfo
+  CloudProviderInfo,
+  OllamaDiagnostic
 } from './types';
 import { HARDWARE_PROFILES } from './data/hardware';
 import { DEFAULT_TEST_SUITES, ALL_CLOUD_CATALOG_MODELS } from './data/models';
 import { resolveQuantForModel } from './data/quantization';
 import { CARBON_GRID_REGIONS } from './data/carbonIntensity';
 import { OllamaService } from './services/ollamaService';
-import { Zap, X } from 'lucide-react';
+import { Zap, X, AlertTriangle, RefreshCw } from 'lucide-react';
 
 const DETECTING_HARDWARE_PLACEHOLDER: HardwareProfile = {
   id: 'detecting-host',
@@ -161,6 +162,9 @@ export function App() {
 
   const [showHostModal, setShowHostModal] = useState(false);
   const [tempHost, setTempHost] = useState(serverConfig.host);
+  const [isStartingBridge, setIsStartingBridge] = useState(false);
+  const [isStartingOllama, setIsStartingOllama] = useState(false);
+  const [dismissedOllamaAlert, setDismissedOllamaAlert] = useState(false);
 
   const refreshCloudProviders = async () => {
     setIsCheckingCloudProviders(true);
@@ -174,8 +178,25 @@ export function App() {
 
   useEffect(() => {
     detectAndApplyHardware();
-    checkConnections(serverConfig.host, serverConfig.sensorBridgeHost);
     refreshCloudProviders();
+    void (async () => {
+      const initial = await checkConnections(serverConfig.host, serverConfig.sensorBridgeHost);
+      let needRecheck = false;
+      if (!initial.bridgeOk && serverConfig.sensorBridgeHost === '/api/bridge') {
+        const startedBridge = await OllamaService.startSensorBridge();
+        if (startedBridge.ok) needRecheck = true;
+      }
+      const isLocalOllama = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|::1)(:\d+)?$/i.test(
+        serverConfig.host.replace(/\/$/, '')
+      );
+      if (!initial.ollamaOk && isLocalOllama) {
+        const startedOllama = await OllamaService.startOllama();
+        if (startedOllama.ok || startedOllama.error) needRecheck = true;
+      }
+      if (needRecheck) {
+        await checkConnections(serverConfig.host, serverConfig.sensorBridgeHost);
+      }
+    })();
   }, []);
 
   useEffect(() => {
@@ -213,13 +234,115 @@ export function App() {
     setSelectedHardware(detected.profile);
   };
 
+  const buildOllamaDiagnostic = (
+    browserRes: Awaited<ReturnType<typeof OllamaService.checkConnection>>,
+    serverStatus: Awaited<ReturnType<typeof OllamaService.getOllamaStatus>>,
+    hostUrl: string
+  ): OllamaDiagnostic | null => {
+    const isIt = lang === 'it';
+    if (browserRes.ok) {
+      if (browserRes.models.length === 0) {
+        return {
+          code: 'no_models',
+          message: isIt
+            ? `Ollama (${browserRes.version || 'attivo'}) connesso ma senza modelli locali installati.`
+            : `Ollama (${browserRes.version || 'active'}) connected, but no local models are installed.`,
+          suggestion: isIt
+            ? 'Esegui "ollama pull llama3.2:1b" nel terminale e poi clicca Riprova.'
+            : 'Run "ollama pull llama3.2:1b" in your terminal, then click Retry.',
+          serverReachable: true,
+          binaryFound: true
+        };
+      }
+      return null;
+    }
+
+    if (serverStatus?.running) {
+      return {
+        code: 'cors_blocked',
+        message: isIt
+          ? `Ollama (${serverStatus.version || 'attivo'}) è in esecuzione sul PC ma blocca le richieste dal browser (CORS).`
+          : `Ollama (${serverStatus.version || 'active'}) is running locally but blocks browser requests (CORS).`,
+        suggestion: isIt
+          ? 'Chiudi Ollama dalla barra di sistema (System Tray) e clicca "Avvia & Connetti Ollama", oppure imposta OLLAMA_ORIGINS=* e OLLAMA_MAX_QUEUE=1 e riavvia Ollama.'
+          : 'Quit Ollama from your System Tray and click "Start & Connect Ollama", or set OLLAMA_ORIGINS=* and OLLAMA_MAX_QUEUE=1 and restart Ollama.',
+        serverReachable: true,
+        binaryFound: true
+      };
+    }
+
+    if (serverStatus?.lastCode === 'not_installed' || serverStatus?.binaryFound === false) {
+      return {
+        code: 'not_installed',
+        message: isIt
+          ? 'Eseguibile Ollama non rilevato su questo host.'
+          : 'Ollama executable was not detected on this host.',
+        suggestion: isIt
+          ? 'Installa Ollama da https://ollama.com/download (poi scarica un modello es. "ollama pull llama3.2:1b") oppure continua con i provider Cloud o il Simulatore.'
+          : 'Install Ollama from https://ollama.com/download (then run "ollama pull llama3.2:1b") or continue using Cloud providers / Simulator.',
+        serverReachable: false,
+        binaryFound: false
+      };
+    }
+
+    if (serverStatus?.lastCode === 'port_in_use') {
+      return {
+        code: 'port_in_use',
+        message: serverStatus.lastError || (isIt ? 'La porta 11434 di Ollama risulta già occupata.' : 'Ollama port 11434 is already in use.'),
+        suggestion:
+          serverStatus.lastSuggestion ||
+          (isIt
+            ? 'Chiudi eventuali istanze di Ollama dalla barra di sistema e clicca "Avvia & Connetti Ollama".'
+            : 'Close existing Ollama instances from your System Tray and click "Start & Connect Ollama".'),
+        serverReachable: false,
+        binaryFound: true
+      };
+    }
+
+    const isLocalHost = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|::1)(:\d+)?$/i.test(
+      hostUrl.replace(/\/$/, '')
+    );
+    if (!isLocalHost) {
+      return {
+        code: 'remote_host',
+        message: isIt
+          ? `Impossibile raggiungere l'host Ollama remoto (${hostUrl}).`
+          : `Unable to reach remote Ollama host (${hostUrl}).`,
+        suggestion: isIt
+          ? 'Verifica URL/rete dell’host remoto e assicurati che sia avviato con OLLAMA_ORIGINS="*".'
+          : 'Verify the remote host URL/network and ensure it is started with OLLAMA_ORIGINS="*".',
+        serverReachable: false
+      };
+    }
+
+    return {
+      code: serverStatus?.lastCode === 'start_failed' ? 'start_failed' : 'unreachable',
+      message:
+        serverStatus?.lastError ||
+        browserRes.error ||
+        (isIt ? 'Demone Ollama locale non raggiungibile.' : 'Local Ollama daemon unreachable.'),
+      suggestion:
+        serverStatus?.lastSuggestion ||
+        (isIt
+          ? 'Clicca "Avvia & Connetti Ollama" per avviarlo automaticamente con CORS abilitato, oppure esegui: OLLAMA_ORIGINS="*" OLLAMA_MAX_QUEUE=1 ollama serve'
+          : 'Click "Start & Connect Ollama" to launch it with CORS enabled, or run: OLLAMA_ORIGINS="*" OLLAMA_MAX_QUEUE=1 ollama serve'),
+      serverReachable: false,
+      binaryFound: serverStatus?.binaryFound
+    };
+  };
+
   const checkConnections = async (host: string, bridgeHost: string) => {
     setServerConfig(prev => ({ ...prev, isChecking: true }));
-    const [res, bridge, networkInfo] = await Promise.all([
+    const [res, bridge, networkInfo, ollamaStatus] = await Promise.all([
       OllamaService.checkConnection(host),
       OllamaService.checkSensorBridge(bridgeHost),
-      OllamaService.fetchNetworkInfo()
+      OllamaService.fetchNetworkInfo(),
+      OllamaService.getOllamaStatus()
     ]);
+    const ollamaDiagnostic = buildOllamaDiagnostic(res, ollamaStatus, host);
+    if (!ollamaDiagnostic) {
+      setDismissedOllamaAlert(false);
+    }
     setServerConfig({
       host,
       isConnected: res.ok,
@@ -234,7 +357,8 @@ export function App() {
       sensorBridgeProvider: bridge.provider,
       bridgeCapabilities: bridge.capabilities,
       bridgeQuiescence: bridge.quiescence ?? null,
-      networkInfo
+      networkInfo,
+      ollamaDiagnostic
     });
 
     const installed = OllamaService.mapInstalledModels(res.modelDetails || []);
@@ -245,6 +369,7 @@ export function App() {
       if (stillPresent) return stillPresent;
       return installed[0] || EMPTY_LOCAL_MODEL_PLACEHOLDER;
     });
+    return { bridgeOk: bridge.ok, ollamaOk: res.ok };
   };
 
   const handleSaveResult = (res: BenchmarkResult) => {
@@ -277,6 +402,58 @@ export function App() {
     checkConnections(serverConfig.host, newBridgeHost);
   };
 
+  const handleAutoConnectBridge = async (): Promise<{ ok: boolean; error?: string }> => {
+    if (isStartingBridge) return { ok: false, error: 'Already connecting' };
+    setIsStartingBridge(true);
+    try {
+      const startRes = await OllamaService.startSensorBridge();
+      await checkConnections(serverConfig.host, serverConfig.sensorBridgeHost);
+      return {
+        ok: startRes.ok,
+        error: startRes.error
+      };
+    } finally {
+      setIsStartingBridge(false);
+    }
+  };
+
+  const handleAutoConnectOllama = async (): Promise<{
+    ok: boolean;
+    error?: string;
+    suggestion?: string;
+  }> => {
+    if (isStartingOllama) return { ok: false, error: 'Already connecting' };
+    setIsStartingOllama(true);
+    setDismissedOllamaAlert(false);
+    try {
+      const startRes = await OllamaService.startOllama();
+      const status = await checkConnections(serverConfig.host, serverConfig.sensorBridgeHost);
+      if (status.ollamaOk) {
+        return { ok: true };
+      }
+      if (startRes.ok && !status.ollamaOk) {
+        return {
+          ok: false,
+          error:
+            lang === 'it'
+              ? 'Ollama è attivo sul server ma il browser è bloccato da CORS.'
+              : 'Ollama is running on the server but blocked by browser CORS.',
+          suggestion:
+            lang === 'it'
+              ? 'Chiudi Ollama dalla barra di sistema (System Tray) e riprova con "Avvia & Connetti Ollama", oppure imposta OLLAMA_ORIGINS=*.'
+              : 'Quit Ollama from your System Tray and click "Start & Connect Ollama", or set OLLAMA_ORIGINS=*.'
+        };
+      }
+      return {
+        ok: false,
+        error: startRes.error,
+        suggestion: startRes.suggestion
+      };
+    } finally {
+      setIsStartingOllama(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950">
       <Navbar
@@ -285,6 +462,10 @@ export function App() {
         lang={lang}
         setLang={setLang}
         serverConfig={serverConfig}
+        isStartingBridge={isStartingBridge}
+        isStartingOllama={isStartingOllama}
+        onAutoConnectBridge={handleAutoConnectBridge}
+        onAutoConnectOllama={handleAutoConnectOllama}
         onRefreshConnection={() => {
           detectAndApplyHardware();
           checkConnections(serverConfig.host, serverConfig.sensorBridgeHost);
@@ -294,6 +475,59 @@ export function App() {
           setShowHostModal(true);
         }}
       />
+
+      {!serverConfig.isChecking && !isStartingOllama && serverConfig.ollamaDiagnostic && !dismissedOllamaAlert && (
+        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+          <div className="bg-amber-950/35 border border-amber-500/35 rounded-xl px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-semibold text-amber-200">
+                  {serverConfig.ollamaDiagnostic.message}
+                </div>
+                <div className="text-amber-300/90 leading-relaxed">
+                  <span className="font-semibold">{lang === 'it' ? 'Suggerimento:' : 'Suggestion:'}</span>{' '}
+                  {serverConfig.ollamaDiagnostic.suggestion}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+              {serverConfig.ollamaDiagnostic.code !== 'not_installed' && (
+                <button
+                  type="button"
+                  onClick={() => void handleAutoConnectOllama()}
+                  disabled={isStartingOllama}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isStartingOllama ? 'animate-spin' : ''}`} />
+                  {serverConfig.ollamaDiagnostic.code === 'no_models'
+                    ? lang === 'it'
+                      ? 'Ricontrolla Modelli'
+                      : 'Re-check Models'
+                    : lang === 'it'
+                      ? 'Avvia & Connetti Ollama'
+                      : 'Start & Connect Ollama'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCurrentTab('guide')}
+                className="px-3 py-1.5 rounded-lg border border-amber-500/40 text-amber-200 hover:bg-amber-500/15 font-medium cursor-pointer whitespace-nowrap"
+              >
+                {lang === 'it' ? 'Guida Setup' : 'Setup Guide'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedOllamaAlert(true)}
+                aria-label={lang === 'it' ? 'Chiudi avviso' : 'Dismiss warning'}
+                className="p-1 text-amber-300/70 hover:text-amber-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {currentTab === 'bench' && (
@@ -327,6 +561,10 @@ export function App() {
             selectedQuant={selectedQuant}
             selectedRegion={selectedRegion}
             testSuites={testSuites}
+            isStartingBridge={isStartingBridge}
+            isStartingOllama={isStartingOllama}
+            onAutoConnectBridge={handleAutoConnectBridge}
+            onAutoConnectOllama={handleAutoConnectOllama}
             onRefreshConnection={() => {
               detectAndApplyHardware();
               checkConnections(serverConfig.host, serverConfig.sensorBridgeHost);
@@ -401,6 +639,10 @@ export function App() {
           <OllamaSetupGuide
             lang={lang}
             serverConfig={serverConfig}
+            isStartingBridge={isStartingBridge}
+            isStartingOllama={isStartingOllama}
+            onAutoConnectBridge={handleAutoConnectBridge}
+            onAutoConnectOllama={handleAutoConnectOllama}
             onUpdateHost={handleUpdateHost}
             onUpdateBridgeHost={handleUpdateBridgeHost}
             onRefreshConnection={() => checkConnections(serverConfig.host, serverConfig.sensorBridgeHost)}
@@ -480,25 +722,54 @@ export function App() {
                 />
               </div>
 
-              <div className="flex justify-between items-center pt-3 border-t border-slate-800">
+              {serverConfig.ollamaDiagnostic && (
+                <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/35 text-xs space-y-1">
+                  <div className="font-semibold text-amber-200 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>{serverConfig.ollamaDiagnostic.message}</span>
+                  </div>
+                  <p className="text-amber-300/90 leading-relaxed">
+                    {serverConfig.ollamaDiagnostic.suggestion}
+                  </p>
+                </div>
+              )}
+
+              <div className="flex flex-wrap justify-between items-center gap-2 pt-3 border-t border-slate-800">
                 <button
                   type="button"
                   onClick={() => {
                     setCurrentTab('guide');
                     setShowHostModal(false);
                   }}
-                  className="text-xs text-emerald-400 hover:underline"
+                  className="text-xs text-emerald-400 hover:underline cursor-pointer"
                 >
                   {lang === 'it' ? 'Configura CORS & Sensor Bridge' : 'Configure CORS & Sensor Bridge'}
                 </button>
 
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {!serverConfig.isConnected && (
+                    <button
+                      type="button"
+                      disabled={isStartingOllama}
+                      onClick={() => void handleAutoConnectOllama()}
+                      className="px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 disabled:opacity-50 text-slate-950 text-xs font-bold cursor-pointer flex items-center gap-1.5"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isStartingOllama ? 'animate-spin' : ''}`} />
+                      {isStartingOllama
+                        ? lang === 'it'
+                          ? 'Avvio...'
+                          : 'Starting...'
+                        : lang === 'it'
+                          ? 'Avvia Ollama'
+                          : 'Start Ollama'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setShowHostModal(false)}
-                    className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs font-semibold"
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs font-semibold cursor-pointer"
                   >
-                    Close
+                    {lang === 'it' ? 'Chiudi' : 'Close'}
                   </button>
                   <button
                     type="button"
@@ -506,9 +777,9 @@ export function App() {
                       handleUpdateHost(tempHost);
                       setShowHostModal(false);
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold hover:bg-emerald-400"
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold hover:bg-emerald-400 cursor-pointer"
                   >
-                    Connect
+                    {lang === 'it' ? 'Connetti' : 'Connect'}
                   </button>
                 </div>
               </div>

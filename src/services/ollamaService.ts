@@ -144,6 +144,108 @@ export class OllamaService {
     }
   }
 
+  static async getOllamaStatus(): Promise<{
+    running: boolean;
+    managedByServer?: boolean;
+    pid?: number | null;
+    targetUrl?: string | null;
+    binaryFound?: boolean;
+    binaryVersion?: string | null;
+    version?: string | null;
+    modelCount?: number | null;
+    lastCode?: string | null;
+    lastError?: string | null;
+    lastSuggestion?: string | null;
+  } | null> {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2000);
+      const res = await fetch('/api/ollama/status', { signal: controller.signal });
+      clearTimeout(timeoutId);
+      if (!res.ok) return null;
+      const parsed = await this.parseJsonResponse<{
+        running: boolean;
+        managedByServer?: boolean;
+        pid?: number | null;
+        targetUrl?: string | null;
+        binaryFound?: boolean;
+        binaryVersion?: string | null;
+        version?: string | null;
+        modelCount?: number | null;
+        lastCode?: string | null;
+        lastError?: string | null;
+        lastSuggestion?: string | null;
+      }>(res);
+      return parsed.okJson && parsed.data ? parsed.data : null;
+    } catch {
+      return null;
+    }
+  }
+
+  static async startOllama(): Promise<{
+    ok: boolean;
+    running: boolean;
+    started?: boolean;
+    alreadyRunning?: boolean;
+    managedByServer?: boolean;
+    pid?: number | null;
+    binaryFound?: boolean;
+    version?: string | null;
+    modelCount?: number;
+    code?: string;
+    error?: string;
+    suggestion?: string;
+  }> {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 9500);
+      const res = await fetch('/api/ollama/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      const parsed = await this.parseJsonResponse<{
+        ok?: boolean;
+        running?: boolean;
+        started?: boolean;
+        alreadyRunning?: boolean;
+        managedByServer?: boolean;
+        pid?: number | null;
+        binaryFound?: boolean;
+        version?: string | null;
+        modelCount?: number;
+        code?: string;
+        error?: string;
+        suggestion?: string;
+      }>(res);
+      if (!parsed.okJson || !parsed.data) {
+        return { ok: false, running: false, error: `HTTP ${res.status}` };
+      }
+      return {
+        ok: Boolean(parsed.data.ok && parsed.data.running),
+        running: Boolean(parsed.data.running),
+        started: parsed.data.started,
+        alreadyRunning: parsed.data.alreadyRunning,
+        managedByServer: parsed.data.managedByServer,
+        pid: parsed.data.pid ?? null,
+        binaryFound: parsed.data.binaryFound,
+        version: parsed.data.version ?? null,
+        modelCount: parsed.data.modelCount,
+        code: parsed.data.code,
+        error: parsed.data.error,
+        suggestion: parsed.data.suggestion
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        running: false,
+        error: err?.name === 'AbortError' ? 'Timed out starting Ollama.' : err?.message || 'Network error'
+      };
+    }
+  }
+
   static mapBridgeDomain(provider?: string, domain?: string): EnergyDomain {
     const p = (provider || '').toLowerCase();
     const d = (domain || '').toLowerCase();
@@ -185,6 +287,76 @@ export class OllamaService {
       };
     } catch {
       return { ok: false };
+    }
+  }
+
+  /**
+   * Starts (if not already running) and probes the local Python Sensor Bridge via /api/bridge/start.
+   */
+  static async startSensorBridge(): Promise<{
+    ok: boolean;
+    started?: boolean;
+    alreadyRunning?: boolean;
+    managedByServer?: boolean;
+    pid?: number | null;
+    provider?: string;
+    domain?: EnergyDomain;
+    capabilities?: Record<string, BridgeCapabilityInfo>;
+    quiescence?: QuiescenceReport | null;
+    error?: string;
+  }> {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8500);
+      const res = await fetch('/api/bridge/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      const parsed = await this.parseJsonResponse<{
+        ok?: boolean;
+        running?: boolean;
+        started?: boolean;
+        alreadyRunning?: boolean;
+        managedByServer?: boolean;
+        pid?: number | null;
+        error?: string;
+        probe?: {
+          available?: boolean;
+          provider?: string;
+          domain?: string;
+          capabilities?: Record<string, BridgeCapabilityInfo>;
+          quiescence?: QuiescenceReport | null;
+        } | null;
+      }>(res);
+
+      if (!parsed.okJson || !parsed.data) {
+        return { ok: false, error: `HTTP ${res.status}` };
+      }
+
+      const data = parsed.data;
+      const probe = data.probe || null;
+      const provider = probe?.provider || 'python-casualwatt-v2';
+      return {
+        ok: Boolean(data.ok && data.running),
+        started: data.started,
+        alreadyRunning: data.alreadyRunning,
+        managedByServer: data.managedByServer,
+        pid: data.pid ?? null,
+        provider,
+        domain: probe ? this.mapBridgeDomain(provider, probe.domain) : undefined,
+        capabilities:
+          probe?.capabilities && typeof probe.capabilities === 'object' ? probe.capabilities : undefined,
+        quiescence: probe?.quiescence && typeof probe.quiescence === 'object' ? probe.quiescence : null,
+        error: data.error
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        error: err?.name === 'AbortError' ? 'Timed out starting Sensor Bridge.' : err?.message || 'Network error'
+      };
     }
   }
 

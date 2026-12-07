@@ -19,6 +19,10 @@ import { OllamaService } from '../services/ollamaService';
 interface OllamaSetupGuideProps {
   lang: Language;
   serverConfig: OllamaServerConfig;
+  isStartingBridge?: boolean;
+  isStartingOllama?: boolean;
+  onAutoConnectBridge?: () => Promise<{ ok: boolean; error?: string }>;
+  onAutoConnectOllama?: () => Promise<{ ok: boolean; error?: string; suggestion?: string }>;
   onUpdateHost: (host: string) => void;
   onUpdateBridgeHost: (bridgeHost: string) => void;
   onRefreshConnection: () => void;
@@ -27,12 +31,18 @@ interface OllamaSetupGuideProps {
 export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
   lang,
   serverConfig,
+  isStartingBridge = false,
+  isStartingOllama = false,
+  onAutoConnectBridge,
+  onAutoConnectOllama,
   onUpdateHost,
   onUpdateBridgeHost
 }) => {
   const [testHost, setTestHost] = useState(serverConfig.host);
   const [testBridgeHost, setTestBridgeHost] = useState(serverConfig.sensorBridgeHost);
   const [isTesting, setIsTesting] = useState(false);
+  const [bridgeActionError, setBridgeActionError] = useState<string | null>(null);
+  const [ollamaActionMsg, setOllamaActionMsg] = useState<{ error: string; suggestion?: string } | null>(null);
   const [testStatus, setTestStatus] = useState<{
     ok: boolean;
     msg: string;
@@ -40,6 +50,36 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
     bridgeMsg?: string;
   } | null>(null);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+
+  const handleAutoStartBridge = async () => {
+    if (!onAutoConnectBridge) return;
+    setBridgeActionError(null);
+    const res = await onAutoConnectBridge();
+    if (!res.ok) {
+      setBridgeActionError(
+        res.error ||
+          (lang === 'it'
+            ? 'Impossibile avviare il Sensor Bridge automaticamente.'
+            : 'Could not auto-start Sensor Bridge.')
+      );
+    }
+  };
+
+  const handleAutoStartOllama = async () => {
+    if (!onAutoConnectOllama) return;
+    setOllamaActionMsg(null);
+    const res = await onAutoConnectOllama();
+    if (!res.ok) {
+      setOllamaActionMsg({
+        error:
+          res.error ||
+          (lang === 'it'
+            ? 'Impossibile avviare Ollama automaticamente.'
+            : 'Could not auto-start Ollama.'),
+        suggestion: res.suggestion
+      });
+    }
+  };
 
   const copyToClipboard = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -88,21 +128,113 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Top Banner & Connection Forms */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center shrink-0 text-emerald-400">
-            <Server className="w-6 h-6" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center shrink-0 text-emerald-400">
+              <Server className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-lg font-black text-white">
+                {lang === 'it' ? 'Connessione Ollama Locale & Sensor Bridge Python' : 'Local Ollama & Python Sensor Bridge Setup'}
+              </h2>
+              <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                {lang === 'it'
+                  ? 'Collega questa UI sia al tuo Ollama locale (modelli e token reali) sia al Bridge Python CasualWatt (Windows EMI, Linux RAPL, NVIDIA NVML/DCGM, AMD hwmon/ADL, audit Quiescence).'
+                  : 'Connect this UI to your local Ollama daemon and the CasualWatt Python Sensor Bridge (Windows EMI, Linux RAPL, NVIDIA NVML/DCGM, AMD hwmon/ADL, Quiescence audit).'}
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-lg font-black text-white">
-              {lang === 'it' ? 'Connessione Ollama Locale & Sensor Bridge Python' : 'Local Ollama & Python Sensor Bridge Setup'}
-            </h2>
-            <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-              {lang === 'it'
-                ? 'Collega questa UI sia al tuo Ollama locale (modelli e token reali) sia al Bridge Python CasualWatt (Windows EMI, Linux RAPL, NVIDIA NVML/DCGM, AMD hwmon/ADL, audit Quiescence).'
-                : 'Connect this UI to your local Ollama daemon and the CasualWatt Python Sensor Bridge (Windows EMI, Linux RAPL, NVIDIA NVML/DCGM, AMD hwmon/ADL, Quiescence audit).'}
-            </p>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onAutoConnectOllama && (
+              <button
+                type="button"
+                onClick={() => void handleAutoStartOllama()}
+                disabled={isStartingOllama}
+                className={`shrink-0 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-60 ${
+                  serverConfig.isConnected
+                    ? 'bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60'
+                    : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20'
+                }`}
+              >
+                {isStartingOllama ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Server className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {isStartingOllama
+                    ? lang === 'it'
+                      ? 'Avvio Ollama...'
+                      : 'Starting Ollama...'
+                    : serverConfig.isConnected
+                      ? lang === 'it'
+                        ? `Ollama Connesso (${serverConfig.availableModels.length})`
+                        : `Ollama Connected (${serverConfig.availableModels.length})`
+                      : lang === 'it'
+                        ? 'Avvia & Connetti Ollama'
+                        : 'Start & Connect Ollama'}
+                </span>
+              </button>
+            )}
+
+            {onAutoConnectBridge && (
+              <button
+                type="button"
+                onClick={() => void handleAutoStartBridge()}
+                disabled={isStartingBridge}
+                className={`shrink-0 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-60 ${
+                  serverConfig.sensorBridgeConnected
+                    ? 'bg-teal-950/70 border border-teal-500/40 text-teal-300 hover:bg-teal-900/60'
+                    : 'bg-teal-500 hover:bg-teal-400 text-slate-950 shadow-lg shadow-teal-500/20'
+                }`}
+              >
+                {isStartingBridge ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Activity className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {isStartingBridge
+                    ? lang === 'it'
+                      ? 'Avvio Bridge...'
+                      : 'Starting Bridge...'
+                    : serverConfig.sensorBridgeConnected
+                      ? lang === 'it'
+                        ? 'Bridge Connesso (Ri-verifica)'
+                        : 'Bridge Connected (Re-probe)'
+                      : lang === 'it'
+                        ? 'Avvia & Connetti Bridge'
+                        : 'Start & Connect Bridge'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
+
+        {bridgeActionError && (
+          <div className="mt-4 p-3 rounded-xl border border-amber-500/40 bg-amber-950/40 text-amber-200 text-xs flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
+            <span className="font-mono">{bridgeActionError}</span>
+          </div>
+        )}
+
+        {(ollamaActionMsg || serverConfig.ollamaDiagnostic) && (
+          <div className="mt-4 p-3.5 rounded-xl border border-amber-500/40 bg-amber-950/40 text-amber-200 text-xs flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+            <div className="space-y-1">
+              <div className="font-semibold">
+                {ollamaActionMsg?.error || serverConfig.ollamaDiagnostic?.message}
+              </div>
+              {(ollamaActionMsg?.suggestion || serverConfig.ollamaDiagnostic?.suggestion) && (
+                <div className="text-amber-300/90 leading-relaxed">
+                  <span className="font-semibold">{lang === 'it' ? 'Suggerimento:' : 'Suggestion:'}</span>{' '}
+                  {ollamaActionMsg?.suggestion || serverConfig.ollamaDiagnostic?.suggestion}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleTestConnection} className="mt-6 pt-5 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-12 gap-3">
           <div className="sm:col-span-5">
@@ -218,10 +350,23 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
               </table>
             </div>
           ) : (
-            <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 text-xs text-slate-400">
-              {lang === 'it'
-                ? 'Avvia il Sensor Bridge Python per popolare la matrice dei canali fisici (host_emi, host_rapl, gpu_nvml, dcgm, amdgpu_hwmon, windows_adl).'
-                : 'Start the Python Sensor Bridge to inspect live physical telemetry channels (host_emi, host_rapl, gpu_nvml, dcgm, amdgpu_hwmon, windows_adl).'}
+            <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 text-xs text-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span>
+                {lang === 'it'
+                  ? 'Avvia il Sensor Bridge Python per popolare la matrice dei canali fisici (host_emi, host_rapl, gpu_nvml, dcgm, amdgpu_hwmon, windows_adl).'
+                  : 'Start the Python Sensor Bridge to inspect live physical telemetry channels (host_emi, host_rapl, gpu_nvml, dcgm, amdgpu_hwmon, windows_adl).'}
+              </span>
+              {onAutoConnectBridge && (
+                <button
+                  type="button"
+                  onClick={() => void handleAutoStartBridge()}
+                  disabled={isStartingBridge}
+                  className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 disabled:opacity-50 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  {isStartingBridge ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Activity className="w-3.5 h-3.5" />}
+                  {lang === 'it' ? 'Connetti ora' : 'Connect now'}
+                </button>
+              )}
             </div>
           )}
         </div>

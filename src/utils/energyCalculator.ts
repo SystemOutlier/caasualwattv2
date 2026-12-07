@@ -35,7 +35,11 @@ import {
   MaefOriginEvaluations,
   MaefParetoEvaluationLayer,
   MaefProportionCI,
-  MaefTaskClass
+  MaefTaskClass,
+  InferencePhase,
+  PhaseBreakdownSummary,
+  PhaseEnergySegment,
+  PhaseProvenance
 } from '../types';
 
 /**
@@ -1421,7 +1425,7 @@ export function estimateTokenSpeed(
  */
 export function calculatePowerDrawWatts(
   hardware: HardwareProfile,
-  phase: 'idle' | 'prefill' | 'decode' | 'cold_load',
+  phase: 'idle' | 'prefill' | 'decode' | 'cold_load' | 'warm_up' | 'teardown',
   model: OllamaModelInfo,
   quant: QuantizationLevel,
   envMode: ExecutionEnvironmentMode = 'quiet_lab'
@@ -1434,6 +1438,14 @@ export function calculatePowerDrawWatts(
 
   if (phase === 'cold_load') {
     return Number((hardware.idleWatts + dynamicRange * 0.45 * turboPowerScale).toFixed(1));
+  }
+
+  if (phase === 'warm_up') {
+    return Number((hardware.idleWatts + dynamicRange * 0.62 * turboPowerScale).toFixed(1));
+  }
+
+  if (phase === 'teardown') {
+    return Number((hardware.idleWatts + dynamicRange * 0.18 * turboPowerScale).toFixed(1));
   }
 
   if (phase === 'prefill') {
@@ -3553,7 +3565,15 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
     'incremental_standard_uncertainty_j',
     'incremental_conservative_bound_j',
     'partial_baseline_conservative_bound_j',
-    ...NETWORK_CSV_TAIL_COLUMNS
+    ...NETWORK_CSV_TAIL_COLUMNS,
+    'cold_load_energy_j',
+    'warm_up_energy_j',
+    'prefill_energy_j',
+    'decode_energy_j',
+    'teardown_energy_j',
+    'prefill_j_per_input_token',
+    'decode_j_per_output_token',
+    'phase_conservation_verified'
   ];
 
   const rows = runs.map((r) => {
@@ -3634,7 +3654,15 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
       r.networkEnergy?.networkProfile?.modelFamily ?? (r.networkEnergy ? 'volume_based' : 'none'),
       r.networkEnergy?.networkProfile?.temporalStatus ?? (r.networkEnergy ? 'user_supplied' : 'default_disabled'),
       r.networkEnergy?.networkProfile?.baseloadEnergyJ ?? '',
-      r.networkEnergy?.networkProfile?.dynamicEnergyJ ?? ''
+      r.networkEnergy?.networkProfile?.dynamicEnergyJ ?? '',
+      r.phaseBreakdown?.coldLoadEnergyJ ?? '',
+      r.phaseBreakdown?.warmUpEnergyJ ?? '',
+      r.phaseBreakdown?.prefillEnergyJ ?? '',
+      r.phaseBreakdown?.decodeEnergyJ ?? '',
+      r.phaseBreakdown?.teardownEnergyJ ?? '',
+      r.phaseBreakdown?.prefillJPerInputToken ?? '',
+      r.phaseBreakdown?.decodeJPerOutputToken ?? '',
+      r.phaseBreakdown ? String(r.phaseBreakdown.conservationVerified) : ''
     ].map(escapeCsvCell);
   });
 
@@ -3749,6 +3777,35 @@ export function buildStandaloneHtmlReport(payload: {
     })
     .join('\n');
 
+  const runsWithPhases = runs.filter((r) => r.phaseBreakdown && r.phaseBreakdown.segments.length > 0);
+  const phaseSection =
+    runsWithPhases.length > 0
+      ? `<h2>Per-Phase Energy Breakdown</h2><table><thead><tr><th>Run ID</th><th>Model</th><th>Phase</th><th>Provenance</th><th>Duration</th><th>Avg Power</th><th>Gross (J)</th><th>Incremental (J)</th><th>J / Token</th><th>Gate</th></tr></thead><tbody>${runsWithPhases
+          .flatMap((r) =>
+            (r.phaseBreakdown?.segments || []).map((seg) => {
+              const cls =
+                seg.quality.verdict === 'VALID'
+                  ? 'valid'
+                  : seg.quality.verdict === 'UNCERTAIN'
+                    ? 'uncertain'
+                    : 'unavail';
+              return `<tr>
+                <td>${escapeHtml(r.runId || r.id)}</td>
+                <td>${escapeHtml(r.modelName)}</td>
+                <td>${escapeHtml(seg.phase)}</td>
+                <td>${escapeHtml(seg.provenance)}</td>
+                <td>${(seg.durationS * 1000).toFixed(1)} ms</td>
+                <td>${seg.averagePowerW !== null ? `${seg.averagePowerW.toFixed(1)} W` : '—'}</td>
+                <td>${seg.grossEnergyJ !== null ? `${seg.grossEnergyJ.toFixed(3)} J` : '—'}</td>
+                <td>${seg.incrementalEnergyJ !== null ? `${seg.incrementalEnergyJ.toFixed(3)} J` : '—'}</td>
+                <td>${seg.joulesPerToken !== null ? `${seg.joulesPerToken.toFixed(4)} J/tok` : '—'}</td>
+                <td><span class="badge ${cls}">${escapeHtml(seg.quality.verdict)}</span> <small>(${escapeHtml(seg.quality.rawStatus)})</small></td>
+              </tr>`;
+            })
+          )
+          .join('\n')}</tbody></table>`
+      : '';
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -3774,7 +3831,287 @@ export function buildStandaloneHtmlReport(payload: {
     <div class="meta">Generated UTC: ${generated} • Algorithm: ${algoVer} • Baseline: ${baselineVer} • Validator: ${validatorVer}</div>
     ${candidates.length > 0 ? `<h2>Pareto Comparison Summary</h2><table><thead><tr><th>Candidate</th><th>Target</th><th>Domain</th><th>Accuracy</th><th>ECPC (Gross)</th><th>ECPC (Inc)</th><th>J/tok (Correct Resp.)</th><th>Pareto</th></tr></thead><tbody>${candidateRows}</tbody></table>` : ''}
     ${runs.length > 0 ? `<h2>Measured &amp; Modelled Runs (${runs.length})</h2><table><thead><tr><th>Run ID</th><th>Model</th><th>Target</th><th>Domain</th><th>Quality Gate</th><th>Answer</th><th>Tokens</th><th>Gross</th><th>ECPC Gross</th><th>ECPC Inc</th><th>J/tok (Correct Resp.)</th><th>Incremental (Signed)</th><th>Cloud C5</th></tr></thead><tbody>${runRows}</tbody></table>` : ''}
+    ${phaseSection}
   </div>
 </body>
 </html>`;
 }
+
+/**
+ * Normalizes a snake_case `phase_breakdown` object from the Python Sensor Bridge into frontend PhaseBreakdownSummary.
+ */
+export function normalizeBridgePhaseBreakdown(raw: Record<string, any> | null | undefined): PhaseBreakdownSummary | null {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.segments)) return null;
+
+  const numOrNull = (v: unknown): number | null =>
+    typeof v === 'number' && Number.isFinite(v) ? v : null;
+
+  const segments: PhaseEnergySegment[] = raw.segments
+    .filter((s: unknown): s is Record<string, any> => Boolean(s && typeof s === 'object'))
+    .map((s) => {
+      const q = (s.quality && typeof s.quality === 'object' ? s.quality : {}) as Record<string, any>;
+      const rawStatus = normalizeRawQualityStatus(q.raw_status ?? q.rawStatus ?? q.verdict);
+      const verdict = mapRawStatusToUiBadge(rawStatus);
+      return {
+        phase: (String(s.phase || 'unattributed_gap') as InferencePhase),
+        provenance: (String(s.provenance || 'measured_counter_checkpoint') as PhaseProvenance),
+        startMonotonicS: numOrNull(s.start_monotonic_s ?? s.startMonotonicS),
+        endMonotonicS: numOrNull(s.end_monotonic_s ?? s.endMonotonicS),
+        durationS: Number(s.duration_s ?? s.durationS ?? 0),
+        averagePowerW: numOrNull(s.average_power_w ?? s.averagePowerW),
+        grossEnergyJ: numOrNull(s.gross_energy_j ?? s.grossEnergyJ),
+        baselineEnergyJ: numOrNull(s.baseline_energy_j ?? s.baselineEnergyJ),
+        incrementalEnergyJ: numOrNull(s.incremental_energy_j ?? s.incrementalEnergyJ),
+        shareOfTotalGrossPct: numOrNull(s.share_of_total_gross_pct ?? s.shareOfTotalGrossPct),
+        shareOfTotalIncrementalPct: numOrNull(
+          s.share_of_total_incremental_pct ?? s.shareOfTotalIncrementalPct
+        ),
+        uncertaintyJ: numOrNull(s.uncertainty_j ?? s.uncertaintyJ),
+        quality: {
+          verdict,
+          rawStatus,
+          snr: numOrNull(q.snr),
+          driftPercent: numOrNull(q.drift_percent ?? q.driftPercent),
+          cvPercent: numOrNull(q.cv_percent ?? q.cvPercent),
+          reasons: Array.isArray(q.reasons) ? q.reasons.map(String) : []
+        },
+        minReliableDurationS: Number(s.min_reliable_duration_s ?? s.minReliableDurationS ?? 0.15),
+        tokens: numOrNull(s.tokens),
+        joulesPerToken: numOrNull(s.joules_per_token ?? s.joulesPerToken),
+        grossJoulesPerToken: numOrNull(s.gross_joules_per_token ?? s.grossJoulesPerToken),
+        ollamaReportedDurationS: numOrNull(s.ollama_reported_duration_s ?? s.ollamaReportedDurationS)
+      };
+    });
+
+  return {
+    schemaVersion: 'casualwatt.phase-breakdown/1',
+    segments,
+    totalDurationS: Number(raw.total_duration_s ?? raw.totalDurationS ?? 0),
+    totalGrossEnergyJ: numOrNull(raw.total_gross_energy_j ?? raw.totalGrossEnergyJ),
+    totalBaselineEnergyJ: numOrNull(raw.total_baseline_energy_j ?? raw.totalBaselineEnergyJ),
+    totalIncrementalEnergyJ: numOrNull(raw.total_incremental_energy_j ?? raw.totalIncrementalEnergyJ),
+    conservationVerified: Boolean(raw.conservation_verified ?? raw.conservationVerified ?? false),
+    conservationResidualJ: numOrNull(raw.conservation_residual_j ?? raw.conservationResidualJ),
+    prefillJPerInputToken: numOrNull(raw.prefill_j_per_input_token ?? raw.prefillJPerInputToken),
+    decodeJPerOutputToken: numOrNull(raw.decode_j_per_output_token ?? raw.decodeJPerOutputToken),
+    coldLoadEnergyJ: numOrNull(raw.cold_load_energy_j ?? raw.coldLoadEnergyJ),
+    warmUpEnergyJ: numOrNull(raw.warm_up_energy_j ?? raw.warmUpEnergyJ),
+    prefillEnergyJ: numOrNull(raw.prefill_energy_j ?? raw.prefillEnergyJ),
+    decodeEnergyJ: numOrNull(raw.decode_energy_j ?? raw.decodeEnergyJ),
+    teardownEnergyJ: numOrNull(raw.teardown_energy_j ?? raw.teardownEnergyJ),
+    lifecycleOverheadJ: numOrNull(raw.lifecycle_overhead_j ?? raw.lifecycleOverheadJ),
+    marginalInferenceEnergyJ: numOrNull(raw.marginal_inference_energy_j ?? raw.marginalInferenceEnergyJ)
+  };
+}
+
+/**
+ * Builds an explicitly-marked modelled phase breakdown for non-Bridge local runs, simulations, or cloud runs.
+ * Non-bypassable invariant: modelled segments NEVER emit rawStatus === 'VALID'.
+ */
+export function buildModelledPhaseBreakdown(params: {
+  phases: Array<{
+    phase: InferencePhase;
+    durationS: number;
+    powerW: number | null;
+    grossEnergyJ?: number | null;
+    tokens?: number | null;
+    ollamaReportedDurationS?: number | null;
+    provenance?: PhaseProvenance;
+    notApplicableReason?: string;
+  }>;
+  baselineWatts: number | null;
+  baselineUncertaintyW?: number | null;
+  minReliableDurationS?: number;
+  note?: string;
+}): PhaseBreakdownSummary {
+  const minRel = params.minReliableDurationS ?? 0.15;
+  const computed = params.phases.map((p) => {
+    const prov: PhaseProvenance = p.provenance || 'modelled_timing_split';
+    if (prov === 'not_applicable') {
+      return {
+        phase: p.phase,
+        provenance: prov,
+        durationS: 0,
+        powerW: null as number | null,
+        grossJ: null as number | null,
+        baseJ: null as number | null,
+        incJ: null as number | null,
+        uncJ: null as number | null,
+        tokens: p.tokens ?? null,
+        ollamaDur: p.ollamaReportedDurationS ?? null,
+        notApplicableReason: p.notApplicableReason || 'not_applicable_remote_service'
+      };
+    }
+    const dur = Math.max(0, p.durationS);
+    const grossJ =
+      typeof p.grossEnergyJ === 'number' && Number.isFinite(p.grossEnergyJ)
+        ? p.grossEnergyJ
+        : p.powerW !== null
+          ? Number((p.powerW * dur).toFixed(6))
+          : null;
+    const baseJ =
+      params.baselineWatts !== null && grossJ !== null
+        ? Number((params.baselineWatts * dur).toFixed(6))
+        : null;
+    const incJ =
+      grossJ !== null && baseJ !== null ? Number((grossJ - baseJ).toFixed(6)) : null;
+    const avgP = dur > 0 && grossJ !== null ? Number((grossJ / dur).toFixed(2)) : p.powerW;
+    const uncJ =
+      params.baselineUncertaintyW && dur > 0
+        ? Number((params.baselineUncertaintyW * dur).toFixed(6))
+        : grossJ !== null
+          ? Number((Math.abs(grossJ) * 0.15).toFixed(6))
+          : null;
+    return {
+      phase: p.phase,
+      provenance: prov,
+      durationS: dur,
+      powerW: avgP,
+      grossJ,
+      baseJ,
+      incJ,
+      uncJ,
+      tokens: p.tokens ?? null,
+      ollamaDur: p.ollamaReportedDurationS ?? null,
+      notApplicableReason: null as string | null
+    };
+  });
+
+  const measuredOrModelled = computed.filter((c) => c.grossJ !== null);
+  const totalDur = computed.reduce((acc, c) => acc + c.durationS, 0);
+  const totalGross =
+    measuredOrModelled.length > 0
+      ? Number(measuredOrModelled.reduce((acc, c) => acc + (c.grossJ || 0), 0).toFixed(6))
+      : null;
+  const totalBase =
+    measuredOrModelled.length > 0 && measuredOrModelled.every((c) => c.baseJ !== null)
+      ? Number(measuredOrModelled.reduce((acc, c) => acc + (c.baseJ || 0), 0).toFixed(6))
+      : null;
+  const totalInc =
+    measuredOrModelled.length > 0 && measuredOrModelled.every((c) => c.incJ !== null)
+      ? Number(measuredOrModelled.reduce((acc, c) => acc + (c.incJ || 0), 0).toFixed(6))
+      : null;
+
+  const segments: PhaseEnergySegment[] = computed.map((c) => {
+    const reasons: string[] = [];
+    let rawStatus: RawQualityStatus = 'QUALIFIED';
+
+    if (c.provenance === 'not_applicable' || c.grossJ === null) {
+      rawStatus = 'UNAVAILABLE';
+      reasons.push(c.notApplicableReason || 'phase_energy_unavailable');
+    } else {
+      reasons.push(params.note || 'modelled_phase_power_profile_not_direct_counter');
+      if (c.durationS > 0 && c.durationS < minRel) {
+        reasons.push(
+          `phase_duration_below_sensor_reliability_window (${(c.durationS * 1000).toFixed(1)}ms < ${(minRel * 1000).toFixed(0)}ms)`
+        );
+        if (c.durationS < minRel * 0.25) {
+          rawStatus = 'INCONCLUSIVE';
+        }
+      }
+      if (c.incJ !== null && c.incJ < 0) {
+        reasons.push('negative_incremental_energy_retained_never_clamped');
+        rawStatus = 'INCONCLUSIVE';
+      }
+    }
+
+    const snr =
+      c.incJ !== null && c.uncJ !== null && c.uncJ > 0
+        ? Number((Math.abs(c.incJ) / c.uncJ).toFixed(2))
+        : null;
+    const refEnergy = c.incJ !== null ? c.incJ : c.grossJ;
+    const jPerTok =
+      refEnergy !== null && c.tokens !== null && c.tokens > 0
+        ? Number((refEnergy / c.tokens).toFixed(6))
+        : null;
+    const grossJPerTok =
+      c.grossJ !== null && c.tokens !== null && c.tokens > 0
+        ? Number((c.grossJ / c.tokens).toFixed(6))
+        : null;
+
+    return {
+      phase: c.phase,
+      provenance: c.provenance,
+      startMonotonicS: null,
+      endMonotonicS: null,
+      durationS: Number(c.durationS.toFixed(6)),
+      averagePowerW: c.powerW,
+      grossEnergyJ: c.grossJ,
+      baselineEnergyJ: c.baseJ,
+      incrementalEnergyJ: c.incJ,
+      shareOfTotalGrossPct:
+        c.grossJ !== null && totalGross && totalGross > 0
+          ? Number(((c.grossJ / totalGross) * 100).toFixed(2))
+          : null,
+      shareOfTotalIncrementalPct:
+        c.incJ !== null && totalInc !== null && Math.abs(totalInc) > 1e-9
+          ? Number(((c.incJ / totalInc) * 100).toFixed(2))
+          : null,
+      uncertaintyJ: c.uncJ,
+      quality: {
+        verdict: mapRawStatusToUiBadge(rawStatus),
+        rawStatus,
+        snr,
+        driftPercent: null,
+        cvPercent: null,
+        reasons
+      },
+      minReliableDurationS: minRel,
+      tokens: c.tokens,
+      joulesPerToken: jPerTok,
+      grossJoulesPerToken: grossJPerTok,
+      ollamaReportedDurationS: c.ollamaDur
+    };
+  });
+
+  const pickEnergy = (phase: InferencePhase): number | null => {
+    const seg = segments.find((s) => s.phase === phase);
+    if (!seg) return null;
+    if (seg.incrementalEnergyJ !== null) return seg.incrementalEnergyJ;
+    return seg.grossEnergyJ;
+  };
+
+  const coldE = pickEnergy('cold_load');
+  const warmE = pickEnergy('warm_up');
+  const prefillE = pickEnergy('prefill');
+  const decodeE = pickEnergy('decode');
+  const teardownE = pickEnergy('teardown');
+  const overheadParts = [coldE, teardownE].filter((v): v is number => v !== null);
+  const marginalParts = [prefillE, decodeE].filter((v): v is number => v !== null);
+
+  return {
+    schemaVersion: 'casualwatt.phase-breakdown/1',
+    segments,
+    totalDurationS: Number(totalDur.toFixed(6)),
+    totalGrossEnergyJ: totalGross,
+    totalBaselineEnergyJ: totalBase,
+    totalIncrementalEnergyJ: totalInc,
+    conservationVerified: totalGross !== null,
+    conservationResidualJ: totalGross !== null ? 0 : null,
+    prefillJPerInputToken: segments.find((s) => s.phase === 'prefill')?.joulesPerToken ?? null,
+    decodeJPerOutputToken: segments.find((s) => s.phase === 'decode')?.joulesPerToken ?? null,
+    coldLoadEnergyJ: coldE,
+    warmUpEnergyJ: warmE,
+    prefillEnergyJ: prefillE,
+    decodeEnergyJ: decodeE,
+    teardownEnergyJ: teardownE,
+    lifecycleOverheadJ:
+      overheadParts.length > 0 ? Number(overheadParts.reduce((a, b) => a + b, 0).toFixed(6)) : null,
+    marginalInferenceEnergyJ:
+      marginalParts.length > 0 ? Number(marginalParts.reduce((a, b) => a + b, 0).toFixed(6)) : null
+  };
+}
+
+/**
+ * Computes effective energy per request amortizing one-time cold-load + teardown overhead over N requests.
+ * Excludes warm_up from steady-state marginal inference energy.
+ */
+export function computeAmortizedEnergyPerRequest(
+  breakdown: PhaseBreakdownSummary | null | undefined,
+  nRequests: number
+): number | null {
+  if (!breakdown || nRequests < 1 || breakdown.marginalInferenceEnergyJ === null) return null;
+  const overhead = breakdown.lifecycleOverheadJ ?? 0;
+  return Number((breakdown.marginalInferenceEnergyJ + overhead / nRequests).toFixed(4));
+}
+

@@ -31,6 +31,11 @@ from ..domain import (
     WorkloadUsage,
     WorkloadUsageStatus,
 )
+from ..measurement.phases import (
+    PhaseCheckpoint,
+    aggregate_phase_breakdown,
+    normalize_phase_name,
+)
 from ..ports import EnergySource
 from ..protocol.acquisition import (
     AdaptiveBaselineWindowCollector,
@@ -105,10 +110,11 @@ class _ActiveBridgeSession:
     started_at_utc: str
     pre_quiescence: dict[str, Any]
     created_monotonic_s: float = field(default_factory=time.monotonic)
+    checkpoints: list[PhaseCheckpoint] = field(default_factory=list)
 
 
 class BridgeCoordinator:
-    """Thread-safe coordinator managing `/probe`, `/session/begin`, `/session/{id}/finish`."""
+    """Thread-safe coordinator managing `/probe`, `/session/begin`, `/session/{id}/mark`, `/session/{id}/finish`."""
 
     def __init__(
         self,
@@ -339,12 +345,59 @@ class BridgeCoordinator:
             "start_reading_j": start_reading.value_j,
         }
 
-    def finish_session(self, session_id: str) -> dict[str, Any] | None:
+    def mark_phase(self, session_id: str, payload: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """Record an immediate cumulative hardware counter checkpoint for a lifecycle phase transition."""
+        opts = payload or {}
+        raw_phase = opts.get("phase")
+        if not raw_phase:
+            raise ValueError("phase is required")
+        phase = normalize_phase_name(str(raw_phase))
+        event = str(opts.get("event") or "start").strip().lower()
+        if event not in {"start", "end"}:
+            raise ValueError("event must be 'start' or 'end'")
+        metadata = opts.get("metadata")
+        meta_dict = dict(metadata) if isinstance(metadata, dict) else {}
+
+        with self._lock:
+            active = self._sessions.get(session_id)
+            if active is None:
+                return None
+            reading = active.source.read()
+            wall_utc = _utc_now_iso()
+            cp = PhaseCheckpoint(
+                phase=phase,
+                event=event,
+                reading=reading,
+                wall_time_utc=wall_utc,
+                metadata=meta_dict,
+            )
+            active.checkpoints.append(cp)
+            count = len(active.checkpoints)
+
+        return {
+            "session_id": session_id,
+            "phase": phase.value,
+            "event": event,
+            "monotonic_s": reading.monotonic_s,
+            "value_j": reading.value_j,
+            "counter_id": reading.counter_id,
+            "method": reading.method,
+            "domain": reading.domain,
+            "wall_time_utc": wall_utc,
+            "checkpoint_count": count,
+        }
+
+    def finish_session(
+        self,
+        session_id: str,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
         with self._lock:
             active = self._sessions.pop(session_id, None)
         if active is None:
             return None
 
+        opts = payload or {}
         recorder_samples = ()
         try:
             if active.recorder is not None:
@@ -467,6 +520,25 @@ class BridgeCoordinator:
             config=self._gate_config,
         )
 
+        token_counts = opts.get("token_counts") if isinstance(opts.get("token_counts"), dict) else None
+        ollama_durations = (
+            opts.get("ollama_durations_s") if isinstance(opts.get("ollama_durations_s"), dict) else None
+        )
+        phase_breakdown = (
+            aggregate_phase_breakdown(
+                start_reading=active.start_reading,
+                end_reading=end_reading,
+                checkpoints=active.checkpoints,
+                baseline=snapshot,
+                baseline_analysis=analysis_evidence,
+                gate_config=self._gate_config,
+                token_counts=token_counts,
+                ollama_durations_s=ollama_durations,
+            )
+            if active.checkpoints
+            else None
+        )
+
         post_quiescence = self._quiescence_probe.check(mode=active.environment_mode, sample_cpu_s=0.05)
         finished_at_utc = _utc_now_iso()
 
@@ -560,6 +632,7 @@ class BridgeCoordinator:
                 "bridge_pid": os.getpid(),
             },
             "samples": sample_rows,
+            "phase_breakdown": phase_breakdown.as_dict() if phase_breakdown is not None else None,
         }
 
     def _safe_result_path(self, result_id: str) -> Path:
@@ -719,14 +792,32 @@ def create_bridge_server(
                 return
 
             parts = [p for p in path.split("/") if p]
-            if len(parts) == 3 and parts[0] == "session" and parts[2] == "finish":
+            if len(parts) == 3 and parts[0] == "session" and parts[2] == "mark":
                 session_id = parts[1]
                 try:
-                    result = coord.finish_session(session_id)
+                    body = self._read_json_body()
+                    result = coord.mark_phase(session_id, body)
                     if result is None:
                         self._send_json(404, {"error": f"session not found: {session_id}"})
                         return
                     self._send_json(200, result)
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if len(parts) == 3 and parts[0] == "session" and parts[2] == "finish":
+                session_id = parts[1]
+                try:
+                    body = self._read_json_body()
+                    result = coord.finish_session(session_id, body)
+                    if result is None:
+                        self._send_json(404, {"error": f"session not found: {session_id}"})
+                        return
+                    self._send_json(200, result)
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
                 except Exception as exc:
                     self._send_json(500, {"error": f"{type(exc).__name__}: {exc}"})
                 return

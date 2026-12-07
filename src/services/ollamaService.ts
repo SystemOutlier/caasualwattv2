@@ -23,9 +23,12 @@ import {
   NetworkProfileId,
   UncertaintySemantics,
   CloudTimingBreakdown,
-  HttpByteAttribution
+  HttpByteAttribution,
+  InferencePhase,
+  PhaseBreakdownSummary
 } from '../types';
 import {
+  buildModelledPhaseBreakdown,
   calculateBenchmarkMetrics,
   calculatePowerDrawWatts,
   computeEd2pJS2,
@@ -37,6 +40,7 @@ import {
   evaluateBaselineSession,
   estimateNetworkTransferEnergy,
   mapRawStatusToUiBadge,
+  normalizeBridgePhaseBreakdown,
   normalizeRawQualityStatus
 } from '../utils/energyCalculator';
 
@@ -44,7 +48,7 @@ export interface StreamProgressCallback {
   onToken: (token: string, accumulated: string) => void;
   onPowerTick: (watts: number, tokensSoFar: number, elapsedMs: number) => void;
   onPhaseChange: (
-    phase: 'idle' | 'baseline_pre' | 'cold_load' | 'warmup' | 'prefilling' | 'decoding' | 'baseline_post' | 'completed'
+    phase: 'idle' | 'baseline_pre' | 'cold_load' | 'warmup' | 'prefilling' | 'decoding' | 'teardown' | 'baseline_post' | 'completed'
   ) => void;
 }
 
@@ -181,6 +185,60 @@ export class OllamaService {
       };
     } catch {
       return { ok: false };
+    }
+  }
+
+  /**
+   * Sends a cumulative hardware counter checkpoint marker to an active Python Sensor Bridge session.
+   * Fail-safe: never aborts inference if the bridge is unreachable or times out.
+   */
+  private static async markBridgePhase(
+    bridgeHost: string,
+    sessionId: string | null,
+    phase: InferencePhase,
+    event: 'start' | 'end' = 'start',
+    metadata?: Record<string, unknown>
+  ): Promise<boolean> {
+    if (!sessionId) return false;
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 1500);
+      const res = await fetch(`${bridgeHost.replace(/\/$/, '')}/session/${sessionId}/mark`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phase, event, metadata: metadata || {} }),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Explicitly evicts an Ollama model from VRAM/RAM via keep_alive=0 (used before cold_load and during teardown).
+   */
+  static async unloadOllamaModel(host: string, modelTag: string): Promise<boolean> {
+    const cleanHost = host.replace(/\/$/, '');
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
+      const res = await fetch(`${cleanHost}/api/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: modelTag,
+          prompt: '',
+          stream: false,
+          keep_alive: 0
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      return res.ok;
+    } catch {
+      return false;
     }
   }
 
@@ -407,6 +465,9 @@ export class OllamaService {
     safetyMode?: SafetyControlMode;
     isColdStart?: boolean;
     skipWarmup?: boolean;
+    includeWarmup?: boolean;
+    includeTeardown?: boolean;
+    teardownPowerTailS?: number;
     goal?: string;
     host?: string;
     bridgeHost?: string;
@@ -429,6 +490,9 @@ export class OllamaService {
       safetyMode = 'observe',
       isColdStart = false,
       skipWarmup = false,
+      includeWarmup = false,
+      includeTeardown = false,
+      teardownPowerTailS = 2.0,
       goal = 'Single-prompt inference energy profiling',
       host = this.defaultHost,
       bridgeHost = this.defaultBridgeHost,
@@ -447,8 +511,11 @@ export class OllamaService {
       baselineProtocol,
       environmentMode: envMode,
       safetyMode,
-      skipWarmup,
+      skipWarmup: includeWarmup ? false : skipWarmup,
       isColdStart,
+      includeWarmup,
+      includeTeardown,
+      teardownPowerTailS,
       maxQueue: 1,
       targetSampleRateHz: 20,
       effectiveSampleRateHz: 20
@@ -1125,6 +1192,50 @@ export class OllamaService {
       },
       networkEnergy,
       judgeEnergy: null,
+      phaseBreakdown: buildModelledPhaseBreakdown({
+        phases: [
+          {
+            phase: 'cold_load',
+            durationS: 0,
+            powerW: null,
+            provenance: 'not_applicable',
+            notApplicableReason: 'not_applicable_remote_cloud_service'
+          },
+          {
+            phase: 'warm_up',
+            durationS: 0,
+            powerW: null,
+            provenance: 'not_applicable',
+            notApplicableReason: 'not_applicable_remote_cloud_service'
+          },
+          {
+            phase: 'prefill',
+            durationS: Math.max(0.001, (cloudTiming?.ttftE2eMs ?? latencyMs * 0.25) / 1000),
+            powerW: null,
+            grossEnergyJ: estPrefillJ ?? (grossEnergyJ !== null ? Number((grossEnergyJ * 0.22).toFixed(6)) : null),
+            tokens: promptTokens,
+            provenance: 'modelled_timing_split'
+          },
+          {
+            phase: 'decode',
+            durationS: Math.max(0.001, (cloudTiming?.decodeDurationMs ?? latencyMs * 0.75) / 1000),
+            powerW: null,
+            grossEnergyJ: estDecodeJ ?? (grossEnergyJ !== null ? Number((grossEnergyJ * 0.78).toFixed(6)) : null),
+            tokens: completionTokens,
+            provenance: 'modelled_timing_split'
+          },
+          {
+            phase: 'teardown',
+            durationS: 0,
+            powerW: null,
+            provenance: 'not_applicable',
+            notApplicableReason: 'not_applicable_remote_cloud_service'
+          }
+        ],
+        baselineWatts: null,
+        minReliableDurationS: 0.2,
+        note: 'cloud_api_modelled_prefill_decode_remote_lifecycle_not_applicable'
+      }),
       totalJoules: grossEnergyJ,
       incrementalJoules: null,
       edpJS,
@@ -1161,13 +1272,19 @@ export class OllamaService {
     const cleanHost = host.replace(/\/$/, '');
 
     const rawSamples: RawSample[] = [];
-    const powerHistory: { timestamp: number; watts: number; tokens: number }[] = [];
+    const powerHistory: { timestamp: number; watts: number; tokens: number; phase?: string }[] = [];
     let seq = 0;
+
+    // If cold-load isolation is enabled, evict model BEFORE baseline_pre so cold_load genuinely loads weights
+    if (protocolRecord.isColdStart) {
+      await this.unloadOllamaModel(cleanHost, model.tag);
+    }
 
     callbacks.onPhaseChange('baseline_pre');
     let preMeans: number[] = [];
     let bridgeSessionId: string | null = null;
     let sessionQuiescence: QuiescenceReport | null | undefined = bridgeInfo.quiescence;
+    let markerFailures = 0;
 
     if (bridgeInfo.ok) {
       try {
@@ -1217,13 +1334,113 @@ export class OllamaService {
       await new Promise(r => setTimeout(r, 250));
     }
 
-    callbacks.onPhaseChange('prefilling');
-    const startTime = performance.now();
+    const sessionStartMs = performance.now();
+    const coldLoadWatts = calculatePowerDrawWatts(hardware, 'cold_load', model, quant, protocolRecord.environmentMode);
+    const warmUpWatts = calculatePowerDrawWatts(hardware, 'warm_up', model, quant, protocolRecord.environmentMode);
     const prefillWatts = calculatePowerDrawWatts(hardware, 'prefill', model, quant, protocolRecord.environmentMode);
     const decodeWatts = calculatePowerDrawWatts(hardware, 'decode', model, quant, protocolRecord.environmentMode);
+    const teardownWatts = calculatePowerDrawWatts(hardware, 'teardown', model, quant, protocolRecord.environmentMode);
 
-    callbacks.onPowerTick(prefillWatts, 0, 0);
-    powerHistory.push({ timestamp: 0, watts: prefillWatts, tokens: 0 });
+    let coldLoadMeasuredMs = 0;
+    let warmUpMeasuredMs = 0;
+    let teardownMeasuredMs = 0;
+
+    // Phase 1 (optional): Isolated Cold-Load (weights disk/RAM -> VRAM)
+    if (protocolRecord.isColdStart) {
+      callbacks.onPhaseChange('cold_load');
+      const coldStart = performance.now();
+      if (!(await this.markBridgePhase(bridgeHost, bridgeSessionId, 'cold_load', 'start')) && bridgeSessionId) {
+        markerFailures++;
+      }
+      callbacks.onPowerTick(coldLoadWatts, 0, Math.round(coldStart - sessionStartMs));
+      powerHistory.push({
+        timestamp: Math.round(coldStart - sessionStartMs),
+        watts: coldLoadWatts,
+        tokens: 0,
+        phase: 'cold_load'
+      });
+      rawSamples.push({
+        seq: seq++,
+        monotonicMs: Math.round(coldStart),
+        wallTimeUtc: new Date().toISOString(),
+        watts: coldLoadWatts,
+        phase: 'cold_load',
+        domain: bridgeSessionId ? (bridgeInfo.domain || 'host_emi') : 'simulated_physics',
+        tokensSoFar: 0
+      });
+      try {
+        await fetch(`${cleanHost}/api/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: model.tag, prompt: '', stream: false, keep_alive: '5m' })
+        });
+      } catch {
+        // Best-effort preload; main generate will still load if needed
+      }
+      coldLoadMeasuredMs = Math.max(20, performance.now() - coldStart);
+      if (!(await this.markBridgePhase(bridgeHost, bridgeSessionId, 'cold_load', 'end')) && bridgeSessionId) {
+        markerFailures++;
+      }
+    }
+
+    // Phase 2 (optional): Diagnostic Warm-up (kernel compilation / KV allocation)
+    const shouldRunWarmup = Boolean(protocolRecord.includeWarmup);
+    if (shouldRunWarmup) {
+      callbacks.onPhaseChange('warmup');
+      const warmStart = performance.now();
+      if (!(await this.markBridgePhase(bridgeHost, bridgeSessionId, 'warm_up', 'start')) && bridgeSessionId) {
+        markerFailures++;
+      }
+      callbacks.onPowerTick(warmUpWatts, 0, Math.round(warmStart - sessionStartMs));
+      powerHistory.push({
+        timestamp: Math.round(warmStart - sessionStartMs),
+        watts: warmUpWatts,
+        tokens: 0,
+        phase: 'warm_up'
+      });
+      rawSamples.push({
+        seq: seq++,
+        monotonicMs: Math.round(warmStart),
+        wallTimeUtc: new Date().toISOString(),
+        watts: warmUpWatts,
+        phase: 'warmup',
+        domain: bridgeSessionId ? (bridgeInfo.domain || 'host_emi') : 'simulated_physics',
+        tokensSoFar: 0
+      });
+      try {
+        await fetch(`${cleanHost}/api/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: model.tag,
+            prompt: 'Warmup check. Reply OK.',
+            stream: false,
+            options: { num_predict: 4, temperature: 0 }
+          })
+        });
+      } catch {
+        // Ignore non-fatal warmup error
+      }
+      warmUpMeasuredMs = Math.max(20, performance.now() - warmStart);
+      if (!(await this.markBridgePhase(bridgeHost, bridgeSessionId, 'warm_up', 'end')) && bridgeSessionId) {
+        markerFailures++;
+      }
+    }
+
+    // Phase 3: Prefill (compute-bound prompt evaluation)
+    callbacks.onPhaseChange('prefilling');
+    const startTime = performance.now();
+    if (!(await this.markBridgePhase(bridgeHost, bridgeSessionId, 'prefill', 'start')) && bridgeSessionId) {
+      markerFailures++;
+    }
+
+    callbacks.onPowerTick(prefillWatts, 0, Math.round(startTime - sessionStartMs));
+    powerHistory.push({
+      timestamp: Math.round(startTime - sessionStartMs),
+      watts: prefillWatts,
+      tokens: 0,
+      phase: 'prefill'
+    });
     rawSamples.push({
       seq: seq++,
       monotonicMs: Math.round(startTime),
@@ -1253,21 +1470,23 @@ export class OllamaService {
     let accumulatedText = '';
     let tokenCount = 0;
     let finalStats: any = null;
-
-    callbacks.onPhaseChange('decoding');
+    let firstTokenReceived = false;
+    let firstTokenPerfMs: number | null = null;
 
     const powerInterval = setInterval(() => {
-      const elapsedMs = performance.now() - startTime;
+      const elapsedMs = performance.now() - sessionStartMs;
+      const activePhase = firstTokenReceived ? 'decoding' : 'prefill';
+      const baseWatts = firstTokenReceived ? decodeWatts : prefillWatts;
       const jitter = (Math.random() - 0.5) * 3.0;
-      const currentWatts = Math.max(hardware.idleWatts, Number((decodeWatts + jitter).toFixed(1)));
+      const currentWatts = Math.max(hardware.idleWatts, Number((baseWatts + jitter).toFixed(1)));
       callbacks.onPowerTick(currentWatts, tokenCount, elapsedMs);
-      powerHistory.push({ timestamp: Math.round(elapsedMs), watts: currentWatts, tokens: tokenCount });
+      powerHistory.push({ timestamp: Math.round(elapsedMs), watts: currentWatts, tokens: tokenCount, phase: activePhase });
       rawSamples.push({
         seq: seq++,
         monotonicMs: Math.round(performance.now()),
         wallTimeUtc: new Date().toISOString(),
         watts: currentWatts,
-        phase: 'decoding',
+        phase: activePhase,
         domain: bridgeSessionId ? (bridgeInfo.domain || 'host_emi') : 'simulated_physics',
         tokensSoFar: tokenCount
       });
@@ -1282,6 +1501,16 @@ export class OllamaService {
         for (const line of lines) {
           try {
             const data = JSON.parse(line);
+            const hasTokenContent = Boolean(data.response || data.thinking);
+            if (!firstTokenReceived && hasTokenContent) {
+              // Exact TTFT boundary: closes prefill and starts decode at the same cumulative counter snapshot
+              firstTokenReceived = true;
+              firstTokenPerfMs = performance.now();
+              callbacks.onPhaseChange('decoding');
+              void this.markBridgePhase(bridgeHost, bridgeSessionId, 'decode', 'start').then((ok) => {
+                if (!ok && bridgeSessionId) markerFailures++;
+              });
+            }
             if (data.response) {
               accumulatedText += data.response;
               tokenCount++;
@@ -1297,6 +1526,76 @@ export class OllamaService {
       clearInterval(powerInterval);
     }
 
+    const inferenceEndMs = performance.now();
+    if (firstTokenReceived) {
+      if (!(await this.markBridgePhase(bridgeHost, bridgeSessionId, 'decode', 'end')) && bridgeSessionId) {
+        markerFailures++;
+      }
+    } else {
+      if (!(await this.markBridgePhase(bridgeHost, bridgeSessionId, 'prefill', 'end')) && bridgeSessionId) {
+        markerFailures++;
+      }
+    }
+
+    // Phase 5 (optional): Teardown (explicit unload keep_alive=0 + power-tail observation before baseline_post)
+    const shouldRunTeardown = Boolean(protocolRecord.includeTeardown);
+    const powerTailS = Math.max(0, Math.min(10, Number(protocolRecord.teardownPowerTailS ?? 2.0)));
+    if (shouldRunTeardown) {
+      callbacks.onPhaseChange('teardown');
+      const tdStart = performance.now();
+      if (!(await this.markBridgePhase(bridgeHost, bridgeSessionId, 'teardown', 'start')) && bridgeSessionId) {
+        markerFailures++;
+      }
+      callbacks.onPowerTick(teardownWatts, tokenCount, Math.round(tdStart - sessionStartMs));
+      powerHistory.push({
+        timestamp: Math.round(tdStart - sessionStartMs),
+        watts: teardownWatts,
+        tokens: tokenCount,
+        phase: 'teardown'
+      });
+      rawSamples.push({
+        seq: seq++,
+        monotonicMs: Math.round(tdStart),
+        wallTimeUtc: new Date().toISOString(),
+        watts: teardownWatts,
+        phase: 'teardown',
+        domain: bridgeSessionId ? (bridgeInfo.domain || 'host_emi') : 'simulated_physics',
+        tokensSoFar: tokenCount
+      });
+      await this.unloadOllamaModel(cleanHost, model.tag);
+      if (powerTailS > 0) {
+        const steps = Math.max(1, Math.round(powerTailS / 0.25));
+        for (let step = 1; step <= steps; step++) {
+          await new Promise(r => setTimeout(r, (powerTailS * 1000) / steps));
+          const decay = 1 - step / (steps + 1);
+          const tailW = Number((hardware.idleWatts + (teardownWatts - hardware.idleWatts) * decay).toFixed(1));
+          const elapsedMs = performance.now() - sessionStartMs;
+          callbacks.onPowerTick(tailW, tokenCount, elapsedMs);
+          powerHistory.push({ timestamp: Math.round(elapsedMs), watts: tailW, tokens: tokenCount, phase: 'teardown' });
+        }
+      }
+      teardownMeasuredMs = Math.max(20, performance.now() - tdStart);
+      if (!(await this.markBridgePhase(bridgeHost, bridgeSessionId, 'teardown', 'end')) && bridgeSessionId) {
+        markerFailures++;
+      }
+    }
+
+    const totalElapsedMs = inferenceEndMs - startTime;
+    const promptDurationMs = finalStats?.prompt_eval_duration
+      ? Math.round(finalStats.prompt_eval_duration / 1_000_000)
+      : firstTokenPerfMs !== null
+        ? Math.max(20, Math.round(firstTokenPerfMs - startTime))
+        : Math.max(40, Math.round(totalElapsedMs * 0.15));
+
+    const evalDurationMs = finalStats?.eval_duration
+      ? Math.round(finalStats.eval_duration / 1_000_000)
+      : firstTokenPerfMs !== null
+        ? Math.max(20, Math.round(inferenceEndMs - firstTokenPerfMs))
+        : Math.max(40, totalElapsedMs - promptDurationMs);
+
+    const promptTokens = finalStats?.prompt_eval_count || Math.max(10, Math.round(prompt.length / 4));
+    const completionTokens = finalStats?.eval_count || tokenCount;
+
     let postMeans: number[] | undefined;
     let measuredGrossJ: number | undefined;
     let measuredGrossUncertaintyJ: number | null | undefined;
@@ -1308,6 +1607,7 @@ export class OllamaService {
     let bridgeDriftPct: number | null = null;
     let bridgeCvPct: number | null = null;
     let bridgeReasons: string[] = [];
+    let bridgePhaseBreakdown: PhaseBreakdownSummary | null = null;
 
     if (protocolRecord.baselineProtocol === 'baseline_v2') {
       callbacks.onPhaseChange('baseline_post');
@@ -1320,7 +1620,21 @@ export class OllamaService {
     if (bridgeSessionId) {
       try {
         const finRes = await fetch(`${bridgeHost.replace(/\/$/, '')}/session/${bridgeSessionId}/finish`, {
-          method: 'POST'
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            token_counts: {
+              prompt_tokens: promptTokens,
+              completion_tokens: completionTokens
+            },
+            ollama_durations_s: {
+              load_duration_s: finalStats?.load_duration ? finalStats.load_duration / 1e9 : undefined,
+              prompt_eval_duration_s: finalStats?.prompt_eval_duration
+                ? finalStats.prompt_eval_duration / 1e9
+                : undefined,
+              eval_duration_s: finalStats?.eval_duration ? finalStats.eval_duration / 1e9 : undefined
+            }
+          })
         });
         if (finRes.ok) {
           const finData = await finRes.json();
@@ -1358,6 +1672,9 @@ export class OllamaService {
           }
           if (Array.isArray(finData.reasons)) {
             bridgeReasons = finData.reasons.map(String);
+          }
+          if (finData.phase_breakdown && typeof finData.phase_breakdown === 'object') {
+            bridgePhaseBreakdown = normalizeBridgePhaseBreakdown(finData.phase_breakdown);
           }
           if (finData.sampling_stats && typeof finData.sampling_stats === 'object') {
             bridgeSamplingStats = {
@@ -1404,18 +1721,6 @@ export class OllamaService {
     }
 
     callbacks.onPhaseChange('completed');
-    const totalElapsedMs = performance.now() - startTime;
-
-    const promptDurationMs = finalStats?.prompt_eval_duration
-      ? Math.round(finalStats.prompt_eval_duration / 1_000_000)
-      : Math.max(40, Math.round(totalElapsedMs * 0.15));
-
-    const evalDurationMs = finalStats?.eval_duration
-      ? Math.round(finalStats.eval_duration / 1_000_000)
-      : Math.max(40, totalElapsedMs - promptDurationMs);
-
-    const promptTokens = finalStats?.prompt_eval_count || Math.max(10, Math.round(prompt.length / 4));
-    const completionTokens = finalStats?.eval_count || tokenCount;
 
     const baselineEvidence = evaluateBaselineSession({
       protocol: protocolRecord.baselineProtocol,
@@ -1448,12 +1753,54 @@ export class OllamaService {
       measuredGrossUncertaintyMethod
     });
 
+    const phaseBreakdown: PhaseBreakdownSummary =
+      bridgePhaseBreakdown ||
+      buildModelledPhaseBreakdown({
+        phases: [
+          ...(protocolRecord.isColdStart
+            ? [{ phase: 'cold_load' as InferencePhase, durationS: coldLoadMeasuredMs / 1000, powerW: coldLoadWatts }]
+            : []),
+          ...(shouldRunWarmup
+            ? [{ phase: 'warm_up' as InferencePhase, durationS: warmUpMeasuredMs / 1000, powerW: warmUpWatts }]
+            : []),
+          {
+            phase: 'prefill',
+            durationS: promptDurationMs / 1000,
+            powerW: prefillWatts,
+            tokens: promptTokens,
+            ollamaReportedDurationS: finalStats?.prompt_eval_duration ? finalStats.prompt_eval_duration / 1e9 : null
+          },
+          {
+            phase: 'decode',
+            durationS: evalDurationMs / 1000,
+            powerW: decodeWatts,
+            tokens: completionTokens,
+            ollamaReportedDurationS: finalStats?.eval_duration ? finalStats.eval_duration / 1e9 : null
+          },
+          ...(shouldRunTeardown
+            ? [{ phase: 'teardown' as InferencePhase, durationS: teardownMeasuredMs / 1000, powerW: teardownWatts }]
+            : [])
+        ],
+        baselineWatts: baselineEvidence.baselineWatts,
+        baselineUncertaintyW: baselineEvidence.uncertaintyWatts,
+        minReliableDurationS: domain === 'gpu_nvml' ? 1.0 : 0.15,
+        note:
+          markerFailures > 0
+            ? 'phase_marker_unavailable_modelled_fallback'
+            : 'ollama_live_timing_with_modelled_phase_power'
+      });
+
     const qualityNotes: string[] = [
       'Tokens and nanosecond durations measured from live Ollama /api/generate.',
       isLiveMeter
         ? `Hardware energy measured via CasualWatt Sensor Bridge (${bridgeInfo.provider}).`
         : 'Power/Energy modelled from hardware profile (connect Sensor Bridge for physical RAPL/EMI).'
     ];
+    if (bridgePhaseBreakdown?.conservationVerified) {
+      qualityNotes.push('Per-phase counter checkpoints verified: exact energy conservation (sum == total).');
+    } else if (markerFailures > 0) {
+      qualityNotes.push('phase_marker_unavailable: fell back to modelled per-phase attribution.');
+    }
     if (baselineEvidence.statusReason) qualityNotes.push(baselineEvidence.statusReason);
     for (const reason of bridgeReasons) {
       qualityNotes.push(`Gate: ${reason}`);
@@ -1495,6 +1842,7 @@ export class OllamaService {
       baselineEvidence,
       rawSamples,
       powerHistory,
+      phaseBreakdown,
       operationalProvenance: {
         executionMode: 'live_interactive',
         webServerActive: true,
@@ -1520,20 +1868,36 @@ export class OllamaService {
 
     const estimatedSpeeds = estimateTokenSpeed(model, hardware, quant, protocolRecord.environmentMode);
     const coldLoadWatts = calculatePowerDrawWatts(hardware, 'cold_load', model, quant, protocolRecord.environmentMode);
+    const warmUpWatts = calculatePowerDrawWatts(hardware, 'warm_up', model, quant, protocolRecord.environmentMode);
     const prefillWatts = calculatePowerDrawWatts(hardware, 'prefill', model, quant, protocolRecord.environmentMode);
     const decodeWatts = calculatePowerDrawWatts(hardware, 'decode', model, quant, protocolRecord.environmentMode);
+    const teardownWatts = calculatePowerDrawWatts(hardware, 'teardown', model, quant, protocolRecord.environmentMode);
 
     const rawSamples: RawSample[] = [];
-    const powerHistory: { timestamp: number; watts: number; tokens: number }[] = [];
+    const powerHistory: { timestamp: number; watts: number; tokens: number; phase?: string }[] = [];
     let seq = 0;
 
     callbacks.onPhaseChange('baseline_pre');
     callbacks.onPowerTick(hardware.idleWatts, 0, 0);
-    await new Promise(r => setTimeout(r, 240));
+    await new Promise(r => setTimeout(r, 220));
+
+    const simSessionStart = performance.now();
+    // Physics-scaled durations for cold_load (~1.4s-3.5s depending on model size), warm_up (~0.55s), teardown
+    const simulatedColdLoadS = Math.max(0.8, Math.min(4.5, (model.memorySizeGB || 4) * 0.35));
+    const simulatedWarmUpS = 0.55;
+    const shouldRunWarmup = Boolean(protocolRecord.includeWarmup);
+    const shouldRunTeardown = Boolean(protocolRecord.includeTeardown);
+    const simulatedTeardownS = Math.max(0.5, Number(protocolRecord.teardownPowerTailS ?? 2.0));
 
     if (protocolRecord.isColdStart) {
       callbacks.onPhaseChange('cold_load');
-      callbacks.onPowerTick(coldLoadWatts, 0, 0);
+      callbacks.onPowerTick(coldLoadWatts, 0, Math.round(performance.now() - simSessionStart));
+      powerHistory.push({
+        timestamp: Math.round(performance.now() - simSessionStart),
+        watts: coldLoadWatts,
+        tokens: 0,
+        phase: 'cold_load'
+      });
       rawSamples.push({
         seq: seq++,
         monotonicMs: Math.round(performance.now()),
@@ -1543,15 +1907,41 @@ export class OllamaService {
         domain: 'simulated_physics',
         tokensSoFar: 0
       });
-      await new Promise(r => setTimeout(r, 380));
+      await new Promise(r => setTimeout(r, 340));
+    }
+
+    if (shouldRunWarmup) {
+      callbacks.onPhaseChange('warmup');
+      callbacks.onPowerTick(warmUpWatts, 0, Math.round(performance.now() - simSessionStart));
+      powerHistory.push({
+        timestamp: Math.round(performance.now() - simSessionStart),
+        watts: warmUpWatts,
+        tokens: 0,
+        phase: 'warm_up'
+      });
+      rawSamples.push({
+        seq: seq++,
+        monotonicMs: Math.round(performance.now()),
+        wallTimeUtc: new Date().toISOString(),
+        watts: warmUpWatts,
+        phase: 'warmup',
+        domain: 'simulated_physics',
+        tokensSoFar: 0
+      });
+      await new Promise(r => setTimeout(r, 240));
     }
 
     const promptTokens = Math.max(8, Math.round(prompt.length / 3.8));
     const promptDurationMs = Math.round((promptTokens / estimatedSpeeds.promptTokensPerSec) * 1000);
 
     callbacks.onPhaseChange('prefilling');
-    callbacks.onPowerTick(prefillWatts, 0, 0);
-    powerHistory.push({ timestamp: 0, watts: prefillWatts, tokens: 0 });
+    callbacks.onPowerTick(prefillWatts, 0, Math.round(performance.now() - simSessionStart));
+    powerHistory.push({
+      timestamp: Math.round(performance.now() - simSessionStart),
+      watts: prefillWatts,
+      tokens: 0,
+      phase: 'prefill'
+    });
     rawSamples.push({
       seq: seq++,
       monotonicMs: Math.round(performance.now()),
@@ -1562,7 +1952,7 @@ export class OllamaService {
       tokensSoFar: 0
     });
 
-    await new Promise(r => setTimeout(r, Math.min(480, promptDurationMs)));
+    await new Promise(r => setTimeout(r, Math.min(480, Math.max(80, promptDurationMs))));
 
     callbacks.onPhaseChange('decoding');
     const responseTokens = generateSimulatedResponse(prompt, model);
@@ -1578,7 +1968,7 @@ export class OllamaService {
 
       callbacks.onToken(token, accumulatedText);
 
-      const elapsed = performance.now() - startTime;
+      const elapsed = performance.now() - simSessionStart;
       const noiseScale = protocolRecord.environmentMode === 'quiet_lab' ? 1.5 : 4.2;
       const jitter = (Math.random() - 0.5) * noiseScale;
       const currentWatts = Math.max(hardware.idleWatts, Number((decodeWatts + jitter).toFixed(1)));
@@ -1588,7 +1978,8 @@ export class OllamaService {
         powerHistory.push({
           timestamp: Math.round(elapsed),
           watts: currentWatts,
-          tokens: tokenIndex
+          tokens: tokenIndex,
+          phase: 'decoding'
         });
         rawSamples.push({
           seq: seq++,
@@ -1604,14 +1995,44 @@ export class OllamaService {
       await new Promise(r => setTimeout(r, msPerToken));
     }
 
+    const totalGenMs = performance.now() - startTime;
+
+    if (shouldRunTeardown) {
+      callbacks.onPhaseChange('teardown');
+      const tdElapsed = performance.now() - simSessionStart;
+      callbacks.onPowerTick(teardownWatts, tokenIndex, tdElapsed);
+      powerHistory.push({
+        timestamp: Math.round(tdElapsed),
+        watts: teardownWatts,
+        tokens: tokenIndex,
+        phase: 'teardown'
+      });
+      rawSamples.push({
+        seq: seq++,
+        monotonicMs: Math.round(performance.now()),
+        wallTimeUtc: new Date().toISOString(),
+        watts: teardownWatts,
+        phase: 'teardown',
+        domain: 'simulated_physics',
+        tokensSoFar: tokenIndex
+      });
+      await new Promise(r => setTimeout(r, 260));
+      const tailW = Number((hardware.idleWatts + (teardownWatts - hardware.idleWatts) * 0.35).toFixed(1));
+      powerHistory.push({
+        timestamp: Math.round(performance.now() - simSessionStart),
+        watts: tailW,
+        tokens: tokenIndex,
+        phase: 'teardown'
+      });
+    }
+
     if (protocolRecord.baselineProtocol === 'baseline_v2') {
       callbacks.onPhaseChange('baseline_post');
-      callbacks.onPowerTick(hardware.idleWatts, tokenIndex, performance.now() - startTime);
+      callbacks.onPowerTick(hardware.idleWatts, tokenIndex, performance.now() - simSessionStart);
       await new Promise(r => setTimeout(r, 180));
     }
 
     callbacks.onPhaseChange('completed');
-    const totalGenMs = performance.now() - startTime;
     const completionTokens = responseTokens.length;
 
     const baselineEvidence = evaluateBaselineSession({
@@ -1635,11 +2056,47 @@ export class OllamaService {
       envMode: protocolRecord.environmentMode
     });
 
+    const phaseBreakdown = buildModelledPhaseBreakdown({
+      phases: [
+        ...(protocolRecord.isColdStart
+          ? [{ phase: 'cold_load' as InferencePhase, durationS: simulatedColdLoadS, powerW: coldLoadWatts }]
+          : []),
+        ...(shouldRunWarmup
+          ? [{ phase: 'warm_up' as InferencePhase, durationS: simulatedWarmUpS, powerW: warmUpWatts }]
+          : []),
+        {
+          phase: 'prefill',
+          durationS: promptDurationMs / 1000,
+          powerW: prefillWatts,
+          tokens: promptTokens
+        },
+        {
+          phase: 'decode',
+          durationS: totalGenMs / 1000,
+          powerW: decodeWatts,
+          tokens: completionTokens
+        },
+        ...(shouldRunTeardown
+          ? [{ phase: 'teardown' as InferencePhase, durationS: simulatedTeardownS, powerW: teardownWatts }]
+          : [])
+      ],
+      baselineWatts: baselineEvidence.baselineWatts,
+      baselineUncertaintyW: baselineEvidence.uncertaintyWatts,
+      minReliableDurationS: 0.15,
+      note: 'simulated_physics_modelled_phase_profile'
+    });
+
     const qualityNotes: string[] = [
       'Physics simulation mode (simulated_physics): tokens & wattage are modelled, not read from physical OS counters.'
     ];
     if (protocolRecord.isColdStart) {
       qualityNotes.push('Cold-start weight load phase isolated from decoding energy.');
+    }
+    if (shouldRunWarmup) {
+      qualityNotes.push('Warm-up diagnostic phase recorded and excluded from marginal inference cost.');
+    }
+    if (shouldRunTeardown) {
+      qualityNotes.push(`Teardown unload + ${simulatedTeardownS.toFixed(1)}s power-tail isolated before baseline_post.`);
     }
     if (baselineEvidence.statusReason) qualityNotes.push(baselineEvidence.statusReason);
 
@@ -1685,6 +2142,7 @@ export class OllamaService {
       baselineEvidence,
       rawSamples,
       powerHistory,
+      phaseBreakdown,
       ...metrics
     };
   }

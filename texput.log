@@ -1,0 +1,11 @@
+This is pdfTeX, Version 3.141592653-2.6-1.40.24 (TeX Live 2022/Debian) (INITEX)  7 DEC 2026 13:31
+ restricted \write18 enabled.
+ %&-line parsing enabled.
+**\input pdftex.ltx
+
+! Emergency stop.
+<*> \input pdftex.ltx
+                     
+*** (job aborted, file error in nonstop mode)
+
+No pages of output.

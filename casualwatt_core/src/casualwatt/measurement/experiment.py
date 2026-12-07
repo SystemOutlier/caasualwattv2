@@ -267,6 +267,8 @@ class ExperimentConfig:
     replicates: int = 2
     warmup_runs: int = 1
     include_isolated_cold_load: bool = False
+    include_isolated_teardown: bool = False
+    teardown_power_tail_s: float = 2.0
     cooldown_s: float = 0.0
     shuffle_candidates: bool = True
     seed: int = 20261202
@@ -291,6 +293,7 @@ class ExperimentSummary:
     total_measured_runs: int
     summary_path: str
     csv_path: str
+    teardown_results: list[dict[str, Any]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -301,6 +304,7 @@ class ExperimentSummary:
             "paired_comparisons": self.paired_comparisons,
             "pareto_frontier_ids": self.pareto_frontier_ids,
             "cold_load_results": self.cold_load_results,
+            "teardown_results": self.teardown_results,
             "warmup_count": self.warmup_count,
             "total_measured_runs": self.total_measured_runs,
             "summary_path": self.summary_path,
@@ -340,6 +344,8 @@ class PairedExperimentOrchestrator:
             return {"text": outcome.stdout, "returncode": outcome.returncode}
         model_name = candidate.model or candidate.candidate_id
         backend = OllamaBackend(host=candidate.configuration.get("ollama_host"))
+        if phase == "teardown":
+            return backend.unload_model(model_name)
         outcome = backend.run(
             model=model_name,
             prompt=task.prompt,
@@ -347,9 +353,12 @@ class PairedExperimentOrchestrator:
             num_predict=int(candidate.configuration.get("num_predict", 160)),
         )
         return {
-            "text": outcome.response_text,
-            "prompt_tokens": outcome.prompt_eval_count,
-            "completion_tokens": outcome.eval_count,
+            "text": outcome.get("text", ""),
+            "prompt_tokens": outcome.get("prompt_tokens", 0),
+            "completion_tokens": outcome.get("completion_tokens", 0),
+            "load_duration_s": outcome.get("load_duration_s", 0.0),
+            "prompt_eval_duration_s": outcome.get("prompt_eval_duration_s", 0.0),
+            "eval_duration_s": outcome.get("eval_duration_s", 0.0),
         }
 
     def run(self, config: ExperimentConfig) -> ExperimentSummary:
@@ -554,6 +563,72 @@ class PairedExperimentOrchestrator:
                     if config.cooldown_s > 0:
                         self._sleeper(config.cooldown_s)
 
+        teardown_records: list[dict[str, Any]] = []
+        if config.include_isolated_teardown:
+            first_task = config.tasks[0]
+            tail_s = max(0.0, float(config.teardown_power_tail_s))
+            for cand in config.candidates:
+                run_id = f"{config.experiment_id}-teardown-{cand.candidate_id}-{uuid4().hex[:6]}"
+                src = self._source_factory()
+                method = getattr(src, "method", "unknown")
+                domain = getattr(src, "domain", "unknown")
+                counter_id = getattr(src, "counter_id", "unknown")
+                close = getattr(src, "close", None)
+                if callable(close):
+                    close()
+                req = MeasurementRequest(
+                    workload_id=f"teardown-{cand.candidate_id}",
+                    method=method,
+                    domain=domain,
+                    session_id=f"sess-teardown-{uuid4().hex[:8]}",
+                    result_id=f"res-teardown-{uuid4().hex[:8]}",
+                    run_id=run_id,
+                    configuration={
+                        "phase": "isolated_teardown",
+                        "candidate": cand.candidate_id,
+                        "teardown_power_tail_s": tail_s,
+                    },
+                )
+                runner = MeasurementRunner(
+                    observer=self._observer,
+                    source_factory=self._source_factory,
+                    baseline_session_factory=self._baseline_session_factory,
+                )
+
+                def _run_teardown(c: CandidateSpec = cand, t: ExperimentTaskSpec = first_task) -> dict[str, Any]:
+                    out = self._run_workload(c, t, "teardown")
+                    if tail_s > 0:
+                        self._sleeper(tail_s)
+                    return out
+
+                res = runner.run(
+                    req,
+                    prepare=lambda: None,
+                    start=lambda: None,
+                    completion=_run_teardown,
+                    cleanup=lambda: None,
+                )
+                store.create_run(
+                    RunManifest(
+                        run_id=run_id,
+                        experiment_id=config.experiment_id,
+                        protocol_version=req.protocol_version,
+                        created_at_utc=_utc_now(),
+                        software_commit="casualwatt-v2",
+                        host_fingerprint="orchestrator",
+                        platform="PairedExperimentOrchestrator",
+                        platform_version=sys.platform,
+                        source={"method": method, "domain": domain, "counter_id": counter_id},
+                        configuration={
+                            "phase": "isolated_teardown",
+                            "candidate_id": cand.candidate_id,
+                            "teardown_power_tail_s": tail_s,
+                        },
+                    )
+                )
+                store.append_result(res)
+                teardown_records.append(res.as_dict())
+
         cand_summaries: dict[str, dict[str, Any]] = {}
         pareto_inputs: list[ParetoCandidate] = []
         for cand in config.candidates:
@@ -638,6 +713,7 @@ class PairedExperimentOrchestrator:
             paired_comparisons=paired_comparisons,
             pareto_frontier_ids=frontier_ids,
             cold_load_results=cold_load_records,
+            teardown_results=teardown_records,
             warmup_count=warmup_executed,
             total_measured_runs=len(all_results),
             summary_path=str(summary_path),

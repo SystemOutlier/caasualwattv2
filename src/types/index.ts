@@ -145,7 +145,7 @@ export interface RawSample {
   requestedIntervalS?: number | null;
   counterId?: string;
   watts: number | null;
-  phase: 'baseline_pre' | 'cold_load' | 'warmup' | 'prefill' | 'decoding' | 'baseline_post' | 'judge';
+  phase: 'baseline_pre' | 'cold_load' | 'warmup' | 'prefill' | 'decoding' | 'teardown' | 'baseline_post' | 'judge';
   domain: EnergyDomain;
   tokensSoFar: number;
 }
@@ -782,6 +782,68 @@ export interface BenchmarkMetrics {
   equivalencies: EnergyEquivalencies | null;
 }
 
+export type InferencePhase =
+  | 'cold_load'
+  | 'warm_up'
+  | 'prefill'
+  | 'decode'
+  | 'teardown'
+  | 'unattributed_gap';
+
+export type PhaseProvenance =
+  | 'measured_counter_checkpoint'
+  | 'modelled_timing_split'
+  | 'not_applicable';
+
+export interface PhaseEnergySegment {
+  phase: InferencePhase;
+  provenance: PhaseProvenance;
+  startMonotonicS: number | null;
+  endMonotonicS: number | null;
+  durationS: number;
+  averagePowerW: number | null;
+  grossEnergyJ: number | null;
+  baselineEnergyJ: number | null;
+  incrementalEnergyJ: number | null;
+  shareOfTotalGrossPct: number | null;
+  shareOfTotalIncrementalPct: number | null;
+  uncertaintyJ: number | null;
+  uncertaintyBudget?: IncrementalUncertaintyBudget | null;
+  quality: {
+    verdict: QualityBadge3;
+    rawStatus: RawQualityStatus;
+    snr: number | null;
+    driftPercent: number | null;
+    cvPercent: number | null;
+    reasons: string[];
+  };
+  minReliableDurationS: number;
+  tokens: number | null;
+  joulesPerToken: number | null;
+  grossJoulesPerToken: number | null;
+  ollamaReportedDurationS: number | null;
+}
+
+export interface PhaseBreakdownSummary {
+  schemaVersion: 'casualwatt.phase-breakdown/1';
+  segments: PhaseEnergySegment[];
+  totalDurationS: number;
+  totalGrossEnergyJ: number | null;
+  totalBaselineEnergyJ: number | null;
+  totalIncrementalEnergyJ: number | null;
+  conservationVerified: boolean;
+  conservationResidualJ: number | null;
+  prefillJPerInputToken: number | null;
+  decodeJPerOutputToken: number | null;
+  coldLoadEnergyJ: number | null;
+  warmUpEnergyJ: number | null;
+  prefillEnergyJ: number | null;
+  decodeEnergyJ: number | null;
+  teardownEnergyJ: number | null;
+  lifecycleOverheadJ: number | null;
+  marginalInferenceEnergyJ: number | null;
+}
+
 export interface ExperimentProtocolRecord {
   schemaVersion: 'casualwatt.protocol/0.3';
   goal: string;
@@ -790,6 +852,9 @@ export interface ExperimentProtocolRecord {
   safetyMode: SafetyControlMode;
   skipWarmup: boolean;
   isColdStart: boolean;
+  includeWarmup?: boolean;
+  includeTeardown?: boolean;
+  teardownPowerTailS?: number;
   maxQueue: 1;
   targetSampleRateHz: number;
   effectiveSampleRateHz: number;
@@ -850,7 +915,8 @@ export interface BenchmarkResult extends BenchmarkMetrics {
   protocolRecord: ExperimentProtocolRecord;
   baselineEvidence: BaselineSessionEvidence;
   rawSamples: RawSample[];
-  powerHistory: { timestamp: number; watts: number; tokens: number }[];
+  powerHistory: { timestamp: number; watts: number; tokens: number; phase?: string }[];
+  phaseBreakdown?: PhaseBreakdownSummary | null;
   savedFileId?: string;
   cloudTiming?: CloudTimingBreakdown | null;
   httpByteAttribution?: HttpByteAttribution | null;

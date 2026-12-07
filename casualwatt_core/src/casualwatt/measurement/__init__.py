@@ -9,6 +9,15 @@ from .experiment import (
     PairedExperimentOrchestrator,
     ValidationRule,
 )
+from .phases import (
+    InferencePhase,
+    PhaseBreakdownSummary,
+    PhaseCheckpoint,
+    PhaseEnergySegment,
+    aggregate_phase_breakdown,
+    normalize_phase_name,
+    resolve_min_reliable_phase_duration_s,
+)
 from .runner import MeasurementRunner
 from .service import MeasurementRequest, MeasurementService
 from .validation import CounterInterval, SourceComparison, compare_counter_intervals
@@ -19,11 +28,18 @@ __all__ = [
     "ExperimentConfig",
     "ExperimentSummary",
     "ExperimentTaskSpec",
+    "InferencePhase",
     "MeasurementRequest",
     "MeasurementRunner",
     "MeasurementService",
     "PairedExperimentOrchestrator",
+    "PhaseBreakdownSummary",
+    "PhaseCheckpoint",
+    "PhaseEnergySegment",
     "SourceComparison",
     "ValidationRule",
+    "aggregate_phase_breakdown",
     "compare_counter_intervals",
+    "normalize_phase_name",
+    "resolve_min_reliable_phase_duration_s",
 ]

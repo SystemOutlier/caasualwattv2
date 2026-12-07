@@ -30,3 +30,7 @@ casualwatt_v2_runs/
 Thumbs.db
 .vscode/
 .idea/
+
+# Master's Thesis LaTeX folder (kept outside GitHub & software)
+tesi_casualwatt/
+

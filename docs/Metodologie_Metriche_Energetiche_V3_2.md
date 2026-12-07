@@ -67,7 +67,7 @@ Per prevenire interpretazioni errate o disallineamenti fra i tre runtime di espo
    5. network_baseload_energy_j
    6. network_dynamic_energy_j
    ```
-   Tutte le colonne preesistenti restano nella loro posizione storica; questo blocco di 6 colonne è appeso nello **stesso identico ordine** in Python, Express e Frontend ed è verificato tramite test automatici su intestazioni, ordine relativo e valori serializzati.
+   Tutte le colonne preesistenti restano nella loro posizione storica; questo blocco di 6 colonne è appeso nello **stesso identico ordine** in Python, Express e Frontend ed è verificato tramite test automatici su intestazioni, ordine relativo e valori serializzati. *(Nota di continuità — Capitolo Z: l'estensione per la misurazione energetica per fase documentata in `docs/Capitolo_Tesi_Misurazione_Energetica_Per_Fase.md` preserva integralmente la posizione e la semantica di questo blocco di 6 colonne V3.2, appendendo le 8 nuove colonne di fase esclusivamente in coda ad esso nell'esportazione CSV canonica del frontend.)*
 2. **Separazione `null`/`N/A` vs `0 J`:** Per `disabled`, le colonne `network_energy_j`, `network_source_doi`, `network_baseload_energy_j` e `network_dynamic_energy_j` serializzano rigorosamente stringa vuota `""` (mai `"0"`), mentre l'interfaccia mostra `N/A (non stimata)`.
 3. **Presidi UI nel Live Test Bench e nel Results Viewer:**
    - Separazione in `<optgroup>` distinti nel selettore (`Predefinito`, `Post-2020`, `Power Model 2024`, `Personalizzato & Storici / Legacy (pre-2020)`);

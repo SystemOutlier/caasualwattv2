@@ -389,7 +389,7 @@ function isAllowedBridgeSubpath(subpath: string): boolean {
   if (subpath === '/health' || subpath === '/probe' || subpath === '/session/begin' || subpath === '/results') {
     return true;
   }
-  if (/^\/session\/[A-Za-z0-9._-]{1,120}\/finish$/.test(subpath)) {
+  if (/^\/session\/[A-Za-z0-9._-]{1,120}\/(mark|finish)$/.test(subpath)) {
     return true;
   }
   if (/^\/results\/[A-Za-z0-9._-]{1,120}$/.test(subpath)) {
@@ -2930,6 +2930,15 @@ print(json.dumps({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Not found';
       res.status(msg.includes('Invalid') || msg.includes('escapes') ? 400 : 404).json({ error: msg });
+    }
+  });
+
+  app.get('/api/thesis-zip', (req: Request, res: Response) => {
+    const zipPath = path.resolve(process.cwd(), 'tesi_casualwatt', 'tesi_casualwatt_latex.zip');
+    if (fsSync.existsSync(zipPath)) {
+      res.download(zipPath, 'tesi_casualwatt_latex.zip');
+    } else {
+      res.status(404).json({ error: 'Thesis zip archive not found. Please ensure tesi_casualwatt_latex.zip exists.' });
     }
   });
 

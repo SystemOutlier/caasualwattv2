@@ -68,6 +68,7 @@ import { TRANSLATIONS } from '../data/translations';
 import { ExecutionTerminal, TerminalLogEntry } from './ExecutionTerminal';
 import { ExecutionModeAdvisory } from './ExecutionModeAdvisory';
 import { CloudEnvStatusPanel } from './CloudEnvStatusPanel';
+import { PhaseBreakdownPanel } from './PhaseBreakdownPanel';
 
 interface LiveTestBenchProps {
   lang: Language;
@@ -189,12 +190,16 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   const [isRunning, setIsRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [phase, setPhase] = useState<
-    'idle' | 'baseline_pre' | 'cold_load' | 'warmup' | 'prefilling' | 'decoding' | 'baseline_post' | 'completed'
+    'idle' | 'baseline_pre' | 'cold_load' | 'warmup' | 'prefilling' | 'decoding' | 'teardown' | 'baseline_post' | 'completed'
   >('idle');
+  const currentPhaseRef = React.useRef<string>('idle');
 
   const [baselineProtocol, setBaselineProtocol] = useState<BaselineProtocolId>('baseline_v2');
   const [envMode, setEnvMode] = useState<ExecutionEnvironmentMode>('quiet_lab');
   const [isColdStart, setIsColdStart] = useState<boolean>(true);
+  const [includeWarmup, setIncludeWarmup] = useState<boolean>(false);
+  const [includeTeardown, setIncludeTeardown] = useState<boolean>(false);
+  const [teardownPowerTailS, setTeardownPowerTailS] = useState<number>(2.0);
   const [networkProfileId, setNetworkProfileId] = useState<NetworkProfileId>(DEFAULT_NETWORK_PROFILE_ID);
   const [customNetworkJPerByte, setCustomNetworkJPerByte] = useState<string>('');
   const [customNetworkCitation, setCustomNetworkCitation] = useState<string>('');
@@ -205,7 +210,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   const [currentWatts, setCurrentWatts] = useState<number>(selectedHardware.idleWatts);
   const [tokensCount, setTokensCount] = useState<number>(0);
   const [streamedText, setStreamedText] = useState<string>('');
-  const [powerPoints, setPowerPoints] = useState<{ timestamp: number; watts: number; tokens: number }[]>([]);
+  const [powerPoints, setPowerPoints] = useState<{ timestamp: number; watts: number; tokens: number; phase?: string }[]>([]);
   const [lastResult, setLastResult] = useState<BenchmarkResult | null>(null);
   const [copied, setCopied] = useState(false);
   const [savedFileMsg, setSavedFileMsg] = useState<string | null>(null);
@@ -420,8 +425,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
         baselineProtocol,
         envMode,
         safetyMode: 'observe',
-        isColdStart,
-        skipWarmup: isColdStart,
+        isColdStart: executionTarget === 'local_ollama' ? isColdStart : false,
+        skipWarmup: executionTarget === 'local_ollama' ? !includeWarmup : true,
+        includeWarmup: executionTarget === 'local_ollama' ? includeWarmup : false,
+        includeTeardown: executionTarget === 'local_ollama' ? includeTeardown : false,
+        teardownPowerTailS: executionTarget === 'local_ollama' ? teardownPowerTailS : 0,
         host: serverConfig.host,
         bridgeHost: serverConfig.sensorBridgeHost,
         forceSimulation: executionTarget === 'local_ollama' ? !serverConfig.isConnected : Boolean(selectedModel.isEcoLogitsSimulation),
@@ -447,11 +455,15 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             setCurrentWatts(watts);
             setTokensCount(count);
             setPowerPoints(prev => {
-              const updated = [...prev, { timestamp: Math.round(elapsedMs), watts, tokens: count }];
-              return updated.slice(-60);
+              const updated = [
+                ...prev,
+                { timestamp: Math.round(elapsedMs), watts, tokens: count, phase: currentPhaseRef.current }
+              ];
+              return updated.slice(-80);
             });
           },
           onPhaseChange: (newPhase) => {
+            currentPhaseRef.current = newPhase;
             setPhase(newPhase);
             addLog('phase', `Fase → ${newPhase}`);
           }
@@ -923,18 +935,79 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               </button>
             </div>
 
-            {executionTarget === 'local_ollama' && (
-              <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none bg-slate-950 border border-slate-800 px-2.5 py-1 rounded-lg">
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                className={`flex items-center gap-1.5 text-[11px] select-none bg-slate-950 border border-slate-800 px-2.5 py-1 rounded-lg ${
+                  executionTarget === 'cloud_model' ? 'opacity-45 cursor-not-allowed text-slate-500' : 'text-slate-300 cursor-pointer'
+                }`}
+                title={
+                  executionTarget === 'cloud_model'
+                    ? lang === 'it'
+                      ? 'Non applicabile a servizi Cloud remoti'
+                      : 'Not applicable to remote Cloud services'
+                    : undefined
+                }
+              >
                 <input
                   type="checkbox"
-                  checked={isColdStart}
-                  disabled={isRunning}
+                  checked={executionTarget === 'local_ollama' && isColdStart}
+                  disabled={isRunning || executionTarget === 'cloud_model'}
                   onChange={(e) => setIsColdStart(e.target.checked)}
-                  className="accent-emerald-500 rounded"
+                  className="accent-indigo-500 rounded"
                 />
-                <span>{lang === 'it' ? 'Includi Cold Load isolato' : 'Isolate Cold-Load Phase'}</span>
+                <span>{lang === 'it' ? 'Cold-Load isolato' : 'Isolated Cold-Load'}</span>
               </label>
-            )}
+
+              <label
+                className={`flex items-center gap-1.5 text-[11px] select-none bg-slate-950 border border-slate-800 px-2.5 py-1 rounded-lg ${
+                  executionTarget === 'cloud_model' ? 'opacity-45 cursor-not-allowed text-slate-500' : 'text-slate-300 cursor-pointer'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={executionTarget === 'local_ollama' && includeWarmup}
+                  disabled={isRunning || executionTarget === 'cloud_model'}
+                  onChange={(e) => setIncludeWarmup(e.target.checked)}
+                  className="accent-amber-500 rounded"
+                />
+                <span>{lang === 'it' ? 'Warm-up diagnostico' : 'Diagnostic Warm-up'}</span>
+              </label>
+
+              <label
+                className={`flex items-center gap-1.5 text-[11px] select-none bg-slate-950 border border-slate-800 px-2.5 py-1 rounded-lg ${
+                  executionTarget === 'cloud_model' ? 'opacity-45 cursor-not-allowed text-slate-500' : 'text-slate-300 cursor-pointer'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={executionTarget === 'local_ollama' && includeTeardown}
+                  disabled={isRunning || executionTarget === 'cloud_model'}
+                  onChange={(e) => setIncludeTeardown(e.target.checked)}
+                  className="accent-slate-400 rounded"
+                />
+                <span>{lang === 'it' ? 'Teardown + Tail' : 'Teardown + Tail'}</span>
+              </label>
+
+              {executionTarget === 'local_ollama' && includeTeardown && (
+                <label className="flex items-center gap-1.5 text-[11px] font-mono text-slate-400 bg-slate-950 border border-slate-800 px-2 py-0.5 rounded-lg">
+                  <span>tail</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10}
+                    step={0.5}
+                    disabled={isRunning}
+                    value={teardownPowerTailS}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v)) setTeardownPowerTailS(Math.max(0, Math.min(10, v)));
+                    }}
+                    className="w-12 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-slate-200 font-mono tabular-nums text-[11px] focus:outline-none focus:border-cyan-500"
+                  />
+                  <span>s</span>
+                </label>
+              )}
+            </div>
           </div>
 
           <div className="text-[11px] font-mono text-slate-400 flex items-center gap-2">
@@ -1424,6 +1497,38 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   <line x1="0" y1="75" x2="100" y2="75" stroke="#1e293b" strokeDasharray="2,2" strokeWidth="0.5" />
                   {(() => {
                     const maxW = Math.max(selectedHardware.maxComputeWatts, ...powerPoints.map(p => p.watts));
+                    const phaseBandFill: Record<string, string> = {
+                      cold_load: 'rgba(99, 102, 241, 0.16)',
+                      warmup: 'rgba(217, 119, 6, 0.16)',
+                      warm_up: 'rgba(217, 119, 6, 0.16)',
+                      prefill: 'rgba(6, 182, 212, 0.16)',
+                      prefilling: 'rgba(6, 182, 212, 0.16)',
+                      decode: 'rgba(16, 185, 129, 0.10)',
+                      decoding: 'rgba(16, 185, 129, 0.10)',
+                      teardown: 'rgba(148, 163, 184, 0.16)'
+                    };
+                    const phaseBandStroke: Record<string, string> = {
+                      cold_load: '#6366F1',
+                      warmup: '#D97706',
+                      warm_up: '#D97706',
+                      prefill: '#06B6D4',
+                      prefilling: '#06B6D4',
+                      decode: '#10B981',
+                      decoding: '#10B981',
+                      teardown: '#94A3B8'
+                    };
+                    const bands: { x1: number; x2: number; phase: string }[] = [];
+                    for (let i = 0; i < powerPoints.length; i++) {
+                      const ph = powerPoints[i].phase || 'decoding';
+                      const x = (i / (powerPoints.length - 1)) * 100;
+                      const prevBand = bands[bands.length - 1];
+                      if (prevBand && prevBand.phase === ph) {
+                        prevBand.x2 = x;
+                      } else {
+                        if (prevBand) prevBand.x2 = x;
+                        bands.push({ x1: x, x2: x, phase: ph });
+                      }
+                    }
                     const points = powerPoints.map((p, i) => {
                       const x = (i / (powerPoints.length - 1)) * 100;
                       const y = 100 - (p.watts / maxW) * 90;
@@ -1432,6 +1537,28 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                     const areaPoints = `0,100 ${points} 100,100`;
                     return (
                       <>
+                        {bands.map((b, idx) => (
+                          <g key={`${b.phase}-${idx}`}>
+                            <rect
+                              x={b.x1}
+                              y={0}
+                              width={Math.max(0.5, b.x2 - b.x1)}
+                              height={100}
+                              fill={phaseBandFill[b.phase] || 'transparent'}
+                            />
+                            {idx > 0 && (
+                              <line
+                                x1={b.x1}
+                                y1={0}
+                                x2={b.x1}
+                                y2={100}
+                                stroke={phaseBandStroke[b.phase] || '#475569'}
+                                strokeWidth="0.6"
+                                strokeDasharray="2,2"
+                              />
+                            )}
+                          </g>
+                        ))}
                         <polygon points={areaPoints} fill="url(#powerGrad)" />
                         <polyline points={points} fill="none" stroke="#10b981" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                       </>
@@ -1877,6 +2004,9 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Per-Phase Energy Breakdown */}
+          <PhaseBreakdownPanel breakdown={lastResult.phaseBreakdown} lang={lang} />
 
           {/* Equivalencies */}
           {lastResult.equivalencies && (

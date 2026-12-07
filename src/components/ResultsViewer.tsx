@@ -9,7 +9,9 @@ import {
   Activity,
   ShieldCheck,
   Cloud,
-  Sparkles
+  Sparkles,
+  ZoomIn,
+  X
 } from 'lucide-react';
 import {
   Language,
@@ -21,10 +23,13 @@ import {
   MaefParetoEvaluationLayer
 } from '../types';
 import { OllamaService } from '../services/ollamaService';
+import { GoogleDriveExporter } from './GoogleDriveExporter';
+import { PhaseBreakdownPanel } from './PhaseBreakdownPanel';
 import {
   buildStandaloneHtmlReport,
   exportCanonicalRunsToCsv,
   mapRawStatusToUiBadge,
+  normalizeBridgePhaseBreakdown,
   normalizeRawQualityStatus,
   computeEcpcMetrics,
   computePartitionedParetoFrontiers,
@@ -43,6 +48,8 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
   const [loadedPayload, setLoadedPayload] = useState<Record<string, any> | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [paretoEnergyAxis, setParetoEnergyAxis] = useState<'ecpc' | 'mean'>('ecpc');
+  const [selectedPartitionKey, setSelectedPartitionKey] = useState<string>('');
+  const [isParetoModalOpen, setIsParetoModalOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const refreshFiles = async () => {
@@ -71,6 +78,8 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     );
     if (content) {
       setLoadedPayload(content);
+      setSelectedPartitionKey('');
+      setIsParetoModalOpen(false);
     }
   };
 
@@ -90,10 +99,14 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
           runs: headers
         });
         setSelectedSummary(null);
+        setSelectedPartitionKey('');
+        setIsParetoModalOpen(false);
       } else if (file.name.endsWith('.json')) {
         const parsed = JSON.parse(text);
         setLoadedPayload({ title: file.name, ...parsed });
         setSelectedSummary(null);
+        setSelectedPartitionKey('');
+        setIsParetoModalOpen(false);
       } else {
         setUploadError('Please upload a .json or .jsonl CasualWatt result file.');
       }
@@ -143,6 +156,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
       promptText: promptTxt,
       responseSnippet: respText,
       thinkingText: r.thinking_text ?? r.thinkingText,
+      phaseBreakdown: r.phaseBreakdown ?? normalizeBridgePhaseBreakdown(r.phase_breakdown),
       rawStatus: rawStat,
       qualityStatus: rawStat,
       qualityBadge: r.qualityBadge || (String(rawStat).toUpperCase() === 'VALID' ? 'VALID' : 'UNAVAILABLE'),
@@ -166,11 +180,44 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     ? loadedPayload.candidates
     : [];
 
-  const paretoPartitions: ParetoPartitionGroup[] = useMemo(() => {
+  interface CandidateExtraStats {
+    attempts: number | null;
+    correct: number | null;
+    meanNetEnergyJ: number | null;
+    meanJPerTok: number | null;
+    meanTps: number | null;
+    meanLatencyS: number | null;
+  }
+
+  const { paretoPartitions, candidateStatsMap } = useMemo(() => {
+    const statsMap = new Map<string, CandidateExtraStats>();
+
     if (candidates.length > 0) {
-      return computePartitionedParetoFrontiers(
-        candidates.map((c, idx) => ({
-          id: String(c.id || `cand-${idx}`),
+      const normalized = candidates.map((c, idx) => {
+        const id = String(c.id || `cand-${idx}`);
+        const ecpcGross =
+          typeof c.ecpcGrossJ === 'number'
+            ? c.ecpcGrossJ
+            : typeof c.energyPerCorrectJ === 'number'
+              ? c.energyPerCorrectJ
+              : null;
+        const jPerTok =
+          typeof c.energyPerOutputTokenCorrectResponsesJ === 'number'
+            ? c.energyPerOutputTokenCorrectResponsesJ
+            : typeof c.epclJPerToken === 'number'
+              ? c.epclJPerToken
+              : null;
+        statsMap.set(id, {
+          attempts: typeof c.totalAttempts === 'number' ? c.totalAttempts : null,
+          correct: typeof c.correctCount === 'number' ? c.correctCount : null,
+          meanNetEnergyJ: typeof c.ecpcIncrementalJ === 'number' ? c.ecpcIncrementalJ : null,
+          meanJPerTok: jPerTok,
+          meanTps: typeof c.meanTokensPerSec === 'number' ? c.meanTokensPerSec : null,
+          meanLatencyS: typeof c.meanLatencyMs === 'number' ? Number((c.meanLatencyMs / 1000).toFixed(2)) : null
+        });
+
+        return {
+          id,
           label: String(c.label || c.modelName || c.id || `Candidate ${idx + 1}`),
           executionTarget: (c.executionTarget === 'cloud_model' ? 'cloud_model' : 'local_ollama') as ExecutionTarget,
           datasetId: String(c.datasetId || loadedPayload?.suiteName || loadedPayload?.title || 'loaded-report'),
@@ -186,25 +233,27 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
           energyPerCorrectJ:
             paretoEnergyAxis === 'mean'
               ? (typeof c.meanEnergyPerAttemptJ === 'number' ? c.meanEnergyPerAttemptJ : null)
-              : (typeof c.ecpcGrossJ === 'number'
-                  ? c.ecpcGrossJ
-                  : typeof c.energyPerCorrectJ === 'number'
-                    ? c.energyPerCorrectJ
-                    : null),
-          ecpcGrossJ: typeof c.ecpcGrossJ === 'number' ? c.ecpcGrossJ : (typeof c.energyPerCorrectJ === 'number' ? c.energyPerCorrectJ : null),
+              : ecpcGross,
+          ecpcGrossJ: ecpcGross,
           ecpcIncrementalJ: typeof c.ecpcIncrementalJ === 'number' ? c.ecpcIncrementalJ : null,
-          energyPerOutputTokenCorrectResponsesJ:
-            typeof c.energyPerOutputTokenCorrectResponsesJ === 'number' ? c.energyPerOutputTokenCorrectResponsesJ : null,
+          energyPerOutputTokenCorrectResponsesJ: jPerTok,
           meanEnergyPerAttemptJ: typeof c.meanEnergyPerAttemptJ === 'number' ? c.meanEnergyPerAttemptJ : null,
           ci95Accuracy: Array.isArray(c.ci95Accuracy) && c.ci95Accuracy.length === 2
-            ? [Number(c.ci95Accuracy[0]), Number(c.ci95Accuracy[1])]
-            : [0, 0],
+            ? [Number(c.ci95Accuracy[0]), Number(c.ci95Accuracy[1])] as [number, number]
+            : [0, 0] as [number, number],
           domain: (c.domain || 'cpu_package') as EnergyDomain
-        }))
-      );
+        };
+      });
+
+      return {
+        paretoPartitions: computePartitionedParetoFrontiers(normalized),
+        candidateStatsMap: statsMap
+      };
     }
 
-    if (runs.length === 0) return [];
+    if (runs.length === 0) {
+      return { paretoPartitions: [] as ParetoPartitionGroup[], candidateStatsMap: statsMap };
+    }
 
     const grouped = new Map<string, {
       label: string;
@@ -266,6 +315,25 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
         .map(r => r.totalJoules ?? r.grossEnergy?.joules ?? null)
         .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0);
 
+      const incValues = grp.runs
+        .map(r => r.incrementalJoules ?? null)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+
+      const tpsValues = grp.runs
+        .map(r => r.tokensPerSecond)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
+
+      const latValues = grp.runs
+        .map(r => {
+          const rx = r as any;
+          return typeof rx.latency_s === 'number'
+            ? rx.latency_s
+            : typeof rx.latencyMs === 'number'
+              ? rx.latencyMs / 1000
+              : null;
+        })
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
+
       const meanEnergyPerAttemptJ =
         grossValues.length > 0
           ? Number((grossValues.reduce((a, b) => a + b, 0) / grossValues.length).toFixed(2))
@@ -275,6 +343,45 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
         correctRuns.length > 0 && grossValues.length > 0
           ? Number((grossValues.reduce((a, b) => a + b, 0) / correctRuns.length).toFixed(2))
           : null;
+
+      const ecpcIncrementalJ =
+        correctRuns.length > 0 && incValues.length > 0
+          ? Number((incValues.reduce((a, b) => a + b, 0) / correctRuns.length).toFixed(2))
+          : null;
+
+      const correctTokensSum = correctRuns.reduce((acc, r) => acc + (r.completionTokens ?? 0), 0);
+      const correctGrossSum = correctRuns
+        .map(r => r.totalJoules ?? r.grossEnergy?.joules ?? null)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0)
+        .reduce((a, b) => a + b, 0);
+
+      const epclTok =
+        correctRuns.length > 0 && correctTokensSum > 0 && correctGrossSum > 0
+          ? Number((correctGrossSum / correctTokensSum).toFixed(4))
+          : null;
+
+      const allOutTokensSum = grp.runs.reduce((acc, r) => acc + (r.completionTokens ?? 0), 0);
+      const allGrossSum = grossValues.reduce((a, b) => a + b, 0);
+      const fallbackJPerTok =
+        allOutTokensSum > 0 && allGrossSum > 0 ? Number((allGrossSum / allOutTokensSum).toFixed(4)) : null;
+
+      statsMap.set(key, {
+        attempts: totalAttempts,
+        correct: correctRuns.length,
+        meanNetEnergyJ:
+          incValues.length > 0
+            ? Number((incValues.reduce((a, b) => a + b, 0) / incValues.length).toFixed(2))
+            : null,
+        meanJPerTok: epclTok ?? fallbackJPerTok,
+        meanTps:
+          tpsValues.length > 0
+            ? Number((tpsValues.reduce((a, b) => a + b, 0) / tpsValues.length).toFixed(1))
+            : null,
+        meanLatencyS:
+          latValues.length > 0
+            ? Number((latValues.reduce((a, b) => a + b, 0) / latValues.length).toFixed(2))
+            : null
+      });
 
       return {
         id: key,
@@ -292,16 +399,192 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
         coverage,
         energyPerCorrectJ: paretoEnergyAxis === 'mean' ? meanEnergyPerAttemptJ : ecpcGrossJ,
         ecpcGrossJ,
-        ecpcIncrementalJ: null,
-        energyPerOutputTokenCorrectResponsesJ: null,
+        ecpcIncrementalJ,
+        energyPerOutputTokenCorrectResponsesJ: epclTok,
         meanEnergyPerAttemptJ,
         ci95Accuracy: [0, 0] as [number, number],
         domain: grp.domain
       };
     });
 
-    return computePartitionedParetoFrontiers(derivedCandidates);
+    return {
+      paretoPartitions: computePartitionedParetoFrontiers(derivedCandidates),
+      candidateStatsMap: statsMap
+    };
   }, [candidates, runs, loadedPayload, paretoEnergyAxis]);
+
+  const activePartition = useMemo(() => {
+    if (paretoPartitions.length === 0) return null;
+    return paretoPartitions.find(p => p.partitionKey === selectedPartitionKey) || paretoPartitions[0];
+  }, [paretoPartitions, selectedPartitionKey]);
+
+  const rankedCandidates = useMemo(() => {
+    if (!activePartition) return [];
+    return [...activePartition.candidates].sort((a, b) => {
+      if (a.isOnFrontier !== b.isOnFrontier) return a.isOnFrontier ? -1 : 1;
+      if (Math.abs(b.accuracyScored - a.accuracyScored) > 1e-6) {
+        return b.accuracyScored - a.accuracyScored;
+      }
+      const eA = a.energyPerCorrectJ ?? a.meanEnergyPerAttemptJ ?? Number.POSITIVE_INFINITY;
+      const eB = b.energyPerCorrectJ ?? b.meanEnergyPerAttemptJ ?? Number.POSITIVE_INFINITY;
+      return eA - eB;
+    });
+  }, [activePartition]);
+
+  useEffect(() => {
+    if (!isParetoModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsParetoModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isParetoModalOpen]);
+
+  const renderParetoChartSvg = (part: ParetoPartitionGroup, expanded: boolean) => {
+    const W = expanded ? 800 : 420;
+    const H = expanded ? 380 : 190;
+    const padL = expanded ? 64 : 48;
+    const padR = expanded ? 32 : 24;
+    const padT = expanded ? 28 : 20;
+    const padB = expanded ? 56 : 42;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const plottable = part.candidates.filter(
+      c => c.energyPerCorrectJ !== null && Number.isFinite(c.energyPerCorrectJ)
+    );
+    const maxEnergy = Math.max(1, ...plottable.map(c => c.energyPerCorrectJ ?? 0));
+    const xPadMax = maxEnergy * 1.15;
+    const frontierPts = plottable
+      .filter(c => c.isOnFrontier)
+      .sort((a, b) => (a.energyPerCorrectJ ?? 0) - (b.energyPerCorrectJ ?? 0))
+      .map(c => {
+        const x = padL + ((c.energyPerCorrectJ ?? 0) / xPadMax) * plotW;
+        const y = padT + (1 - c.accuracyScored) * plotH;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      });
+
+    const yTicks = expanded ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.5, 1];
+    const xTickFractions = expanded ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.5, 1];
+    const fontAxis = expanded ? 11 : 8;
+    const fontLabel = expanded ? 11 : 8;
+    const fontTitle = expanded ? 12 : 8.5;
+
+    return (
+      <svg viewBox={`0 0 ${W} ${H}`} className={`w-full overflow-visible ${expanded ? 'h-[360px] sm:h-[420px]' : 'h-56'}`}>
+        {/* Axes */}
+        <line x1={padL} y1={padT + plotH} x2={W - padR} y2={padT + plotH} stroke="#334155" strokeWidth="1.2" />
+        <line x1={padL} y1={padT} x2={padL} y2={padT + plotH} stroke="#334155" strokeWidth="1.2" />
+
+        {/* Y Gridlines & Labels */}
+        {yTicks.map(frac => {
+          const yPos = padT + (1 - frac) * plotH;
+          return (
+            <g key={`y-${frac}`}>
+              {frac > 0 && (
+                <line
+                  x1={padL}
+                  y1={yPos}
+                  x2={W - padR}
+                  y2={yPos}
+                  stroke="#1e293b"
+                  strokeDasharray="3,3"
+                  strokeWidth="0.8"
+                />
+              )}
+              <text x={padL - 8} y={yPos + 3} fill="#64748b" fontSize={fontAxis} textAnchor="end">
+                {Math.round(frac * 100)}%
+              </text>
+            </g>
+          );
+        })}
+
+        {/* X Ticks & Vertical Gridlines */}
+        {xTickFractions.map(frac => {
+          const xPos = padL + frac * plotW;
+          return (
+            <g key={`x-${frac}`}>
+              {expanded && frac > 0 && (
+                <line
+                  x1={xPos}
+                  y1={padT}
+                  x2={xPos}
+                  y2={padT + plotH}
+                  stroke="#1e293b"
+                  strokeDasharray="3,3"
+                  strokeWidth="0.7"
+                />
+              )}
+              <text x={xPos} y={padT + plotH + (expanded ? 18 : 13)} fill="#64748b" fontSize={fontAxis} textAnchor="middle">
+                {(xPadMax * frac).toFixed(1)} J
+              </text>
+            </g>
+          );
+        })}
+
+        {/* Axis Titles */}
+        <text x={padL + plotW / 2} y={H - (expanded ? 12 : 8)} fill="#94a3b8" fontSize={fontTitle} textAnchor="middle">
+          {paretoEnergyAxis === 'mean'
+            ? (lang === 'it' ? 'Energia Media per Run (J — minore è meglio) →' : 'Mean Energy per Run (J — lower is better) →')
+            : (lang === 'it' ? 'ECPC — Energia per Risposta Corretta (J — minore è meglio) →' : 'ECPC — Energy per Correct Answer (J — lower is better) →')}
+        </text>
+        <text
+          x={expanded ? 16 : 12}
+          y={padT + plotH / 2}
+          fill="#94a3b8"
+          fontSize={fontTitle}
+          textAnchor="middle"
+          transform={`rotate(-90 ${expanded ? 16 : 12} ${padT + plotH / 2})`}
+        >
+          {lang === 'it' ? 'Accuratezza (%) ↑' : 'Accuracy (%) ↑'}
+        </text>
+
+        {/* Pareto Frontier Polyline */}
+        {frontierPts.length > 1 && (
+          <polyline
+            points={frontierPts.join(' ')}
+            fill="none"
+            stroke="#10b981"
+            strokeWidth={expanded ? 2.2 : 1.6}
+            strokeDasharray="5,4"
+          />
+        )}
+
+        {/* Points */}
+        {plottable.map((c, ptIdx) => {
+          const x = padL + ((c.energyPerCorrectJ ?? 0) / xPadMax) * plotW;
+          const y = padT + (1 - c.accuracyScored) * plotH;
+          const nearRight = x > padL + plotW * 0.68;
+          const labelYOffset = ptIdx % 2 === 0 ? -(expanded ? 10 : 7) : (expanded ? 15 : 10);
+          return (
+            <g key={c.id}>
+              <title>
+                {`${c.label}: ${(c.accuracyScored * 100).toFixed(1)}% | ${c.energyPerCorrectJ?.toFixed(2)} J${c.isOnFrontier ? ' (Pareto Frontier)' : ''}`}
+              </title>
+              <circle
+                cx={x}
+                cy={y}
+                r={c.isOnFrontier ? (expanded ? 7.5 : 5.5) : (expanded ? 5.5 : 4)}
+                fill={c.isOnFrontier ? '#10b981' : '#64748b'}
+                stroke={c.isOnFrontier ? '#a7f3d0' : '#94a3b8'}
+                strokeWidth={expanded ? 2 : 1.5}
+              />
+              <text
+                x={nearRight ? x - (expanded ? 10 : 7) : x + (expanded ? 10 : 7)}
+                y={Math.max(padT + 10, Math.min(padT + plotH - 5, y + labelYOffset))}
+                textAnchor={nearRight ? 'end' : 'start'}
+                fill={c.isOnFrontier ? '#34d399' : '#cbd5e1'}
+                fontSize={fontLabel}
+                fontWeight="bold"
+              >
+                {c.label} ({(c.accuracyScored * 100).toFixed(0)}%, {c.energyPerCorrectJ?.toFixed(1)}J)
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    );
+  };
 
   const handleDownloadHtmlReport = () => {
     if (!loadedPayload) return;
@@ -349,6 +632,8 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
 
   return (
     <div className="space-y-6">
+      <GoogleDriveExporter lang={lang} />
+
       {/* Header */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -483,226 +768,222 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                 </div>
               </div>
 
-              {/* Pareto Candidate Comparison Table (if comparison report) */}
-              {candidates.length > 0 && (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                    <Award className="w-4 h-4 text-emerald-400" />
-                    {lang === 'it' ? 'Confronto Modelli & Frontiera di Pareto' : 'Multi-Model Pareto Comparison'}
-                  </h4>
-                  <div className="overflow-x-auto border border-slate-800 rounded-xl">
-                    <table className="w-full text-left text-xs tabular-nums">
-                      <thead className="bg-slate-950 text-[10px] uppercase text-slate-400 border-b border-slate-800">
-                        <tr>
-                          <th className="px-3 py-2">Candidate</th>
-                          <th className="px-3 py-2">Target / Domain</th>
-                          <th className="px-3 py-2">Accuracy (Wilson CI)</th>
-                          <th className="px-3 py-2">Mean Energy</th>
-                          <th className="px-3 py-2">ECPC (Gross / Inc)</th>
-                          <th className="px-3 py-2">J/tok (Correct Resp.)</th>
-                          <th className="px-3 py-2">Pareto</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800/70 font-mono">
-                        {candidates.map((c, idx) => {
-                          const ci = Array.isArray(c.ci95Accuracy) ? c.ci95Accuracy : [0, 0];
-                          const cPerTok = c.energyPerOutputTokenCorrectResponsesJ ?? c.epclJPerToken;
-                          const cEcpcGross = c.ecpcGrossJ ?? c.energyPerCorrectJ;
-                          return (
-                            <tr key={idx} className="bg-slate-950/40">
-                              <td className="px-3 py-2 font-sans font-bold text-white">{String(c.label || c.id)}</td>
-                              <td className="px-3 py-2 text-slate-300">{String(c.executionTarget || '')} / {String(c.domain || '')}</td>
-                              <td className="px-3 py-2 text-teal-300">
-                                {typeof c.accuracyScored === 'number' ? `${(c.accuracyScored * 100).toFixed(1)}%` : '—'} [{(ci[0] * 100).toFixed(0)}%, {(ci[1] * 100).toFixed(0)}%]
-                              </td>
-                              <td className="px-3 py-2 text-rose-300">{c.meanEnergyPerAttemptJ ?? '—'} J</td>
-                              <td className="px-3 py-2 text-emerald-300 font-bold">
-                                {cEcpcGross !== null && cEcpcGross !== undefined ? `${cEcpcGross} J` : 'UNDEFINED'}
-                                {c.ecpcIncrementalJ !== null && c.ecpcIncrementalJ !== undefined ? ` / ${c.ecpcIncrementalJ} J` : ''}
-                              </td>
-                              <td className="px-3 py-2 text-teal-300 font-bold">
-                                {cPerTok !== null && cPerTok !== undefined ? `${cPerTok} J/tok` : 'UNDEFINED'}
-                              </td>
-                              <td className="px-3 py-2">
-                                {c.isOnFrontier ? <span className="text-emerald-400 font-bold">FRONTIER</span> : '—'}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
+              {/* Single Selected Test Pareto Chart + Classifica Modelli con i Dati */}
+              {activePartition && (
+                <div className="space-y-4">
+                  <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
+                        <Sparkles className="w-4 h-4 text-emerald-400" />
+                        {lang === 'it'
+                          ? 'Grafico di Pareto (Test Selezionato)'
+                          : 'Pareto Frontier (Selected Test)'}
+                      </h4>
 
-              {/* Pareto Frontier Chart (Always shown above the response list when data is loaded) */}
-              {paretoPartitions.length > 0 && (
-                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-emerald-400" />
-                      {lang === 'it'
-                        ? 'Grafico di Pareto: Accuratezza vs Energia'
-                        : 'Pareto Frontier Chart: Accuracy vs Energy'}
-                    </h4>
-                    <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-[10px] font-mono">
-                      <button
-                        type="button"
-                        onClick={() => setParetoEnergyAxis('ecpc')}
-                        className={`px-2 py-1 rounded-md font-semibold transition-colors ${
-                          paretoEnergyAxis === 'ecpc'
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        ECPC (J/corretta)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setParetoEnergyAxis('mean')}
-                        className={`px-2 py-1 rounded-md font-semibold transition-colors ${
-                          paretoEnergyAxis === 'mean'
-                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {lang === 'it' ? 'Energia Media (J/run)' : 'Mean Energy (J/run)'}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {paretoPartitions.length > 1 && (
+                          <select
+                            value={activePartition.partitionKey}
+                            onChange={(e) => setSelectedPartitionKey(e.target.value)}
+                            aria-label={lang === 'it' ? 'Seleziona partizione test' : 'Select test partition'}
+                            className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[10px] font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                          >
+                            {paretoPartitions.map(p => (
+                              <option key={p.partitionKey} value={p.partitionKey}>
+                                {p.executionTarget} • {p.domain} ({p.energyMethod})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-[10px] font-mono">
+                          <button
+                            type="button"
+                            onClick={() => setParetoEnergyAxis('ecpc')}
+                            className={`px-2 py-1 rounded-md font-semibold transition-colors ${
+                              paretoEnergyAxis === 'ecpc'
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            ECPC (J/corretta)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setParetoEnergyAxis('mean')}
+                            className={`px-2 py-1 rounded-md font-semibold transition-colors ${
+                              paretoEnergyAxis === 'mean'
+                                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {lang === 'it' ? 'Energia Media (J/run)' : 'Mean Energy (J/run)'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setIsParetoModalOpen(true)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setIsParetoModalOpen(true);
+                        }
+                      }}
+                      title={lang === 'it' ? 'Clicca per ingrandire il grafico in un pop-up' : 'Click to enlarge chart in pop-up'}
+                      className="group bg-slate-900/70 border border-slate-800 hover:border-emerald-500/60 rounded-xl p-3.5 space-y-2 cursor-zoom-in transition-all"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+                        <span className="text-emerald-300 font-bold">
+                          {activePartition.executionTarget} • {activePartition.domain} • {activePartition.energyMethod}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-slate-400 group-hover:text-emerald-300 transition-colors">
+                          <ZoomIn className="w-3.5 h-3.5" />
+                          {lang === 'it' ? 'Clicca per ingrandire' : 'Click to enlarge'}
+                        </span>
+                      </div>
+
+                      {renderParetoChartSvg(activePartition, false)}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 pt-1 border-t border-slate-800/70">
+                        <div className="flex items-center gap-3">
+                          <span className="inline-flex items-center gap-1 text-emerald-300">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+                            {lang === 'it' ? 'Frontiera di Pareto' : 'Pareto Frontier'}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-slate-400">
+                            <span className="w-2 h-2 rounded-full bg-slate-500 inline-block" />
+                            {lang === 'it' ? 'Dominato' : 'Dominated'}
+                          </span>
+                        </div>
+                        <span>
+                          {lang === 'it' ? 'In alto a sinistra = migliore' : 'Top-left = optimal'}
+                        </span>
+                      </div>
+
+                      {activePartition.candidates.every(
+                        c => c.energyPerCorrectJ === null || !Number.isFinite(c.energyPerCorrectJ)
+                      ) && (
+                        <p className="text-[10px] font-mono text-amber-300/90">
+                          {lang === 'it'
+                            ? 'Nessun punto plottabile con ECPC (accuratezza 0% o energia UNAVAILABLE): prova il selettore "Energia Media (J/run)".'
+                            : 'No plottable ECPC points (0% accuracy or energy UNAVAILABLE): try switching to "Mean Energy (J/run)".'}
+                        </p>
+                      )}
                     </div>
                   </div>
 
-                  <div className={`grid gap-4 ${paretoPartitions.length > 1 ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'}`}>
-                    {paretoPartitions.map((part) => {
-                      const plottable = part.candidates.filter(
-                        c => c.energyPerCorrectJ !== null && Number.isFinite(c.energyPerCorrectJ)
-                      );
-                      const maxEnergy = Math.max(
-                        1,
-                        ...plottable.map(c => c.energyPerCorrectJ ?? 0)
-                      );
-                      const xPadMax = maxEnergy * 1.15;
-                      const frontierPts = plottable
-                        .filter(c => c.isOnFrontier)
-                        .sort((a, b) => (a.energyPerCorrectJ ?? 0) - (b.energyPerCorrectJ ?? 0))
-                        .map(c => {
-                          const x = 48 + ((c.energyPerCorrectJ ?? 0) / xPadMax) * 320;
-                          const y = 148 - c.accuracyScored * 122;
-                          return `${x.toFixed(1)},${y.toFixed(1)}`;
-                        });
+                  {/* Classifica con i Dati sotto il Grafico di Pareto */}
+                  <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
+                        <Award className="w-4 h-4 text-emerald-400" />
+                        {lang === 'it'
+                          ? 'Classifica Modelli & Dati (Ordinata per Pareto, Accuratezza ed Energia)'
+                          : 'Model Ranking & Metrics (Sorted by Pareto, Accuracy & Energy)'}
+                      </h4>
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {rankedCandidates.length} {rankedCandidates.length === 1 ? 'modello' : 'modelli'}
+                      </span>
+                    </div>
 
-                      return (
-                        <div key={part.partitionKey} className="bg-slate-900/70 border border-slate-800 rounded-xl p-3.5 space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
-                            <span className="text-emerald-300 font-bold">
-                              {part.executionTarget} • {part.domain}
-                            </span>
-                            <span className="text-slate-400">
-                              {part.energyMethod} ({part.candidates.length} {part.candidates.length === 1 ? 'modello' : 'modelli'})
-                            </span>
-                          </div>
-
-                          <svg viewBox="0 0 400 185" className="w-full h-52 overflow-visible">
-                            {/* Axes */}
-                            <line x1="48" y1="148" x2="380" y2="148" stroke="#334155" strokeWidth="1" />
-                            <line x1="48" y1="20" x2="48" y2="148" stroke="#334155" strokeWidth="1" />
-
-                            {/* Horizontal Y gridlines */}
-                            <line x1="48" y1="26" x2="380" y2="26" stroke="#1e293b" strokeDasharray="3,3" strokeWidth="0.8" />
-                            <line x1="48" y1="87" x2="380" y2="87" stroke="#1e293b" strokeDasharray="3,3" strokeWidth="0.8" />
-                            <text x="42" y="29" fill="#64748b" fontSize="8" textAnchor="end">100%</text>
-                            <text x="42" y="90" fill="#64748b" fontSize="8" textAnchor="end">50%</text>
-                            <text x="42" y="151" fill="#64748b" fontSize="8" textAnchor="end">0%</text>
-
-                            {/* X axis ticks */}
-                            <text x="48" y="160" fill="#64748b" fontSize="8" textAnchor="middle">0 J</text>
-                            <text x="208" y="160" fill="#64748b" fontSize="8" textAnchor="middle">
-                              {(xPadMax / 2).toFixed(1)} J
-                            </text>
-                            <text x="368" y="160" fill="#64748b" fontSize="8" textAnchor="middle">
-                              {xPadMax.toFixed(1)} J
-                            </text>
-
-                            {/* Axis Titles */}
-                            <text x="214" y="176" fill="#94a3b8" fontSize="8.5" textAnchor="middle">
-                              {paretoEnergyAxis === 'mean'
-                                ? (lang === 'it' ? 'Energia Media per Run (J — minore è meglio) →' : 'Mean Energy per Run (J — lower is better) →')
-                                : (lang === 'it' ? 'ECPC — Energia per Risposta Corretta (J — minore è meglio) →' : 'ECPC — Energy per Correct Answer (J — lower is better) →')}
-                            </text>
-                            <text x="12" y="86" fill="#94a3b8" fontSize="8.5" textAnchor="middle" transform="rotate(-90 12 86)">
-                              {lang === 'it' ? 'Accuratezza (%) ↑' : 'Accuracy (%) ↑'}
-                            </text>
-
-                            {/* Pareto Frontier Polyline */}
-                            {frontierPts.length > 1 && (
-                              <polyline
-                                points={frontierPts.join(' ')}
-                                fill="none"
-                                stroke="#10b981"
-                                strokeWidth="1.6"
-                                strokeDasharray="4,3"
-                              />
-                            )}
-
-                            {/* Points */}
-                            {plottable.map((c, ptIdx) => {
-                              const x = 48 + ((c.energyPerCorrectJ ?? 0) / xPadMax) * 320;
-                              const y = 148 - c.accuracyScored * 122;
-                              const nearRight = x > 265;
-                              const labelYOffset = ptIdx % 2 === 0 ? -7 : 10;
-                              return (
-                                <g key={c.id}>
-                                  <title>
-                                    {`${c.label}: ${(c.accuracyScored * 100).toFixed(1)}% | ${c.energyPerCorrectJ?.toFixed(2)} J${c.isOnFrontier ? ' (Pareto Frontier)' : ''}`}
-                                  </title>
-                                  <circle
-                                    cx={x}
-                                    cy={y}
-                                    r={c.isOnFrontier ? 5.5 : 4}
-                                    fill={c.isOnFrontier ? '#10b981' : '#64748b'}
-                                    stroke={c.isOnFrontier ? '#a7f3d0' : '#94a3b8'}
-                                    strokeWidth="1.5"
-                                  />
-                                  <text
-                                    x={nearRight ? x - 7 : x + 7}
-                                    y={Math.max(14, Math.min(143, y + labelYOffset))}
-                                    textAnchor={nearRight ? 'end' : 'start'}
-                                    fill={c.isOnFrontier ? '#34d399' : '#cbd5e1'}
-                                    fontSize="8"
-                                    fontWeight="bold"
-                                  >
-                                    {c.label} ({(c.accuracyScored * 100).toFixed(0)}%, {c.energyPerCorrectJ?.toFixed(1)}J)
-                                  </text>
-                                </g>
-                              );
-                            })}
-                          </svg>
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 pt-1 border-t border-slate-800/70">
-                            <div className="flex items-center gap-3">
-                              <span className="inline-flex items-center gap-1 text-emerald-300">
-                                <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
-                                {lang === 'it' ? 'Frontiera di Pareto' : 'Pareto Frontier'}
-                              </span>
-                              <span className="inline-flex items-center gap-1 text-slate-400">
-                                <span className="w-2 h-2 rounded-full bg-slate-500 inline-block" />
-                                {lang === 'it' ? 'Dominato' : 'Dominated'}
-                              </span>
-                            </div>
-                            <span>
-                              {lang === 'it' ? 'In alto a sinistra = migliore' : 'Top-left = optimal'}
-                            </span>
-                          </div>
-
-                          {plottable.length === 0 && (
-                            <p className="text-[10px] font-mono text-amber-300/90">
-                              {lang === 'it'
-                                ? 'Nessun punto plottabile con ECPC (accuratezza 0% o energia UNAVAILABLE): prova il selettore "Energia Media (J/run)".'
-                                : 'No plottable ECPC points (0% accuracy or energy UNAVAILABLE): try switching to "Mean Energy (J/run)".'}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
+                    <div className="overflow-x-auto border border-slate-800 rounded-xl">
+                      <table className="w-full text-left text-xs tabular-nums">
+                        <thead className="bg-slate-950 text-[10px] uppercase text-slate-400 border-b border-slate-800">
+                          <tr>
+                            <th className="px-3 py-2">#</th>
+                            <th className="px-3 py-2">{lang === 'it' ? 'Modello' : 'Model'}</th>
+                            <th className="px-3 py-2">{lang === 'it' ? 'Accuratezza' : 'Accuracy'}</th>
+                            <th className="px-3 py-2">{lang === 'it' ? 'ECPC (Lorda / Netta)' : 'ECPC (Gross / Net)'}</th>
+                            <th className="px-3 py-2">{lang === 'it' ? 'Energia Media / Run' : 'Mean Energy / Run'}</th>
+                            <th className="px-3 py-2">J/tok</th>
+                            <th className="px-3 py-2">{lang === 'it' ? 'Velocità / Latenza' : 'Speed / Latency'}</th>
+                            <th className="px-3 py-2">Pareto</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800/70 font-mono">
+                          {rankedCandidates.map((c, idx) => {
+                            const extra = candidateStatsMap.get(c.id);
+                            const hasCi =
+                              Array.isArray(c.ci95Accuracy) &&
+                              (c.ci95Accuracy[0] > 0 || c.ci95Accuracy[1] > 0);
+                            const ecpcGross = c.ecpcGrossJ ?? c.energyPerCorrectJ;
+                            const ecpcNet = c.ecpcIncrementalJ ?? extra?.meanNetEnergyJ ?? null;
+                            const jPerTok = c.energyPerOutputTokenCorrectResponsesJ ?? extra?.meanJPerTok ?? null;
+                            return (
+                              <tr
+                                key={c.id}
+                                className={c.isOnFrontier ? 'bg-emerald-950/20' : 'bg-slate-950/40'}
+                              >
+                                <td className="px-3 py-2 font-bold text-slate-300">
+                                  {idx === 0 ? (
+                                    <span className="text-amber-300">1°</span>
+                                  ) : (
+                                    <span>{idx + 1}°</span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 font-sans font-bold text-white">
+                                  {c.label}
+                                </td>
+                                <td className="px-3 py-2 text-teal-300">
+                                  <span className="font-bold">{(c.accuracyScored * 100).toFixed(1)}%</span>
+                                  {extra?.attempts !== null && extra?.attempts !== undefined && extra?.correct !== null && extra?.correct !== undefined && (
+                                    <span className="text-slate-400 text-[10px] ml-1.5">
+                                      ({extra.correct}/{extra.attempts})
+                                    </span>
+                                  )}
+                                  {hasCi && (
+                                    <span className="text-slate-500 text-[10px] block">
+                                      CI95 [{(c.ci95Accuracy[0] * 100).toFixed(0)}%, {(c.ci95Accuracy[1] * 100).toFixed(0)}%]
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 text-emerald-300 font-bold">
+                                  {ecpcGross !== null && ecpcGross !== undefined
+                                    ? `${ecpcGross.toFixed(2)} J`
+                                    : 'UNDEF'}
+                                  {ecpcNet !== null && ecpcNet !== undefined && (
+                                    <span className="text-slate-400 font-normal text-[10px] block">
+                                      Net: {ecpcNet.toFixed(2)} J
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 text-rose-300">
+                                  {c.meanEnergyPerAttemptJ !== null && c.meanEnergyPerAttemptJ !== undefined
+                                    ? `${c.meanEnergyPerAttemptJ.toFixed(2)} J`
+                                    : '—'}
+                                </td>
+                                <td className="px-3 py-2 text-cyan-300">
+                                  {jPerTok !== null && jPerTok !== undefined
+                                    ? `${jPerTok.toFixed(4)} J/tok`
+                                    : '—'}
+                                </td>
+                                <td className="px-3 py-2 text-slate-300">
+                                  {extra?.meanTps !== null && extra?.meanTps !== undefined
+                                    ? `${extra.meanTps} t/s`
+                                    : '—'}
+                                  {extra?.meanLatencyS !== null && extra?.meanLatencyS !== undefined && (
+                                    <span className="text-slate-500 text-[10px] block">
+                                      {extra.meanLatencyS} s
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {c.isOnFrontier ? (
+                                    <span className="text-emerald-400 font-bold">FRONTIER</span>
+                                  ) : (
+                                    <span className="text-slate-500">—</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </div>
               )}
@@ -907,6 +1188,12 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                             );
                           })()}
 
+                          {(r.phaseBreakdown || runs.length === 1) && (
+                            <div className="pt-2">
+                              <PhaseBreakdownPanel breakdown={r.phaseBreakdown} lang={lang} compact />
+                            </div>
+                          )}
+
                           {r.qualityMetrics?.reasons && r.qualityMetrics.reasons.length > 0 && (
                             <div className="flex items-start gap-2 text-[11px] font-mono text-slate-400">
                               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
@@ -941,6 +1228,140 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
           )}
         </div>
       </div>
+
+      {/* Enlarged Pareto Chart Pop-up Modal */}
+      {isParetoModalOpen && activePartition && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setIsParetoModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={lang === 'it' ? 'Grafico di Pareto Ingrandito' : 'Enlarged Pareto Chart'}
+        >
+          <div
+            className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-5xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-400">
+                  {activePartition.executionTarget} • {activePartition.domain} • {activePartition.energyMethod}
+                </div>
+                <h3 className="text-base sm:text-lg font-black text-white mt-0.5 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+                  {String(loadedPayload?.title || loadedPayload?.modelName || loadedPayload?.fileId || 'Pareto Frontier')}
+                </h3>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {paretoPartitions.length > 1 && (
+                  <select
+                    value={activePartition.partitionKey}
+                    onChange={(e) => setSelectedPartitionKey(e.target.value)}
+                    aria-label={lang === 'it' ? 'Seleziona partizione test' : 'Select test partition'}
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                  >
+                    {paretoPartitions.map(p => (
+                      <option key={p.partitionKey} value={p.partitionKey}>
+                        {p.executionTarget} • {p.domain} ({p.energyMethod})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <div className="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-xs font-mono">
+                  <button
+                    type="button"
+                    onClick={() => setParetoEnergyAxis('ecpc')}
+                    className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                      paretoEnergyAxis === 'ecpc'
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    ECPC (J/corretta)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setParetoEnergyAxis('mean')}
+                    className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                      paretoEnergyAxis === 'mean'
+                        ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {lang === 'it' ? 'Energia Media (J/run)' : 'Mean Energy (J/run)'}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsParetoModalOpen(false)}
+                  aria-label={lang === 'it' ? 'Chiudi pop-up' : 'Close pop-up'}
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+              {renderParetoChartSvg(activePartition, true)}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400 pt-2 border-t border-slate-800">
+                <div className="flex items-center gap-4">
+                  <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+                    {lang === 'it' ? 'Frontiera di Pareto' : 'Pareto Frontier'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-slate-400">
+                    <span className="w-2.5 h-2.5 rounded-full bg-slate-500 inline-block" />
+                    {lang === 'it' ? 'Dominato' : 'Dominated'}
+                  </span>
+                </div>
+                <span>
+                  {lang === 'it' ? 'In alto a sinistra = migliore (alta accuratezza, bassa energia)' : 'Top-left = optimal (high accuracy, low energy)'}
+                </span>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-800 rounded-xl">
+              <table className="w-full text-left text-xs tabular-nums">
+                <thead className="bg-slate-950 text-[10px] uppercase text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th className="px-3 py-2">{lang === 'it' ? 'Modello' : 'Model'}</th>
+                    <th className="px-3 py-2">{lang === 'it' ? 'Accuratezza' : 'Accuracy'}</th>
+                    <th className="px-3 py-2">{paretoEnergyAxis === 'mean' ? 'Energia Media (J)' : 'ECPC (J/corretta)'}</th>
+                    <th className="px-3 py-2">{lang === 'it' ? 'Copertura' : 'Coverage'}</th>
+                    <th className="px-3 py-2">Pareto</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70 font-mono">
+                  {activePartition.candidates.map((c) => (
+                    <tr key={c.id} className="bg-slate-950/40">
+                      <td className="px-3 py-2 font-sans font-bold text-white">{c.label}</td>
+                      <td className="px-3 py-2 text-teal-300">{(c.accuracyScored * 100).toFixed(1)}%</td>
+                      <td className="px-3 py-2 text-emerald-300 font-bold">
+                        {c.energyPerCorrectJ !== null && Number.isFinite(c.energyPerCorrectJ)
+                          ? `${c.energyPerCorrectJ.toFixed(2)} J`
+                          : 'UNAVAILABLE'}
+                      </td>
+                      <td className="px-3 py-2 text-slate-300">{(c.coverage * 100).toFixed(0)}%</td>
+                      <td className="px-3 py-2">
+                        {c.isOnFrontier ? (
+                          <span className="text-emerald-400 font-bold">FRONTIER</span>
+                        ) : (
+                          <span className="text-slate-500">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

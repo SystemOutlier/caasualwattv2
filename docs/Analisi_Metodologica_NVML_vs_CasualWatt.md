@@ -44,3 +44,7 @@ CasualWatt v2 è un framework metrologico progettato per isolare l'impronta ener
 | **Sensibilità all'ambiente** | Alta (influenzata da rumore di fondo e processi concorrenti). | Bassa (filtrata tramite protocollo statistico e Quality Gate). |
 | **Overhead Software** | Trascurabile (chiamata diretta alle API di sistema). | Minimo/Fisso (overhead di spawn del sottoprocesso CLI). |
 | **Target Ideale di Analisi** | Monitoraggio infrastrutturale complessivo della GPU. | Benchmarking comparativo di efficienza algoritmica di modelli neurali. |
+
+---
+
+> **Rimando al Capitolo Z (`docs/Capitolo_Tesi_Misurazione_Energetica_Per_Fase.md`):** L'analisi dell'overhead di ciclo di vita, dell'ammortamento su $N$ richieste ($E_{\text{eff}}(N)$), dei limiti di campionamento *part-time* sub-secondo di NVML (Yang, Adámek & Armour, *SC24* 2024; soglia conservativa $\Delta t_{\min} = 1.0\text{ s}$ contro $0.15\text{ s}$ su RAPL/EMI) e del fenomeno *power-tail* nel `teardown` (Burtscher et al., *ACM GPGPU-7* 2014) è formalizzata e implementata in modo completo nella decomposizione a cinque fasi (`cold_load`, `warm_up`, `prefill`, `decode`, `teardown`) trattata nel **Capitolo Z**.

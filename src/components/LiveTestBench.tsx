@@ -194,7 +194,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   >('idle');
   const currentPhaseRef = React.useRef<string>('idle');
 
-  const [baselineProtocol, setBaselineProtocol] = useState<BaselineProtocolId>('baseline_v2');
+  const baselineProtocol: BaselineProtocolId = 'baseline_v2';
   const [envMode, setEnvMode] = useState<ExecutionEnvironmentMode>('quiet_lab');
   const [isColdStart, setIsColdStart] = useState<boolean>(true);
   const [includeWarmup, setIncludeWarmup] = useState<boolean>(false);
@@ -893,29 +893,6 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               <button
                 type="button"
                 disabled={isRunning}
-                onClick={() => setBaselineProtocol('baseline_v2')}
-                className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
-                  baselineProtocol === 'baseline_v2' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                Baseline v2 (Pre/Post)
-              </button>
-              <button
-                type="button"
-                disabled={isRunning}
-                onClick={() => setBaselineProtocol('baseline_legacy_v1')}
-                className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
-                  baselineProtocol === 'baseline_legacy_v1' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                Legacy v1 (3×30s Pre)
-              </button>
-            </div>
-
-            <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[11px]">
-              <button
-                type="button"
-                disabled={isRunning}
                 onClick={() => setEnvMode('quiet_lab')}
                 className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
                   envMode === 'quiet_lab' ? 'bg-teal-500/20 text-teal-300 border border-teal-500/40' : 'text-slate-400 hover:text-slate-200'
@@ -1193,9 +1170,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
           bridgeConnected={serverConfig.sensorBridgeConnected}
           headlessCommand={`npm run benchmark:headless -- --no-ui --mode single --model ${
             !selectedModel.isCloud && selectedModel.tag !== 'none' ? selectedModel.tag : 'llama3.2:1b'
-          } --baseline-protocol ${
-            baselineProtocol === 'baseline_legacy_v1' ? 'p1.3' : 'baseline-v2'
-          }`}
+          } --baseline-protocol baseline-v2`}
         />
       </div>
 
@@ -1618,7 +1593,10 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 </h3>
               </div>
               <p className="text-xs text-slate-400 mt-1">
-                {lastResult.hardware.name} • {lastResult.sourceMode} • {lastResult.protocolRecord.baselineProtocol}
+                {lastResult.hardware.name} • {lastResult.sourceMode} •{' '}
+                {lastResult.protocolRecord.baselineProtocol === 'baseline_v2'
+                  ? 'Baseline Bilanciata'
+                  : lastResult.protocolRecord.baselineProtocol}
                 {savedFileMsg && (
                   <span className="ml-2 text-emerald-400 font-mono inline-flex items-center gap-1">
                     <Save className="w-3 h-3" /> {savedFileMsg}

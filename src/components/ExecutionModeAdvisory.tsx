@@ -30,8 +30,8 @@ export const ExecutionModeAdvisory: React.FC<ExecutionModeAdvisoryProps> = ({
 
   const protocolLabel =
     baselineProtocol === 'baseline_legacy_v1'
-      ? 'P1.3 / Legacy (3x30s)'
-      : 'Baseline v2 (3s+ Pre/Post)';
+      ? 'Legacy v1 (3×30s Pre)'
+      : 'Baseline Bilanciata';
 
   return (
     <div className="bg-slate-900/80 border border-slate-800 rounded-xl px-4 py-3 text-xs text-slate-300 space-y-2.5">

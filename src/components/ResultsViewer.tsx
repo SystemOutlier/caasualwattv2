@@ -133,7 +133,16 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     const totTok = r.total_tokens ?? r.totalTokens ?? (compTok + promptTok);
     const respText = r.response_text ?? r.responseSnippet ?? r.response ?? '';
     const promptTxt = r.promptText ?? r.prompt_id ?? r.prompt ?? '';
-    const rawStat = r.quality_raw_status ?? r.quality_verdict ?? r.rawStatus ?? r.qualityStatus ?? 'VALID';
+    const rawStat = normalizeRawQualityStatus(
+      r.quality_raw_status ?? r.rawStatus ?? r.qualityStatus ?? r.quality_verdict ?? 'VALID'
+    );
+    const noteReasons =
+      typeof r.energy_notes === 'string' && r.energy_notes.trim().length > 0
+        ? r.energy_notes
+            .split(';')
+            .map((s: string) => s.trim())
+            .filter(Boolean)
+        : [];
     const model = r.model_name ?? r.modelName ?? r.modelTag ?? 'unknown-model';
     const lat = r.latency_s ?? ((r.latencyMs ?? 0) / 1000);
     const tps = lat > 0 ? totTok / lat : 0;
@@ -159,7 +168,17 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
       phaseBreakdown: r.phaseBreakdown ?? normalizeBridgePhaseBreakdown(r.phase_breakdown),
       rawStatus: rawStat,
       qualityStatus: rawStat,
-      qualityBadge: r.qualityBadge || (String(rawStat).toUpperCase() === 'VALID' ? 'VALID' : 'UNAVAILABLE'),
+      qualityBadge: r.qualityBadge || mapRawStatusToUiBadge(rawStat),
+      qualityMetrics:
+        r.qualityMetrics ||
+        (noteReasons.length > 0
+          ? {
+              snr: null,
+              driftPercent: typeof r.baseline_drift_pct === 'number' ? r.baseline_drift_pct : null,
+              cvPercent: typeof r.baseline_pre_cv_pct === 'number' ? r.baseline_pre_cv_pct : null,
+              reasons: noteReasons
+            }
+          : undefined),
       evaluation: r.evaluation || (typeof r.auto_correct === 'boolean'
         ? {
             isCorrect: r.auto_correct,

@@ -153,11 +153,11 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
     models: [...ENVIRONMENT_META.windows_cpu_emi.recommendedModels],
     replicates: 3,
     warmup: 1,
-    baselineMode: 'both',
+    baselineMode: 'v2',
     baselineMinDurationS: 3.0,
-    baselinePostCooldownS: 3.0,
-    cooldownS: 4.0,
-    phaseCooldownS: 8.0,
+    baselinePostCooldownS: 5.0,
+    cooldownS: 8.0,
+    phaseCooldownS: 10.0,
     enablePhases: true,
     teardownTailS: 1.5,
     noThink: true,
@@ -635,6 +635,12 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                     ...prev.logs.slice(0, 49)
                   ]
                 }));
+              }
+              if (config.cooldownS > 0 && !abortLiveRef.current) {
+                const isLastTask = task === tasks[tasks.length - 1];
+                if (!(isLastTask && rep === config.replicates)) {
+                  await new Promise((resolve) => setTimeout(resolve, Math.round(config.cooldownS * 1000)));
+                }
               }
             }
           }
@@ -1172,34 +1178,6 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
               </div>
             </div>
 
-            {/* Baseline Mode */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-slate-300">
-                {isIt ? 'Protocollo Baseline' : 'Baseline Protocol'}
-              </label>
-              <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-800">
-                {(
-                  [
-                    { id: 'both', label: 'v2 + legacy-v1 (Confronto)' },
-                    { id: 'v2', label: 'Solo baseline-v2 (Pre/Post)' }
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setConfig((prev) => ({ ...prev, baselineMode: item.id }))}
-                    className={`py-1.5 px-2 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                      config.baselineMode === item.id
-                        ? 'bg-emerald-500 text-slate-950 font-semibold'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             {/* Numeric Parameters */}
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -1257,6 +1235,42 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Post-cooldown baseline (s)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  step={0.5}
+                  value={config.baselinePostCooldownS}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      baselinePostCooldownS: Math.max(0, Number(e.target.value) || 0)
+                    }))
+                  }
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              {config.baselineMode === 'both' && (
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Cooldown cambio fase (s)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    step={1}
+                    value={config.phaseCooldownS}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        phaseCooldownS: Math.max(0, Number(e.target.value) || 0)
+                      }))
+                    }
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-100 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              )}
             </div>
 
             {/* 5-Phase Toggle & No-Think Toggle */}
@@ -1825,8 +1839,8 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                     className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                   >
                     <option value="all">Tutte le baseline</option>
-                    <option value="baseline-v2">baseline-v2</option>
-                    <option value="baseline-legacy-v1">baseline-legacy-v1</option>
+                    <option value="baseline-v2">Baseline Bilanciata</option>
+                    <option value="baseline-legacy-v1">Legacy v1 (CLI)</option>
                   </select>
                 </div>
 
@@ -1930,7 +1944,11 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                               </div>
                             </td>
                             <td className="px-4 py-3 text-slate-200">{row.modelName}</td>
-                            <td className="px-4 py-3 text-slate-400">{row.baselineProtocol}</td>
+                            <td className="px-4 py-3 text-slate-400">
+                              {row.baselineProtocol === 'baseline-v2'
+                                ? 'Baseline Bilanciata'
+                                : row.baselineProtocol}
+                            </td>
                             <td className="px-4 py-3 text-right text-slate-100">
                               {row.accuracyPct !== null
                                 ? `${fmtNum(row.accuracyPct, 1)}% [${fmtNum(row.wilsonLowPct, 1)}, ${fmtNum(row.wilsonHighPct, 1)}]`
@@ -1991,7 +2009,11 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                           {report.emiVsRaplCrossValidation.map((row, i) => (
                             <tr key={i} className="hover:bg-slate-800/40">
                               <td className="px-4 py-3 text-slate-100">{row.modelName}</td>
-                              <td className="px-4 py-3 text-slate-400">{row.baselineProtocol}</td>
+                              <td className="px-4 py-3 text-slate-400">
+                                {row.baselineProtocol === 'baseline-v2'
+                                  ? 'Baseline Bilanciata'
+                                  : row.baselineProtocol}
+                              </td>
                               <td className="px-4 py-3 text-right text-emerald-300">{fmtNum(row.emiBaselineW, 2)}</td>
                               <td className="px-4 py-3 text-right text-cyan-300">{fmtNum(row.raplBaselineW, 2)}</td>
                               <td className="px-4 py-3 text-right text-slate-200">{fmtNum(row.baselineDeltaPct, 2, '%')}</td>
@@ -2230,7 +2252,10 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                           <div>
                             <h3 className="text-sm font-semibold text-slate-100">{part.environmentLabel}</h3>
                             <p className="text-xs font-mono text-slate-400">
-                              {part.energyMethod} · {part.energyDomain} · {part.baselineProtocol}
+                              {part.energyMethod} · {part.energyDomain} ·{' '}
+                              {part.baselineProtocol === 'baseline-v2'
+                                ? 'Baseline Bilanciata'
+                                : part.baselineProtocol}
                             </p>
                           </div>
 

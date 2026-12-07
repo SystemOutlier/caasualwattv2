@@ -1455,11 +1455,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--baseline-mode",
-        default="both",
+        default="v2",
         choices=("both", "v2", "v1", "none"),
         help=(
-            "Baseline protocol experiment mode: 'both' runs two identical back-to-back experiments "
-            "(baseline-v2 pre/post then baseline-legacy-v1 pre-only, default), 'v2' pre/post only, "
+            "Baseline protocol experiment mode: 'v2' balanced pre/post only (default), "
+            "'both' back-to-back comparison (baseline-v2 pre/post then baseline-legacy-v1 pre-only), "
             "'v1' pre-only, or 'none' gross only"
         ),
     )
@@ -1484,8 +1484,8 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--baseline-post-cooldown",
         type=float,
-        default=3.0,
-        help="Wait seconds after inference before post-workload idle baseline capture in v2 (default: 3.0)",
+        default=5.0,
+        help="Wait seconds after inference before post-workload idle baseline capture in v2 (default: 5.0)",
     )
     parser.add_argument(
         "--baseline-max-cv",
@@ -1502,14 +1502,14 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--cooldown",
         type=float,
-        default=4.0,
-        help="Cooldown seconds between measured local replicates (default: 4.0)",
+        default=8.0,
+        help="Cooldown seconds between measured local replicates and after warm-up (default: 8.0)",
     )
     parser.add_argument(
         "--phase-cooldown",
         type=float,
-        default=8.0,
-        help="Cooldown seconds between Experiment 1 (v2) and Experiment 2 (v1) (default: 8.0)",
+        default=10.0,
+        help="Cooldown seconds between Experiment 1 (v2) and Experiment 2 (v1) (default: 10.0)",
     )
     parser.add_argument(
         "--environment-profile",
@@ -1793,6 +1793,10 @@ def _run_local_phase(
                 except Exception as exc:
                     print(f"failed ({exc})")
                     break
+            warmup_cooldown_s = max(float(args.cooldown), float(args.baseline_post_cooldown), 0.0)
+            if warmup_cooldown_s > 0:
+                print(f"  [PAUSE] Post-warmup cooldown {warmup_cooldown_s:.1f}s (stabilizzazione CPU/GPU)...", flush=True)
+                time.sleep(warmup_cooldown_s)
 
         for task in tasks:
             for rep in range(1, args.runs + 1):

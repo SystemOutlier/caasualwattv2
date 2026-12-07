@@ -2523,7 +2523,7 @@ function generateSimulatedResponse(prompt: string, model: OllamaModelInfo): stri
   } else if (isCode) {
     fullText =
       `\`\`\`python\n` +
-      `# CasualWatt v2 Typed Incremental Energy (Zero-Clamp Invariant)\n` +
+      `# CasualWatt Typed Incremental Energy (Zero-Clamp Invariant)\n` +
       `def quicksort_inplace(arr: list[int], lo: int = 0, hi: int | None = None) -> list[int]:\n` +
       `    if hi is None:\n` +
       `        hi = len(arr) - 1\n` +
@@ -2542,7 +2542,7 @@ function generateSimulatedResponse(prompt: string, model: OllamaModelInfo): stri
       `Generated with ${model.name} (average O(n log n) time complexity).`;
   } else {
     fullText =
-      `CasualWatt v2 Analysis (${model.name}):\n\n` +
+      `CasualWatt Analysis (${model.name}):\n\n` +
       `For "${prompt.slice(0, 50)}", incremental energy E_inc is derived from baseline pre/post drift without clamping negative drift values to zero. ` +
       `Three actionable sustainability principles: right-size quantization, enforce queue=1 isolation, and measure before optimizing.`;
   }

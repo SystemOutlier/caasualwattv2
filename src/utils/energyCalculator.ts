@@ -77,6 +77,324 @@ export function normalizeRawQualityStatus(value: unknown): RawQualityStatus {
   return 'INCONCLUSIVE';
 }
 
+const HARDWARE_SENSOR_TOKENS = ['emi', 'rapl', 'nvml', 'pawnio', 'counter'];
+const REAL_FAULT_NOTE_TOKENS = [
+  'phase_duration_below_sensor_reliability_window',
+  'snr_below_minimum_threshold',
+  'sampling_interval_invalid',
+  'baseline_analysis_unavailable',
+  'baseline_or_incremental_unavailable',
+  'gross_energy_or_duration_unavailable',
+  'baseline_unavailable',
+  'baseline_not_stable',
+  'hardware_energy_sensor_unavailable',
+  'negative_incremental',
+  'exceeds_hard_limit',
+  'interference',
+  'anomaly',
+  'mismatch',
+  'broken',
+  'heuristic',
+  'modelled'
+];
+const REDUNDANT_GUM_NOISE_TOKENS = [
+  'incremental_uncertainty_unavailable_or_partial',
+  'gross_uncertainty_missing_or_unqualified_for_gum',
+  'baseline_standard_uncertainty_missing_or_unqualified_for_gum',
+  'raw sensor uncertainty lacks explicit k=1 gum certificate',
+  'sensor provider reported no gross energy uncertainty',
+  'signed value retained; total gum and total conservative bound remain none',
+  'autocorrelation_unverified_iid_mad_se_not_gum_qualified',
+  'moderate_baseline_cv'
+];
+
+export interface RunQualityCompatInput {
+  quality_raw_status?: unknown;
+  rawStatus?: unknown;
+  qualityStatus?: unknown;
+  quality_verdict?: unknown;
+  qualityBadge?: unknown;
+  target_type?: unknown;
+  executionTarget?: unknown;
+  sourceMode?: unknown;
+  energy_method?: unknown;
+  energy_kind?: unknown;
+  grossEnergy?: { method?: unknown; kind?: unknown; joules?: unknown } | null;
+  baseline_protocol?: unknown;
+  baseline_stability?: unknown;
+  baseline_pre_cv_pct?: unknown;
+  baseline_post_cv_pct?: unknown;
+  baseline_drift_pct?: unknown;
+  net_or_modelled_energy_j?: unknown;
+  incrementalJoules?: unknown;
+  gross_energy_j?: unknown;
+  totalJoules?: unknown;
+  energy_notes?: unknown;
+  qualityMetrics?: {
+    cvPercent?: unknown;
+    driftPercent?: unknown;
+    reasons?: unknown;
+  } | null;
+}
+
+/**
+ * Strips redundant per-run "no factory GUM k=1 certificate" strings from UI cards;
+ * these are summarized once at the top of Report Risultati and Studio Report Tesi.
+ */
+export function filterUiQualityReasons(reasons: unknown): string[] {
+  if (!Array.isArray(reasons)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of reasons) {
+    const msg = String(raw ?? '').trim();
+    if (!msg) continue;
+    const lower = msg.toLowerCase();
+    if (REDUNDANT_GUM_NOISE_TOKENS.some((tok) => lower.includes(tok))) continue;
+    if (!seen.has(msg)) {
+      seen.add(msg);
+      out.push(msg);
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolves effective 5-state RawQualityStatus with backward compatibility for
+ * historical campaign/result JSONs recorded before CV<=10%/Drift<=15% internal-sensor parity.
+ */
+export function resolveEffectiveRunQualityStatus(run: RunQualityCompatInput): RawQualityStatus {
+  const rawField = run.quality_raw_status ?? run.rawStatus ?? run.qualityStatus;
+  const rawUpper = typeof rawField === 'string' ? rawField.trim().toUpperCase() : '';
+  const verdictField = run.quality_verdict ?? run.qualityBadge;
+  const verdictLower = typeof verdictField === 'string' ? verdictField.trim().toLowerCase() : '';
+
+  if (rawUpper === 'VALID' || (!rawUpper && verdictLower === 'valid')) return 'VALID';
+  if (
+    rawUpper === 'UNAVAILABLE' ||
+    rawUpper === 'ERROR' ||
+    rawUpper === 'SKIPPED' ||
+    verdictLower === 'unavailable' ||
+    verdictLower === 'sensor_unavailable' ||
+    verdictLower === 'error' ||
+    verdictLower === 'skipped'
+  ) {
+    return 'UNAVAILABLE';
+  }
+  if (rawUpper === 'INVALID') return 'INVALID';
+
+  const fallbackStatus: RawQualityStatus = rawUpper
+    ? normalizeRawQualityStatus(rawUpper)
+    : verdictLower === 'uncertain'
+      ? 'INCONCLUSIVE'
+      : normalizeRawQualityStatus(verdictField);
+
+  if (fallbackStatus !== 'INCONCLUSIVE' && fallbackStatus !== 'QUALIFIED') {
+    return fallbackStatus;
+  }
+
+  const targetType = String(run.target_type ?? run.executionTarget ?? '').trim().toLowerCase();
+  const sourceMode = String(run.sourceMode ?? '').trim().toLowerCase();
+  const energyMethod = String(run.energy_method ?? run.grossEnergy?.method ?? '').trim().toLowerCase();
+  const energyKind = String(run.energy_kind ?? run.grossEnergy?.kind ?? '').trim().toLowerCase();
+
+  if (
+    targetType.startsWith('cloud') ||
+    sourceMode.includes('cloud') ||
+    energyKind === 'modelled' ||
+    energyMethod.includes('modelled') ||
+    energyMethod.includes('ecologits') ||
+    energyMethod.includes('roofline')
+  ) {
+    return fallbackStatus;
+  }
+
+  if (!HARDWARE_SENSOR_TOKENS.some((tok) => energyMethod.includes(tok))) {
+    return fallbackStatus;
+  }
+
+  const asFinite = (v: unknown): number | null =>
+    typeof v === 'number' && Number.isFinite(v) ? v : null;
+
+  const preCv = asFinite(run.baseline_pre_cv_pct ?? run.qualityMetrics?.cvPercent);
+  const postCv = asFinite(run.baseline_post_cv_pct);
+  const drift = asFinite(run.baseline_drift_pct ?? run.qualityMetrics?.driftPercent);
+
+  if ((preCv !== null && preCv > 10) || (postCv !== null && postCv > 10) || (drift !== null && drift > 15)) {
+    return 'INVALID';
+  }
+
+  const stability = String(run.baseline_stability ?? '').trim().toLowerCase();
+  if (stability && stability !== 'stable') {
+    return fallbackStatus;
+  }
+
+  const notesArr: string[] = [];
+  if (typeof run.energy_notes === 'string' && run.energy_notes.trim()) {
+    notesArr.push(run.energy_notes);
+  }
+  if (Array.isArray(run.qualityMetrics?.reasons)) {
+    notesArr.push(...run.qualityMetrics.reasons.map(String));
+  }
+  const combinedNotes = notesArr.join('; ').toLowerCase();
+  if (REAL_FAULT_NOTE_TOKENS.some((tok) => combinedNotes.includes(tok))) {
+    return fallbackStatus;
+  }
+
+  const netJ = asFinite(run.net_or_modelled_energy_j ?? run.incrementalJoules);
+  const grossJ = asFinite(run.gross_energy_j ?? run.totalJoules ?? run.grossEnergy?.joules);
+  const baselineProto = String(run.baseline_protocol ?? '').trim().toLowerCase();
+  const hasNonNegativeEnergy =
+    (netJ !== null && netJ >= 0) ||
+    (baselineProto === 'no-baseline' && grossJ !== null && grossJ >= 0);
+
+  if (!hasNonNegativeEnergy) {
+    return fallbackStatus;
+  }
+
+  return 'VALID';
+}
+
+export function resolveEffectiveSegmentQualityStatus(
+  seg: Record<string, any> | null | undefined,
+  energyMethod?: unknown
+): RawQualityStatus {
+  if (!seg || typeof seg !== 'object') return 'UNAVAILABLE';
+  const q = (seg.quality && typeof seg.quality === 'object' ? seg.quality : {}) as Record<string, any>;
+  const rawUpper = String(q.raw_status ?? q.rawStatus ?? '').trim().toUpperCase();
+  const verdictLower = String(q.verdict ?? '').trim().toLowerCase();
+
+  if (rawUpper === 'VALID' || (!rawUpper && verdictLower === 'valid')) return 'VALID';
+  if (
+    rawUpper === 'UNAVAILABLE' ||
+    rawUpper === 'ERROR' ||
+    rawUpper === 'SKIPPED' ||
+    verdictLower === 'unavailable' ||
+    verdictLower === 'sensor_unavailable' ||
+    verdictLower === 'error' ||
+    verdictLower === 'skipped'
+  ) {
+    return 'UNAVAILABLE';
+  }
+  if (rawUpper === 'INVALID') return 'INVALID';
+
+  const fallbackStatus: RawQualityStatus = rawUpper
+    ? normalizeRawQualityStatus(rawUpper)
+    : verdictLower === 'uncertain'
+      ? 'INCONCLUSIVE'
+      : normalizeRawQualityStatus(q.verdict);
+
+  if (fallbackStatus !== 'INCONCLUSIVE' && fallbackStatus !== 'QUALIFIED') {
+    return fallbackStatus;
+  }
+
+  const provenance = String(seg.provenance ?? '').trim().toLowerCase();
+  if (provenance !== 'measured_counter_checkpoint') {
+    return fallbackStatus;
+  }
+
+  const methodLower = String(energyMethod ?? '').trim().toLowerCase();
+  if (
+    methodLower &&
+    (methodLower.includes('modelled') ||
+      methodLower.includes('ecologits') ||
+      methodLower.includes('roofline') ||
+      !HARDWARE_SENSOR_TOKENS.some((tok) => methodLower.includes(tok)))
+  ) {
+    return fallbackStatus;
+  }
+
+  const asFinite = (v: unknown): number | null =>
+    typeof v === 'number' && Number.isFinite(v) ? v : null;
+
+  const cvPct = asFinite(q.cv_percent ?? q.cvPercent);
+  const driftPct = asFinite(q.drift_percent ?? q.driftPercent);
+  if ((cvPct !== null && cvPct > 10) || (driftPct !== null && driftPct > 15)) {
+    return 'INVALID';
+  }
+
+  const durS = asFinite(seg.duration_s ?? seg.durationS);
+  const minRelS = asFinite(seg.min_reliable_duration_s ?? seg.minReliableDurationS);
+  if (durS !== null && minRelS !== null && durS > 0 && durS < minRelS) {
+    return fallbackStatus;
+  }
+
+  const reasons = Array.isArray(q.reasons) ? q.reasons.map((r: unknown) => String(r).toLowerCase()) : [];
+  const combinedReasons = reasons.join('; ');
+  if (REAL_FAULT_NOTE_TOKENS.some((tok) => combinedReasons.includes(tok))) {
+    return fallbackStatus;
+  }
+
+  const incJ = asFinite(seg.incremental_energy_j ?? seg.incrementalEnergyJ);
+  const grossJ = asFinite(seg.gross_energy_j ?? seg.grossEnergyJ);
+  const hasNonNegativeEnergy =
+    (incJ !== null && incJ >= 0) || (incJ === null && grossJ !== null && grossJ >= 0);
+
+  if (!hasNonNegativeEnergy) {
+    return fallbackStatus;
+  }
+
+  return 'VALID';
+}
+
+export interface QualityDisplayDescriptor {
+  label: string;
+  rawStatus: RawQualityStatus;
+  effectiveBadge: QualityBadge3;
+  pillClass: string;
+  textClass: string;
+}
+
+export function getQualityDisplayDescriptor(
+  rawStatus: RawQualityStatus,
+  lang: 'it' | 'en' = 'it'
+): QualityDisplayDescriptor {
+  const isIt = lang === 'it';
+  const effectiveBadge = mapRawStatusToUiBadge(rawStatus);
+  switch (rawStatus) {
+    case 'VALID':
+      return {
+        label: isIt ? '● Stabile / Valido' : '● Stable / Valid',
+        rawStatus,
+        effectiveBadge,
+        pillClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+        textClass: 'text-emerald-400'
+      };
+    case 'INVALID':
+      return {
+        label: isIt ? '✖ Anomala' : '✖ Invalid',
+        rawStatus,
+        effectiveBadge,
+        pillClass: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+        textClass: 'text-rose-400'
+      };
+    case 'UNAVAILABLE':
+      return {
+        label: isIt ? '✖ Non disponibile' : '✖ Unavailable',
+        rawStatus,
+        effectiveBadge,
+        pillClass: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+        textClass: 'text-rose-400'
+      };
+    case 'QUALIFIED':
+      return {
+        label: isIt ? '▲ Stimato / Qualificato' : '▲ Qualified',
+        rawStatus,
+        effectiveBadge,
+        pillClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+        textClass: 'text-amber-400'
+      };
+    case 'INCONCLUSIVE':
+    default:
+      return {
+        label: isIt ? '▲ Incerto' : '▲ Inconclusive',
+        rawStatus,
+        effectiveBadge,
+        pillClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+        textClass: 'text-amber-400'
+      };
+  }
+}
+
 /**
  * Evaluates a model output against a declarative TestTaskItem rule.
  */
@@ -3510,7 +3828,7 @@ function escapeCsvCell(value: unknown): string {
 }
 
 /**
- * Generates canonical CSV aligned with Python CasualWatt v2 export contract (`raw_status` + `quality_verdict`).
+ * Generates canonical CSV aligned with Python CasualWatt export contract (`raw_status` + `quality_verdict`).
  */
 export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
   const headers = [
@@ -3857,7 +4175,7 @@ export function normalizeBridgePhaseBreakdown(raw: Record<string, any> | null | 
     .filter((s: unknown): s is Record<string, any> => Boolean(s && typeof s === 'object'))
     .map((s) => {
       const q = (s.quality && typeof s.quality === 'object' ? s.quality : {}) as Record<string, any>;
-      const rawStatus = normalizeRawQualityStatus(q.raw_status ?? q.rawStatus ?? q.verdict);
+      const rawStatus = resolveEffectiveSegmentQualityStatus(s);
       const verdict = mapRawStatusToUiBadge(rawStatus);
       return {
         phase: (String(s.phase || 'unattributed_gap') as InferencePhase),
@@ -3890,6 +4208,67 @@ export function normalizeBridgePhaseBreakdown(raw: Record<string, any> | null | 
       };
     });
 
+  const derivePhaseEnergy = (target: InferencePhase): number | null => {
+    const matched = segments.filter((seg) => seg.phase === target);
+    if (matched.length === 0) return null;
+    if (
+      !matched.every(
+        (seg) => seg.quality.rawStatus === 'VALID' || seg.quality.rawStatus === 'QUALIFIED'
+      )
+    ) {
+      return null;
+    }
+    if (matched.every((seg) => seg.incrementalEnergyJ !== null)) {
+      return Number(
+        matched.reduce((acc, seg) => acc + (seg.incrementalEnergyJ ?? 0), 0).toFixed(6)
+      );
+    }
+    if (matched.every((seg) => seg.grossEnergyJ !== null)) {
+      return Number(matched.reduce((acc, seg) => acc + (seg.grossEnergyJ ?? 0), 0).toFixed(6));
+    }
+    return null;
+  };
+
+  const derivePhaseJPerTok = (target: InferencePhase): number | null => {
+    const matched = segments.filter(
+      (seg) =>
+        seg.phase === target &&
+        (seg.quality.rawStatus === 'VALID' || seg.quality.rawStatus === 'QUALIFIED') &&
+        seg.incrementalEnergyJ !== null &&
+        seg.tokens !== null &&
+        seg.tokens > 0
+    );
+    if (matched.length === 0) return null;
+    const totalTok = matched.reduce((acc, seg) => acc + (seg.tokens ?? 0), 0);
+    if (totalTok <= 0) return null;
+    const sumInc = matched.reduce((acc, seg) => acc + (seg.incrementalEnergyJ ?? 0), 0);
+    return Number((sumInc / totalTok).toFixed(6));
+  };
+
+  const coldLoadEnergyJ =
+    numOrNull(raw.cold_load_energy_j ?? raw.coldLoadEnergyJ) ?? derivePhaseEnergy('cold_load');
+  const warmUpEnergyJ =
+    numOrNull(raw.warm_up_energy_j ?? raw.warmUpEnergyJ) ?? derivePhaseEnergy('warm_up');
+  const prefillEnergyJ =
+    numOrNull(raw.prefill_energy_j ?? raw.prefillEnergyJ) ?? derivePhaseEnergy('prefill');
+  const decodeEnergyJ =
+    numOrNull(raw.decode_energy_j ?? raw.decodeEnergyJ) ?? derivePhaseEnergy('decode');
+  const teardownEnergyJ =
+    numOrNull(raw.teardown_energy_j ?? raw.teardownEnergyJ) ?? derivePhaseEnergy('teardown');
+  const prefillJPerInputToken =
+    numOrNull(raw.prefill_j_per_input_token ?? raw.prefillJPerInputToken) ??
+    derivePhaseJPerTok('prefill');
+  const decodeJPerOutputToken =
+    numOrNull(raw.decode_j_per_output_token ?? raw.decodeJPerOutputToken) ??
+    derivePhaseJPerTok('decode');
+
+  const overheadParts = [coldLoadEnergyJ, teardownEnergyJ].filter(
+    (v): v is number => v !== null
+  );
+  const marginalParts = [prefillEnergyJ, decodeEnergyJ].filter(
+    (v): v is number => v !== null
+  );
+
   return {
     schemaVersion: 'casualwatt.phase-breakdown/1',
     segments,
@@ -3899,15 +4278,19 @@ export function normalizeBridgePhaseBreakdown(raw: Record<string, any> | null | 
     totalIncrementalEnergyJ: numOrNull(raw.total_incremental_energy_j ?? raw.totalIncrementalEnergyJ),
     conservationVerified: Boolean(raw.conservation_verified ?? raw.conservationVerified ?? false),
     conservationResidualJ: numOrNull(raw.conservation_residual_j ?? raw.conservationResidualJ),
-    prefillJPerInputToken: numOrNull(raw.prefill_j_per_input_token ?? raw.prefillJPerInputToken),
-    decodeJPerOutputToken: numOrNull(raw.decode_j_per_output_token ?? raw.decodeJPerOutputToken),
-    coldLoadEnergyJ: numOrNull(raw.cold_load_energy_j ?? raw.coldLoadEnergyJ),
-    warmUpEnergyJ: numOrNull(raw.warm_up_energy_j ?? raw.warmUpEnergyJ),
-    prefillEnergyJ: numOrNull(raw.prefill_energy_j ?? raw.prefillEnergyJ),
-    decodeEnergyJ: numOrNull(raw.decode_energy_j ?? raw.decodeEnergyJ),
-    teardownEnergyJ: numOrNull(raw.teardown_energy_j ?? raw.teardownEnergyJ),
-    lifecycleOverheadJ: numOrNull(raw.lifecycle_overhead_j ?? raw.lifecycleOverheadJ),
-    marginalInferenceEnergyJ: numOrNull(raw.marginal_inference_energy_j ?? raw.marginalInferenceEnergyJ)
+    prefillJPerInputToken,
+    decodeJPerOutputToken,
+    coldLoadEnergyJ,
+    warmUpEnergyJ,
+    prefillEnergyJ,
+    decodeEnergyJ,
+    teardownEnergyJ,
+    lifecycleOverheadJ:
+      numOrNull(raw.lifecycle_overhead_j ?? raw.lifecycleOverheadJ) ??
+      (overheadParts.length > 0 ? Number(overheadParts.reduce((a, b) => a + b, 0).toFixed(6)) : null),
+    marginalInferenceEnergyJ:
+      numOrNull(raw.marginal_inference_energy_j ?? raw.marginalInferenceEnergyJ) ??
+      (marginalParts.length > 0 ? Number(marginalParts.reduce((a, b) => a + b, 0).toFixed(6)) : null)
   };
 }
 

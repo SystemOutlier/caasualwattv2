@@ -1,4 +1,4 @@
-# CasualWatt v2 — Core Python (`casualwatt`)
+# CasualWatt — Core Python (`casualwatt`)
 
 Architettura esagonale modulare per la misura metrologica dell'energia e della qualità su carichi software e AI (modelli locali Ollama/vLLM, script generici, tool esterni agnostici, stime cloud isolate EcoLogits/SweetSpot).
 

@@ -43,7 +43,6 @@ import {
   ExecutionEnvironmentMode,
   ExecutionTarget,
   CloudProviderInfo,
-  QualityBadge3,
   RawQualityStatus,
   SchemaValidationMode,
   TestTaskItem,
@@ -60,6 +59,9 @@ import {
   evaluateTaskValidation,
   evaluateTaskOutcome,
   computeEcpcMetrics,
+  filterUiQualityReasons,
+  getQualityDisplayDescriptor,
+  resolveEffectiveRunQualityStatus,
   DEFAULT_NETWORK_PROFILE_ID,
   VERIFIED_NETWORK_PROFILES
 } from '../utils/energyCalculator';
@@ -320,17 +322,6 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
     if (w < 150) return 'text-teal-300 bg-teal-950/70 border-teal-500/30';
     if (w < 300) return 'text-amber-400 bg-amber-950/70 border-amber-500/30';
     return 'text-rose-400 bg-rose-950/70 border-rose-500/30';
-  };
-
-  const getUiBadgeClass = (badge: QualityBadge3) => {
-    switch (badge) {
-      case 'VALID':
-        return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
-      case 'UNCERTAIN':
-        return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
-      default:
-        return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
-    }
   };
 
   const getRawStatusClass = (status: RawQualityStatus) => {
@@ -1579,12 +1570,20 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className={`px-2.5 py-1 rounded-lg border font-extrabold text-xs ${getUiBadgeClass(lastResult.qualityBadge)}`}>
-                  {lastResult.qualityBadge}
-                </span>
-                <span className={`px-2 py-0.5 rounded border font-mono text-[11px] ${getRawStatusClass(lastResult.rawStatus)}`}>
-                  raw_status: {lastResult.rawStatus}
-                </span>
+                {(() => {
+                  const effectiveRaw = resolveEffectiveRunQualityStatus(lastResult);
+                  const desc = getQualityDisplayDescriptor(effectiveRaw, lang);
+                  return (
+                    <>
+                      <span className={`px-2.5 py-1 rounded-lg border font-extrabold text-xs whitespace-nowrap shrink-0 ${desc.pillClass}`}>
+                        {desc.label}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded border font-mono text-[11px] ${getRawStatusClass(effectiveRaw)}`}>
+                        raw_status: {effectiveRaw}
+                      </span>
+                    </>
+                  );
+                })()}
                 <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[11px]">
                   {lastResult.runId}
                 </span>
@@ -1786,13 +1785,16 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   <span>CV: <strong>{lastResult.qualityMetrics.cvPercent !== null ? `${lastResult.qualityMetrics.cvPercent}%` : 'N/A'}</strong></span>
                 </div>
               </div>
-              {lastResult.qualityMetrics.reasons.length > 0 && (
-                <ul className="text-[11px] text-slate-400 font-mono space-y-0.5">
-                  {lastResult.qualityMetrics.reasons.map((r, i) => (
-                    <li key={i}>• {r}</li>
-                  ))}
-                </ul>
-              )}
+              {(() => {
+                const visibleReasons = filterUiQualityReasons(lastResult.qualityMetrics.reasons);
+                return visibleReasons.length > 0 ? (
+                  <ul className="text-[11px] text-slate-400 font-mono space-y-0.5">
+                    {visibleReasons.map((r, i) => (
+                      <li key={i}>• {r}</li>
+                    ))}
+                  </ul>
+                ) : null;
+              })()}
             </div>
           )}
 

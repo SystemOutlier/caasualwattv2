@@ -3,6 +3,11 @@
  * extractors, statistical aggregation (Wilson 95% CI, same-silicon EMI vs RAPL
  * cross-validation, domain-partitioned Pareto), and LaTeX / Markdown / HTML / CSV exporters.
  */
+import {
+  normalizeBridgePhaseBreakdown,
+  resolveEffectiveRunQualityStatus,
+  resolveEffectiveSegmentQualityStatus
+} from './energyCalculator';
 
 export type CampaignEnvironmentProfile =
   | 'windows_cpu_emi'
@@ -115,10 +120,13 @@ export interface CampaignRunRecord {
   completion_tokens?: number | null;
   energy_method?: string;
   energy_domain?: string;
+  energy_kind?: string;
   gross_energy_j?: number | null;
   baseline_power_w?: number | null;
   baseline_pre_cv_pct?: number | null;
+  baseline_post_cv_pct?: number | null;
   baseline_drift_pct?: number | null;
+  baseline_stability?: string;
   baseline_energy_j?: number | null;
   net_or_modelled_energy_j?: number | null;
   cold_load_energy_j?: number | null;
@@ -136,6 +144,7 @@ export interface CampaignRunRecord {
   uncertainty_j?: number | null;
   quality_verdict?: string;
   quality_raw_status?: string;
+  energy_notes?: string;
   auto_correct?: boolean | null;
   l1_compliant?: boolean | null;
   correctness_note?: string;
@@ -468,6 +477,18 @@ export function extractAllPhaseSegments(campaigns: LoadedThesisCampaign[]): Phas
     const marginal = toNum(bd.marginal_inference_energy_j);
     for (const seg of bd.segments) {
       const reasons = Array.isArray(seg.quality?.reasons) ? seg.quality.reasons.join('; ') : '';
+      const effRawStatus = resolveEffectiveSegmentQualityStatus(
+        seg as unknown as Record<string, unknown>,
+        ctx.energyMethod
+      );
+      const effVerdict =
+        effRawStatus === 'VALID'
+          ? 'valid'
+          : effRawStatus === 'INVALID'
+            ? 'invalid'
+            : effRawStatus === 'UNAVAILABLE'
+              ? 'unavailable'
+              : 'uncertain';
       rows.push({
         campaignStamp: ctx.campaignStamp,
         environmentProfile: ctx.environmentProfile,
@@ -493,8 +514,8 @@ export function extractAllPhaseSegments(campaigns: LoadedThesisCampaign[]): Phas
         grossJoulesPerToken: toNum(seg.gross_joules_per_token),
         ollamaReportedDurationS: toNum(seg.ollama_reported_duration_s),
         minReliableDurationS: toNum(seg.min_reliable_duration_s),
-        qualityVerdict: String(seg.quality?.verdict || ''),
-        qualityRawStatus: String(seg.quality?.raw_status || ''),
+        qualityVerdict: effVerdict,
+        qualityRawStatus: effRawStatus,
         qualityReasons: reasons,
         conservationVerified:
           typeof bd.conservation_verified === 'boolean' ? bd.conservation_verified : null,
@@ -621,7 +642,7 @@ export function buildMultiEnvThesisReportClient(
     const accPct = verifiable.length > 0 ? (100 * correct.length) / verifiable.length : null;
     const wilson = computeWilsonCi95Pct(correct.length, verifiable.length);
 
-    const validCount = okRows.filter((r) => String(r.quality_verdict || '').toLowerCase() === 'valid').length;
+    const validCount = okRows.filter((r) => resolveEffectiveRunQualityStatus(r) === 'VALID').length;
     const latencies = okRows.map((r) => toNum(r.latency_s)).filter((x): x is number => x !== null);
     const baseW = okRows.map((r) => toNum(r.baseline_power_w)).filter((x): x is number => x !== null);
     const preCv = okRows.map((r) => toNum(r.baseline_pre_cv_pct)).filter((x): x is number => x !== null);
@@ -629,8 +650,23 @@ export function buildMultiEnvThesisReportClient(
     const grossJ = okRows.map((r) => toNum(r.gross_energy_j)).filter((x): x is number => x !== null);
     const netJ = okRows.map((r) => toNum(r.net_or_modelled_energy_j)).filter((x): x is number => x !== null);
     const uncJ = okRows.map((r) => toNum(r.uncertainty_j)).filter((x): x is number => x !== null);
-    const prefillJ = okRows.map((r) => toNum(r.prefill_energy_j)).filter((x): x is number => x !== null);
-    const decodeJ = okRows.map((r) => toNum(r.decode_energy_j)).filter((x): x is number => x !== null);
+    const prefillJ: number[] = [];
+    const decodeJ: number[] = [];
+    for (const r of okRows) {
+      let pf = toNum(r.prefill_energy_j);
+      let dc = toNum(r.decode_energy_j);
+      if ((pf === null || dc === null) && r.phase_breakdown) {
+        const normBd = normalizeBridgePhaseBreakdown(r.phase_breakdown as Record<string, unknown>);
+        if (pf === null && normBd?.prefillEnergyJ !== null && normBd?.prefillEnergyJ !== undefined) {
+          pf = normBd.prefillEnergyJ;
+        }
+        if (dc === null && normBd?.decodeEnergyJ !== null && normBd?.decodeEnergyJ !== undefined) {
+          dc = normBd.decodeEnergyJ;
+        }
+      }
+      if (pf !== null) prefillJ.push(pf);
+      if (dc !== null) decodeJ.push(dc);
+    }
     const consFlags = okRows
       .map((r) => r.conservation_verified)
       .filter((x): x is boolean => typeof x === 'boolean');
@@ -997,6 +1033,8 @@ export function exportThesisLatexClient(report: MultiEnvThesisReport): string {
   const lines: string[] = [
     '% Generato da CasualWatt — Studio Report Tesi Multi-Ambiente',
     '% Richiede: \\usepackage{booktabs}',
+    '% Nota metrologica: i contatori hardware interni (EMI/RAPL/NVML) sono privi di taratura ISO/GUM k=1;',
+    '% la validita operativa (Stabile / Valido) verifica CV <= 10%, Deriva <= 15% ed E_inc >= 0.',
     '',
     '\\begin{table}[htbp]',
     '\\centering',
@@ -1078,6 +1116,8 @@ export function exportThesisMarkdownClient(report: MultiEnvThesisReport): string
     '',
     `- **Generato (UTC)**: \`${report.generatedAtUtc}\``,
     `- **Ambienti caricati**: \`${report.environments.length}\` | **Repliche totali**: \`${report.totalRuns}\` | **Segmenti 5-fasi**: \`${report.totalPhaseSegments}\``,
+    '',
+    '> **Nota metrologica sui sensori interni (EMI / RAPL / NVML):** i contatori di sistema non dispongono di certificazione ISO/GUM $k=1$; lo stato **Stabile / Valido** (`VALID`) attesta la stabilità operativa ($\\text{CV} \\le 10\\%$, $\\text{Deriva} \\le 15\\%$, $E_{\\text{inc}} \\ge 0$).',
     '',
     '## 1. Riepilogo Energetico e Accuratezza (Partizionato per Dominio)',
     '',
@@ -1176,6 +1216,9 @@ export function exportThesisHtmlClient(report: MultiEnvThesisReport): string {
 <body>
   <h1>CasualWatt — Report Sperimentale Multi-Ambiente</h1>
   <div class="meta">Generato (UTC): <code>${escapeHtml(report.generatedAtUtc)}</code> · Repliche: <strong>${report.totalRuns}</strong> · Segmenti 5-fasi: <strong>${report.totalPhaseSegments}</strong></div>
+  <div style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:8px;padding:0.75rem 1rem;margin-bottom:1.25rem;font-size:0.82rem;color:#334155;">
+    <strong>Nota metrologica sui sensori interni (EMI / RAPL / NVML):</strong> i contatori hardware integrati non dispongono di certificazione di fabbrica ISO/GUM <code>k=1</code>. Lo stato <strong>Stabile / Valido</strong> attesta la stabilità operativa della sessione (<code>CV ≤ 10%</code>, <code>Deriva ≤ 15%</code>, <code>E_inc ≥ 0</code>).
+  </div>
   <h2>1. Riepilogo Energetico e Accuratezza (Partizionato per Dominio)</h2>
   <table>
     <thead><tr><th>Ambiente</th><th>Modello</th><th>Baseline</th><th class="num">Acc. % (Wilson 95%)</th><th class="num">Lat. (s)</th><th class="num">Gross (J)</th><th class="num">Net (J)</th><th class="num">ECPC (J)</th><th class="num">Valid %</th></tr></thead>

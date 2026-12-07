@@ -1,4 +1,4 @@
-"""Unified CasualWatt v2 CLI (probe, baseline-check, measure-ollama, measure-cmd, bridge, replay)."""
+"""Unified CasualWatt CLI (probe, baseline-check, measure-ollama, measure-cmd, bridge, replay)."""
 from __future__ import annotations
 
 import argparse
@@ -225,7 +225,7 @@ def main(
     inference: OllamaBackend | None = None,
     store: CanonicalRunStore | None = None,
 ) -> int:
-    parser = argparse.ArgumentParser(prog="casualwatt", description="CasualWatt v2 Energy Metrology CLI")
+    parser = argparse.ArgumentParser(prog="casualwatt", description="CasualWatt Energy Metrology CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_probe = sub.add_parser("probe", help="Inspect CPU/GPU energy counter capability matrix")

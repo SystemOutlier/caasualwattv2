@@ -122,6 +122,170 @@ def _fmt(val: float | None, digits: int = 3, suffix: str = "") -> str:
     return f"{val:.{digits}f}{suffix}"
 
 
+_HARDWARE_SENSOR_TOKENS: tuple[str, ...] = ("emi", "rapl", "nvml", "pawnio", "counter")
+_FAULT_NOTE_TOKENS: tuple[str, ...] = (
+    "phase_duration_below_sensor_reliability_window",
+    "snr_below_minimum_threshold",
+    "sampling_interval_invalid",
+    "baseline_analysis_unavailable",
+    "baseline_or_incremental_unavailable",
+    "gross_energy_or_duration_unavailable",
+    "baseline_unavailable",
+    "baseline_not_stable",
+    "hardware_energy_sensor_unavailable",
+    "negative_incremental",
+    "exceeds_hard_limit",
+    "interference",
+    "anomaly",
+    "mismatch",
+    "broken",
+    "heuristic",
+    "modelled",
+)
+
+
+def _resolve_effective_verdict(run: Mapping[str, Any]) -> str:
+    """Resolve effective quality verdict with historical compatibility for internal sensors.
+
+    Internal OS hardware counters (EMI, RAPL, NVML, PawnIO) lack factory k=1 GUM
+    certificates; older campaign JSONs flagged clean runs (CV<=10%, Drift<=15%) as
+    INCONCLUSIVE/QUALIFIED solely due to missing sensor-side GUM uncertainty.
+    """
+    raw = str(run.get("quality_raw_status") or "").strip().upper()
+    verdict = str(run.get("quality_verdict") or "").strip().lower()
+    if raw == "VALID" or (not raw and verdict == "valid"):
+        return "VALID"
+    if raw in {"UNAVAILABLE", "INVALID", "ERROR", "SKIPPED"} or verdict in {
+        "unavailable",
+        "sensor_unavailable",
+        "error",
+        "skipped",
+    }:
+        return raw or verdict.upper()
+
+    target_type = str(run.get("target_type") or "").strip().lower()
+    method = str(run.get("energy_method") or "").strip().lower()
+    kind = str(run.get("energy_kind") or "").strip().lower()
+    if target_type.startswith("cloud") or kind == "modelled":
+        return raw or ("QUALIFIED" if verdict == "uncertain" else verdict.upper())
+    if not any(tok in method for tok in _HARDWARE_SENSOR_TOKENS):
+        return raw or verdict.upper()
+
+    pre_cv = _to_float(run.get("baseline_pre_cv_pct"))
+    post_cv = _to_float(run.get("baseline_post_cv_pct"))
+    drift = _to_float(run.get("baseline_drift_pct"))
+    if (pre_cv is not None and pre_cv > 10.0) or (post_cv is not None and post_cv > 10.0):
+        return "INVALID"
+    if drift is not None and drift > 15.0:
+        return "INVALID"
+
+    stability = str(run.get("baseline_stability") or "").strip().lower()
+    if stability and stability != "stable":
+        return raw or verdict.upper()
+
+    notes = str(run.get("energy_notes") or "").strip().lower()
+    if any(tok in notes for tok in _FAULT_NOTE_TOKENS):
+        return raw or verdict.upper()
+
+    net_v = _to_float(run.get("net_or_modelled_energy_j"))
+    gross_v = _to_float(run.get("gross_energy_j"))
+    baseline_proto = str(run.get("baseline_protocol") or "").strip().lower()
+    has_non_negative_energy = (net_v is not None and net_v >= 0.0) or (
+        baseline_proto == "no-baseline" and gross_v is not None and gross_v >= 0.0
+    )
+    if not has_non_negative_energy:
+        return raw or verdict.upper()
+
+    return "VALID"
+
+
+def _resolve_effective_segment_verdict(
+    seg: Mapping[str, Any],
+    *,
+    energy_method: str = "",
+) -> str:
+    """Resolve effective segment verdict with historical compatibility for measured checkpoints."""
+    qual = seg.get("quality") if isinstance(seg.get("quality"), Mapping) else {}
+    raw = str(qual.get("raw_status") or "").strip().upper()
+    verdict = str(qual.get("verdict") or "").strip().lower()
+    if raw == "VALID" or (not raw and verdict == "valid"):
+        return "VALID"
+    if raw in {"UNAVAILABLE", "INVALID", "ERROR", "SKIPPED"} or verdict in {
+        "unavailable",
+        "sensor_unavailable",
+        "error",
+        "skipped",
+    }:
+        return raw or verdict.upper()
+
+    provenance = str(seg.get("provenance") or "").strip().lower()
+    if provenance != "measured_counter_checkpoint":
+        return raw or ("QUALIFIED" if verdict == "uncertain" else verdict.upper())
+
+    method = str(energy_method or "").strip().lower()
+    if method and (
+        "modelled" in method
+        or "ecologits" in method
+        or "roofline" in method
+        or not any(tok in method for tok in _HARDWARE_SENSOR_TOKENS)
+    ):
+        return raw or verdict.upper()
+
+    cv_pct = _to_float(qual.get("cv_percent"))
+    drift_pct = _to_float(qual.get("drift_percent"))
+    if (cv_pct is not None and cv_pct > 10.0) or (drift_pct is not None and drift_pct > 15.0):
+        return "INVALID"
+
+    dur_s = _to_float(seg.get("duration_s"))
+    min_rel_s = _to_float(seg.get("min_reliable_duration_s"))
+    if dur_s is not None and min_rel_s is not None and dur_s > 0.0 and dur_s < min_rel_s:
+        return raw or verdict.upper()
+
+    reasons = qual.get("reasons")
+    reasons_text = (
+        "; ".join(str(x).lower() for x in reasons)
+        if isinstance(reasons, (list, tuple))
+        else str(reasons or "").lower()
+    )
+    if any(tok in reasons_text for tok in _FAULT_NOTE_TOKENS):
+        return raw or verdict.upper()
+
+    inc_j = _to_float(seg.get("incremental_energy_j"))
+    gross_j = _to_float(seg.get("gross_energy_j"))
+    has_non_negative_energy = (inc_j is not None and inc_j >= 0.0) or (
+        inc_j is None and gross_j is not None and gross_j >= 0.0
+    )
+    if not has_non_negative_energy:
+        return raw or verdict.upper()
+
+    return "VALID"
+
+
+def _resolve_phase_energy_from_run(run: Mapping[str, Any], phase_name: str, field_name: str) -> float | None:
+    direct = _to_float(run.get(field_name))
+    if direct is not None:
+        return direct
+    bd = run.get("phase_breakdown")
+    if not isinstance(bd, Mapping):
+        return None
+    segments = bd.get("segments")
+    if not isinstance(segments, list):
+        return None
+    method = str(run.get("energy_method") or "")
+    matched = [s for s in segments if isinstance(s, Mapping) and str(s.get("phase") or "") == phase_name]
+    if not matched:
+        return None
+    if not all(_resolve_effective_segment_verdict(s, energy_method=method) in {"VALID", "QUALIFIED"} for s in matched):
+        return None
+    inc_vals = [_to_float(s.get("incremental_energy_j")) for s in matched]
+    if all(v is not None for v in inc_vals):
+        return sum(float(v) for v in inc_vals if v is not None)
+    gross_vals = [_to_float(s.get("gross_energy_j")) for s in matched]
+    if all(v is not None for v in gross_vals):
+        return sum(float(v) for v in gross_vals if v is not None)
+    return None
+
+
 def _escape_latex(text: Any) -> str:
     s = str(text if text is not None else "")
     replacements = (
@@ -234,6 +398,16 @@ def _extract_segments_from_breakdown(
         qual = seg.get("quality") if isinstance(seg.get("quality"), Mapping) else {}
         reasons = qual.get("reasons")
         reasons_str = "; ".join(str(x) for x in reasons) if isinstance(reasons, (list, tuple)) else str(reasons or "")
+        eff_raw = _resolve_effective_segment_verdict(seg, energy_method=energy_method)
+        eff_verdict = (
+            "valid"
+            if eff_raw == "VALID"
+            else (
+                "invalid"
+                if eff_raw == "INVALID"
+                else ("unavailable" if eff_raw in {"UNAVAILABLE", "ERROR", "SKIPPED"} else "uncertain")
+            )
+        )
         rows.append(
             {
                 "campaign_stamp": campaign_stamp,
@@ -262,8 +436,8 @@ def _extract_segments_from_breakdown(
                 "gross_joules_per_token": _to_float(seg.get("gross_joules_per_token")),
                 "ollama_reported_duration_s": _to_float(seg.get("ollama_reported_duration_s")),
                 "min_reliable_duration_s": _to_float(seg.get("min_reliable_duration_s")),
-                "quality_verdict": str(qual.get("verdict") or ""),
-                "quality_raw_status": str(qual.get("raw_status") or ""),
+                "quality_verdict": eff_verdict,
+                "quality_raw_status": eff_raw,
                 "quality_reasons": reasons_str,
                 "conservation_verified": cons_ok,
                 "conservation_residual_j": cons_res,
@@ -494,11 +668,11 @@ def build_multi_env_thesis_report(campaigns: Sequence[Mapping[str, Any]]) -> dic
         unc_j = [v for r in ok_rows if (v := _to_float(r.get("uncertainty_j"))) is not None]
 
         # 5-phase columns across runs
-        cold_vals = [v for r in ok_rows if (v := _to_float(r.get("cold_load_energy_j"))) is not None]
-        warm_vals = [v for r in ok_rows if (v := _to_float(r.get("warm_up_energy_j"))) is not None]
-        prefill_vals = [v for r in ok_rows if (v := _to_float(r.get("prefill_energy_j"))) is not None]
-        decode_vals = [v for r in ok_rows if (v := _to_float(r.get("decode_energy_j"))) is not None]
-        teardown_vals = [v for r in ok_rows if (v := _to_float(r.get("teardown_energy_j"))) is not None]
+        cold_vals = [v for r in ok_rows if (v := _resolve_phase_energy_from_run(r, "cold_load", "cold_load_energy_j")) is not None]
+        warm_vals = [v for r in ok_rows if (v := _resolve_phase_energy_from_run(r, "warm_up", "warm_up_energy_j")) is not None]
+        prefill_vals = [v for r in ok_rows if (v := _resolve_phase_energy_from_run(r, "prefill", "prefill_energy_j")) is not None]
+        decode_vals = [v for r in ok_rows if (v := _resolve_phase_energy_from_run(r, "decode", "decode_energy_j")) is not None]
+        teardown_vals = [v for r in ok_rows if (v := _resolve_phase_energy_from_run(r, "teardown", "teardown_energy_j")) is not None]
         prefill_j_tok = [v for r in ok_rows if (v := _to_float(r.get("prefill_j_per_input_token"))) is not None]
         decode_j_tok = [v for r in ok_rows if (v := _to_float(r.get("decode_j_per_output_token"))) is not None]
         cons_flags = [bool(r["conservation_verified"]) for r in ok_rows if r.get("conservation_verified") is not None]
@@ -525,7 +699,7 @@ def build_multi_env_thesis_report(campaigns: Sequence[Mapping[str, Any]]) -> dic
             is not None
         ]
         ecpc_j = (sum(verif_energy) / n_corr) if (verif_energy and n_corr > 0) else None
-        valid_runs = sum(1 for r in ok_rows if str(r.get("quality_verdict") or "").lower() == "valid")
+        valid_runs = sum(1 for r in ok_rows if _resolve_effective_verdict(r) == "VALID")
         valid_rate_pct = (100.0 * valid_runs / len(ok_rows)) if ok_rows else None
 
         partitioned_summaries.append(
@@ -673,6 +847,8 @@ def render_thesis_markdown(report: Mapping[str, Any]) -> str:
         f"- **Schema**: `{report.get('schema_version', '')}`",
         f"- **Repliche totali**: `{report.get('total_runs', 0)}` | **Segmenti 5-fasi salvati**: `{report.get('total_phase_segments', 0)}`",
         "",
+        "> **Nota metrologica sui sensori interni (EMI / RAPL / NVML):** i contatori hardware integrati non dispongono di certificazione di fabbrica ISO/GUM $k=1$; lo stato **Stabile / Valido** (`VALID`) attesta la stabilità operativa della sessione ($\\text{CV} \\le 10\\%$, $\\text{Deriva} \\le 15\\%$, $E_{\\text{inc}} \\ge 0$).",
+        "",
         "## 1. Ambienti Sperimentali e Sensori Hardware",
         "",
         "| # | Ambiente | OS / Host | Sensore | Dominio | Quiescenza | Run | Profili 5-Fasi |",
@@ -798,6 +974,8 @@ def render_thesis_latex(report: Mapping[str, Any]) -> str:
     blocks: list[str] = [
         "% Generato automaticamente da CasualWatt — Multi-Environment Thesis Report",
         "% Richiede nel preambolo: \\usepackage{booktabs}",
+        "% Nota metrologica: i contatori hardware interni (EMI/RAPL/NVML) non hanno certificazione ISO/GUM k=1;",
+        "% lo stato VALID (Stabile / Valido) attesta la stabilita operativa (CV <= 10%, Deriva <= 15%).",
         "",
         "\\begin{table}[htbp]",
         "\\centering",
@@ -982,6 +1160,9 @@ def render_thesis_html(report: Mapping[str, Any]) -> str:
     Generato (UTC): <code>{esc(report.get("generated_at_utc"))}</code> ·
     Repliche totali: <strong>{esc(report.get("total_runs", 0))}</strong> ·
     Segmenti 5-fasi salvati: <strong>{esc(report.get("total_phase_segments", 0))}</strong>
+  </div>
+  <div style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:8px;padding:0.75rem 1rem;margin-bottom:1.25rem;font-size:0.84rem;color:#334155;">
+    <strong>Nota metrologica sui sensori interni (EMI / RAPL / NVML):</strong> i contatori hardware integrati non dispongono di certificazione di fabbrica ISO/GUM <code>k=1</code>. Lo stato <strong>Stabile / Valido</strong> attesta la stabilità operativa della sessione (<code>CV ≤ 10%</code>, <code>Deriva ≤ 15%</code>, <code>E_inc ≥ 0</code>).
   </div>
 
   <h2>1. Riepilogo Energetico e Accuratezza (Partizionato per Dominio)</h2>

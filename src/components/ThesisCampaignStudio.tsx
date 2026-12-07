@@ -24,7 +24,13 @@ import {
   TestSchemaSuite
 } from '../types';
 import { OllamaService } from '../services/ollamaService';
-import { evaluateTaskOutcomeAsync } from '../utils/energyCalculator';
+import {
+  evaluateTaskOutcomeAsync,
+  filterUiQualityReasons,
+  getQualityDisplayDescriptor,
+  normalizeRawQualityStatus
+} from '../utils/energyCalculator';
+import { SensorCalibrationNotice } from './SensorCalibrationNotice';
 import {
   buildMultiEnvThesisReportClient,
   CampaignEnvironmentProfile,
@@ -586,6 +592,14 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   conservation_residual_j: pbSnake?.conservation_residual_j ?? null,
                   phase_breakdown: pbSnake,
                   uncertainty_j: res.incrementalEnergy?.conservativeBoundJ ?? null,
+                  baseline_stability: res.baselineEvidence
+                    ? res.baselineEvidence.isStable
+                      ? 'stable'
+                      : 'unstable'
+                    : undefined,
+                  energy_notes: res.qualityMetrics?.reasons
+                    ? filterUiQualityReasons(res.qualityMetrics.reasons).join('; ')
+                    : '',
                   quality_verdict: (res.qualityBadge || 'UNCERTAIN').toLowerCase(),
                   quality_raw_status: res.rawStatus || res.qualityStatus || 'QUALIFIED',
                   auto_correct: outcome.isCorrect,
@@ -1641,6 +1655,8 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
       {/* ===================================================================== */}
       {stage === 'report' && (
         <div className="space-y-6">
+          <SensorCalibrationNotice lang={lang} />
+
           {/* Top Loader & Export Strip */}
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -1931,7 +1947,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                           <th className="px-4 py-3 font-medium text-right">Net (J) ± u</th>
                           <th className="px-4 py-3 font-medium text-right">Prefill / Decode (J)</th>
                           <th className="px-4 py-3 font-medium text-right">ECPC (J)</th>
-                          <th className="px-4 py-3 font-medium text-right">Valid %</th>
+                          <th className="px-4 py-3 font-medium text-right">Stabili (%)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/80 font-mono tabular-nums">
@@ -2205,17 +2221,18 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                                   {seg.conservationResidualJ !== null ? seg.conservationResidualJ.toExponential(1) : '—'}
                                 </td>
                                 <td className="px-3 py-2.5">
-                                  <span
-                                    className={
-                                      seg.qualityRawStatus === 'VALID'
-                                        ? 'text-emerald-400'
-                                        : seg.qualityRawStatus === 'QUALIFIED'
-                                          ? 'text-amber-400'
-                                          : 'text-slate-400'
+                                  {(() => {
+                                    const segRaw = seg.qualityRawStatus || seg.qualityVerdict;
+                                    if (!segRaw) {
+                                      return <span className="text-slate-400">—</span>;
                                     }
-                                  >
-                                    {seg.qualityRawStatus || seg.qualityVerdict || '—'}
-                                  </span>
+                                    const desc = getQualityDisplayDescriptor(normalizeRawQualityStatus(segRaw), lang);
+                                    return (
+                                      <span className={`${desc.textClass} whitespace-nowrap`}>
+                                        {desc.label}
+                                      </span>
+                                    );
+                                  })()}
                                 </td>
                               </tr>
                             ))}

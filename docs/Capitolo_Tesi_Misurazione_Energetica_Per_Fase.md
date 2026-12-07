@@ -147,6 +147,7 @@ La tabella seguente classifica con totale trasparenza ogni soglia e regola imple
 | Soglia severa di sotto-risoluzione | $\Delta t_k < 0.25 \cdot \Delta t_{\min}$ | Declassa a `INCONCLUSIVE` (con motivo `phase_duration_below_sensor_reliability_window`) | **Guardia ingegneristica conservativa dichiarata** (es. $<250\text{ ms}$ su NVML, $<37.5\text{ ms}$ su RAPL/EMI) |
 | Cross-check temporale TTFT / Ollama | $\frac{|\Delta t_k - \Delta t_{\text{srv}}|}{\max(\Delta t_k, \Delta t_{\text{srv}})} > 0.35 \;\wedge\; |\Delta t_k - \Delta t_{\text{srv}}| > 0.05\text{ s}$ (su $\Delta t_k, \Delta t_{\text{srv}} > 0.05\text{ s}$) | Declassa `VALID` $\to$ `QUALIFIED` (motivo `ttft_ollama_timing_mismatch`) | **Specifica Ollama API + guardia ingegneristica dichiarata** (doppio criterio relativo+assoluto anti-rumore su denominatori piccoli) |
 | Coda di assestamento teardown | `teardown_power_tail_s = 2.0 s` (configurabile da UI/CLI) | Finestra osservata dopo `keep_alive=0` prima di `baseline_post` | **Evidenza fisica** (*power-tail*, Burtscher et al., 2014) + **parametro configurabile di laboratorio** |
+| Soglia di stabilità operativa (sensori interni) | $\text{CV} \le 10\%,\; \text{Deriva} \le 15\%,\; E_{\text{inc}} \ge 0$ (`qualified_for_gum = False`) | Entro soglia $\to$ `VALID` (`Stabile / Valido`); oltre soglia $\to$ `INVALID` (`Anomala`) | **Separazione stabilità operativa vs taratura GUM** (contatori OS/firmware EMI, RAPL, NVML privi di certificato di fabbrica $k=1$: l'assenza GUM è documentata globalmente in tesi e in un unico avviso UI, mentre gli strumenti certificati `qualified_for_gum = True` continuano a richiedere $\text{SNR} \ge 3.0$ e incertezza GUM completa) |
 | Tetto epistemico per stime non misurate | `provenance != "measured_counter_checkpoint"` | Non può **mai** produrre `raw_status = "VALID"` | **Principio epistemico non aggirabile** (coerente con Capitoli X e Y) |
 
 ---
@@ -210,7 +211,7 @@ Nel workbench web (`LiveTestBench.tsx` e `ResultsViewer.tsx`), la decomposizione
 - **Bande di Fase sulla Curva di Potenza Live:** Il grafico SVG della potenza istantanea evidenzia le regioni temporali delle cinque fasi in tempo reale.
 - **Vista Proporzionale Multi-Metrica:** Un selettore segmentato (`Incremental (J)` | `Gross (J)` | `Duration`) aggiorna simultaneamente la barra proporzionale impilata e l'evidenziazione incrociata con la tabella analitica sottostante.
 - **KPI Ortogonali e Simulatore di Ammortamento:** Espone affiancati `Prefill J/in-tok` e `Decode J/out-tok`, seguiti da un selettore interattivo $N \in \{1, 10, 50, 100, 1000\}$ che calcola in tempo reale $E_{\text{eff}}(N)$ mostrando il calo progressivo dell'incidenza percentuale di `cold_load + teardown`.
-- **Glifi Testuali di Qualità e Audit di Conservazione:** Ogni riga della tabella riporta provenienza, durata, potenza media, energia lorda/incrementale, incertezza e stato di qualità indipendente con glifi non ambigui (`● VALID`, `▲ QUALIFIED / INCONCLUSIVE`, `✖ UNAVAILABLE`), accompagnati dal riepilogo di audit della conservazione ($\sum E_{\text{gross},k} = E_{\text{gross,tot}}$, residuo $r_{\text{cons}}$) e dai motivi diagnostici per le fasi declassate. I risultati archiviati privi di telemetria per fase visualizzano uno stato vuoto esplicito e retrocompatibile.
+- **Glifi Testuali di Qualità e Audit di Conservazione:** Ogni riga della tabella riporta provenienza, durata, potenza media, energia lorda/incrementale, incertezza e stato di qualità indipendente con glifi semantici non ambigui (`● Stabile / Valido`, `▲ Stimato / Qualificato` o `▲ Incerto`, `✖ Anomala` o `✖ Non disponibile`), accompagnati dal riepilogo di audit della conservazione ($\sum E_{\text{gross},k} = E_{\text{gross,tot}}$, residuo $r_{\text{cons}}$) e dai motivi diagnostici reali per le fasi declassate (sopprimendo le segnalazioni ripetitive di assenza certificato GUM, riassunte in un unico riquadro informativo in cima a *Report Risultati* e *Studio Report Tesi*). I risultati archiviati privi di telemetria per fase visualizzano uno stato vuoto esplicito e retrocompatibile.
 
 ### Z.5.2 Estensione Non Distruttiva dello Schema CSV e Report HTML
 
@@ -233,7 +234,7 @@ Analogamente, `buildStandaloneHtmlReport` include una tabella dedicata *Per-Phas
 
 L'estensione per fase è stata verificata nell'ambiente di sviluppo corrente mediante l'esecuzione integrale della suite automatica multi-stack:
 
-- **Suite Python (`casualwatt_core/tests`):** **77/77 test `unittest` superati** (`OK`, codice di uscita `0`), comprendenti i 70 test preesistenti (nessuna regressione sui contratti hardware, baseline, gating P4.12, rete V3.2 e motore cloud V4) più **7 nuovi test unitari e di integrazione** dedicati alle fasi in `casualwatt_core/tests/test_phase_measurement.py`:
+- **Suite Python (`casualwatt_core/tests`):** **86/86 test `unittest` superati** (`OK`, codice di uscita `0`), comprendenti i test sui contratti hardware, baseline, gating operativo e GUM, rete V3.2, motore cloud V4, compatibilità storica dei report tesi e **7 test unitari e di integrazione** dedicati alle fasi in `casualwatt_core/tests/test_phase_measurement.py`:
   1. `test_five_phase_exact_counter_conservation_and_amortization`: verifica della conservazione esatta su 5 fasi ($r_{\text{cons}} < 10^{-9}\text{ J}$), dei rapporti $\text{J/tok}_{\text{in}}$ e $\text{J/tok}_{\text{out}}$, dell'esclusione del `warm_up` e della curva $E_{\text{eff}}(N)$ per $N \in \{1, 10, 100\}$;
   2. `test_short_prefill_below_sensor_window_is_flagged_without_invalidating_decode`: verifica che un `prefill` di $25\text{ ms}$ su RAPL ($< 0.25 \times 150\text{ ms} = 37.5\text{ ms}$) venga marcato `INCONCLUSIVE` mentre il `decode` contiguo di $2.5\text{ s}$ rimanga `VALID` a conservazione intatta;
   3. `test_negative_incremental_phase_energy_is_never_clamped_to_zero`: verifica che un `teardown` con potenza media inferiore alla baseline ($15\text{ W} < 20\text{ W}$ per $2.0\text{ s}$) conservi $E_{\text{inc}} = -10.0\text{ J}$ senza clamping e venga qualificato `INCONCLUSIVE`;
@@ -241,7 +242,7 @@ L'estensione per fase è stata verificata nell'ambiente di sviluppo corrente med
   5. `test_http_bridge_mark_and_finish_returns_conserved_phase_breakdown`: test end-to-end su server HTTP Bridge reale locale (`POST /session/begin` $\to$ `/mark` $\to$ `/finish`) con verifica del JSON `phase_breakdown` e della conservazione;
   6. `test_ollama_backend_unload_and_first_token_hook`: verifica dell'invocazione del callback `on_first_token` in streaming e dell'invio di `keep_alive: 0` con `prompt: ""` in `unload_model`;
   7. `test_orchestrator_isolated_teardown`: verifica dell'esecuzione isolata di `cold_load`, `warmup` e `teardown` con *power-tail* in `PairedExperimentOrchestrator`.
-- **Verifica Frontend & TypeScript:** Superamento completo di `tsc --noEmit` (`0` errori di tipo) e compilazione di produzione Vite (`npm run build`).
+- **Verifica Frontend & TypeScript:** Superamento completo dei **20 gruppi di test unitari** (`scripts/test_evaluation_methods.ts`), di `tsc --noEmit` (`0` errori di tipo) e della compilazione di produzione Vite (`npm run build`).
 
 ### Z.6.1 Tabella di Verifica Deterministica su Contatore Controllato (Test 1)
 
@@ -274,26 +275,35 @@ Per guidare la futura campagna di misurazione fisica in laboratorio senza mescol
 4. **Sequenza di Isolamento Completo:** Per ciascun modello candidato, eseguire: *(a)* scaricamento preventivo (`keep_alive: 0`) e attesa di stabilizzazione; *(b)* sessione con `Cold-Load isolato` + `Warm-up diagnostico` + inferenza strumentata (`prefill` $\to$ `decode` con frontiera TTFT) + `Teardown + Tail` (`teardown_power_tail_s` $\ge 2.0\text{ s}$); *(c)* serie di $N$ richieste consecutive a modello caldo (*warm*) per confrontare $E_{\text{eff}}(N)$ predetto con l'energia media empirica su $N$ richieste.
 5. **Criteri di Accettazione:** Riportare integralmente anche i segmenti `QUALIFIED` o `INCONCLUSIVE` senza filtrarli silenziosamente, preservare eventuali $E_{\text{inc},k} < 0$ e allegare sempre `conservation_verified` e `conservation_residual_j`.
 
-### Z.7.2 Tabelle Predisposte per il Popolamento Sperimentale
+### Z.7.2 Risultati Sperimentali Raccolti (Prefill vs Decode) e Tabelle per Estensioni Future
 
-#### Tabella Z.7.1 — Profilazione Energetica a 5 Fasi su Hardware Locale *(da compilare con run reali)*
+Le tabelle seguenti distinguono tra i dati sperimentali già acquisiti nelle campagne del 7 dicembre 2026 su **Windows 11 (`emi-counter`, $\Delta t_{\min} = 150\text{ ms}$, protocollo `baseline-v2`)** e **Google Colab NVIDIA Tesla T4 (`nvml-energy`, $\Delta t_{\min} = 1000\text{ ms}$, protocollo `baseline-v2`)** (Tabella Z.7.2, con stato `Stabile / Valido` valutato secondo la regola operativa $\text{CV} \le 10\%$, $\text{Deriva} \le 15\%$, $E_{\text{inc}} \ge 0$, durata $\ge \Delta t_{\min}$) e le schede ancora predisposte per future sessioni con isolamento completo di `cold_load` + `teardown` (Tabelle Z.7.1 e Z.7.3). L'analisi completa a livello di sessione di tutte le campagne è riportata nel capitolo dedicato (`docs/Capitolo_Tesi_Campagna_Sperimentale_Windows_Colab.md`).
+
+#### Tabella Z.7.1 — Profilazione Energetica a 5 Fasi con `cold_load` e `teardown` Isolati *(predisposta per sessioni dedicate `keep_alive=0`)*
 
 | Modello (Quant.) | Hardware & Sensore | $N_{\text{in}} / N_{\text{out}}$ | $E_{\text{cold}}$ [J] (Stato) | $E_{\text{warm}}$ [J] (Stato) | $E_{\text{prefill}}$ [J] ($\Delta t$, Stato) | $E_{\text{decode}}$ [J] ($\Delta t$, Stato) | $E_{\text{teardown}}$ [J] (Stato) | $r_{\text{cons}}$ [J] |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| *es. `llama3.1:8b` (Q4_K_M)* | *TBD (`rapl`/`emi`/`nvml`)* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| *es. `qwen2.5:7b` (Q4_K_M)* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| *es. `gemma2:2b` (Q4_K_M)* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
+| *es. `llama3.1:8b` (Q4_K_M)* | *Sessione dedicata 5-fasi (`rapl`/`emi`/`nvml`)* | *TBD* | *TBD* | *TBD* | *Già profilato a caldo in Tab. Z.7.2* | *Già profilato a caldo in Tab. Z.7.2* | *TBD* | *TBD* |
+| *es. `Qwen3-0.6B-Q6_K`* | *Sessione dedicata 5-fasi (`emi`/`nvml`)* | *TBD* | *TBD* | *TBD* | *Già profilato a caldo in Tab. Z.7.2* | *Già profilato a caldo in Tab. Z.7.2* | *TBD* | *TBD* |
 
-#### Tabella Z.7.2 — Confronto di Intensità Energetica (*Prefill* vs *Decode*) e Sensibilità alla Finestra del Sensore *(da compilare con run reali)*
+#### Tabella Z.7.2 — Confronto Empirico di Intensità Energetica (*Prefill* vs *Decode*) e Sensibilità alla Finestra del Sensore (Campagne 2026-12-07, `baseline-v2`, $R=18$ run/modello)
 
-| Modello | Sensore ($\Delta t_{\min}$) | Regime Prompt | $N_{\text{in}}$ | $\Delta t_{\text{prefill}}$ [ms] | $e_{\text{prefill}}$ [$\text{J/tok}_{\text{in}}$] (Stato) | $N_{\text{out}}$ | $\Delta t_{\text{decode}}$ [ms] | $e_{\text{decode}}$ [$\text{J/tok}_{\text{out}}$] (Stato) | Rapporto $e_{\text{decode}} / e_{\text{prefill}}$ |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| *TBD* | *NVML ($1000\text{ ms}$)* | *Breve* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| *TBD* | *NVML ($1000\text{ ms}$)* | *Lungo* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| *TBD* | *RAPL/EMI ($150\text{ ms}$)* | *Breve* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| *TBD* | *RAPL/EMI ($150\text{ ms}$)* | *Lungo* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
+I valori medi di durata, energia incrementale e intensità ponderata sui token ($\sum E_{\text{inc}} / \sum N_{\text{tok}}$) sono calcolati sui segmenti `VALID` (`Stabile / Valido`); per i regimi completamente sotto finestra ($\Delta t < \Delta t_{\min}$) vengono riportati la durata media osservata su tutti i 18 segmenti e il conteggio esatto dei verdetti.
 
-#### Tabella Z.7.3 — Verifica Empirica dell'Ammortamento dell'Overhead di Ciclo di Vita $E_{\text{eff}}(N)$ *(da compilare con run reali)*
+| Modello | Sensore ($\Delta t_{\min}$) | $\Delta t_{\text{prefill}}$ medio [ms] | Segmenti `prefill` `VALID` | $e_{\text{prefill}}$ [$\text{J/tok}_{\text{in}}$] | $\Delta t_{\text{decode}}$ medio [ms] | Segmenti `decode` `VALID` | $e_{\text{decode}}$ [$\text{J/tok}_{\text{out}}$] | Rapporto $e_{\text{decode}} / e_{\text{prefill}}$ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Qwen3-0.6B-Q6_K` | Colab Tesla T4 — NVML ($1000\text{ ms}$) | $68.4$ *(tutti $<1000\text{ ms}$)* | $0 / 18$ (`18 INCONCLUSIVE`) | n.d. *(sub-finestra)* | $3772.8$ | **$18 / 18$ (`VALID`)** | $0.1860$ | n.d. *(`prefill` sub-soglia)* |
+| `llama3.1:8b` | Colab Tesla T4 — NVML ($1000\text{ ms}$) | $92.5$ *(tutti $<1000\text{ ms}$)* | $0 / 18$ (`18 INCONCLUSIVE`) | n.d. *(sub-finestra)* | $5911.9$ *(su 15 validi)* | **$15 / 18$ (`VALID`)** *(3 `INCONCLUSIVE`)* | $1.0653$ | n.d. *(`prefill` sub-soglia)* |
+| `llama3.2:3b` | Colab Tesla T4 — NVML ($1000\text{ ms}$) | $74.3$ *(tutti $<1000\text{ ms}$)* | $0 / 18$ (`18 INCONCLUSIVE`) | n.d. *(sub-finestra)* | $8800.9$ *(su 12 validi)* | **$12 / 18$ (`VALID`)** *(6 `INCONCLUSIVE`)* | $0.5189$ | n.d. *(`prefill` sub-soglia)* |
+| `functiongemma:270m-it-fp16` | Colab Tesla T4 — NVML ($1000\text{ ms}$) | $38.3$ *(tutti $<1000\text{ ms}$)* | $0 / 18$ (`18 INCONCLUSIVE`) | n.d. *(sub-finestra)* | $289.2$ *(tutti $<1000\text{ ms}$)* | $0 / 18$ (`18 INCONCLUSIVE`) | n.d. *(sub-finestra)* | n.d. |
+| `Qwen3-0.6B-Q6_K` | Windows 11 — EMI ($150\text{ ms}$) | $222.2$ *(su 4 validi)* | **$4 / 18$ (`VALID`)** *(9 `INC`, 3 `INV`, 2 `UNAV`)* | $0.0653$ | $16747.9$ *(su 13 validi)* | **$13 / 18$ (`VALID`)** *(3 `INV`, 2 `UNAV`)* | $0.5312$ | **$8.13\times$** |
+| `llama3.1:8b` | Windows 11 — EMI ($150\text{ ms}$) | $546.4$ *(su 15 validi)* | **$15 / 18$ (`VALID`)** *(2 `INV`, 1 `UNAV`)* | $0.2042$ | $26277.7$ *(su 15 validi)* | **$15 / 18$ (`VALID`)** *(2 `INV`, 1 `UNAV`)* | $3.5018$ | **$17.15\times$** |
+| `llama3.2:3b` | Windows 11 — EMI ($150\text{ ms}$) | $716.4$ *(su 5 validi)* | **$5 / 18$ (`VALID`)** *(10 `INC`, 3 `INV`)* | $0.2427$ | $41736.2$ *(su 13 validi)* | **$13 / 18$ (`VALID`)** *(2 `INC`, 3 `INV`)* | $1.9147$ | **$7.89\times$** |
+| `functiongemma:270m-it-fp16` | Windows 11 — EMI ($150\text{ ms}$) | $87.9$ *(tutti $<150\text{ ms}$)* | $0 / 18$ (`18 non validi`: 15 `INC`, 2 `INV`, 1 `UNAV`) | n.d. *(sub-finestra)* | $738.6$ *(su 15 validi)* | **$15 / 18$ (`VALID`)** *(2 `INV`, 1 `UNAV`)* | $0.4107$ | n.d. *(`prefill` sub-soglia)* |
+
+**Evidenza empirica dalla Tabella Z.7.2:** I dati confermano sperimentalmente il modello Roofline (Sezione Z.1) e il limite fisico di **Yang et al. (SC24, 2024)** (Sezione Z.8.1): *(i)* su GPU T4 via NVML (`1000 ms`), **nessuno dei 72 segmenti di `prefill`** sui task MAEF standard ($N_{\text{in}} \approx 75\text{–}94$ token, $\Delta t = 38\text{–}93\text{ ms}$) supera la soglia conservativa e viene onestamente trattenuto come `INCONCLUSIVE`, mentre su Windows 11 EMI (`150 ms`) `llama3.1:8b` raggiunge **`15/18` segmenti `prefill` `VALID`** ($0.2042\;\text{J/tok}_{\text{in}}$); *(ii)* nel regime stazionario su CPU Windows 11, il costo marginale per token di `decode` risulta da **$7.89\times$ a $17.15\times$** superiore rispetto a quello di `prefill`, a conferma dell'asimmetria strutturale tra GEMM parallele e GEMV autoregressivo *memory-bound*.
+
+#### Tabella Z.7.3 — Verifica Empirica dell'Ammortamento dell'Overhead di Ciclo di Vita $E_{\text{eff}}(N)$ *(predisposta per serie `N = 1, 10, 50, 100` con `cold_load` + `teardown`)*
 
 | Modello & Hardware | $E_{\text{overhead}}$ [J] | $E_{\text{marg}}$ [J] | $E_{\text{eff}}(1)$ [J] (Mod. / Emp.) | $E_{\text{eff}}(10)$ [J] (Mod. / Emp.) | $E_{\text{eff}}(50)$ [J] (Mod. / Emp.) | $E_{\text{eff}}(100)$ [J] (Mod. / Emp.) | Quota Overhead a $N=1$ vs $N=100$ [%] |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |

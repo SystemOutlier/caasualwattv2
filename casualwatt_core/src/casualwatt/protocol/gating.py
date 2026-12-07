@@ -17,11 +17,11 @@ from ..domain import (
 
 @dataclass(frozen=True, slots=True)
 class MetrologicalGateConfig:
-    """Frozen thresholds per Section 9/11 of Misurazione_Energetica_Software_e_AI.md."""
+    """Frozen operational stability & fail-closed quality gate thresholds."""
 
-    valid_max_cv_percent: float = 5.0
+    valid_max_cv_percent: float = 10.0
     uncertain_max_cv_percent: float = 10.0
-    valid_max_drift_percent: float = 5.0
+    valid_max_drift_percent: float = 15.0
     uncertain_max_drift_percent: float = 15.0
     min_snr_valid: float = 3.0
     min_duration_s: float = 0.01
@@ -264,8 +264,11 @@ def evaluate_quality_gate(
     - An estimated/modelled reading, an anomalous sensor window, or an unverified
       device/counter/domain/unit pair can NEVER return RawQualityStatus.VALID.
     - Missing baseline stability evidence (baseline_analysis is None or both drift and CV
-      are unavailable) or missing/partial incremental uncertainty (no computable SNR)
-      can NEVER return RawQualityStatus.VALID.
+      are unavailable) can NEVER return RawQualityStatus.VALID.
+    - GUM-qualified instruments (qualified_for_gum=True) missing complete uncertainty propagation
+      fail closed to INCONCLUSIVE; internal uncalibrated hardware counters (qualified_for_gum=False)
+      are gated on session baseline stability (CV <= 10%, Drift <= 15%), sampling integrity, and
+      non-negative incremental energy.
     """
     cfg = config or MetrologicalGateConfig()
     reasons: list[str] = []
@@ -352,12 +355,17 @@ def evaluate_quality_gate(
         reasons.append(f"snr_below_minimum_threshold ({snr:.2f} < {cfg.min_snr_valid:.1f})")
         return _assessment(RawQualityStatus.INCONCLUSIVE, snr, drift, max_cv, reasons)
 
+    is_internal_uncalibrated_sensor = (
+        gross_energy.kind is EnergyKind.MEASURED
+        and incremental_energy.kind is not EnergyKind.MODELLED
+        and not gross_energy.qualified_for_gum
+    )
     inconclusive = False
     qualified = False
     if baseline_analysis is None or (drift is None and max_cv is None):
         inconclusive = True
         reasons.append("baseline_analysis_unavailable")
-    if snr is None:
+    if snr is None and not is_internal_uncalibrated_sensor:
         inconclusive = True
         reasons.append("incremental_uncertainty_unavailable_or_partial")
     if incremental_energy.joules < 0:

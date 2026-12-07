@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "casualwatt"
 version = "2.0.0"
-description = "CasualWatt v2 — Metrological Energy & Quality Benchmarking Framework (Hexagonal Python Core)"
+description = "CasualWatt — Metrological Energy & Quality Benchmarking Framework (Hexagonal Python Core)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []

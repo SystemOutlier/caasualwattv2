@@ -1,4 +1,4 @@
-"""Pure, immutable domain types and capability descriptors for CasualWatt v2.
+"""Pure, immutable domain types and capability descriptors for CasualWatt.
 
 Zero OS, hardware, runtime, HTTP, or benchmark tool dependencies.
 """

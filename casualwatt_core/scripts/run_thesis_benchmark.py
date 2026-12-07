@@ -1,4 +1,4 @@
-"""Automated thesis experimental validation benchmark for CasualWatt v2.
+"""Automated thesis experimental validation benchmark for CasualWatt.
 
 Integrates CasualWatt's official MAEF Clean-Room Benchmark Suite
 (`MAEF_CLEANROOM_STANDARD_TASKS`), real Windows EMI / Linux RAPL CPU energy
@@ -1312,7 +1312,7 @@ def _parse_local_models(raw_items: list[str] | None) -> list[str]:
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "CasualWatt v2 Hybrid Local (Ollama CPU, Baseline v2 vs v1) + "
+            "CasualWatt Hybrid Local (Ollama CPU, Baseline v2 vs v1) + "
             "Real Cloud (Groq / OpenRouter / OpenAI / Gemini + Roofline/EcoLogits) Thesis Benchmark"
         )
     )
@@ -2240,7 +2240,7 @@ def main(argv: list[str] | None = None) -> int:
     cloud_orch = CloudEnergyOrchestrator()
 
     print("========================================================================")
-    print(" CasualWatt v2 - Thesis Validation Benchmark (MAEF Clean-Room Suite)")
+    print(" CasualWatt - Thesis Validation Benchmark (MAEF Clean-Room Suite)")
     print("========================================================================")
     print(f"Started UTC   : {_utc_now()}")
     print(f"Host OS       : {platform.system()} {platform.release()} ({platform.machine()})")

@@ -177,9 +177,9 @@ class DomainAndGatingTests(unittest.TestCase):
         self.assertEqual(q_valid.raw_status, RawQualityStatus.VALID)
         self.assertEqual(q_valid.verdict, QualityVerdict.VALID)
 
-        # QUALIFIED -> UNCERTAIN case: moderate drift 8% (between 5% and 15%) + good SNR
+        # VALID within default stability limits (drift 8% <= 15%, CV 3% <= 10%)
         analysis_mod = BaselineAnalysisEvidence(10.0, 10.8, 3.0, 2.5, 8.0, 0.2, 0.4)
-        q_uncertain = evaluate_quality_gate(
+        q_within_limits = evaluate_quality_gate(
             gross_energy=gross,
             incremental_energy=inc_ok,
             baseline=snap,
@@ -187,8 +187,53 @@ class DomainAndGatingTests(unittest.TestCase):
             duration_s=10.0,
             config=cfg,
         )
+        self.assertEqual(q_within_limits.raw_status, RawQualityStatus.VALID)
+        self.assertEqual(q_within_limits.verdict, QualityVerdict.VALID)
+
+        # QUALIFIED -> UNCERTAIN case under a stricter custom valid_max_drift_percent=5.0
+        strict_cfg = MetrologicalGateConfig(valid_max_drift_percent=5.0, uncertain_max_drift_percent=15.0)
+        q_uncertain = evaluate_quality_gate(
+            gross_energy=gross,
+            incremental_energy=inc_ok,
+            baseline=snap,
+            baseline_analysis=analysis_mod,
+            duration_s=10.0,
+            config=strict_cfg,
+        )
         self.assertEqual(q_uncertain.raw_status, RawQualityStatus.QUALIFIED)
         self.assertEqual(q_uncertain.verdict, QualityVerdict.UNCERTAIN)
+
+        # Uncalibrated internal counter (e.g. NVML/EMI/RAPL with qualified_for_gum=False and snr=None)
+        # evaluates to VALID when session baseline stability (CV<=10%, Drift<=15%) and energy are healthy
+        uncal_gross = EnergyQuantity(200.0, EnergyKind.MEASURED, "nvml", "gpu_board", None, qualified_for_gum=False)
+        uncal_inc = EnergyQuantity(
+            100.0,
+            EnergyKind.DERIVED,
+            "gross_minus_session_baseline",
+            "gpu_board",
+            None,
+            uncertainty_semantics="partial_baseline_only",
+            qualified_for_gum=False,
+        )
+        q_uncal_valid = evaluate_quality_gate(
+            gross_energy=uncal_gross,
+            incremental_energy=uncal_inc,
+            baseline=snap if snap.domain == "gpu_board" else BaselineSnapshot(
+                power_w=10.0,
+                method="nvml",
+                domain="gpu_board",
+                session_id="s1",
+                profile_id="p1",
+                uncertainty_w=0.2,
+                stability="stable",
+            ),
+            baseline_analysis=analysis_mod,
+            duration_s=10.0,
+            config=cfg,
+        )
+        self.assertEqual(q_uncal_valid.raw_status, RawQualityStatus.VALID)
+        self.assertEqual(q_uncal_valid.verdict, QualityVerdict.VALID)
+        self.assertIsNone(q_uncal_valid.snr)
 
         # INVALID -> UNCERTAIN case: drift > 15%
         analysis_bad = BaselineAnalysisEvidence(10.0, 12.0, 2.0, 2.0, 18.2, 0.5, 1.0)

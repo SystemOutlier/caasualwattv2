@@ -25,12 +25,15 @@ import {
 import { OllamaService } from '../services/ollamaService';
 import { GoogleDriveExporter } from './GoogleDriveExporter';
 import { PhaseBreakdownPanel } from './PhaseBreakdownPanel';
+import { SensorCalibrationNotice } from './SensorCalibrationNotice';
 import {
   buildStandaloneHtmlReport,
   exportCanonicalRunsToCsv,
+  filterUiQualityReasons,
+  getQualityDisplayDescriptor,
   mapRawStatusToUiBadge,
   normalizeBridgePhaseBreakdown,
-  normalizeRawQualityStatus,
+  resolveEffectiveRunQualityStatus,
   computeEcpcMetrics,
   computePartitionedParetoFrontiers,
   ParetoPartitionGroup
@@ -133,9 +136,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     const totTok = r.total_tokens ?? r.totalTokens ?? (compTok + promptTok);
     const respText = r.response_text ?? r.responseSnippet ?? r.response ?? '';
     const promptTxt = r.promptText ?? r.prompt_id ?? r.prompt ?? '';
-    const rawStat = normalizeRawQualityStatus(
-      r.quality_raw_status ?? r.rawStatus ?? r.qualityStatus ?? r.quality_verdict ?? 'VALID'
-    );
+    const rawStat = resolveEffectiveRunQualityStatus(r);
     const noteReasons =
       typeof r.energy_notes === 'string' && r.energy_notes.trim().length > 0
         ? r.energy_notes
@@ -143,6 +144,9 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
             .map((s: string) => s.trim())
             .filter(Boolean)
         : [];
+    const filteredQualityReasons = filterUiQualityReasons(
+      Array.isArray(r.qualityMetrics?.reasons) ? r.qualityMetrics.reasons : noteReasons
+    );
     const model = r.model_name ?? r.modelName ?? r.modelTag ?? 'unknown-model';
     const lat = r.latency_s ?? ((r.latencyMs ?? 0) / 1000);
     const tps = lat > 0 ? totTok / lat : 0;
@@ -168,17 +172,22 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
       phaseBreakdown: r.phaseBreakdown ?? normalizeBridgePhaseBreakdown(r.phase_breakdown),
       rawStatus: rawStat,
       qualityStatus: rawStat,
-      qualityBadge: r.qualityBadge || mapRawStatusToUiBadge(rawStat),
-      qualityMetrics:
-        r.qualityMetrics ||
-        (noteReasons.length > 0
+      qualityBadge: mapRawStatusToUiBadge(rawStat),
+      qualityMetrics: r.qualityMetrics
+        ? {
+            ...r.qualityMetrics,
+            reasons: filteredQualityReasons
+          }
+        : filteredQualityReasons.length > 0 ||
+            typeof r.baseline_drift_pct === 'number' ||
+            typeof r.baseline_pre_cv_pct === 'number'
           ? {
               snr: null,
               driftPercent: typeof r.baseline_drift_pct === 'number' ? r.baseline_drift_pct : null,
               cvPercent: typeof r.baseline_pre_cv_pct === 'number' ? r.baseline_pre_cv_pct : null,
-              reasons: noteReasons
+              reasons: filteredQualityReasons
             }
-          : undefined),
+          : undefined,
       evaluation: r.evaluation || (typeof r.auto_correct === 'boolean'
         ? {
             isCorrect: r.auto_correct,
@@ -694,6 +703,8 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
         </div>
       </div>
 
+      <SensorCalibrationNotice lang={lang} />
+
       {uploadError && (
         <div className="bg-rose-950/50 border border-rose-500/40 text-rose-200 rounded-xl p-3 text-xs">
           {uploadError}
@@ -1017,8 +1028,9 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
 
                   <div className="space-y-3">
                     {runs.map((r, i) => {
-                      const rawStatus = normalizeRawQualityStatus(r.rawStatus || r.qualityStatus);
-                      const badge = r.qualityBadge || mapRawStatusToUiBadge(rawStatus);
+                      const rawStatus = resolveEffectiveRunQualityStatus(r);
+                      const statusDesc = getQualityDisplayDescriptor(rawStatus, lang);
+                      const visibleReasons = filterUiQualityReasons(r.qualityMetrics?.reasons);
                       const derived = r.evaluation
                         ? computeEcpcMetrics({
                             totalJoules: r.totalJoules ?? r.grossEnergy?.joules ?? null,
@@ -1042,14 +1054,8 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                         <div key={r.id || r.runId || i} className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className={`px-2 py-0.5 rounded font-bold border text-[10px] ${
-                                badge === 'VALID'
-                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                                  : badge === 'UNCERTAIN'
-                                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                                    : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                              }`}>
-                                {badge}
+                              <span className={`px-2 py-0.5 rounded font-bold border text-[10px] whitespace-nowrap shrink-0 ${statusDesc.pillClass}`}>
+                                {statusDesc.label}
                               </span>
                               <span className="text-[10px] font-mono text-slate-400">raw_status: {rawStatus}</span>
                               <span className="font-bold text-white">{r.modelName || r.modelTag}</span>
@@ -1213,10 +1219,10 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                             </div>
                           )}
 
-                          {r.qualityMetrics?.reasons && r.qualityMetrics.reasons.length > 0 && (
+                          {visibleReasons.length > 0 && (
                             <div className="flex items-start gap-2 text-[11px] font-mono text-slate-400">
                               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                              <span>{r.qualityMetrics.reasons.join(' • ')}</span>
+                              <span>{visibleReasons.join(' • ')}</span>
                             </div>
                           )}
                         </div>

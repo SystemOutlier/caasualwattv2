@@ -2,7 +2,12 @@ import React, { useState } from 'react';
 import { History, Download, Trash2, FileJson, Save, FileBarChart2 } from 'lucide-react';
 import { BenchmarkResult, Language, OllamaServerConfig } from '../types';
 import { TRANSLATIONS } from '../data/translations';
-import { exportCanonicalRunsToCsv, mapRawStatusToUiBadge } from '../utils/energyCalculator';
+import {
+  exportCanonicalRunsToCsv,
+  getQualityDisplayDescriptor,
+  mapRawStatusToUiBadge,
+  resolveEffectiveRunQualityStatus
+} from '../utils/energyCalculator';
 import { OllamaService } from '../services/ollamaService';
 
 interface RunHistoryProps {
@@ -84,8 +89,8 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
     const lines: string[] = [];
 
     for (const run of history) {
-      const rawStatus = run.rawStatus || run.qualityStatus || 'QUALIFIED';
-      const badge = run.qualityBadge || mapRawStatusToUiBadge(rawStatus);
+      const rawStatus = resolveEffectiveRunQualityStatus(run);
+      const badge = mapRawStatusToUiBadge(rawStatus);
       lines.push(
         JSON.stringify({
           record_type: 'run_header',
@@ -249,8 +254,8 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-800/60 font-mono">
                 {history.map((run) => {
-                  const rawStatus = run.rawStatus || run.qualityStatus || 'QUALIFIED';
-                  const badge = run.qualityBadge || mapRawStatusToUiBadge(rawStatus);
+                  const rawStatus = resolveEffectiveRunQualityStatus(run);
+                  const statusDesc = getQualityDisplayDescriptor(rawStatus, lang);
                   const incVal = run.incrementalJoules;
                   return (
                     <tr key={run.id} className="hover:bg-slate-800/40 transition-colors">
@@ -258,14 +263,8 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
                         {new Date(run.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold border mr-1 ${
-                          badge === 'VALID'
-                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                            : badge === 'UNCERTAIN'
-                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                              : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                        }`}>
-                          {badge}
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold border mr-1 whitespace-nowrap shrink-0 ${statusDesc.pillClass}`}>
+                          {statusDesc.label}
                         </span>
                         <span className="text-[10px] text-slate-400">{rawStatus}</span>
                       </td>

@@ -656,7 +656,7 @@ export function App() {
             <div className="w-5 h-5 rounded-md bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
               <Zap className="w-3 h-3 fill-emerald-400" />
             </div>
-            <span className="font-bold text-slate-300">CasualWatt v2</span>
+            <span className="font-bold text-slate-300">CasualWatt</span>
             <span>—</span>
             <span>{lang === 'it' ? 'Core Metrologico + Proxy Cloud + Bridge Locale' : 'Metrology Core + Cloud Proxy + Local Bridge'}</span>
           </div>

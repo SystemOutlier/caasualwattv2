@@ -562,6 +562,119 @@ class ThesisReportTests(unittest.TestCase):
                 phase_rows = list(csv.DictReader(fh))
                 self.assertEqual(len(phase_rows), 10)  # 5 profile segments + 5 run segments
 
+    def test_historical_uncalibrated_sensor_compatibility_counts_healthy_runs_as_valid(self) -> None:
+        camp = _build_synthetic_campaign(
+            env_profile="windows_cpu_emi",
+            energy_method="windows-emi",
+            energy_domain="cpu_package",
+            baseline_w=18.0,
+            scale=1.0,
+            correct_flags=(True, True, True),
+        )
+        # Simulate older campaign JSON where healthy run was marked INCONCLUSIVE due to missing GUM k=1
+        camp["runs"][0]["quality_verdict"] = "uncertain"
+        camp["runs"][0]["quality_raw_status"] = "INCONCLUSIVE"
+        camp["runs"][0]["baseline_pre_cv_pct"] = 4.2
+        camp["runs"][0]["baseline_drift_pct"] = 6.5
+        camp["runs"][0]["energy_notes"] = "incremental_uncertainty_unavailable_or_partial"
+
+        # Second run genuinely exceeded drift (>15%) -> must remain non-valid
+        camp["runs"][1]["quality_verdict"] = "uncertain"
+        camp["runs"][1]["quality_raw_status"] = "INCONCLUSIVE"
+        camp["runs"][1]["baseline_pre_cv_pct"] = 3.0
+        camp["runs"][1]["baseline_drift_pct"] = 18.0
+        camp["runs"][1]["energy_notes"] = ""
+
+        # Third run had a real reliability fault -> must remain non-valid
+        camp["runs"][2]["quality_verdict"] = "uncertain"
+        camp["runs"][2]["quality_raw_status"] = "INCONCLUSIVE"
+        camp["runs"][2]["baseline_pre_cv_pct"] = 2.0
+        camp["runs"][2]["baseline_drift_pct"] = 2.0
+        camp["runs"][2]["energy_notes"] = "phase_duration_below_sensor_reliability_window (20ms < 150ms)"
+
+        report = build_multi_env_thesis_report([camp])
+        summary = report["partitioned_summaries"][0]
+        self.assertEqual(summary["valid_verdict_runs"], 1)
+        self.assertAlmostEqual(summary["valid_rate_pct"], 100.0 / 3.0, places=3)
+
+    def test_historical_phase_segment_compatibility_resolves_reliable_decode_valid(self) -> None:
+        camp = {
+            "schema_version": "casualwatt.thesis-benchmark/2.3",
+            "metadata": {
+                "environment_profile": "colab_gpu_nvml",
+                "sensor_probe": {"primary_method": "nvml-energy", "primary_domain": "gpu_board"},
+            },
+            "runs": [
+                {
+                    "environment_profile": "colab_gpu_nvml",
+                    "target_id": "local:llama3.1:8b",
+                    "target_type": "local_ollama",
+                    "model_name": "llama3.1:8b",
+                    "baseline_protocol": "baseline-v2",
+                    "prompt_id": "maef_cr_003",
+                    "replicate": 1,
+                    "status": "ok",
+                    "quality_verdict": "uncertain",
+                    "quality_raw_status": "INCONCLUSIVE",
+                    "baseline_stability": "stable",
+                    "baseline_pre_cv_pct": 1.2,
+                    "baseline_drift_pct": 0.6,
+                    "auto_correct": True,
+                    "latency_s": 4.9,
+                    "completion_tokens": 190,
+                    "energy_method": "nvml-energy",
+                    "energy_domain": "gpu_board",
+                    "gross_energy_j": 337.4,
+                    "net_or_modelled_energy_j": 203.8,
+                    "prefill_energy_j": None,
+                    "decode_energy_j": None,
+                    "phase_breakdown": {
+                        "conservation_verified": True,
+                        "segments": [
+                            {
+                                "phase": "prefill",
+                                "provenance": "measured_counter_checkpoint",
+                                "duration_s": 0.04,
+                                "min_reliable_duration_s": 1.0,
+                                "gross_energy_j": 3.2,
+                                "incremental_energy_j": 2.1,
+                                "quality": {
+                                    "verdict": "uncertain",
+                                    "raw_status": "INCONCLUSIVE",
+                                    "cv_percent": 1.2,
+                                    "drift_percent": 0.6,
+                                    "reasons": ["phase_duration_below_sensor_reliability_window (40ms < 1000ms)"],
+                                },
+                            },
+                            {
+                                "phase": "decode",
+                                "provenance": "measured_counter_checkpoint",
+                                "duration_s": 4.86,
+                                "min_reliable_duration_s": 1.0,
+                                "gross_energy_j": 334.2,
+                                "incremental_energy_j": 201.7,
+                                "quality": {
+                                    "verdict": "uncertain",
+                                    "raw_status": "INCONCLUSIVE",
+                                    "cv_percent": 1.2,
+                                    "drift_percent": 0.6,
+                                    "reasons": ["incremental_uncertainty_unavailable_or_partial"],
+                                },
+                            },
+                        ],
+                    },
+                }
+            ],
+        }
+        seg_rows = extract_phase_segment_rows(camp)
+        self.assertEqual(seg_rows[0]["quality_raw_status"], "INCONCLUSIVE")
+        self.assertEqual(seg_rows[1]["quality_raw_status"], "VALID")
+
+        report = build_multi_env_thesis_report([camp])
+        summary = report["partitioned_summaries"][0]
+        self.assertIsNone(summary["prefill_energy_mean_j"])
+        self.assertAlmostEqual(summary["decode_energy_mean_j"], 201.7, places=3)
+
 
 if __name__ == "__main__":
     unittest.main()

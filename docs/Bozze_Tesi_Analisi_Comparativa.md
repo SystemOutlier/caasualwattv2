@@ -7,8 +7,8 @@ Dal benchmark energetico su GPU Tesla T4 emergono differenze strutturali chiave 
 - **Pro:** Precisione assoluta al millisecondo garantita direttamente dal firmware della scheda grafica NVIDIA.
 - **Contro:** Include anche il consumo di baseline (idle) della macchina virtuale di Colab, che falsa la reale impronta computazionale del modello LLM.
 
-### CasualWatt v2 (Metrologia Incrementale Netta)
-- **Pro:** Sottrae in modo dinamico la baseline registrata prima dell'esecuzione dell'inferenza, isolando l'esatto contributo energetico del modello di Deep Learning (Joules netti). Include un Quality Gate statistico.
+### CasualWatt (Metrologia Incrementale Netta)
+- **Pro:** Sottrae in modo dinamico la baseline registrata prima dell'esecuzione dell'inferenza, isolando l'esatto contributo energetico del modello di Deep Learning (Joules netti). Include un Quality Gate statistico che certifica come **Stabile / Valido** (`VALID`) le sessioni con $\text{CV} \le 10\%$ e $\text{deriva} \le 15\%$ (documentando separatamente in tesi l'assenza di certificazione di fabbrica ISO/GUM $k=1$ per i contatori hardware interni).
 - **Contro:** Sensibile alle micro-latenze se la durata dell'inferenza è inferiore a un secondo.
 
 ### CodeCarbon (Stima Software)
@@ -26,7 +26,7 @@ Dal benchmark energetico su GPU Tesla T4 emergono differenze strutturali chiave 
 Il benchmark comparativo avanzato è stato completato con successo sulla GPU Tesla T4 di Google Colab, analizzando due modelli di Deep Learning (`gpt2` con 124M parametri e `facebook/opt-350m` con 350M parametri) utilizzando le diverse metodologie.
 
 ### Tabella Comparativa Finale dei Risultati
-| Modello | Durata Inferenza (s) | NVML Diretto (J) [Lordo] | CasualWatt v2 (J) [Netto] | CodeCarbon (J) [Stima] | Cloud Analytical (J) [PUE 1.15] |
+| Modello | Durata Inferenza (s) | NVML Diretto (J) [Lordo] | CasualWatt (J) [Netto] | CodeCarbon (J) [Stima] | Cloud Analytical (J) [PUE 1.15] |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **gpt2 (124M)** | ~1.13s | 39.16 J | 28.43 J | 0.00 J \* | 45.03 J |
 | **opt-350m (350M)** | ~1.68s | 63.75 J | 47.79 J | 0.00 J \* | 73.31 J |
@@ -41,9 +41,9 @@ Il benchmark comparativo avanzato è stato completato con successo sulla GPU Tes
   - *Principio:* Interroga direttamente i registri cumulativi del firmware della GPU in millijoule tramite `pynvml`.
   - *Analisi:* Fornisce un dato accurato ma lordo, includendo l'energia consumata dalla GPU in stato di idle (baseline del sistema) durante la finestra di esecuzione.
 
-- **CasualWatt v2 (Metrologia Incrementale Netta):**
-  - *Principio:* Applica la tecnica della baseline subtraction, sottraendo dinamicamente il consumo idle (~9.5W su T4 in Colab) durante il tempo di calcolo.
-  - *Analisi:* Isola l'impronta computazionale pura del modello. Nel benchmark, l'energia netta per l'inferenza scende da 39.16J a 28.43J per GPT-2 e da 63.75J a 47.79J per OPT-350m.
+- **CasualWatt (Metrologia Incrementale Netta):**
+  - *Principio:* Applica la tecnica della baseline subtraction, sottraendo dinamicamente il consumo idle (~9.5W su T4 in Colab) durante il tempo di calcolo e verificando la stabilità della sessione ($\text{CV} \le 10\%$, $\text{deriva} \le 15\%$).
+  - *Analisi:* Isola l'impronta computazionale pura del modello. Nel benchmark, l'energia netta per l'inferenza scende da 39.16J a 28.43J per GPT-2 e da 63.75J a 47.79J per OPT-350m. L'eventuale assenza di taratura esterna GUM $k=1$ sui contatori interni viene trattata come proprietà strutturale del sensore documentata in sede metodologica, non come anomalia per singola misura.
 
 - **CodeCarbon (Integrazione Software):**
   - *Principio:* Campiona periodicamente la potenza istantanea ed esegue un'integrazione numerica nel tempo.

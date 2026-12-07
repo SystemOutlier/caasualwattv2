@@ -1,1 +1,1 @@
-"""CasualWatt v2 unit & contract test suite."""
+"""CasualWatt unit & contract test suite."""

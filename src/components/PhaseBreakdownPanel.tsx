@@ -3,10 +3,14 @@ import {
   InferencePhase,
   Language,
   PhaseBreakdownSummary,
-  PhaseEnergySegment,
-  QualityBadge3
+  PhaseEnergySegment
 } from '../types';
-import { computeAmortizedEnergyPerRequest } from '../utils/energyCalculator';
+import {
+  computeAmortizedEnergyPerRequest,
+  filterUiQualityReasons,
+  getQualityDisplayDescriptor,
+  normalizeRawQualityStatus
+} from '../utils/energyCalculator';
 
 interface PhaseBreakdownPanelProps {
   breakdown?: PhaseBreakdownSummary | null;
@@ -90,24 +94,11 @@ function formatSignedJ(val: number | null, decimals = 3): string {
   return `${sign}${Math.abs(val).toFixed(decimals)}`;
 }
 
-function renderVerdictGlyph(verdict: QualityBadge3, rawStatus: string) {
-  if (verdict === 'VALID') {
-    return (
-      <span className="font-mono text-xs text-emerald-400 whitespace-nowrap">
-        ● VALID
-      </span>
-    );
-  }
-  if (verdict === 'UNCERTAIN') {
-    return (
-      <span className="font-mono text-xs text-amber-400 whitespace-nowrap">
-        ▲ {rawStatus}
-      </span>
-    );
-  }
+function renderVerdictGlyph(rawStatus: string, lang: Language) {
+  const desc = getQualityDisplayDescriptor(normalizeRawQualityStatus(rawStatus), lang);
   return (
-    <span className="font-mono text-xs text-rose-400 whitespace-nowrap">
-      ✖ {rawStatus}
+    <span className={`font-mono text-xs ${desc.textClass} whitespace-nowrap`}>
+      {desc.label}
     </span>
   );
 }
@@ -503,12 +494,15 @@ export const PhaseBreakdownPanel: React.FC<PhaseBreakdownPanelProps> = ({
                     {seg.quality.snr !== null ? `${seg.quality.snr.toFixed(1)}×` : '—'}
                   </td>
                   <td className="py-2.5 px-3">
-                    <div>{renderVerdictGlyph(seg.quality.verdict, seg.quality.rawStatus)}</div>
-                    {seg.quality.reasons.length > 0 && (
-                      <div className="text-[11px] text-slate-500 truncate max-w-[260px]" title={seg.quality.reasons.join(' · ')}>
-                        {seg.quality.reasons[0]}
-                      </div>
-                    )}
+                    <div>{renderVerdictGlyph(seg.quality.rawStatus, lang)}</div>
+                    {(() => {
+                      const visiblePhaseReasons = filterUiQualityReasons(seg.quality.reasons);
+                      return visiblePhaseReasons.length > 0 ? (
+                        <div className="text-[11px] text-slate-500 truncate max-w-[260px]" title={visiblePhaseReasons.join(' · ')}>
+                          {visiblePhaseReasons[0]}
+                        </div>
+                      ) : null;
+                    })()}
                   </td>
                 </tr>
               );
@@ -532,17 +526,20 @@ export const PhaseBreakdownPanel: React.FC<PhaseBreakdownPanelProps> = ({
                 : ''}
             </span>
           </div>
-          {selectedSegment.quality.reasons.length > 0 ? (
-            <div className="text-slate-400 font-mono text-[11px]">
-              {selectedSegment.quality.reasons.join(' · ')}
-            </div>
-          ) : (
-            <div className="text-emerald-400/90 text-[11px]">
-              {isIt
-                ? 'Tutti i criteri metrologici superati per questa fase.'
-                : 'All metrological criteria passed for this phase.'}
-            </div>
-          )}
+          {(() => {
+            const visibleSelectedReasons = filterUiQualityReasons(selectedSegment.quality.reasons);
+            return visibleSelectedReasons.length > 0 ? (
+              <div className="text-slate-400 font-mono text-[11px]">
+                {visibleSelectedReasons.join(' · ')}
+              </div>
+            ) : (
+              <div className="text-emerald-400/90 text-[11px]">
+                {isIt
+                  ? 'Tutti i criteri metrologici superati per questa fase.'
+                  : 'All metrological criteria passed for this phase.'}
+              </div>
+            );
+          })()}
         </div>
       )}
     </section>

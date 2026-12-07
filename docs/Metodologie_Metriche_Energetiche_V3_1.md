@@ -100,6 +100,8 @@ Di conseguenza, il bridge HTTP (`/session/{id}/finish`) e il frontend applicano 
 - `sensor_reported_gum_k1`: riservato esclusivamente a sensori con certificazione esplicita $k=1$ e metodo documentato (`qualified_for_gum = True`);
 - `heuristic_assumed_percent`: stime euristiche frontend (`2%` per hardware reale in assenza di incertezza del bridge, `12%` per stime analitiche/cloud), esplicitamente marcate `qualified_for_gum = False` e `coverage_factor_k = None`.
 
+**Nota di revisione — Separazione tra Stabilità Operativa e Certificazione GUM ($k=1$) sui Sensori Interni:** Poiché i contatori di sistema (`windows_emi`, `linux_rapl`, `nvidia_nvml`, `windows_pawnio`) non dispongono di certificato metrologico di fabbrica GUM $k=1$ (`qualified_for_gum = False`), il Quality Gate (`protocol/gating.py`) separa la validazione operativa della sessione dalla taratura esterna: quando la sessione rispetta i limiti operativi ($\text{CV} \le 10\%$, $\text{deriva} \le 15\%$, baseline stabile, $E_{\text{inc}} \ge 0$ e contatori continui), la prova viene classificata **`VALID` (`Stabile / Valido`)**, mentre il superamento delle soglie di stabilità produce **`INVALID` (`Anomala`)**. L'assenza di certificazione GUM di fabbrica resta documentata in sede metodologica e nell'avviso globale in cima a *Report Risultati* e *Studio Report Tesi*, mentre eventuali strumenti esterni qualificati (`qualified_for_gum = True`) continuano a richiedere $\text{SNR} \ge 3.0$ e incertezza GUM completa (fail-closed `INCONCLUSIVE`).
+
 ### 1.6 ECPC, Energia per Token Output su Risposte Corrette e Dominanza di Pareto 3D
 
 - **Energy Cost Per Correct Answer (ECPC)** (`casualwatt_core/src/casualwatt/evaluation/metrics.py`, `src/utils/energyCalculator.ts`):

@@ -28,7 +28,12 @@ import {
   classifyIncrementalEnergySignal,
   isRunEnergyEligible,
   computeMaefBatchSummary,
-  buildIsolatedJudgeEnergyEstimand
+  buildIsolatedJudgeEnergyEstimand,
+  resolveEffectiveRunQualityStatus,
+  resolveEffectiveSegmentQualityStatus,
+  normalizeBridgePhaseBreakdown,
+  filterUiQualityReasons,
+  getQualityDisplayDescriptor
 } from '../src/utils/energyCalculator';
 import {
   SEMANTIC_JUDGE_SCHEMA_VERSION,
@@ -2136,6 +2141,154 @@ async function runTests() {
       calL3Paired.isVerifiedComparison === false &&
       calL3Paired.judgeCalibrationStatus === 'calibrated',
     '19.6 Paired stats block uncalibrated L3 by default, permit opt-in exploratory, and keep all L3 comparisons non-verified'
+  );
+
+  // -----------------------------------------------------------------
+  // TEST 20: Stabilità Operativa (CV<=10%, Drift<=15%) vs Taratura GUM
+  // -----------------------------------------------------------------
+  console.log('\n--- TEST GROUP 20: Compatibilità Storica Sensori Interni & Descrittori UI ---');
+
+  assert(
+    resolveEffectiveRunQualityStatus({
+      quality_raw_status: 'INCONCLUSIVE',
+      quality_verdict: 'uncertain',
+      target_type: 'local',
+      energy_method: 'windows-emi',
+      baseline_protocol: 'baseline-v2',
+      baseline_stability: 'stable',
+      baseline_pre_cv_pct: 6.8,
+      baseline_drift_pct: 11.4,
+      gross_energy_j: 82.0,
+      net_or_modelled_energy_j: 38.5,
+      energy_notes: 'incremental_uncertainty_unavailable_or_partial'
+    }) === 'VALID',
+    '20.1 Run storica su sensore interno (CV<=10%, Drift<=15%, sola assenza GUM) risolta come VALID'
+  );
+
+  assert(
+    resolveEffectiveRunQualityStatus({
+      quality_raw_status: 'INCONCLUSIVE',
+      quality_verdict: 'uncertain',
+      target_type: 'local',
+      energy_method: 'nvml',
+      baseline_protocol: 'baseline-v2',
+      baseline_stability: 'stable',
+      baseline_pre_cv_pct: 11.2,
+      baseline_drift_pct: 4.0,
+      net_or_modelled_energy_j: 45.0
+    }) === 'INVALID',
+    '20.2 Run con CV > 10% degradata a INVALID (Anomala)'
+  );
+
+  assert(
+    resolveEffectiveRunQualityStatus({
+      quality_raw_status: 'INCONCLUSIVE',
+      quality_verdict: 'uncertain',
+      target_type: 'local',
+      energy_method: 'linux-rapl',
+      baseline_protocol: 'baseline-v2',
+      baseline_stability: 'stable',
+      baseline_pre_cv_pct: 3.1,
+      baseline_drift_pct: 5.0,
+      net_or_modelled_energy_j: 12.0,
+      energy_notes: 'phase_duration_below_sensor_reliability_window (20ms < 150ms)'
+    }) === 'INCONCLUSIVE',
+    '20.3 Run con finestra troppo breve rispetto al sensore resta INCONCLUSIVE'
+  );
+
+  assert(
+    resolveEffectiveRunQualityStatus({
+      quality_raw_status: 'QUALIFIED',
+      quality_verdict: 'uncertain',
+      target_type: 'cloud_model',
+      energy_method: 'ecologits-modelled',
+      net_or_modelled_energy_j: 18.0
+    }) === 'QUALIFIED',
+    '20.4 Run cloud modellata resta QUALIFIED (mai promossa a VALID)'
+  );
+
+  const filteredReasons = filterUiQualityReasons([
+    'incremental_uncertainty_unavailable_or_partial',
+    'raw sensor uncertainty lacks explicit k=1 GUM certificate; marked unqualified',
+    'phase_duration_below_sensor_reliability_window (20ms < 150ms)'
+  ]);
+  assert(
+    filteredReasons.length === 1 && filteredReasons[0].includes('phase_duration_below_sensor_reliability_window'),
+    '20.5 filterUiQualityReasons rimuove gli avvisi GUM ripetitivi mantenendo le anomalie reali'
+  );
+
+  assert(
+    getQualityDisplayDescriptor('VALID', 'it').label.includes('Stabile / Valido') &&
+      getQualityDisplayDescriptor('INVALID', 'it').label.includes('Anomala'),
+    '20.6 getQualityDisplayDescriptor mappa VALID -> Stabile / Valido e INVALID -> Anomala'
+  );
+
+  assert(
+    resolveEffectiveSegmentQualityStatus(
+      {
+        phase: 'decode',
+        provenance: 'measured_counter_checkpoint',
+        duration_s: 2.82,
+        min_reliable_duration_s: 1.0,
+        incremental_energy_j: 103.05,
+        quality: {
+          verdict: 'uncertain',
+          raw_status: 'INCONCLUSIVE',
+          cv_percent: 7.86,
+          drift_percent: 0.63,
+          reasons: ['incremental_uncertainty_unavailable_or_partial', 'moderate_baseline_cv (7.86%)']
+        }
+      },
+      'nvml-energy'
+    ) === 'VALID',
+    '20.7 Segmento decode >= 1s su sensore interno (sola assenza GUM / CV <= 10%) risolto come VALID'
+  );
+
+  const compatBreakdown = normalizeBridgePhaseBreakdown({
+    segments: [
+      {
+        phase: 'prefill',
+        provenance: 'measured_counter_checkpoint',
+        duration_s: 0.036,
+        min_reliable_duration_s: 1.0,
+        gross_energy_j: 3.33,
+        incremental_energy_j: 2.25,
+        tokens: 78,
+        quality: {
+          verdict: 'uncertain',
+          raw_status: 'INCONCLUSIVE',
+          cv_percent: 7.86,
+          drift_percent: 0.63,
+          reasons: ['phase_duration_below_sensor_reliability_window (36.3ms < 1000ms for nvml-energy)']
+        }
+      },
+      {
+        phase: 'decode',
+        provenance: 'measured_counter_checkpoint',
+        duration_s: 2.83,
+        min_reliable_duration_s: 1.0,
+        gross_energy_j: 187.4,
+        incremental_energy_j: 103.05,
+        tokens: 559,
+        quality: {
+          verdict: 'uncertain',
+          raw_status: 'INCONCLUSIVE',
+          cv_percent: 7.86,
+          drift_percent: 0.63,
+          reasons: ['incremental_uncertainty_unavailable_or_partial', 'moderate_baseline_cv (7.86%)']
+        }
+      }
+    ],
+    decode_energy_j: null,
+    prefill_energy_j: null,
+    conservation_verified: true
+  });
+  assert(
+    compatBreakdown?.segments[0].quality.rawStatus === 'INCONCLUSIVE' &&
+      compatBreakdown?.segments[1].quality.rawStatus === 'VALID' &&
+      compatBreakdown?.prefillEnergyJ === null &&
+      compatBreakdown?.decodeEnergyJ === 103.05,
+    '20.8 normalizeBridgePhaseBreakdown mantiene prefill < 1s INCONCLUSIVE e recupera decode VALID + decodeEnergyJ'
   );
 
   console.log('\n====================================================');

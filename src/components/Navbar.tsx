@@ -70,9 +70,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="font-extrabold text-lg sm:text-xl tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-300 bg-clip-text text-transparent">
                   Casual<span className="text-emerald-400">Watt</span>
                 </span>
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/30">
-                  v2
-                </span>
               </div>
               <p className="text-[11px] text-slate-400 font-medium hidden xl:block">
                 {lang === 'it' ? 'Metrology Core & Cloud Energy Profiler' : 'Metrology Core & Cloud Energy Profiler'}

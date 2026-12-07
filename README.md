@@ -1,4 +1,4 @@
-# CasualWatt v2
+# CasualWatt
 
 **CasualWatt** is a modular metrological framework and interactive web workbench for profiling, benchmarking, and auditing the energy consumption, token velocity, carbon footprint, and **ECPC (Energy Cost per Correct Answer)** of both **local LLMs (via Ollama)** and **cloud LLMs (via server-side proxy)**.
 

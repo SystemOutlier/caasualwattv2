@@ -36,15 +36,24 @@ def create_energy_source(
     windows_backend_factory: Callable[[], object] | None = None,
     linux_backend_factory: Callable[[], object] | None = None,
     allow_gpu_fallback: bool = False,
+    prefer_gpu_nvml: bool = False,
     gpu_index: int = 0,
     expected_window_s: float | None = 1.0,
     clock: Callable[[], float] = monotonic,
 ) -> EnergySource:
-    """Create the primary platform CPU-package energy source (lazy & injectable).
+    """Create the primary platform energy source (lazy & injectable).
 
     Fail-closed domain policy: NEVER silently switch measurement domain from ``cpu_package``
-    to ``gpu_board`` unless the caller explicitly sets ``allow_gpu_fallback=True``.
+    to ``gpu_board`` unless the caller explicitly sets ``allow_gpu_fallback=True`` or
+    ``prefer_gpu_nvml=True``.
     """
+    if prefer_gpu_nvml:
+        gpu_backend = NvmlMonitorBackend(index=int(gpu_index))
+        return NvmlWindowedEnergySource(
+            gpu_backend,
+            expected_window_s=expected_window_s,
+            clock=clock,
+        )
     os_name = (platform_name or system()).strip().casefold()
     if os_name == "windows":
         factory = windows_backend_factory or (lambda: EMICounterBackend(auto_open=True))

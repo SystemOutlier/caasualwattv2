@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from math import isfinite
+from threading import Event, Lock, Thread
 from time import monotonic
 from typing import Callable, Optional
 
@@ -338,6 +339,9 @@ class NvmlWindowedEnergySource(EnergySource):
         self._last_power_w: float | None = None
         self._last_t: float | None = None
         self._cumulative = NvidiaNVMLEnergySource(backend, clock=clock, wall_clock=self._wall_clock)
+        self._lock = Lock()
+        self._stop_event = Event()
+        self._sampler_thread: Thread | None = None
 
     @property
     def selected_mode(self) -> str:
@@ -386,28 +390,55 @@ class NvmlWindowedEnergySource(EnergySource):
             ),
         )
 
+    def _ensure_background_sampler(self) -> None:
+        if self._clock is not monotonic:
+            return
+        if self._sampler_thread is not None or self._stop_event.is_set():
+            return
+
+        def _loop() -> None:
+            while not self._stop_event.wait(0.15):
+                try:
+                    self._sample_power_step(allow_same_tick=True)
+                except Exception:
+                    pass
+
+        self._sampler_thread = Thread(target=_loop, name="casualwatt-nvml-power-sampler", daemon=True)
+        self._sampler_thread.start()
+
+    def _sample_power_step(self, *, allow_same_tick: bool) -> float:
+        mw_fn = getattr(self._backend, "read_power_mw", None)
+        mw = mw_fn() if callable(mw_fn) else None
+        if mw is None:
+            raise EnergySourceUnavailable(f"{self.method}: nvml power draw unavailable")
+        raw_mw = float(mw)
+        if not isfinite(raw_mw) or raw_mw < 0:
+            raise EnergySourceUnavailable(f"{self.method}: invalid nvml power reading ({raw_mw})")
+        with self._lock:
+            now = float(self._clock())
+            power_w = raw_mw / 1000.0
+            if self._last_t is not None and self._last_power_w is not None:
+                dt = now - self._last_t
+                if dt < 0 or (dt == 0 and not allow_same_tick):
+                    raise EnergySourceUnavailable(f"{self.method}: monotonic clock did not advance (dt={dt})")
+                if dt > 0:
+                    self._energy_j += (self._last_power_w + power_w) / 2.0 * dt
+            if self._last_t is None or now > self._last_t:
+                self._last_power_w, self._last_t = power_w, now
+            return raw_mw
+
     def read(self) -> EnergyReading:
         mode = self.selected_mode
         if mode == "nvml_cumulative_mj":
             return self._cumulative.read()
         if mode.startswith("nvml_power_trapezoidal"):
-            mw_fn = getattr(self._backend, "read_power_mw", None)
-            mw = mw_fn() if callable(mw_fn) else None
-            if mw is None:
-                raise EnergySourceUnavailable(f"{self.method}: nvml power draw unavailable")
-            raw_mw = float(mw)
-            if not isfinite(raw_mw) or raw_mw < 0:
-                raise EnergySourceUnavailable(f"{self.method}: invalid nvml power reading ({raw_mw})")
-            now = float(self._clock())
-            power_w = raw_mw / 1000.0
-            if self._last_t is not None and self._last_power_w is not None:
-                dt = now - self._last_t
-                if dt <= 0:
-                    raise EnergySourceUnavailable(f"{self.method}: monotonic clock did not advance (dt={dt})")
-                self._energy_j += (self._last_power_w + power_w) / 2.0 * dt
-            self._last_power_w, self._last_t = power_w, now
+            raw_mw = self._sample_power_step(allow_same_tick=self._clock is monotonic)
+            self._ensure_background_sampler()
+            with self._lock:
+                energy_j = self._energy_j
+                now = float(self._last_t) if self._last_t is not None else float(self._clock())
             return EnergyReading(
-                value_j=self._energy_j,
+                value_j=energy_j,
                 monotonic_s=now,
                 method=self.method,
                 domain=self.domain,
@@ -425,6 +456,9 @@ class NvmlWindowedEnergySource(EnergySource):
         )
 
     def close(self) -> None:
+        self._stop_event.set()
+        if self._sampler_thread is not None and self._sampler_thread.is_alive():
+            self._sampler_thread.join(timeout=0.5)
         self._cumulative.close()
 
 

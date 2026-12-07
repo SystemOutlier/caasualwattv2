@@ -1725,6 +1725,18 @@ def _measure_model_lifecycle_phases(
                     pass
 
 
+def _make_local_source_factory(args: argparse.Namespace) -> Callable[[], EnergySource]:
+    env_choice = str(getattr(args, "environment_profile", "auto") or "auto").strip().lower()
+    gpu_id = int(getattr(args, "gpu_id", 0) or 0)
+    prefer_gpu = env_choice == "colab_gpu_nvml"
+    allow_gpu = env_choice in ("auto", "colab_gpu_nvml")
+    return lambda: create_energy_source(
+        allow_gpu_fallback=allow_gpu,
+        prefer_gpu_nvml=prefer_gpu,
+        gpu_index=gpu_id,
+    )
+
+
 def _run_local_phase(
     *,
     phase_index: int,
@@ -1740,6 +1752,7 @@ def _run_local_phase(
     sensor_method: str,
     sensor_domain: str,
     sensor_reason: str | None,
+    source_factory: Callable[[], EnergySource],
     output_dir: Path,
     metadata: dict[str, Any],
     records: list[dict[str, Any]],
@@ -1766,6 +1779,7 @@ def _run_local_phase(
                 args=args,
                 env_profile=env_profile,
                 baseline_protocol=baseline_protocol,
+                source_factory=source_factory,
             )
             if prof is not None:
                 phase_profiles.append(prof)
@@ -1850,7 +1864,7 @@ def _run_local_phase(
                         shared_source_box: dict[str, EnergySource | None] = {"src": None}
 
                         def _make_shared_source() -> EnergySource:
-                            src = create_energy_source()
+                            src = source_factory()
                             shared_source_box["src"] = src
                             return src
 
@@ -2265,8 +2279,9 @@ def main(argv: list[str] | None = None) -> int:
     sensor_method = "unavailable"
     sensor_domain = "cpu_package"
     sensor_reason = None
+    local_source_factory = _make_local_source_factory(args)
     try:
-        probe_src = create_energy_source()
+        probe_src = local_source_factory()
         sensor_available = bool(probe_src.available)
         sensor_method = getattr(probe_src, "method", "unknown")
         sensor_domain = getattr(probe_src, "domain", "unknown")
@@ -2396,6 +2411,7 @@ def main(argv: list[str] | None = None) -> int:
                 sensor_method=sensor_method,
                 sensor_domain=sensor_domain,
                 sensor_reason=sensor_reason,
+                source_factory=local_source_factory,
                 output_dir=output_dir,
                 metadata=metadata,
                 records=records,

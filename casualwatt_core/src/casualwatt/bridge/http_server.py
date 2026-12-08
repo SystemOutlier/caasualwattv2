@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
 import json
-from math import hypot
+from math import hypot, isfinite
 import os
 from pathlib import Path
 import re
@@ -92,6 +92,76 @@ def resolve_baseline_protocol_defaults(baseline_protocol: str) -> dict[str, Any]
     }
 
 
+MAX_BRIDGE_GATE_CV_PERCENT = 50.0
+MAX_BRIDGE_GATE_DRIFT_PERCENT = 40.0
+MIN_BRIDGE_GATE_PERCENT = 1.0
+
+
+def resolve_session_gate_config(
+    *,
+    environment_mode: ExecutionEnvironmentMode,
+    base_gate: MetrologicalGateConfig,
+    raw_valid_max_cv: Any = None,
+    raw_valid_max_drift: Any = None,
+) -> tuple[MetrologicalGateConfig, str]:
+    """Resolve session MetrologicalGateConfig from environment mode and optional bounded UI overrides."""
+    if environment_mode == ExecutionEnvironmentMode.REAL_WORLD:
+        default_cv = 25.0
+        default_drift = 20.0
+    else:
+        default_cv = base_gate.valid_max_cv_percent
+        default_drift = base_gate.valid_max_drift_percent
+
+    def _parse_bounded(raw: Any, label: str, max_cap: float, fallback: float) -> float:
+        if raw is None or raw == "":
+            return fallback
+        try:
+            val = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{label} must be a valid number") from exc
+        if not isfinite(val) or val < MIN_BRIDGE_GATE_PERCENT or val > max_cap:
+            raise ValueError(
+                f"{label} must be between {MIN_BRIDGE_GATE_PERCENT:.0f}% and {max_cap:.0f}%"
+            )
+        return round(val, 2)
+
+    valid_cv = _parse_bounded(raw_valid_max_cv, "gate_valid_max_cv_percent", MAX_BRIDGE_GATE_CV_PERCENT, default_cv)
+    valid_drift = _parse_bounded(
+        raw_valid_max_drift,
+        "gate_valid_max_drift_percent",
+        MAX_BRIDGE_GATE_DRIFT_PERCENT,
+        default_drift,
+    )
+
+    if abs(valid_cv - 10.0) < 1e-9 and abs(valid_drift - 15.0) < 1e-9:
+        preset = "quiet_lab_strict"
+    elif abs(valid_cv - 25.0) < 1e-9 and abs(valid_drift - 20.0) < 1e-9:
+        preset = "real_world_desktop"
+    else:
+        preset = "custom"
+
+    uncertain_cv = (
+        max(valid_cv, base_gate.uncertain_max_cv_percent)
+        if raw_valid_max_cv is None and environment_mode == ExecutionEnvironmentMode.QUIET_LAB
+        else valid_cv
+    )
+    uncertain_drift = (
+        max(valid_drift, base_gate.uncertain_max_drift_percent)
+        if raw_valid_max_drift is None and environment_mode == ExecutionEnvironmentMode.QUIET_LAB
+        else valid_drift
+    )
+
+    cfg = MetrologicalGateConfig(
+        valid_max_cv_percent=valid_cv,
+        uncertain_max_cv_percent=uncertain_cv,
+        valid_max_drift_percent=valid_drift,
+        uncertain_max_drift_percent=uncertain_drift,
+        min_snr_valid=base_gate.min_snr_valid,
+        min_duration_s=base_gate.min_duration_s,
+    )
+    return cfg, preset
+
+
 @dataclass
 class _ActiveBridgeSession:
     session_id: str
@@ -105,6 +175,8 @@ class _ActiveBridgeSession:
     protocol_version: str
     protocol_params: dict[str, Any]
     environment_mode: ExecutionEnvironmentMode
+    gate_config: MetrologicalGateConfig
+    gate_preset: str
     execution_mode: str
     web_server_active: bool
     ui_active: bool
@@ -208,6 +280,16 @@ class BridgeCoordinator:
         ui_active = bool(opts.get("ui_active", execution_mode != "benchmark_headless"))
         web_server_active = bool(opts.get("web_server_active", ui_active))
 
+        gate_opts = opts.get("gate_config") if isinstance(opts.get("gate_config"), dict) else {}
+        raw_gate_cv = opts.get("gate_valid_max_cv_percent", gate_opts.get("valid_max_cv_percent"))
+        raw_gate_drift = opts.get("gate_valid_max_drift_percent", gate_opts.get("valid_max_drift_percent"))
+        session_gate_cfg, session_gate_preset = resolve_session_gate_config(
+            environment_mode=env_mode,
+            base_gate=self._gate_config,
+            raw_valid_max_cv=raw_gate_cv,
+            raw_valid_max_drift=raw_gate_drift,
+        )
+
         blocks_per_phase = int(opts.get("baseline_blocks") or proto_defaults["blocks_per_phase"])
         max_blocks = max(
             blocks_per_phase,
@@ -220,8 +302,16 @@ class BridgeCoordinator:
             min_duration_s,
             float(opts.get("max_duration_s") or proto_defaults["max_duration_s"]),
         )
-        max_cv_percent = float(opts.get("max_cv_percent") or proto_defaults["max_cv_percent"])
-        max_drift_percent = float(opts.get("max_drift_percent") or proto_defaults["max_drift_percent"])
+        max_cv_percent = float(
+            opts.get("max_cv_percent")
+            if opts.get("max_cv_percent") is not None
+            else session_gate_cfg.valid_max_cv_percent
+        )
+        max_drift_percent = float(
+            opts.get("max_drift_percent")
+            if opts.get("max_drift_percent") is not None
+            else session_gate_cfg.valid_max_drift_percent
+        )
         cooldown_s = float(opts.get("cooldown_s") or 0.0)
         record_curve = bool(opts.get("record_curve", True))
         curve_interval_s = max(0.01, float(opts.get("curve_interval_s") or 0.05))
@@ -290,6 +380,14 @@ class BridgeCoordinator:
                 close()
             raise
 
+        gate_config_dict = {
+            "preset": session_gate_preset,
+            "valid_max_cv_percent": session_gate_cfg.valid_max_cv_percent,
+            "valid_max_drift_percent": session_gate_cfg.valid_max_drift_percent,
+            "min_snr_valid": session_gate_cfg.min_snr_valid,
+            "ceiling_cv_percent": MAX_BRIDGE_GATE_CV_PERCENT,
+            "ceiling_drift_percent": MAX_BRIDGE_GATE_DRIFT_PERCENT,
+        }
         protocol_params = {
             "baseline_protocol": baseline_protocol,
             "protocol_version": proto_cfg.protocol_version,
@@ -304,6 +402,7 @@ class BridgeCoordinator:
             "max_drift_percent": max_drift_percent,
             "capture_post": capture_post,
             "curve_interval_s": curve_interval_s if record_curve else None,
+            "gate_config": gate_config_dict,
         }
         active = _ActiveBridgeSession(
             session_id=session_id,
@@ -317,6 +416,8 @@ class BridgeCoordinator:
             protocol_version=proto_cfg.protocol_version,
             protocol_params=protocol_params,
             environment_mode=env_mode,
+            gate_config=session_gate_cfg,
+            gate_preset=session_gate_preset,
             execution_mode=execution_mode,
             web_server_active=web_server_active,
             ui_active=ui_active,
@@ -335,6 +436,7 @@ class BridgeCoordinator:
             "baseline_protocol": baseline_protocol,
             "protocol_version": proto_cfg.protocol_version,
             "protocol": protocol_params,
+            "gate_config": gate_config_dict,
             "baseline_type": baseline_type,
             "execution_mode": execution_mode,
             "web_server_active": web_server_active,
@@ -528,7 +630,7 @@ class BridgeCoordinator:
             baseline=snapshot,
             baseline_analysis=analysis_evidence,
             duration_s=duration_s if duration_s > 0 else None,
-            config=self._gate_config,
+            config=active.gate_config,
         )
 
         token_counts = opts.get("token_counts") if isinstance(opts.get("token_counts"), dict) else None
@@ -542,7 +644,7 @@ class BridgeCoordinator:
                 checkpoints=active.checkpoints,
                 baseline=snapshot,
                 baseline_analysis=analysis_evidence,
-                gate_config=self._gate_config,
+                gate_config=active.gate_config,
                 token_counts=token_counts,
                 ollama_durations_s=ollama_durations,
             )
@@ -628,6 +730,12 @@ class BridgeCoordinator:
             "raw_status": (quality.raw_status.value if quality.raw_status else "UNAVAILABLE"),
             "quality_verdict": quality.verdict.value,
             "reasons": list(quality.reasons),
+            "gate_config": {
+                "preset": active.gate_preset,
+                "valid_max_cv_percent": active.gate_config.valid_max_cv_percent,
+                "valid_max_drift_percent": active.gate_config.valid_max_drift_percent,
+                "min_snr_valid": active.gate_config.min_snr_valid,
+            },
             "protocol": active.protocol_params,
             "sampling_stats": sampling_stats,
             "provenance": {

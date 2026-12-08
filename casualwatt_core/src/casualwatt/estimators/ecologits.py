@@ -106,16 +106,49 @@ class EcoloCloudEstimator:
     ) -> dict[str, Any]:
         del prompt_tokens  # EcoLogits llm_impacts currently models energy from output tokens & request_latency
         normalized_provider = normalize_ecologits_provider(provider)
-        ecologits_model_name = model_name
+        candidates: list[tuple[str, str]] = []
         if normalized_provider in ("groq", "openrouter"):
             prefix = f"{normalized_provider}/"
-            ecologits_model_name = model_name if model_name.startswith(prefix) else f"{prefix}{model_name}"
-            normalized_provider = "litellm"
-        if normalized_provider not in ECOLOGITS_SUPPORTED_PROVIDERS["chat_completions"]:
-            return {
-                "status": "unsupported",
-                "reason": f"unsupported_ecologits_provider:{provider}",
-            }
+            prim_model = model_name if model_name.startswith(prefix) else f"{prefix}{model_name}"
+            candidates.append(("litellm", prim_model))
+            if normalized_provider == "openrouter" and "/" in model_name:
+                vendor_raw, rest_raw = model_name.split("/", 1)
+                vendor_low = vendor_raw.strip().lower()
+                rest_clean = rest_raw.split(":", 1)[0].strip()
+                openrouter_vendor_map = {
+                    "openai": "openai",
+                    "anthropic": "anthropic",
+                    "google": "google_genai",
+                    "mistralai": "mistralai",
+                    "cohere": "cohere",
+                }
+                if vendor_low in openrouter_vendor_map:
+                    mapped_p = openrouter_vendor_map[vendor_low]
+                    candidates.append((mapped_p, rest_clean))
+                    if rest_clean != rest_raw.strip():
+                        candidates.append((mapped_p, rest_raw.strip()))
+                else:
+                    full_clean = f"{vendor_raw.strip()}/{rest_clean}"
+                    candidates.append(("huggingface_hub", full_clean))
+                    candidates.append(("litellm", rest_clean))
+            elif normalized_provider == "groq":
+                candidates.append(("litellm", model_name))
+        else:
+            if normalized_provider not in ECOLOGITS_SUPPORTED_PROVIDERS["chat_completions"]:
+                return {
+                    "status": "unsupported",
+                    "reason": f"unsupported_ecologits_provider:{provider}",
+                }
+            candidates.append((normalized_provider, model_name))
+
+        # Deduplicate preserving order
+        seen_cand: set[tuple[str, str]] = set()
+        unique_candidates: list[tuple[str, str]] = []
+        for c in candidates:
+            if c not in seen_cand and c[1]:
+                seen_cand.add(c)
+                unique_candidates.append(c)
+
         try:
             from ecologits.tracers.utils import llm_impacts  # type: ignore[import-not-found]
         except ImportError:
@@ -130,42 +163,48 @@ class EcoloCloudEstimator:
             }
 
         zone = electricity_mix_zone or "WOR"
-        kwargs: dict[str, Any] = {
-            "provider": normalized_provider,
-            "model_name": ecologits_model_name,
-            "output_token_count": int(completion_tokens),
-            "electricity_mix_zone": zone,
-        }
-        if duration_s is not None:
-            kwargs["request_latency"] = float(duration_s)
+        impacts = None
+        used_provider = unique_candidates[0][0]
+        last_err: str | None = None
 
-        try:
-            impacts = llm_impacts(**kwargs)
-        except TypeError as exc:
-            # Compatibility if an older/custom llm_impacts signature requires explicit request_latency=None
-            if duration_s is None and "request_latency" not in kwargs:
-                try:
-                    impacts = llm_impacts(**kwargs, request_latency=None)
-                except Exception as inner_exc:
-                    return {
-                        "status": "error",
-                        "reason": f"ecologits_call_failed:{type(inner_exc).__name__}:{inner_exc}",
-                    }
-            else:
-                return {
-                    "status": "error",
-                    "reason": f"ecologits_call_failed:{type(exc).__name__}:{exc}",
-                }
-        except Exception as exc:
-            return {
-                "status": "error",
-                "reason": f"ecologits_call_failed:{type(exc).__name__}:{exc}",
+        for cand_prov, cand_model in unique_candidates:
+            kwargs: dict[str, Any] = {
+                "provider": cand_prov,
+                "model_name": cand_model,
+                "output_token_count": int(completion_tokens),
+                "electricity_mix_zone": zone,
             }
+            if duration_s is not None:
+                kwargs["request_latency"] = float(duration_s)
 
+            try:
+                cand_impacts = llm_impacts(**kwargs)
+            except TypeError as exc:
+                if duration_s is None and "request_latency" not in kwargs:
+                    try:
+                        cand_impacts = llm_impacts(**kwargs, request_latency=None)
+                    except Exception as inner_exc:
+                        last_err = f"ecologits_call_failed:{type(inner_exc).__name__}:{inner_exc}"
+                        continue
+                else:
+                    last_err = f"ecologits_call_failed:{type(exc).__name__}:{exc}"
+                    continue
+            except Exception as exc:
+                last_err = f"ecologits_call_failed:{type(exc).__name__}:{exc}"
+                continue
+
+            if cand_impacts is not None:
+                impacts = cand_impacts
+                used_provider = cand_prov
+                break
+
+        normalized_provider = used_provider
         if impacts is None:
+            if last_err is not None:
+                return {"status": "error", "reason": last_err}
             return {
                 "status": "unsupported",
-                "reason": f"ecologits_returned_none_for:{normalized_provider}/{model_name}",
+                "reason": f"ecologits_returned_none_for:{provider}/{model_name}",
             }
 
         energy_obj = getattr(impacts, "energy", None)

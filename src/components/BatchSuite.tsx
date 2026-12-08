@@ -845,7 +845,9 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               title={
                 effectiveModels.length === 0
                   ? (lang === 'it' ? 'Seleziona almeno un modello locale o cloud' : 'Select at least one local or cloud model')
-                  : undefined
+                  : lang === 'it'
+                    ? 'Esegue tutti i task della suite selezionata sui modelli scelti con validazione deterministica'
+                    : 'Run all tasks of the selected schema suite across chosen models with deterministic validation'
               }
               className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
                 isRunning
@@ -884,6 +886,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                   type="button"
                   disabled={isRunning}
                   onClick={() => setDomainFilter(df.id)}
+                  title={lang === 'it' ? `Filtra le suite per dominio applicativo: ${df.labelIt}` : `Filter suites by application domain: ${df.labelEn}`}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
                     domainFilter === df.id
                       ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
@@ -903,6 +906,15 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                   type="button"
                   disabled={isRunning}
                   onClick={() => setEvalModeFilter(mode)}
+                  title={
+                    mode === 'ground_truth'
+                      ? lang === 'it' ? 'Suite con riferimento deterministico per calcolare ECPC esatto' : 'Suites with deterministic reference to compute exact ECPC'
+                      : mode === 'hybrid'
+                        ? lang === 'it' ? 'Suite con mix di regole sintattiche e oracolo fattuale' : 'Suites mixing syntax checks and factual oracle'
+                        : mode === 'reference_free'
+                          ? lang === 'it' ? 'Suite senza ground truth unico (es. sintesi aperta)' : 'Suites without single ground truth'
+                          : lang === 'it' ? 'Mostra tutte le modalità di valutazione' : 'Show all evaluation modes'
+                  }
                   className={`px-2 py-1 rounded-lg font-mono text-[10px] border ${
                     evalModeFilter === mode
                       ? 'bg-teal-500/20 text-teal-300 border-teal-500/50'
@@ -928,6 +940,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                     setActiveSuiteId(s.id);
                     setEvaluatedItems([]);
                   }}
+                  title={s.description}
                   className={`text-left p-3 rounded-xl border transition-all ${
                     selected
                       ? 'bg-emerald-950/35 border-emerald-500/60 ring-1 ring-emerald-500/30'
@@ -962,6 +975,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                 setActiveSuiteId(e.target.value);
                 setEvaluatedItems([]);
               }}
+              title={lang === 'it' ? 'Seleziona rapidamente qualsiasi suite standardizzata (STD) o personalizzata (CUSTOM)' : 'Quickly switch between any standardized (STD) or custom suite'}
               className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-semibold"
             >
               {testSuites.map(s => (
@@ -1102,6 +1116,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                 type="button"
                 disabled={isRunning}
                 onClick={() => setShowSchemaEditor(v => !v)}
+                title={lang === 'it' ? 'Mostra o nasconde l’editor dei task per questa suite custom' : 'Show or hide the task editor for this custom suite'}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold border border-slate-700"
               >
                 <FileCode2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -1112,6 +1127,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               type="button"
               disabled={isRunning}
               onClick={handleCreateEmptySuite}
+              title={lang === 'it' ? 'Crea una nuova suite vuota personalizzabile da zero' : 'Create a blank custom suite from scratch'}
               className="flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold border border-slate-700"
             >
               <Plus className="w-3.5 h-3.5 text-teal-400" /> New Suite
@@ -1119,6 +1135,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
+              title={lang === 'it' ? 'Carica uno schema di benchmark esterno da file .json o .jsonl' : 'Import external benchmark schema from .json or .jsonl file'}
               className="flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold border border-slate-700"
             >
               <Upload className="w-3.5 h-3.5 text-amber-400" /> Import JSON/JSONL
@@ -1144,7 +1161,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
         {/* Protocol Row: Judge Isolation + Bayesian Experimental Mode + Execution Metadata */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 text-slate-300 cursor-pointer bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
+            <label
+              className="flex items-center gap-2 text-slate-300 cursor-pointer bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800"
+              title={
+                lang === 'it'
+                  ? 'Registra in un campo separato (judge_energy_j) l’energia impiegata dal verificatore, senza mai mescolarla all’ECPC del modello'
+                  : 'Track verifier/judge energy separately in judge_energy_j without ever mixing it into model ECPC'
+              }
+            >
               <input
                 type="checkbox"
                 checked={enableIsolatedJudge}
@@ -1157,7 +1181,10 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             </label>
 
             {isSuiteStandardized && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300 font-mono">
+              <span
+                title={lang === 'it' ? 'Le suite standard hanno prompt e riferimenti bloccati per garantire confronti riproducibili; usa Duplica per crearne una variante' : 'Standard suites lock prompts and references for reproducibility; clone to edit'}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300 font-mono"
+              >
                 <Lock className="w-3 h-3 text-emerald-400" />
                 {lang === 'it'
                   ? `Suite Standard Immutabile (v${activeSuite.version || '1.0.0'})`
@@ -1166,7 +1193,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             )}
 
             {isBayesianSuite && (
-              <div className="inline-flex items-center gap-1.5 bg-slate-950 border border-teal-500/40 px-2.5 py-1 rounded-lg">
+              <div
+                className="inline-flex items-center gap-1.5 bg-slate-950 border border-teal-500/40 px-2.5 py-1 rounded-lg"
+                title={
+                  lang === 'it'
+                    ? 'bayesian_reasoning: il modello calcola a mente; bayesian_tool_use: il modello invia JSON al solver bayesiano esatto'
+                    : 'bayesian_reasoning: pure LLM reasoning; bayesian_tool_use: LLM emits parameters for the exact BN solver'
+                }
+              >
                 <Network className="w-3.5 h-3.5 text-teal-400" />
                 <span className="text-[10px] font-bold uppercase text-teal-300">BN Mode:</span>
                 <select

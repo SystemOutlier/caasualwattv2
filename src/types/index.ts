@@ -742,11 +742,20 @@ export interface MaefBatchSummary {
   systemEnergyAggregationReason: string | null;
 }
 
+export type QualityGatePreset = 'quiet_lab_strict' | 'real_world_desktop' | 'custom';
+
+export interface QualityGateThresholds {
+  preset: QualityGatePreset;
+  validMaxCvPercent: number;
+  validMaxDriftPercent: number;
+}
+
 export interface QualityMetricsSnapshot {
   snr: number | null;
   driftPercent: number | null;
   cvPercent: number | null;
   quiescenceReady?: boolean;
+  gateThresholds?: QualityGateThresholds;
   reasons: string[];
 }
 
@@ -858,6 +867,7 @@ export interface ExperimentProtocolRecord {
   maxQueue: 1;
   targetSampleRateHz: number;
   effectiveSampleRateHz: number;
+  qualityGate?: QualityGateThresholds;
 }
 
 export interface CloudTimingBreakdown {

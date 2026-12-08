@@ -782,6 +782,15 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
               key={s.id}
               type="button"
               onClick={() => setStage(s.id)}
+              title={
+                s.id === 'preflight'
+                  ? isIt ? 'Fase 1: verifica Ollama, sensore hardware Target e quiescenza OS prima della campagna' : 'Stage 1: verify Ollama, hardware sensor, and OS quiescence before running'
+                  : s.id === 'protocol'
+                    ? isIt ? 'Fase 2: scegli batteria MAEF, repliche, cooldown, finestre baseline e modelli' : 'Stage 2: configure MAEF suite, replicates, cooldowns, baseline windows, and models'
+                    : s.id === 'collect'
+                      ? isIt ? 'Fase 3: scarica lo script headless consigliato o avvia raccolta live dal browser' : 'Stage 3: download recommended headless launcher script or run live collection'
+                      : isIt ? 'Fase 4: carica i JSON multi-ambiente ed esporta tabelle LaTeX, CSV, Markdown e HTML' : 'Stage 4: merge multi-environment JSON campaigns and export LaTeX, CSV, Markdown, and HTML'
+              }
               className={`px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 stage === s.id
                   ? 'bg-emerald-500 text-slate-950 font-semibold'
@@ -824,6 +833,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                     key={envKey}
                     type="button"
                     onClick={() => handleSelectEnvironment(envKey)}
+                    title={isIt ? `Imposta ${m.labelIt} (${m.sensorLabel}) e adatta checklist e launcher` : `Select ${m.labelEn} (${m.sensorLabel}) and adapt checklist/launcher`}
                     className={`w-full text-left p-3.5 rounded-lg border transition-colors cursor-pointer ${
                       active
                         ? 'bg-slate-800/90 border-emerald-500/70 text-slate-100'
@@ -849,6 +859,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 <button
                   type="button"
                   onClick={onRefreshConnection}
+                  title={isIt ? 'Verifica di nuovo Ollama, Sensor Bridge e quiescenza OS' : 'Re-check Ollama daemon, Sensor Bridge, and OS quiescence'}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${serverConfig.isChecking ? 'animate-spin' : ''}`} />
@@ -859,6 +870,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                     type="button"
                     disabled={isStartingBridge}
                     onClick={() => void handleAutoConnectBridgeClick()}
+                    title={isIt ? 'Avvia o collega automaticamente il CasualWatt Sensor Bridge su porta locale' : 'Start or connect the local CasualWatt Sensor Bridge telemetry service'}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-teal-500/50 bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isStartingBridge ? 'animate-spin' : 'hidden'}`} />
@@ -875,6 +887,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setStage('protocol')}
+                title={isIt ? 'Passa allo Stadio 02 per impostare suite MAEF, repliche e durata baseline' : 'Proceed to Stage 02 to configure MAEF suite, replicates, and baseline durations'}
                 className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {isIt ? 'Configura Protocollo →' : 'Configure Protocol →'}
@@ -1145,6 +1158,13 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => setConfig((prev) => ({ ...prev, suite: item.id }))}
+                    title={
+                      item.id === 'quick'
+                        ? isIt ? 'Suite rapida (3 task rappresentativi) per smoke test o debug' : 'Fast 3-task suite for quick checks and smoke tests'
+                        : item.id === 'thesis'
+                          ? isIt ? 'Batteria consigliata per tesi (6 task bilanciati multi-dominio)' : 'Recommended 6-task balanced thesis benchmark battery'
+                          : isIt ? 'Batteria estesa completa (12 task deterministici clean-room)' : 'Full 12-task deterministic clean-room battery'
+                    }
                     className={`py-1.5 px-2 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                       config.suite === item.id
                         ? 'bg-emerald-500 text-slate-950 font-semibold'
@@ -1169,6 +1189,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   onChange={(e) =>
                     setConfig((prev) => ({ ...prev, replicates: Math.max(1, Math.min(10, Number(e.target.value) || 1)) }))
                   }
+                  title={isIt ? 'Quante volte ripetere ciascun task per stimare media e intervalli di confidenza' : 'Repetitions per task for statistical mean and confidence bounds'}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -1183,6 +1204,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   onChange={(e) =>
                     setConfig((prev) => ({ ...prev, cooldownS: Math.max(0, Number(e.target.value) || 0) }))
                   }
+                  title={isIt ? 'Pausa termica in secondi tra una replica e la successiva' : 'Thermal cooldown pause in seconds between consecutive replicates'}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -1197,6 +1219,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   onChange={(e) =>
                     setConfig((prev) => ({ ...prev, baselineMinDurationS: Math.max(1, Number(e.target.value) || 3) }))
                   }
+                  title={isIt ? 'Durata minima (s) della finestra a riposo pre/post-run per misurare idle e CV' : 'Minimum duration (s) of idle baseline window to measure resting power and CV'}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -1211,6 +1234,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   onChange={(e) =>
                     setConfig((prev) => ({ ...prev, teardownTailS: Math.max(0.5, Number(e.target.value) || 1.5) }))
                   }
+                  title={isIt ? 'Finestra post-scaricamento modello (keep_alive=0) per catturare l’energia residua (power tail)' : 'Window after model unload (keep_alive=0) to capture residual power tail'}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -1228,6 +1252,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                       baselinePostCooldownS: Math.max(0, Number(e.target.value) || 0)
                     }))
                   }
+                  title={isIt ? 'Attesa prima di misurare la baseline finale post-run per far stabilizzare il silicio' : 'Wait time before capturing post-run baseline to avoid lingering thermal tail'}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -1246,6 +1271,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                         phaseCooldownS: Math.max(0, Number(e.target.value) || 0)
                       }))
                     }
+                    title={isIt ? 'Pausa aggiuntiva tra blocco v1 legacy e blocco v2 bilanciato nel protocollo duale' : 'Additional cooldown between dual baseline comparison blocks'}
                     className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-100 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -1254,7 +1280,10 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
 
             {/* 5-Phase Toggle & No-Think Toggle */}
             <div className="space-y-2.5 pt-2 border-t border-slate-800">
-              <label className="flex items-start gap-2.5 cursor-pointer">
+              <label
+                className="flex items-start gap-2.5 cursor-pointer"
+                title={isIt ? 'Cattura i 5 stadi completi (Cold-Load, Warm-up, Prefill, Decode, Teardown) e verifica la conservazione telescopica' : 'Capture full 5-phase decomposition and verify telescopic energy conservation'}
+              >
                 <input
                   type="checkbox"
                   checked={config.enablePhases}
@@ -1269,7 +1298,10 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 </span>
               </label>
 
-              <label className="flex items-start gap-2.5 cursor-pointer">
+              <label
+                className="flex items-start gap-2.5 cursor-pointer"
+                title={isIt ? 'Inibisce i blocchi di ragionamento interni <think> sui modelli reasoning per misurare risposte dirette' : 'Suppress <think> reasoning blocks on reasoning models for direct answers'}
+              >
                 <input
                   type="checkbox"
                   checked={config.noThink}
@@ -1293,6 +1325,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 type="text"
                 value={config.outputDir}
                 onChange={(e) => setConfig((prev) => ({ ...prev, outputDir: e.target.value }))}
+                title={isIt ? 'Percorso di destinazione dove lo script headless salverà JSON, CSV e tabelle LaTeX' : 'Target folder where the headless launcher will write JSON, CSV, and LaTeX outputs'}
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -1301,6 +1334,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setStage('preflight')}
+                title={isIt ? 'Torna allo Stadio 01 (verifica ambiente e sensori)' : 'Return to Stage 01 (environment and pre-flight check)'}
                 className="px-3 py-2 rounded-lg border border-slate-700 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
               >
                 ← Pre-Volo
@@ -1308,6 +1342,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setStage('collect')}
+                title={isIt ? 'Passa allo Stadio 03 per generare gli script headless o avviare la raccolta' : 'Proceed to Stage 03 to generate headless scripts or run live collection'}
                 className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold cursor-pointer"
               >
                 Genera Launcher / Esegui →
@@ -1342,6 +1377,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                       key={m}
                       type="button"
                       onClick={() => toggleModel(m)}
+                      title={isIt ? (selected ? `Rimuovi ${m} dalla campagna` : `Includi ${m} nella campagna`) : (selected ? `Remove ${m} from campaign` : `Include ${m} in campaign`)}
                       className={`px-3 py-1.5 rounded-lg border text-xs font-mono transition-colors cursor-pointer ${
                         selected
                           ? 'bg-emerald-500/15 border-emerald-500 text-emerald-300'
@@ -1367,6 +1403,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 <button
                   type="button"
                   onClick={handleAddCustomModel}
+                  title={isIt ? 'Aggiunge il tag Ollama inserito alla lista modelli della campagna' : 'Add custom Ollama tag to the campaign model list'}
                   className="px-3.5 py-2 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Aggiungi
@@ -1433,6 +1470,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCopy('launcher', launcherScript.code)}
+                  title={isIt ? 'Copia negli appunti lo script launcher headless per il terminale' : 'Copy the headless launcher script to clipboard'}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {copiedId === 'launcher' ? (
@@ -1445,6 +1483,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => downloadTextFile(launcherScript.filename, launcherScript.code)}
+                  title={isIt ? `Scarica il file ${launcherScript.filename} pronto da eseguire da terminale` : `Download ${launcherScript.filename} ready for terminal execution`}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -1462,6 +1501,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   key={envKey}
                   type="button"
                   onClick={() => handleSelectEnvironment(envKey)}
+                  title={isIt ? `Mostra il launcher per ${ENVIRONMENT_META[envKey].labelIt}` : `Switch launcher script to ${ENVIRONMENT_META[envKey].labelEn}`}
                   className={`px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                     config.environment === envKey
                       ? 'bg-slate-800 text-emerald-300 font-semibold'
@@ -1559,6 +1599,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   type="button"
                   onClick={handleStartLiveCampaign}
                   disabled={config.environment === 'colab_gpu_nvml'}
+                  title={isIt ? 'Esegue la suite configurata direttamente dal browser usando Ollama e Bridge locali' : 'Run configured suite directly from browser against local Ollama & Bridge'}
                   className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <Play className="w-4 h-4" />
@@ -1570,6 +1611,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   onClick={() => {
                     abortLiveRef.current = true;
                   }}
+                  title={isIt ? 'Interrompe dopo il task corrente e salva le repliche già raccolte' : 'Stop after current task and keep already collected replicates'}
                   className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <Square className="w-4 h-4" />
@@ -1580,6 +1622,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setStage('report')}
+                title={isIt ? 'Apri lo Studio Report Tesi per unire i JSON ed esportare LaTeX/CSV' : 'Open Thesis Report Studio to merge JSON campaigns and export LaTeX/CSV'}
                 className="px-3.5 py-2.5 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Vai al Report →
@@ -1649,6 +1692,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
+                  title={isIt ? 'Seleziona uno o più file thesis_benchmark_*.json dal computer per fonderli nel report' : 'Upload one or more thesis_benchmark_*.json files to merge them into the report'}
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
@@ -1657,6 +1701,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 <button
                   type="button"
                   onClick={fetchServerArchive}
+                  title={isIt ? 'Aggiorna la lista dei file campagna trovati nella cartella locale del server' : 'Refresh list of campaign JSON files discovered on disk'}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 text-xs text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${archiveLoading ? 'animate-spin' : ''}`} />
@@ -1795,6 +1840,17 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                         key={tab.id}
                         type="button"
                         onClick={() => setReportSubView(tab.id)}
+                        title={
+                          tab.id === 'summary'
+                            ? isIt ? 'Panoramica metriche per dominio (CPU/GPU/Cloud) senza mescolare unità diverse' : 'Domain-separated overview tables'
+                            : tab.id === 'crossval'
+                              ? isIt ? 'Confronto diretto sullo stesso hardware tra Windows 11 EMI e Linux RAPL' : 'Cross-validation table comparing Windows EMI vs Linux RAPL on identical tasks'
+                              : tab.id === 'phases'
+                                ? isIt ? 'Breakdown lossless delle 5 fasi e curva di ammortamento energetico E_eff(N)' : 'Lossless 5-phase breakdown and amortized E_eff(N) curve'
+                                : tab.id === 'pareto'
+                                  ? isIt ? 'Frontiera di Pareto partizionata per accuratezza vs energia' : 'Partitioned accuracy vs energy Pareto frontier'
+                                  : isIt ? 'Anteprima e copia del codice LaTeX booktabs pronto per la tesi' : 'Preview booktabs LaTeX tables ready for your thesis'
+                        }
                         className={`px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                           reportSubView === tab.id
                             ? 'bg-emerald-500 text-slate-950 font-semibold'
@@ -1809,6 +1865,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   <select
                     value={filterEnv}
                     onChange={(e) => setFilterEnv(e.target.value)}
+                    title={isIt ? 'Filtra le tabelle per ambiente di esecuzione (Windows EMI, Linux RAPL o Colab NVML)' : 'Filter report tables by collection environment'}
                     className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                   >
                     <option value="all">Tutti gli ambienti</option>
@@ -1820,6 +1877,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   <select
                     value={filterBaseline}
                     onChange={(e) => setFilterBaseline(e.target.value)}
+                    title={isIt ? 'Filtra per protocollo di baseline applicato (Bilanciata v2 vs Legacy v1)' : 'Filter runs by baseline protocol (Balanced v2 vs Legacy v1)'}
                     className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                   >
                     <option value="all">Tutte le baseline</option>
@@ -1835,6 +1893,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                     onClick={() =>
                       downloadTextFile('casualwatt_thesis_tables.tex', latexPreview, 'application/x-tex;charset=utf-8')
                     }
+                    title={isIt ? 'Scarica le tabelle LaTeX booktabs pronte per essere incluse nel capitolo sperimentale' : 'Download booktabs LaTeX tables for your thesis'}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <FileCode2 className="w-3.5 h-3.5" />
@@ -1849,6 +1908,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                         'text/markdown;charset=utf-8'
                       )
                     }
+                    title={isIt ? 'Scarica il riepilogo completo multi-ambiente in formato Markdown' : 'Download multi-environment summary report in Markdown'}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <FileText className="w-3.5 h-3.5" />
@@ -1863,6 +1923,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                         'text/html;charset=utf-8'
                       )
                     }
+                    title={isIt ? 'Scarica report HTML autonomo formattato per visualizzazione e stampa PDF' : 'Download standalone formatted HTML report'}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -1877,6 +1938,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                         'text/csv;charset=utf-8'
                       )
                     }
+                    title={isIt ? 'Scarica tutte le repliche unite in CSV canonico (include 11 colonne 5-fasi)' : 'Download all merged replicates as canonical CSV (includes 5-phase columns)'}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -1891,6 +1953,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                         'text/csv;charset=utf-8'
                       )
                     }
+                    title={isIt ? 'Scarica il CSV granulare per segmento di fase (cold_load, warm_up, prefill, decode, teardown)' : 'Download granular per-phase segment CSV'}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/50 text-xs text-cyan-300 hover:bg-cyan-950/40 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />

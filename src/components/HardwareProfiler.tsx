@@ -90,6 +90,7 @@ export const HardwareProfiler: React.FC<HardwareProfilerProps> = ({
               <button
                 type="button"
                 onClick={onRedetectHardware}
+                title={lang === 'it' ? 'Interroga nuovamente CPU, GPU e sensori dell’host locale' : 'Re-scan local host CPU, GPU, and hardware telemetry'}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700"
               >
                 <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
@@ -99,6 +100,7 @@ export const HardwareProfiler: React.FC<HardwareProfilerProps> = ({
             <button
               type="button"
               onClick={() => setSelectedHardware(hostHardware.profile)}
+              title={lang === 'it' ? 'Imposta il profilo hardware rilevato su questo PC come target delle stime fisiche' : 'Use the detected host hardware profile as active reference'}
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
             >
               {selectedHardware.id === hostHardware.profile.id ? <Check className="w-3.5 h-3.5" /> : null}
@@ -125,6 +127,7 @@ export const HardwareProfiler: React.FC<HardwareProfilerProps> = ({
 
           <button
             onClick={() => setShowModal(true)}
+            title={lang === 'it' ? 'Aggiungi una configurazione hardware manuale con TDP, watt idle e banda memoria' : 'Create a custom hardware profile with custom TDP, idle power, and memory bandwidth'}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shadow-lg shadow-emerald-500/20 transition-all self-start md:self-auto"
           >
             <Plus className="w-4 h-4" />
@@ -145,6 +148,7 @@ export const HardwareProfiler: React.FC<HardwareProfilerProps> = ({
             <button
               key={f.id}
               onClick={() => setFilter(f.id as any)}
+              title={lang === 'it' ? `Filtra schede per architettura: ${f.label}` : `Filter hardware profiles by ${f.label}`}
               className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
                 filter === f.id
                   ? 'bg-slate-800 text-white border border-emerald-500/50 shadow-sm'
@@ -165,6 +169,7 @@ export const HardwareProfiler: React.FC<HardwareProfilerProps> = ({
             <div
               key={hw.id}
               onClick={() => setSelectedHardware(hw)}
+              title={lang === 'it' ? `Clicca per selezionare ${hw.name} come profilo hardware di riferimento` : `Click to select ${hw.name} as reference hardware profile`}
               className={`bg-slate-900/90 border rounded-2xl p-5 shadow-lg cursor-pointer transition-all relative flex flex-col justify-between group hover:border-slate-700 ${
                 isSelected
                   ? 'border-emerald-500/80 bg-slate-900 ring-2 ring-emerald-500/20'

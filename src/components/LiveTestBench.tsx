@@ -28,7 +28,10 @@ import {
   CheckCircle2,
   XCircle,
   Plus,
-  RefreshCcw
+  RefreshCcw,
+  SlidersHorizontal,
+  Info,
+  RotateCcw
 } from 'lucide-react';
 import {
   OllamaModelInfo,
@@ -60,8 +63,10 @@ import {
   evaluateTaskOutcome,
   computeEcpcMetrics,
   filterUiQualityReasons,
+  GATE_THRESHOLD_CEILINGS,
   getQualityDisplayDescriptor,
   resolveEffectiveRunQualityStatus,
+  resolvePresetGateThresholds,
   DEFAULT_NETWORK_PROFILE_ID,
   VERIFIED_NETWORK_PROFILES
 } from '../utils/energyCalculator';
@@ -198,6 +203,9 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
 
   const baselineProtocol: BaselineProtocolId = 'baseline_v2';
   const [envMode, setEnvMode] = useState<ExecutionEnvironmentMode>('quiet_lab');
+  const [gateMaxCvPercent, setGateMaxCvPercent] = useState<number>(10);
+  const [gateMaxDriftPercent, setGateMaxDriftPercent] = useState<number>(15);
+  const [showGatePanel, setShowGatePanel] = useState<boolean>(false);
   const [isColdStart, setIsColdStart] = useState<boolean>(true);
   const [includeWarmup, setIncludeWarmup] = useState<boolean>(false);
   const [includeTeardown, setIncludeTeardown] = useState<boolean>(false);
@@ -312,6 +320,29 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
     return cloudProviders.find((p) => p.id === selectedModel.cloudProviderId) || null;
   }, [selectedModel, cloudProviders]);
 
+  const activeGate = useMemo(
+    () =>
+      resolvePresetGateThresholds(envMode, {
+        validMaxCvPercent: gateMaxCvPercent,
+        validMaxDriftPercent: gateMaxDriftPercent
+      }),
+    [envMode, gateMaxCvPercent, gateMaxDriftPercent]
+  );
+
+  const handleEnvModeChange = (nextMode: ExecutionEnvironmentMode) => {
+    setEnvMode(nextMode);
+    const preset = resolvePresetGateThresholds(nextMode);
+    setGateMaxCvPercent(preset.validMaxCvPercent);
+    setGateMaxDriftPercent(preset.validMaxDriftPercent);
+  };
+
+  const applyGatePreset = (targetMode: ExecutionEnvironmentMode) => {
+    setEnvMode(targetMode);
+    const preset = resolvePresetGateThresholds(targetMode);
+    setGateMaxCvPercent(preset.validMaxCvPercent);
+    setGateMaxDriftPercent(preset.validMaxDriftPercent);
+  };
+
   const modelVramGB = calculateModelMemoryGB(selectedModel, selectedQuant);
   const speeds = estimateTokenSpeed(selectedModel, selectedHardware, selectedQuant, envMode);
   const expectedPrefillWatts = calculatePowerDrawWatts(selectedHardware, 'prefill', selectedModel, selectedQuant, envMode);
@@ -416,6 +447,13 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
         baselineProtocol,
         envMode,
         safetyMode: 'observe',
+        gateConfig:
+          executionTarget === 'local_ollama'
+            ? {
+                validMaxCvPercent: activeGate.validMaxCvPercent,
+                validMaxDriftPercent: activeGate.validMaxDriftPercent
+              }
+            : undefined,
         isColdStart: executionTarget === 'local_ollama' ? isColdStart : false,
         skipWarmup: executionTarget === 'local_ollama' ? !includeWarmup : true,
         includeWarmup: executionTarget === 'local_ollama' ? includeWarmup : false,
@@ -608,6 +646,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               type="button"
               disabled={isRunning}
               onClick={() => handleSwitchTarget('local_ollama')}
+              title={
+                lang === 'it'
+                  ? 'Esegue l’inferenza su Ollama locale misurando energia fisica reale tramite Sensor Bridge (o modello TDP se offline)'
+                  : 'Runs inference on local Ollama with physical hardware energy telemetry via Sensor Bridge (or TDP model if offline)'
+              }
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
                 executionTarget === 'local_ollama'
                   ? 'bg-emerald-500 text-slate-950 font-bold'
@@ -621,6 +664,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               type="button"
               disabled={isRunning}
               onClick={() => handleSwitchTarget('cloud_model')}
+              title={
+                lang === 'it'
+                  ? 'Esegue chiamate Cloud tramite proxy server (.env) o simulazione EcoLogits separando energia datacenter (C5) e rete WAN'
+                  : 'Runs Cloud APIs via server proxy (.env) or EcoLogits simulation with strict separation of datacenter C5 and WAN energy'
+              }
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
                 executionTarget === 'cloud_model'
                   ? 'bg-purple-500 text-slate-950 font-bold'
@@ -764,6 +812,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               <button
                 type="button"
                 onClick={onNavigateToComparator}
+                title={
+                  lang === 'it'
+                    ? 'Apri il comparatore multi-modello per misurare la frontiera di Pareto Energia vs Accuratezza'
+                    : 'Open multi-model comparator to measure the Energy vs Accuracy Pareto frontier'
+                }
                 className="mt-2.5 w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-all shadow-md group"
               >
                 <Plus className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110 transition-transform" />
@@ -884,8 +937,13 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               <button
                 type="button"
                 disabled={isRunning}
-                onClick={() => setEnvMode('quiet_lab')}
-                className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+                onClick={() => handleEnvModeChange('quiet_lab')}
+                title={
+                  lang === 'it'
+                    ? 'Protocollo rigido da laboratorio: imposta Gate CV ≤ 10% e Drift ≤ 15%'
+                    : 'Strict lab protocol: sets Gate CV ≤ 10% and Drift ≤ 15%'
+                }
+                className={`px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   envMode === 'quiet_lab' ? 'bg-teal-500/20 text-teal-300 border border-teal-500/40' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -894,14 +952,87 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               <button
                 type="button"
                 disabled={isRunning}
-                onClick={() => setEnvMode('real_world')}
-                className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+                onClick={() => handleEnvModeChange('real_world')}
+                title={
+                  lang === 'it'
+                    ? 'Calibrazione desktop reale (Windows/macOS): imposta Gate CV ≤ 25% e Drift ≤ 20%'
+                    : 'Real-world desktop calibration: sets Gate CV ≤ 25% and Drift ≤ 20%'
+                }
+                className={`px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   envMode === 'real_world' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 Real-World Idle
               </button>
             </div>
+
+            {executionTarget === 'local_ollama' && (
+              <div className="relative flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={isRunning}
+                  onClick={() => setShowGatePanel((prev) => !prev)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono tabular-nums transition-colors whitespace-nowrap shrink-0 ${
+                    activeGate.preset === 'custom'
+                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/20'
+                      : showGatePanel
+                        ? 'bg-slate-800 text-slate-100 border-slate-600'
+                        : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
+                  }`}
+                  title={
+                    lang === 'it'
+                      ? 'Configura le soglie metrologiche CV e Drift per la validazione della baseline'
+                      : 'Configure CV and Drift metrological thresholds for baseline validation'
+                  }
+                >
+                  <SlidersHorizontal className="w-3 h-3 text-teal-400" />
+                  <span>
+                    Gate: CV ≤ {activeGate.validMaxCvPercent}% · Drift ≤ {activeGate.validMaxDriftPercent}%
+                  </span>
+                  {activeGate.preset === 'custom' && (
+                    <span className="text-[10px] font-sans font-semibold text-amber-300">
+                      ({lang === 'it' ? 'Custom' : 'Custom'})
+                    </span>
+                  )}
+                  {showGatePanel ? <ChevronUp className="w-3 h-3 text-slate-400" /> : <ChevronDown className="w-3 h-3 text-slate-400" />}
+                </button>
+
+                <div className="relative group">
+                  <button
+                    type="button"
+                    aria-label={lang === 'it' ? 'Spiegazione soglie CV e Drift' : 'CV and Drift threshold explanation'}
+                    className="p-1 rounded-md text-slate-400 hover:text-teal-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-teal-400 transition-colors"
+                  >
+                    <Info className="w-3.5 h-3.5" />
+                  </button>
+                  <div
+                    role="tooltip"
+                    className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-80 z-30 bg-slate-950 border border-slate-700 rounded-xl p-3 shadow-2xl text-[11px] leading-relaxed text-slate-300 space-y-1.5"
+                  >
+                    <p className="font-semibold text-white">
+                      {lang === 'it' ? 'Soglie del Quality Gate (Baseline Idle)' : 'Quality Gate Thresholds (Idle Baseline)'}
+                    </p>
+                    <p>
+                      <strong className="text-teal-300 font-mono tabular-nums">CV max (--gate-valid-cv):</strong>{' '}
+                      {lang === 'it'
+                        ? 'oscillazione % della potenza a riposo tra blocchi Pre/Post. Lab = 10%, Desktop reale = 25%.'
+                        : '% variance of idle baseline power across Pre/Post blocks. Lab = 10%, Desktop = 25%.'}
+                    </p>
+                    <p>
+                      <strong className="text-teal-300 font-mono tabular-nums">Drift max (--gate-valid-drift):</strong>{' '}
+                      {lang === 'it'
+                        ? 'deriva % della baseline tra prima e dopo l’inferenza (es. riscaldamento CPU o processi OS). Lab = 15%, Desktop = 20%.'
+                        : '% shift between pre- and post-inference idle median (e.g. thermal or OS load drift). Lab = 15%, Desktop = 20%.'}
+                    </p>
+                    <p className="text-[10px] text-amber-300/90 border-t border-slate-800 pt-1">
+                      {lang === 'it'
+                        ? 'Tetti di sicurezza: 50% CV / 40% Drift. I valori applicati restano salvati in JSON/CSV per confrontare i run in modo trasparente.'
+                        : 'Safety caps: 50% CV / 40% Drift. Applied thresholds are saved in JSON/CSV for auditability.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2">
               <label
@@ -913,7 +1044,9 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                     ? lang === 'it'
                       ? 'Non applicabile a servizi Cloud remoti'
                       : 'Not applicable to remote Cloud services'
-                    : undefined
+                    : lang === 'it'
+                      ? 'Scarica prima il modello dalla RAM/VRAM per misurare in modo isolato l’energia di caricamento pesi (cold_load)'
+                      : 'Unloads model from RAM/VRAM first to isolate weight loading energy (cold_load) from inference'
                 }
               >
                 <input
@@ -930,6 +1063,15 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 className={`flex items-center gap-1.5 text-[11px] select-none bg-slate-950 border border-slate-800 px-2.5 py-1 rounded-lg ${
                   executionTarget === 'cloud_model' ? 'opacity-45 cursor-not-allowed text-slate-500' : 'text-slate-300 cursor-pointer'
                 }`}
+                title={
+                  executionTarget === 'cloud_model'
+                    ? lang === 'it'
+                      ? 'Non applicabile a servizi Cloud remoti'
+                      : 'Not applicable to remote Cloud services'
+                    : lang === 'it'
+                      ? 'Esegue un micro-prompt diagnostico di warm-up prima dell’inferenza principale e lo separa come fase warm_up'
+                      : 'Runs a short warm-up inference before the measured prompt and isolates it in the warm_up phase'
+                }
               >
                 <input
                   type="checkbox"
@@ -945,6 +1087,15 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 className={`flex items-center gap-1.5 text-[11px] select-none bg-slate-950 border border-slate-800 px-2.5 py-1 rounded-lg ${
                   executionTarget === 'cloud_model' ? 'opacity-45 cursor-not-allowed text-slate-500' : 'text-slate-300 cursor-pointer'
                 }`}
+                title={
+                  executionTarget === 'cloud_model'
+                    ? lang === 'it'
+                      ? 'Non applicabile a servizi Cloud remoti'
+                      : 'Not applicable to remote Cloud services'
+                    : lang === 'it'
+                      ? 'Scarica il modello e registra la coda di potenza residua (power-tail) prima di acquisire la baseline post-inferenza'
+                      : 'Unloads model and records post-inference power tail before capturing the post-run baseline'
+                }
               >
                 <input
                   type="checkbox"
@@ -957,7 +1108,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               </label>
 
               {executionTarget === 'local_ollama' && includeTeardown && (
-                <label className="flex items-center gap-1.5 text-[11px] font-mono text-slate-400 bg-slate-950 border border-slate-800 px-2 py-0.5 rounded-lg">
+                <label
+                  className="flex items-center gap-1.5 text-[11px] font-mono text-slate-400 bg-slate-950 border border-slate-800 px-2 py-0.5 rounded-lg"
+                  title={
+                    lang === 'it'
+                      ? 'Durata (in secondi) della finestra di raffreddamento/coda elettrica registrata nella fase teardown'
+                      : 'Duration (in seconds) of the post-inference power decay tail captured during teardown'
+                  }
+                >
                   <span>tail</span>
                   <input
                     type="number"
@@ -993,6 +1151,138 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
           </div>
         </div>
 
+        {executionTarget === 'local_ollama' && showGatePanel && (
+          <div className="mt-3 pt-3 border-t border-slate-800/80 bg-slate-950/60 rounded-xl p-3.5 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-teal-400" />
+                  {lang === 'it' ? 'Calibrazione Soglie Quality Gate (Bridge Fisico)' : 'Quality Gate Threshold Calibration (Physical Bridge)'}
+                </h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {lang === 'it'
+                    ? 'Regola quanto rumore di fondo (CV) e deriva termica/OS (Drift) sono tollerati prima di declassare una misura a UNCERTAIN/UNAVAILABLE.'
+                    : 'Controls how much idle background variance (CV) and pre/post shift (Drift) are tolerated before downgrading a run.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isRunning}
+                  onClick={() => applyGatePreset('quiet_lab')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                    activeGate.preset === 'quiet_lab_strict'
+                      ? 'bg-teal-500/20 text-teal-300 border-teal-500/40'
+                      : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                  }`}
+                >
+                  Quiet Lab (10% / 15%)
+                </button>
+                <button
+                  type="button"
+                  disabled={isRunning}
+                  onClick={() => applyGatePreset('real_world')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                    activeGate.preset === 'real_world_desktop'
+                      ? 'bg-teal-500/20 text-teal-300 border-teal-500/40'
+                      : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                  }`}
+                >
+                  Desktop Win/macOS (25% / 20%)
+                </button>
+                {activeGate.preset === 'custom' && (
+                  <button
+                    type="button"
+                    disabled={isRunning}
+                    onClick={() => applyGatePreset(envMode)}
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-slate-300 bg-slate-900 border border-slate-700 hover:border-slate-500 transition-colors whitespace-nowrap shrink-0"
+                    title={lang === 'it' ? 'Ripristina il preset della modalità attiva' : 'Reset to active mode preset'}
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="gate-valid-cv-input" className="text-[11px] font-semibold text-slate-200">
+                    {lang === 'it' ? 'CV max baseline (--gate-valid-cv)' : 'Max baseline CV (--gate-valid-cv)'}
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      id="gate-valid-cv-input"
+                      type="number"
+                      min={GATE_THRESHOLD_CEILINGS.minPercent}
+                      max={GATE_THRESHOLD_CEILINGS.maxCvPercent}
+                      step={0.5}
+                      disabled={isRunning}
+                      value={gateMaxCvPercent}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        if (Number.isFinite(raw)) {
+                          setGateMaxCvPercent(
+                            Math.min(GATE_THRESHOLD_CEILINGS.maxCvPercent, Math.max(GATE_THRESHOLD_CEILINGS.minPercent, raw))
+                          );
+                        }
+                      }}
+                      className="w-16 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-right text-slate-100 font-mono tabular-nums text-[11px] focus:outline-none focus:border-teal-500"
+                    />
+                    <span className="text-[11px] font-mono text-slate-400">%</span>
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-400 leading-snug">
+                  {lang === 'it'
+                    ? 'Variazione % dei watt idle tra i blocchi di baseline. Su laptop Windows 11 attivi (antivirus, browser, servizi) valori tra 15% e 25% evitano falsi blocchi; tetto massimo 50%.'
+                    : '% fluctuation of idle power across baseline blocks. On active Windows 11 laptops, 15%–25% avoids false rejections; safety cap 50%.'}
+                </p>
+              </div>
+
+              <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="gate-valid-drift-input" className="text-[11px] font-semibold text-slate-200">
+                    {lang === 'it' ? 'Drift max Pre/Post (--gate-valid-drift)' : 'Max Pre/Post Drift (--gate-valid-drift)'}
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      id="gate-valid-drift-input"
+                      type="number"
+                      min={GATE_THRESHOLD_CEILINGS.minPercent}
+                      max={GATE_THRESHOLD_CEILINGS.maxDriftPercent}
+                      step={0.5}
+                      disabled={isRunning}
+                      value={gateMaxDriftPercent}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        if (Number.isFinite(raw)) {
+                          setGateMaxDriftPercent(
+                            Math.min(GATE_THRESHOLD_CEILINGS.maxDriftPercent, Math.max(GATE_THRESHOLD_CEILINGS.minPercent, raw))
+                          );
+                        }
+                      }}
+                      className="w-16 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-right text-slate-100 font-mono tabular-nums text-[11px] focus:outline-none focus:border-teal-500"
+                    />
+                    <span className="text-[11px] font-mono text-slate-400">%</span>
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-400 leading-snug">
+                  {lang === 'it'
+                    ? 'Differenza % della potenza idle tra inizio e fine test (deriva termica o cambio carico OS). Lab = 15%, Desktop = 20%; tetto massimo 40%.'
+                    : '% idle shift between start and end of inference (thermal or background load drift). Lab = 15%, Desktop = 20%; safety cap 40%.'}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-[10px] text-amber-300/90 font-mono">
+              {lang === 'it'
+                ? `Audit attivo: ${activeGate.preset} (CV ≤ ${activeGate.validMaxCvPercent}% · Drift ≤ ${activeGate.validMaxDriftPercent}%) — salvato nei report JSON/CSV per non mescolare confronti con soglie diverse.`
+                : `Active audit: ${activeGate.preset} (CV ≤ ${activeGate.validMaxCvPercent}% · Drift ≤ ${activeGate.validMaxDriftPercent}%) — saved in JSON/CSV so runs with different thresholds stay distinct.`}
+            </p>
+          </div>
+        )}
+
         {executionTarget === 'cloud_model' && (
           <div className="mt-3 pt-3 border-t border-slate-800/80 space-y-2 text-xs">
             <div className="flex flex-wrap items-center gap-3">
@@ -1007,6 +1297,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   setNetworkProfileId(e.target.value as NetworkProfileId);
                   setRunError(null);
                 }}
+                title={
+                  lang === 'it'
+                    ? 'Modello opzionale per stimare l’energia di trasferimento rete WAN (mai sommata al datacenter né validata GUM)'
+                    : 'Optional model to estimate WAN network transfer energy (never summed with datacenter energy or GUM-qualified)'
+                }
                 className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-teal-500 max-w-full"
               >
                 <optgroup label={lang === 'it' ? 'Predefinito' : 'Default'}>
@@ -1203,6 +1498,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                     key={idx}
                     type="button"
                     disabled={isRunning}
+                    title={p.prompt}
                     onClick={() => {
                       setPromptText(p.prompt);
                       setValidationMode(p.validationMode);
@@ -1242,6 +1538,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   disabled={isRunning}
                   onChange={(e) => setValidationMode(e.target.value as SchemaValidationMode)}
                   aria-label="Validation mode"
+                  title={
+                    lang === 'it'
+                      ? 'Scegli la regola sintattica per verificare la conformità strutturale (Regex, testo contenuto, chiavi JSON, esatto o lunghezza minima)'
+                      : 'Choose syntax rule to check structural compliance (Regex, substring, JSON keys, exact match, or minimum length)'
+                  }
                   className="sm:col-span-4 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-200 font-semibold"
                 >
                   <option value="regex">Regex</option>
@@ -1255,6 +1556,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   value={expectedRuleValue}
                   disabled={isRunning}
                   onChange={(e) => setExpectedRuleValue(e.target.value)}
+                  title={
+                    lang === 'it'
+                      ? 'Pattern, sottostringa o elenco di chiavi JSON separate da virgola richieste nella risposta'
+                      : 'Pattern, substring, or comma-separated JSON keys required in the response'
+                  }
                   placeholder={
                     validationMode === 'json_keys'
                       ? 'cpu, gpu, tdp_watts'
@@ -1282,6 +1588,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   value={groundTruthReference}
                   disabled={isRunning}
                   onChange={(e) => setGroundTruthReference(e.target.value)}
+                  title={
+                    lang === 'it'
+                      ? 'Valore fattuale atteso per calcolare ECPC (energia per risposta corretta); se vuoto la risposta resta unverified'
+                      : 'Expected factual ground truth required to compute ECPC (energy per correct response); empty keeps status unverified'
+                  }
                   placeholder={
                     lang === 'it'
                       ? 'Risposta corretta di riferimento (necessaria per calcolare ECPC)...'
@@ -1308,6 +1619,15 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               <button
                 onClick={handleStartBenchmark}
                 disabled={isRunning || !promptText.trim()}
+                title={
+                  executionTarget === 'cloud_model'
+                    ? lang === 'it'
+                      ? 'Avvia chiamata Cloud / simulazione EcoLogits e calcola stime datacenter (C5) + rete opzionale'
+                      : 'Run Cloud proxy call / EcoLogits simulation and compute datacenter (C5) + optional WAN estimates'
+                    : lang === 'it'
+                      ? 'Esegue sequenza completa: baseline Pre → eventuali Cold-Load/Warm-up → Prefill/Decode → Teardown → baseline Post'
+                      : 'Runs full lifecycle: Pre baseline → optional Cold-Load/Warm-up → Prefill/Decode → Teardown → Post baseline'
+                }
                 className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-lg transition-all ${
                   isRunning
                     ? 'bg-amber-500 text-slate-950 cursor-not-allowed animate-pulse'
@@ -1607,12 +1927,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={handleExportSingleCsv}
+                title={lang === 'it' ? 'Scarica la riga CSV canonica con metriche, qualità e soglie Gate applicate' : 'Download canonical CSV row including metrics, quality gate, and thresholds'}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-semibold border border-slate-700/60 transition-all"
               >
                 CSV
               </button>
               <button
                 onClick={handleCopyResult}
+                title={lang === 'it' ? 'Copia negli appunti il record JSON completo del benchmark' : 'Copy full benchmark JSON record to clipboard'}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700/60 transition-all"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
@@ -1620,6 +1942,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               </button>
               <button
                 onClick={onOpenResultsViewer}
+                title={lang === 'it' ? 'Apri la pagina Archivio Report per ispezionare grafici e file salvati su disco' : 'Open Results Page to inspect charts and saved files on disk'}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-bold border border-emerald-500/30 transition-all"
               >
                 <FileBarChart2 className="w-3.5 h-3.5" />
@@ -1715,7 +2038,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
 
               {/* Energy Metrics Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
-                <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-3">
+                <div
+                  className="bg-slate-950/80 border border-slate-800 rounded-lg p-3"
+                  title={
+                    lang === 'it'
+                      ? 'Energy Cost Per Correct Response: Joule necessari per ottenere una risposta fattualmente corretta (non definito se errata o unverified)'
+                      : 'Energy Cost Per Correct Response: Joules required for one factually correct answer (undefined if incorrect or unverified)'
+                  }
+                >
                   <span className="text-[10px] font-bold uppercase text-emerald-400 block">
                     ECPC (Gross / Incremental)
                   </span>
@@ -1735,7 +2065,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   </span>
                 </div>
 
-                <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-3">
+                <div
+                  className="bg-slate-950/80 border border-slate-800 rounded-lg p-3"
+                  title={
+                    lang === 'it'
+                      ? 'Joule per token di output calcolati esclusivamente sulle risposte verificate come corrette'
+                      : 'Joules per generated output token computed exclusively over verified correct responses'
+                  }
+                >
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] font-bold uppercase text-teal-400 block">
                       J/tok (Correct Resp.)
@@ -1756,7 +2093,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   </span>
                 </div>
 
-                <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-3">
+                <div
+                  className="bg-slate-950/80 border border-slate-800 rounded-lg p-3"
+                  title={
+                    lang === 'it'
+                      ? 'Costo energetico isolato del valutatore/giudice; registrato separatamente e mai incluso nell’ECPC del modello'
+                      : 'Isolated energy cost of the verifier/judge; logged separately and never added into model ECPC'
+                  }
+                >
                   <span className="text-[10px] font-bold uppercase text-purple-300 block">
                     Isolated Judge Energy
                   </span>
@@ -1779,10 +2123,45 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   <ShieldCheck className="w-4 h-4 text-emerald-400" />
                   Quality Gate Diagnostics
                 </span>
-                <div className="flex flex-wrap gap-3 font-mono text-[11px] text-slate-300 tabular-nums">
-                  <span>SNR: <strong>{lastResult.qualityMetrics.snr ?? 'N/A'}</strong></span>
-                  <span>Drift: <strong>{lastResult.qualityMetrics.driftPercent !== null ? `${lastResult.qualityMetrics.driftPercent}%` : 'N/A'}</strong></span>
-                  <span>CV: <strong>{lastResult.qualityMetrics.cvPercent !== null ? `${lastResult.qualityMetrics.cvPercent}%` : 'N/A'}</strong></span>
+                <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-300 tabular-nums">
+                  <span
+                    title={
+                      lang === 'it'
+                        ? 'Rapporto Segnale/Rumore dell’energia incrementale netta rispetto al rumore termico della baseline'
+                        : 'Signal-to-Noise Ratio of net incremental energy against idle baseline fluctuations'
+                    }
+                  >
+                    SNR: <strong>{lastResult.qualityMetrics.snr ?? 'N/A'}</strong>
+                  </span>
+                  <span
+                    title={
+                      lang === 'it'
+                        ? 'Variazione % tra baseline pre-run e post-run: rileva derive termiche o processi apparsi in background'
+                        : 'Percentage drift between pre-run and post-run baseline: detects thermal drift or background interference'
+                    }
+                  >
+                    Drift: <strong>{lastResult.qualityMetrics.driftPercent !== null ? `${lastResult.qualityMetrics.driftPercent}%` : 'N/A'}</strong>
+                    {lastResult.qualityMetrics.gateThresholds && (
+                      <span className="text-slate-500 ml-1">(≤{lastResult.qualityMetrics.gateThresholds.validMaxDriftPercent}%)</span>
+                    )}
+                  </span>
+                  <span
+                    title={
+                      lang === 'it'
+                        ? 'Coefficiente di variazione % della potenza durante le finestre di baseline'
+                        : 'Coefficient of variation (%) of power samples during baseline windows'
+                    }
+                  >
+                    CV: <strong>{lastResult.qualityMetrics.cvPercent !== null ? `${lastResult.qualityMetrics.cvPercent}%` : 'N/A'}</strong>
+                    {lastResult.qualityMetrics.gateThresholds && (
+                      <span className="text-slate-500 ml-1">(≤{lastResult.qualityMetrics.gateThresholds.validMaxCvPercent}%)</span>
+                    )}
+                  </span>
+                  {lastResult.qualityMetrics.gateThresholds && (
+                    <span className="text-[10px] text-slate-400">
+                      · Gate: {lastResult.qualityMetrics.gateThresholds.preset}
+                    </span>
+                  )}
                 </div>
               </div>
               {(() => {
@@ -1805,7 +2184,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               {lang === 'it' ? 'Stimandi Energetici Tipizzati (Domini Separati — Mai Sommati)' : 'Typed Energy Estimands (Strict Domain Boundaries — Never Summed)'}
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
-              <div className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl">
+              <div
+                className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl"
+                title={
+                  lang === 'it'
+                    ? 'Energia totale lorda misurata sul dominio hardware attivo durante l’esecuzione (senza sottrarre l’idle)'
+                    : 'Gross total energy measured on the active hardware domain during execution (before baseline subtraction)'
+                }
+              >
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-[10px] font-bold uppercase text-rose-400">E_totale</span>
                   <span className="text-[10px] font-mono text-slate-500">{lastResult.grossEnergy.domain}</span>
@@ -1822,7 +2208,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 </span>
               </div>
 
-              <div className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl">
+              <div
+                className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl"
+                title={
+                  lang === 'it'
+                    ? 'Energia incrementale netta firmata (E_totale - E_baseline): isola il costo aggiuntivo dell’inferenza rispetto al PC a riposo'
+                    : 'Signed net incremental energy (E_gross - E_baseline): isolates inference cost above idle baseline'
+                }
+              >
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-[10px] font-bold uppercase text-emerald-400">E_netta</span>
                   <span className="text-[10px] font-mono text-slate-400">{lastResult.incrementalEnergy.status}</span>
@@ -1846,7 +2239,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               </div>
 
               {lastResult.executionTarget === 'cloud_model' || lastResult.networkEnergy ? (
-                <div className="bg-slate-950/80 border border-teal-500/30 p-3.5 rounded-xl">
+                <div
+                  className="bg-slate-950/80 border border-teal-500/30 p-3.5 rounded-xl"
+                  title={
+                    lang === 'it'
+                      ? 'Energia modellata del trasferimento rete WAN basata sui byte HTTP/SSE; mantenuta separata dal datacenter C5'
+                      : 'Modelled WAN network transfer energy from HTTP/SSE byte volume; kept strictly separate from datacenter C5 energy'
+                  }
+                >
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[10px] font-bold uppercase text-teal-300 flex items-center gap-1">
                       <Wifi className="w-3 h-3" /> Network WAN
@@ -1908,7 +2308,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl">
+                <div
+                  className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl"
+                  title={
+                    lang === 'it'
+                      ? 'Quota energetica allocata ai processi PID target (disponibile solo su sistemi con telemetria per-processo)'
+                      : 'Energy share allocated to target PID processes (available only when per-process attribution telemetry exists)'
+                  }
+                >
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[10px] font-bold uppercase text-teal-400">AllocatedEnergy (PID)</span>
                     <span className="text-[10px] font-mono text-slate-500">allocated</span>
@@ -1922,7 +2329,14 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                 </div>
               )}
 
-              <div className="bg-slate-950/80 border border-purple-500/30 p-3.5 rounded-xl">
+              <div
+                className="bg-slate-950/80 border border-purple-500/30 p-3.5 rounded-xl"
+                title={
+                  lang === 'it'
+                    ? 'Stima analitica/bibliografica del consumo lato datacenter remoto (Tier C5: EcoLogits o Roofline), mai misurata su questo PC'
+                    : 'Analytical/literature estimate of remote datacenter energy (Tier C5: EcoLogits or Roofline), never measured physically on host'
+                }
+              >
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-[10px] font-bold uppercase text-purple-300 flex items-center gap-1">
                     <Cloud className="w-3 h-3" /> Cloud Server (Modelled)

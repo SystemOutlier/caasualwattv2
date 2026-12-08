@@ -293,6 +293,68 @@ class BridgeHttpTests(unittest.TestCase):
         self.assertEqual(v2["min_duration_s"], 3.0)
         self.assertTrue(v2["capture_post"])
 
+    def test_session_gate_presets_and_bounded_overrides(self) -> None:
+        clk = _ThreadSafeClock()
+        with tempfile.TemporaryDirectory() as tmp:
+            coord = BridgeCoordinator(
+                source_factory=lambda: _BridgeMockSource(clk),
+                capability_prober=lambda: {
+                    "cpu_package": CapabilityDescriptor(
+                        method="mock-emi",
+                        domain="cpu_package",
+                        available=True,
+                        unit="pWh",
+                        provenance="unit_test",
+                    )
+                },
+                quiescence_probe=EnvironmentQuiescenceProbe(),
+                clock=clk.monotonic,
+                sleeper=clk.sleep,
+                results_dir=tmp,
+            )
+
+            rw = coord.begin_session({
+                "environment_mode": "real_world",
+                "baseline_blocks": 1,
+                "baseline_max_blocks": 1,
+                "min_samples": 2,
+                "min_duration_s": 0.05,
+                "max_duration_s": 0.2,
+                "sample_interval_s": 0.05,
+                "record_curve": False,
+            })
+            self.assertEqual(rw["gate_config"]["preset"], "real_world_desktop")
+            self.assertEqual(rw["gate_config"]["valid_max_cv_percent"], 25.0)
+            self.assertEqual(rw["gate_config"]["valid_max_drift_percent"], 20.0)
+            fin_rw = coord.finish_session(rw["session_id"])
+            assert fin_rw is not None
+            self.assertEqual(fin_rw["gate_config"]["preset"], "real_world_desktop")
+
+            custom = coord.begin_session({
+                "environment_mode": "quiet_lab",
+                "gate_valid_max_cv_percent": 18.5,
+                "gate_valid_max_drift_percent": 16.0,
+                "baseline_blocks": 1,
+                "baseline_max_blocks": 1,
+                "min_samples": 2,
+                "min_duration_s": 0.05,
+                "max_duration_s": 0.2,
+                "sample_interval_s": 0.05,
+                "record_curve": False,
+            })
+            self.assertEqual(custom["gate_config"]["preset"], "custom")
+            self.assertEqual(custom["gate_config"]["valid_max_cv_percent"], 18.5)
+            self.assertEqual(custom["gate_config"]["valid_max_drift_percent"], 16.0)
+            fin_custom = coord.finish_session(custom["session_id"])
+            assert fin_custom is not None
+            self.assertEqual(fin_custom["gate_config"]["valid_max_cv_percent"], 18.5)
+
+            with self.assertRaises(ValueError):
+                coord.begin_session({
+                    "environment_mode": "real_world",
+                    "gate_valid_max_cv_percent": 999.0,
+                })
+
 
 if __name__ == "__main__":
     unittest.main()

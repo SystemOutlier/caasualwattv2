@@ -156,6 +156,7 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
             <button
               onClick={handleSaveBundleToDisk}
               disabled={history.length === 0}
+              title={lang === 'it' ? 'Salva su disco il bundle di tutte le run in cronologia per l’Archivio Report' : 'Save all history runs to disk for the Results Viewer archive'}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-xs font-bold transition-all"
             >
               <Save className="w-3.5 h-3.5" />
@@ -163,6 +164,7 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
             </button>
             <button
               onClick={onOpenResultsViewer}
+              title={lang === 'it' ? 'Apri la scheda Report Risultati per generare grafici Pareto e HTML' : 'Open Results Viewer to inspect Pareto charts and export HTML'}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 text-xs font-semibold border border-teal-500/30 transition-all"
             >
               <FileBarChart2 className="w-3.5 h-3.5" />
@@ -171,6 +173,7 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
             <button
               onClick={handleExportRawJournal}
               disabled={history.length === 0}
+              title={lang === 'it' ? 'Esporta i campioni grezzi riga per riga in formato JSONL' : 'Export line-delimited raw sample journal in JSONL format'}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-emerald-300 text-xs font-semibold border border-slate-700 transition-all"
             >
               <FileJson className="w-3.5 h-3.5" />
@@ -179,6 +182,7 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
             <button
               onClick={handleExportCSV}
               disabled={history.length === 0}
+              title={lang === 'it' ? 'Scarica la tabella CSV canonica con domini, Quality Gate e soglie applicate' : 'Download canonical CSV table with energy domains, Quality Gate, and thresholds'}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 text-xs font-semibold border border-slate-700 transition-all"
             >
               <Download className="w-3.5 h-3.5 text-emerald-400" />
@@ -187,6 +191,7 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
             <button
               onClick={handleExportJSON}
               disabled={history.length === 0}
+              title={lang === 'it' ? 'Esporta la cronologia completa delle run in formato JSON' : 'Export full run history in JSON format'}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 text-xs font-semibold border border-slate-700 transition-all"
             >
               <Download className="w-3.5 h-3.5 text-teal-400" />
@@ -195,6 +200,7 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
             <button
               onClick={onClearHistory}
               disabled={history.length === 0}
+              title={lang === 'it' ? 'Svuota la cronologia in memoria del browser (non cancella i file già salvati su disco)' : 'Clear in-browser run history (keeps files already saved on disk)'}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 disabled:opacity-40 text-rose-300 text-xs font-semibold border border-rose-800/40 transition-all"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -242,13 +248,13 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
               <thead className="bg-slate-950/90 text-[10px] uppercase font-bold text-slate-400 border-b border-slate-800">
                 <tr>
                   <th className="px-4 py-3">Time</th>
-                  <th className="px-4 py-3">Gate (Badge / Raw)</th>
+                  <th className="px-4 py-3" title={lang === 'it' ? 'Verdetto UI e stato metrologico granulare raw_status' : 'UI verdict badge and granular metrological raw_status'}>Gate (Badge / Raw)</th>
                   <th className="px-4 py-3">Model</th>
                   <th className="px-4 py-3">Target / Source</th>
                   <th className="px-4 py-3">Tokens</th>
                   <th className="px-4 py-3">Speed</th>
-                  <th className="px-4 py-3">Gross / C5</th>
-                  <th className="px-4 py-3">E_inc (Signed)</th>
+                  <th className="px-4 py-3" title={lang === 'it' ? 'Energia lorda locale o stima Cloud C5 (domini mai sommati)' : 'Local gross energy or Cloud C5 estimate (never summed)'}>Gross / C5</th>
+                  <th className="px-4 py-3" title={lang === 'it' ? 'Energia incrementale netta firmata sopra la baseline a riposo' : 'Signed net incremental energy above idle baseline'}>E_inc (Signed)</th>
                   <th className="px-4 py-3">Eval / Validation</th>
                 </tr>
               </thead>

@@ -45,15 +45,55 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const t = TRANSLATIONS[lang];
 
-  const tabs: { id: AppTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'bench', label: t.nav.testBench, icon: <Play className="w-3.5 h-3.5" /> },
-    { id: 'campaign', label: t.nav.campaign, icon: <FlaskConical className="w-3.5 h-3.5" /> },
-    { id: 'comparator', label: t.nav.comparator, icon: <Sliders className="w-3.5 h-3.5" /> },
-    { id: 'hardware', label: t.nav.hardware, icon: <Cpu className="w-3.5 h-3.5" /> },
-    { id: 'batch', label: t.nav.batch, icon: <Layers className="w-3.5 h-3.5" /> },
-    { id: 'history', label: t.nav.history, icon: <History className="w-3.5 h-3.5" /> },
-    { id: 'results', label: t.nav.results, icon: <FileBarChart2 className="w-3.5 h-3.5" /> },
-    { id: 'guide', label: t.nav.guide, icon: <HelpCircle className="w-3.5 h-3.5" /> }
+  const tabs: { id: AppTab; label: string; title: string; icon: React.ReactNode }[] = [
+    {
+      id: 'bench',
+      label: t.nav.testBench,
+      title: lang === 'it' ? 'Esegui singoli prompt in locale (Ollama + Bridge) o Cloud con telemetria fase per fase' : 'Run single prompts locally (Ollama + Bridge) or on Cloud with per-phase telemetry',
+      icon: <Play className="w-3.5 h-3.5" />
+    },
+    {
+      id: 'campaign',
+      label: t.nav.campaign,
+      title: lang === 'it' ? 'Orchestra campagne multi-ambiente (Win11 EMI, Linux RAPL, Colab T4) e genera tabelle per la tesi' : 'Orchestrate multi-environment thesis campaigns (Win11 EMI, Linux RAPL, Colab T4) and thesis tables',
+      icon: <FlaskConical className="w-3.5 h-3.5" />
+    },
+    {
+      id: 'comparator',
+      label: t.nav.comparator,
+      title: lang === 'it' ? 'Confronto accoppiato multi-modello su suite condivisa e frontiera di Pareto Energia vs Accuratezza' : 'Paired multi-model comparison on a shared suite with Energy vs Accuracy Pareto frontier',
+      icon: <Sliders className="w-3.5 h-3.5" />
+    },
+    {
+      id: 'hardware',
+      label: t.nav.hardware,
+      title: lang === 'it' ? 'Ispeziona hardware rilevato sull’host o seleziona/crea profili TDP e banda memoria' : 'Inspect auto-detected host hardware or select/create TDP and memory bandwidth profiles',
+      icon: <Cpu className="w-3.5 h-3.5" />
+    },
+    {
+      id: 'batch',
+      label: t.nav.batch,
+      title: lang === 'it' ? 'Valutazione automatica multi-task con calcolo ECPC, conformità strutturale e correttezza fattuale' : 'Automated multi-task suite evaluation with ECPC, structural compliance, and factual correctness',
+      icon: <Layers className="w-3.5 h-3.5" />
+    },
+    {
+      id: 'history',
+      label: t.nav.history,
+      title: lang === 'it' ? 'Cronologia run locali ed esportazione CSV canonico, JSON e RawJournal JSONL' : 'Local benchmark history with canonical CSV, JSON, and RawJournal JSONL export',
+      icon: <History className="w-3.5 h-3.5" />
+    },
+    {
+      id: 'results',
+      label: t.nav.results,
+      title: lang === 'it' ? 'Carica report salvati su disco, ingrandisci i grafici di Pareto ed esporta report HTML/CSV/JSON' : 'Load saved reports from disk, zoom Pareto charts, and export HTML/CSV/JSON reports',
+      icon: <FileBarChart2 className="w-3.5 h-3.5" />
+    },
+    {
+      id: 'guide',
+      label: t.nav.guide,
+      title: lang === 'it' ? 'Guida setup Ollama, Sensor Bridge fisico (RAPL/EMI/NVML) e variabili API Cloud' : 'Setup guide for Ollama, physical Sensor Bridge (RAPL/EMI/NVML), and Cloud API keys',
+      icon: <HelpCircle className="w-3.5 h-3.5" />
+    }
   ];
 
   return (
@@ -83,6 +123,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setCurrentTab(tab.id)}
+                title={tab.title}
                 className={`flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 rounded-lg transition-all whitespace-nowrap shrink-0 ${
                   currentTab === tab.id
                     ? 'bg-emerald-500 text-slate-950 shadow-sm font-bold'
@@ -187,6 +228,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className="flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-xs font-semibold">
               <button
                 onClick={() => setLang('en')}
+                title="Switch interface language to English"
                 className={`px-2 py-1 rounded transition-all ${
                   lang === 'en' ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-slate-200'
                 }`}
@@ -195,6 +237,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
               <button
                 onClick={() => setLang('it')}
+                title="Imposta la lingua dell'interfaccia in Italiano"
                 className={`px-2 py-1 rounded transition-all ${
                   lang === 'it' ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-slate-200'
                 }`}

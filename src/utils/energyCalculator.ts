@@ -39,7 +39,9 @@ import {
   InferencePhase,
   PhaseBreakdownSummary,
   PhaseEnergySegment,
-  PhaseProvenance
+  PhaseProvenance,
+  QualityGatePreset,
+  QualityGateThresholds
 } from '../types';
 
 /**
@@ -50,6 +52,50 @@ export function mapRawStatusToUiBadge(rawStatus: RawQualityStatus): QualityBadge
   if (rawStatus === 'VALID') return 'VALID';
   if (rawStatus === 'UNAVAILABLE') return 'UNAVAILABLE';
   return 'UNCERTAIN';
+}
+
+export const GATE_THRESHOLD_CEILINGS = {
+  minPercent: 1,
+  maxCvPercent: 50,
+  maxDriftPercent: 40
+} as const;
+
+export function resolvePresetGateThresholds(
+  envMode: ExecutionEnvironmentMode,
+  customOverride?: { validMaxCvPercent?: number; validMaxDriftPercent?: number } | null
+): QualityGateThresholds {
+  const defaultCv = envMode === 'real_world' ? 25 : 10;
+  const defaultDrift = envMode === 'real_world' ? 20 : 15;
+
+  const clampPercent = (raw: number | undefined, fallback: number, maxCap: number): number => {
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
+    const bounded = Math.min(maxCap, Math.max(GATE_THRESHOLD_CEILINGS.minPercent, raw));
+    return Number(bounded.toFixed(2));
+  };
+
+  const validMaxCvPercent = clampPercent(
+    customOverride?.validMaxCvPercent,
+    defaultCv,
+    GATE_THRESHOLD_CEILINGS.maxCvPercent
+  );
+  const validMaxDriftPercent = clampPercent(
+    customOverride?.validMaxDriftPercent,
+    defaultDrift,
+    GATE_THRESHOLD_CEILINGS.maxDriftPercent
+  );
+
+  let preset: QualityGatePreset = 'custom';
+  if (validMaxCvPercent === 10 && validMaxDriftPercent === 15) {
+    preset = 'quiet_lab_strict';
+  } else if (validMaxCvPercent === 25 && validMaxDriftPercent === 20) {
+    preset = 'real_world_desktop';
+  }
+
+  return {
+    preset,
+    validMaxCvPercent,
+    validMaxDriftPercent
+  };
 }
 
 /**
@@ -3851,6 +3897,9 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
     'snr',
     'drift_percent',
     'cv_percent',
+    'gate_preset',
+    'gate_max_cv_pct',
+    'gate_max_drift_pct',
     'quiescence_ready',
     'gate_reasons',
     'baseline_protocol',
@@ -3938,6 +3987,9 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
       r.qualityMetrics?.snr ?? '',
       r.qualityMetrics?.driftPercent ?? '',
       r.qualityMetrics?.cvPercent ?? '',
+      r.qualityMetrics?.gateThresholds?.preset ?? r.protocolRecord?.qualityGate?.preset ?? '',
+      r.qualityMetrics?.gateThresholds?.validMaxCvPercent ?? r.protocolRecord?.qualityGate?.validMaxCvPercent ?? '',
+      r.qualityMetrics?.gateThresholds?.validMaxDriftPercent ?? r.protocolRecord?.qualityGate?.validMaxDriftPercent ?? '',
       r.qualityMetrics?.quiescenceReady ?? '',
       (r.qualityMetrics?.reasons || r.qualityNotes || []).join(' | '),
       r.protocolRecord?.baselineProtocol || BASELINE_PROTOCOL_VERSION,

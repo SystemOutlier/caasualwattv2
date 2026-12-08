@@ -535,6 +535,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
             <button
               onClick={handleAddModel}
               disabled={slots.length >= 4 || isRunningComparison}
+              title={lang === 'it' ? 'Aggiungi uno slot modello al confronto affiancato (max 4 modelli)' : 'Add another model slot to side-by-side comparison (max 4 models)'}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-bold border border-slate-700 transition-all"
             >
               <Plus className="w-4 h-4 text-emerald-400" />
@@ -544,6 +545,11 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
             <button
               onClick={handleRunLiveComparison}
               disabled={isRunningComparison || slots.length < 1 || !activeSuite}
+              title={
+                lang === 'it'
+                  ? 'Esegue la stessa suite su tutti gli slot con ordine repliche bilanciato per calcolare ECPC e frontiera di Pareto reale'
+                  : 'Run the selected suite across all model slots to measure empirical accuracy, ECPC, and real Pareto frontier'
+              }
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold shadow-lg transition-all ${
                 isRunningComparison
                   ? 'bg-amber-500 text-slate-950 animate-pulse'
@@ -568,6 +574,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
               value={activeSuite?.id || ''}
               disabled={isRunningComparison}
               onChange={(e) => setSelectedSuiteId(e.target.value)}
+              title={lang === 'it' ? 'Suite condivisa identica su cui tutti i modelli vengono valutati' : 'Shared identical test suite evaluated across all candidate models'}
               className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-semibold"
             >
               {testSuites.map(s => (
@@ -584,6 +591,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
               value={replicates}
               disabled={isRunningComparison}
               onChange={(e) => setReplicates(Number(e.target.value))}
+              title={lang === 'it' ? 'Numero di ripetizioni per ciascun task per ridurre la varianza statistica' : 'Number of repetitions per task to reduce variance'}
               className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-semibold"
             >
               <option value={1}>1 replicate</option>
@@ -597,6 +605,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
               <button
                 type="button"
                 onClick={onOpenResultsViewer}
+                title={lang === 'it' ? 'Apri il report completo del confronto nell’Archivio Report' : 'Open the comparison report in Results Viewer'}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold text-xs"
               >
                 <FileBarChart2 className="w-3.5 h-3.5" />
@@ -634,6 +643,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                 <button
                   key={val}
                   onClick={() => setProjectedTokens(val)}
+                  title={lang === 'it' ? `Proietta energia, costo e CO2 su ${(val).toLocaleString()} token generati` : `Project energy, cost, and CO2 across ${val.toLocaleString()} generated tokens`}
                   className={`px-2 py-0.5 rounded ${
                     projectedTokens === val ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-400'
                   }`}
@@ -650,6 +660,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
             step={100_000}
             value={projectedTokens}
             onChange={(e) => setProjectedTokens(Number(e.target.value))}
+            title={lang === 'it' ? 'Regola il volume di token proiettati per scalare costi e impatto ambientale' : 'Adjust projected token volume to scale energy cost and environmental footprint'}
             className="w-full accent-emerald-500 cursor-pointer"
           />
         </div>
@@ -694,11 +705,24 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                   <div>
                     <div className="flex flex-wrap items-center gap-1 mb-1.5">
                       {isOnFrontier && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[10px] font-bold uppercase">
+                        <span
+                          title={lang === 'it' ? 'Modello non dominato all’interno della propria partizione (massima accuratezza a parità di energia o minor energia a parità di accuratezza)' : 'Non-dominated model within its own domain partition (highest accuracy per Joule or lowest energy per accuracy)'}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[10px] font-bold uppercase"
+                        >
                           <Award className="w-3 h-3" /> Pareto Frontier
                         </span>
                       )}
-                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                      <span
+                        title={
+                          slot.model.isCloud
+                            ? lang === 'it'
+                              ? 'Dominio Cloud C5 (cloud_server): confrontato solo contro altri modelli cloud nella stessa partizione'
+                              : 'Cloud C5 domain (cloud_server): compared strictly within the cloud partition'
+                            : lang === 'it'
+                              ? 'Dominio Locale: misurato su host fisico (EMI/RAPL/NVML)'
+                              : 'Local host domain: measured physically via EMI/RAPL/NVML'
+                        }
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
                         slot.model.isCloud
                           ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
                           : 'bg-slate-800 text-slate-300 border-slate-700'
@@ -713,7 +737,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                     <button
                       onClick={() => handleRemoveSlot(slot.id)}
                       className="p-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-800 transition-colors"
-                      title="Remove model"
+                      title={lang === 'it' ? 'Rimuovi questo modello dal confronto' : 'Remove model from comparison'}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -731,6 +755,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                       }
                     }}
                     aria-label={t.bench.modelLabel}
+                    title={lang === 'it' ? 'Seleziona modello locale Ollama, Cloud live o simulazione EcoLogits per questo slot' : 'Select local Ollama, Cloud live, or EcoLogits simulation model for this slot'}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-semibold focus:outline-none focus:border-emerald-500"
                   >
                     {installedModels.length > 0 ? (
@@ -761,7 +786,18 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                     </optgroup>
                   </select>
 
-                  <div className="bg-slate-950/60 p-2 rounded-xl border border-slate-800/80 text-[11px] tabular-nums">
+                  <div
+                    className="bg-slate-950/60 p-2 rounded-xl border border-slate-800/80 text-[11px] tabular-nums"
+                    title={
+                      slot.liveCandidate
+                        ? lang === 'it'
+                          ? 'Accuratezza empirica misurata sul test eseguito'
+                          : 'Empirical accuracy measured from the executed test'
+                        : lang === 'it'
+                          ? 'Accuratezza ipotetica di riferimento per esplorare la frontiera di Pareto prima dell’esecuzione'
+                          : 'Reference accuracy slider for Pareto what-if exploration before running live'
+                    }
+                  >
                     <div className="flex justify-between text-slate-400 mb-1">
                       <span>{slot.liveCandidate ? 'Empirical Accuracy:' : 'Task Accuracy (Ref):'}</span>
                       <span className="font-mono font-bold text-white">{(slot.estimatedAccuracy * 100).toFixed(0)}%</span>
@@ -797,7 +833,10 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                     <span className="font-mono font-bold text-teal-400">{slot.speeds.genTokensPerSec} tok/s</span>
                   </div>
 
-                  <div className="flex justify-between items-center">
+                  <div
+                    className="flex justify-between items-center"
+                    title={lang === 'it' ? 'Energy Cost Per Correct Response (lorda e incrementale E_inc)' : 'Energy Cost Per Correct Response (Gross and net incremental E_inc)'}
+                  >
                     <span className="text-slate-400 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-amber-400" />
                       ECPC (Gross / Inc):
@@ -808,7 +847,10 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex justify-between items-center">
+                  <div
+                    className="flex justify-between items-center"
+                    title={lang === 'it' ? 'Joule medi per token di output calcolati sulle sole risposte corrette' : 'Average Joules per output token over verified correct responses only'}
+                  >
                     <span className="text-slate-400 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-teal-400" />
                       J/tok (Correct Resp.):
@@ -818,7 +860,10 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex justify-between items-center">
+                  <div
+                    className="flex justify-between items-center"
+                    title={lang === 'it' ? 'Stima modellata datacenter C5 per singolo tentativo (EcoLogits o Roofline)' : 'Modelled datacenter C5 energy estimate per attempt (EcoLogits or Roofline)'}
+                  >
                     <span className="text-slate-400 flex items-center gap-1.5">
                       <Cloud className="w-3.5 h-3.5 text-purple-400" />
                       Cloud Modelled:

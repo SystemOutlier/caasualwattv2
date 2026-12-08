@@ -25,7 +25,9 @@ import {
   CloudTimingBreakdown,
   HttpByteAttribution,
   InferencePhase,
-  PhaseBreakdownSummary
+  PhaseBreakdownSummary,
+  QualityGatePreset,
+  QualityGateThresholds
 } from '../types';
 import {
   buildModelledPhaseBreakdown,
@@ -41,7 +43,8 @@ import {
   estimateNetworkTransferEnergy,
   mapRawStatusToUiBadge,
   normalizeBridgePhaseBreakdown,
-  normalizeRawQualityStatus
+  normalizeRawQualityStatus,
+  resolvePresetGateThresholds
 } from '../utils/energyCalculator';
 
 export interface StreamProgressCallback {
@@ -635,6 +638,7 @@ export class OllamaService {
     baselineProtocol?: BaselineProtocolId;
     envMode?: ExecutionEnvironmentMode;
     safetyMode?: SafetyControlMode;
+    gateConfig?: { validMaxCvPercent?: number; validMaxDriftPercent?: number };
     isColdStart?: boolean;
     skipWarmup?: boolean;
     includeWarmup?: boolean;
@@ -660,6 +664,7 @@ export class OllamaService {
       baselineProtocol = 'baseline_v2',
       envMode = 'quiet_lab',
       safetyMode = 'observe',
+      gateConfig,
       isColdStart = false,
       skipWarmup = false,
       includeWarmup = false,
@@ -677,6 +682,8 @@ export class OllamaService {
       callbacks
     } = params;
 
+    const resolvedGate = resolvePresetGateThresholds(envMode, gateConfig);
+
     const protocolRecord: ExperimentProtocolRecord = {
       schemaVersion: 'casualwatt.protocol/0.3',
       goal,
@@ -690,7 +697,8 @@ export class OllamaService {
       teardownPowerTailS,
       maxQueue: 1,
       targetSampleRateHz: 20,
-      effectiveSampleRateHz: 20
+      effectiveSampleRateHz: 20,
+      qualityGate: resolvedGate
     };
 
     if (model.isCloud) {
@@ -1446,6 +1454,8 @@ export class OllamaService {
           body: JSON.stringify({
             baseline_protocol: protocolRecord.baselineProtocol,
             environment_mode: protocolRecord.environmentMode,
+            gate_valid_max_cv_percent: protocolRecord.qualityGate?.validMaxCvPercent,
+            gate_valid_max_drift_percent: protocolRecord.qualityGate?.validMaxDriftPercent,
             execution_mode: 'live_interactive' as ExecutionMode,
             ui_active: true,
             web_server_active: true,
@@ -1765,6 +1775,7 @@ export class OllamaService {
       callbacks.onPhaseChange('baseline_post');
     }
 
+    let bridgeGateThresholds: QualityGateThresholds | undefined = protocolRecord.qualityGate;
     let bridgeSamplingStats:
       | { sampleCount: number; requestedIntervalS: number | null; actualIntervalMedianS: number | null }
       | undefined;
@@ -1824,6 +1835,22 @@ export class OllamaService {
           }
           if (Array.isArray(finData.reasons)) {
             bridgeReasons = finData.reasons.map(String);
+          }
+          if (finData.gate_config && typeof finData.gate_config === 'object') {
+            const rawPreset = String(finData.gate_config.preset || '');
+            const preset: QualityGatePreset =
+              rawPreset === 'quiet_lab_strict' || rawPreset === 'real_world_desktop'
+                ? rawPreset
+                : 'custom';
+            const validCv = Number(finData.gate_config.valid_max_cv_percent);
+            const validDrift = Number(finData.gate_config.valid_max_drift_percent);
+            if (Number.isFinite(validCv) && Number.isFinite(validDrift)) {
+              bridgeGateThresholds = {
+                preset,
+                validMaxCvPercent: validCv,
+                validMaxDriftPercent: validDrift
+              };
+            }
           }
           if (finData.phase_breakdown && typeof finData.phase_breakdown === 'object') {
             bridgePhaseBreakdown = normalizeBridgePhaseBreakdown(finData.phase_breakdown);
@@ -1987,6 +2014,7 @@ export class OllamaService {
         driftPercent: bridgeDriftPct,
         cvPercent: bridgeCvPct,
         quiescenceReady: sessionQuiescence?.quiet_ready,
+        gateThresholds: bridgeGateThresholds,
         reasons: bridgeReasons.length > 0 ? bridgeReasons : qualityNotes
       },
       qualityNotes,
@@ -2287,6 +2315,7 @@ export class OllamaService {
         snr,
         driftPercent: driftPct,
         cvPercent: null,
+        gateThresholds: protocolRecord.qualityGate,
         reasons: qualityNotes
       },
       qualityNotes,

@@ -680,6 +680,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
+            title={lang === 'it' ? 'Apri e visualizza un file risultati .json o .jsonl dal tuo PC' : 'Load and inspect a .json or .jsonl results file from disk'}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700"
           >
             <Upload className="w-3.5 h-3.5 text-amber-400" />
@@ -688,6 +689,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
           <button
             type="button"
             onClick={refreshFiles}
+            title={lang === 'it' ? 'Ricarica l’elenco dei file salvati in ui_results/ e dal Bridge Python' : 'Refresh saved result files from ui_results/ and Python Bridge'}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
@@ -730,6 +732,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                     key={`${f.source}:${f.fileId}`}
                     type="button"
                     onClick={() => handleSelectFile(f)}
+                    title={lang === 'it' ? `Carica report ${f.fileName} (${f.source})` : `Load report ${f.fileName} (${f.source})`}
                     className={`w-full text-left p-3 rounded-xl border transition-all ${
                       isActive
                         ? 'bg-emerald-950/50 border-emerald-500/60'
@@ -777,6 +780,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                   <button
                     type="button"
                     onClick={handleDownloadHtmlReport}
+                    title={lang === 'it' ? 'Scarica un report HTML autonomo pronto per la stampa o condivisione' : 'Download standalone HTML report ready for printing or sharing'}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
                   >
                     <FileCode className="w-3.5 h-3.5" /> HTML Report
@@ -784,6 +788,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                   <button
                     type="button"
                     onClick={handleDownloadCsv}
+                    title={lang === 'it' ? 'Esporta le run canoniche in CSV con metriche energetiche, qualità e soglie Gate' : 'Export canonical runs to CSV including energy metrics, quality, and Gate thresholds'}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700"
                   >
                     <Download className="w-3.5 h-3.5 text-emerald-400" /> CSV
@@ -791,6 +796,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                   <button
                     type="button"
                     onClick={handleDownloadJson}
+                    title={lang === 'it' ? 'Scarica il bundle JSON completo con tutti i metadati della sessione' : 'Download full JSON payload with complete session metadata'}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700"
                   >
                     <Download className="w-3.5 h-3.5 text-teal-400" /> JSON
@@ -816,6 +822,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                             value={activePartition.partitionKey}
                             onChange={(e) => setSelectedPartitionKey(e.target.value)}
                             aria-label={lang === 'it' ? 'Seleziona partizione test' : 'Select test partition'}
+                            title={lang === 'it' ? 'Cambia partizione per confrontare solo modelli con dominio e metodo omogenei' : 'Switch partition to compare models sharing homogeneous domain and method'}
                             className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[10px] font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
                           >
                             {paretoPartitions.map(p => (
@@ -830,6 +837,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                           <button
                             type="button"
                             onClick={() => setParetoEnergyAxis('ecpc')}
+                            title={lang === 'it' ? 'Asse X = ECPC: Joule necessari per ciascuna risposta corretta' : 'X-Axis = ECPC: Joules per verified correct answer'}
                             className={`px-2 py-1 rounded-md font-semibold transition-colors ${
                               paretoEnergyAxis === 'ecpc'
                                 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
@@ -841,6 +849,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                           <button
                             type="button"
                             onClick={() => setParetoEnergyAxis('mean')}
+                            title={lang === 'it' ? 'Asse X = Energia media per singolo tentativo indipendentemente dalla correttezza' : 'X-Axis = Mean energy per attempt regardless of correctness'}
                             className={`px-2 py-1 rounded-md font-semibold transition-colors ${
                               paretoEnergyAxis === 'mean'
                                 ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
@@ -1058,6 +1067,11 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                                 {statusDesc.label}
                               </span>
                               <span className="text-[10px] font-mono text-slate-400">raw_status: {rawStatus}</span>
+                              {r.qualityMetrics?.gateThresholds && (
+                                <span className="text-[10px] font-mono text-slate-400">
+                                  · Gate: {r.qualityMetrics.gateThresholds.preset} (CV≤{r.qualityMetrics.gateThresholds.validMaxCvPercent}% / Drift≤{r.qualityMetrics.gateThresholds.validMaxDriftPercent}%)
+                                </span>
+                              )}
                               <span className="font-bold text-white">{r.modelName || r.modelTag}</span>
                             </div>
                             <span className="font-mono text-[11px] text-slate-400">{r.sourceMode}</span>

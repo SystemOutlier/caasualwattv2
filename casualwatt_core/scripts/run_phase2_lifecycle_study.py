@@ -35,6 +35,7 @@ from casualwatt.protocol import (  # noqa: E402
     BaselineProtocolConfig,
     CumulativeCounterPowerSampler,
     EnvironmentQuiescenceProbe,
+    ExecutionEnvironmentMode,
     SessionBaselineAnalyzer,
 )
 from casualwatt.protocol.session import BaselineSessionWorkflow  # noqa: E402
@@ -374,6 +375,7 @@ def measure_amortization_burst(
     c_after_warm = source.read()
 
     requests_telemetry: list[dict[str, Any]] = []
+    exact_gross_reqs: list[float] = []
     prev_c = c_after_warm
     for idx in range(1, burst_n + 1):
         out = ollama.run(
@@ -386,6 +388,7 @@ def measure_amortization_burst(
         cur_c = source.read()
         dt_s = cur_c.monotonic_s - prev_c.monotonic_s
         gross_j = cur_c.value_j - prev_c.value_j
+        exact_gross_reqs.append(gross_j)
         requests_telemetry.append(
             {
                 "index": idx,
@@ -437,13 +440,18 @@ def measure_amortization_burst(
             req_row["incremental_energy_j"] = None
 
     inc_reqs = [r["incremental_energy_j"] for r in requests_telemetry if r["incremental_energy_j"] is not None]
-    gross_reqs = [r["gross_energy_j"] for r in requests_telemetry]
     sum_inc_reqs = sum(inc_reqs) if len(inc_reqs) == burst_n else None
-    sum_gross_reqs = sum(gross_reqs)
+    sum_exact_gross_reqs = sum(exact_gross_reqs)
 
     # Conservation check across the entire burst: cold + warm + sum(reqs) + teardown == total
-    parts_gross = cold_s["gross_energy_j"] + warm_s["gross_energy_j"] + sum_gross_reqs + teardown_s["gross_energy_j"]
-    cons_residual = abs(parts_gross - total_s["gross_energy_j"])
+    exact_parts_gross = (
+        (c_after_cold.value_j - c_start.value_j)
+        + (c_after_warm.value_j - c_after_cold.value_j)
+        + sum_exact_gross_reqs
+        + (c_end.value_j - c_before_teardown.value_j)
+    )
+    exact_total_gross = c_end.value_j - c_start.value_j
+    cons_residual = abs(exact_parts_gross - exact_total_gross)
 
     # Compute empirical vs predicted E_eff(N)
     e_overhead_inc = (
@@ -611,7 +619,15 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     probe = probe_capabilities()
-    quiescence = EnvironmentQuiescenceProbe().sample()
+    caps_dict = {k: v.as_dict() for k, v in probe.items()}
+    quiescence = EnvironmentQuiescenceProbe().check(mode=ExecutionEnvironmentMode.QUIET_LAB)
+    source = create_energy_source()
+    if not source.available:
+        print("[ERRORE] Sensore energetico locale non disponibile.")
+        return 1
+
+    sensor_method = getattr(source, "method", "unknown")
+    sensor_domain = getattr(source, "domain", "unknown")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -619,7 +635,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"=== CasualWatt Phase 2 Lifecycle Study ({len(models)} modelli) ===")
     print(f"Modelli risolti: {models}")
-    print(f"Sensore: {probe.get('primary_method')} ({probe.get('primary_domain')}) | cpu_busy={quiescence.cpu_busy_percent}%")
+    print(f"Sensore: {sensor_method} ({sensor_domain}) | cpu_busy={quiescence.cpu_busy_percent}% | quiet_ready={quiescence.quiet_ready}")
 
     payload: dict[str, Any] = {
         "schema_version": "casualwatt.phase2-lifecycle/1.0",
@@ -631,24 +647,19 @@ def main(argv: list[str] | None = None) -> int:
             "processor": platform.processor(),
             "python": platform.python_version(),
         },
-        "sensor_probe": probe,
-        "quiescence_check": {
-            "cpu_busy_percent": quiescence.cpu_busy_percent,
-            "on_ac_power": quiescence.on_ac_power,
-            "quiet_ready": quiescence.quiet_ready,
-            "reasons": list(quiescence.reasons),
+        "sensor_probe": {
+            "method": sensor_method,
+            "domain": sensor_domain,
+            "available": bool(source.available),
+            "capabilities": caps_dict,
         },
+        "quiescence_check": quiescence.as_dict(),
         "config": vars(args),
         "models": models,
         "five_phase_runs": [],
         "amortization_bursts": [],
         "model_summaries": [],
     }
-
-    source = create_energy_source()
-    if not source.available:
-        print("[ERRORE] Sensore energetico locale non disponibile.")
-        return 1
 
     try:
         for model_name in models:

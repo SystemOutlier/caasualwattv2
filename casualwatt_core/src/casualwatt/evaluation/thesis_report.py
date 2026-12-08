@@ -452,8 +452,237 @@ def _extract_segments_from_breakdown(
     return rows
 
 
+def _normalize_campaign_payload(campaign: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Adapt casualwatt.phase2-lifecycle/1.0 payloads into standard campaign shape if needed."""
+    if isinstance(campaign.get("runs"), list):
+        return campaign
+    five_runs = campaign.get("five_phase_runs")
+    schema_v = str(campaign.get("schema_version") or "")
+    if not isinstance(five_runs, list) and not schema_v.startswith("casualwatt.phase2-lifecycle"):
+        return campaign
+
+    host = campaign.get("host") if isinstance(campaign.get("host"), Mapping) else {}
+    sp = campaign.get("sensor_probe") if isinstance(campaign.get("sensor_probe"), Mapping) else {}
+    qc = campaign.get("quiescence_check") if isinstance(campaign.get("quiescence_check"), Mapping) else {}
+
+    sys_name = str(host.get("system") or "").lower()
+    method_name = str(sp.get("method") or "").lower()
+    domain_name = str(sp.get("domain") or "").lower()
+    if "nvml" in method_name or "gpu" in domain_name:
+        env_profile = "colab_gpu_nvml"
+    elif "windows" in sys_name or "emi" in method_name:
+        env_profile = "windows_cpu_emi"
+    elif "linux" in sys_name or "rapl" in method_name:
+        env_profile = "linux_live_cpu_rapl"
+    else:
+        env_profile = "unknown"
+
+    converted_runs: list[dict[str, Any]] = []
+    by_model_pre: dict[str, list[float]] = {}
+    by_model_dec: dict[str, list[float]] = {}
+    by_model_pre_jtok: dict[str, list[float]] = {}
+    by_model_dec_jtok: dict[str, list[float]] = {}
+
+    for fp in five_runs if isinstance(five_runs, list) else []:
+        if not isinstance(fp, Mapping):
+            continue
+        model_name = str(fp.get("model_name") or "unknown")
+        pb_in = fp.get("phase_breakdown")
+        pb: dict[str, Any] = dict(pb_in) if isinstance(pb_in, Mapping) else {}
+        segs = pb.get("segments") if isinstance(pb.get("segments"), list) else []
+
+        def _seg_e(target: str) -> float | None:
+            for s in segs:
+                if isinstance(s, Mapping) and str(s.get("phase") or "").lower() == target:
+                    v = _to_float(s.get("incremental_energy_j"))
+                    return v if v is not None else _to_float(s.get("gross_energy_j"))
+            return None
+
+        cold_e = _to_float(pb.get("cold_load_energy_j"))
+        if cold_e is None:
+            cold_e = _seg_e("cold_load")
+        warm_e = _to_float(pb.get("warm_up_energy_j"))
+        if warm_e is None:
+            warm_e = _seg_e("warm_up")
+        pre_e = _to_float(pb.get("prefill_energy_j"))
+        if pre_e is None:
+            pre_e = _seg_e("prefill")
+        dec_e = _to_float(pb.get("decode_energy_j"))
+        if dec_e is None:
+            dec_e = _seg_e("decode")
+        tear_e = _to_float(pb.get("teardown_energy_j"))
+        if tear_e is None:
+            tear_e = _seg_e("teardown")
+
+        p_tok = _to_int(fp.get("prompt_tokens"))
+        c_tok = _to_int(fp.get("completion_tokens"))
+        pre_jtok = _to_float(pb.get("prefill_j_per_input_token"))
+        if pre_jtok is None and pre_e is not None and p_tok and p_tok > 0:
+            pre_jtok = pre_e / float(p_tok)
+        dec_jtok = _to_float(pb.get("decode_j_per_output_token"))
+        if dec_jtok is None and dec_e is not None and c_tok and c_tok > 0:
+            dec_jtok = dec_e / float(c_tok)
+
+        overhead_e = _to_float(pb.get("lifecycle_overhead_j"))
+        if overhead_e is None and (cold_e is not None or tear_e is not None):
+            overhead_e = (cold_e or 0.0) + (tear_e or 0.0)
+        marg_e = _to_float(pb.get("marginal_inference_energy_j"))
+        if marg_e is None and (pre_e is not None or dec_e is not None):
+            marg_e = (pre_e or 0.0) + (dec_e or 0.0)
+
+        pb.update(
+            {
+                "cold_load_energy_j": cold_e,
+                "warm_up_energy_j": warm_e,
+                "prefill_energy_j": pre_e,
+                "decode_energy_j": dec_e,
+                "teardown_energy_j": tear_e,
+                "prefill_j_per_input_token": pre_jtok,
+                "decode_j_per_output_token": dec_jtok,
+                "lifecycle_overhead_j": overhead_e,
+                "marginal_inference_energy_j": marg_e,
+            }
+        )
+
+        if pre_e is not None:
+            by_model_pre.setdefault(model_name, []).append(pre_e)
+        if dec_e is not None:
+            by_model_dec.setdefault(model_name, []).append(dec_e)
+        if pre_jtok is not None:
+            by_model_pre_jtok.setdefault(model_name, []).append(pre_jtok)
+        if dec_jtok is not None:
+            by_model_dec_jtok.setdefault(model_name, []).append(dec_jtok)
+
+        base = fp.get("baseline") if isinstance(fp.get("baseline"), Mapping) else {}
+        stability = str(base.get("stability") or "").lower()
+        has_invalid = any(
+            isinstance(s, Mapping)
+            and isinstance(s.get("quality"), Mapping)
+            and str(s["quality"].get("raw_status") or "").upper() == "INVALID"
+            for s in segs
+        )
+        all_valid = bool(segs) and all(
+            isinstance(s, Mapping)
+            and isinstance(s.get("quality"), Mapping)
+            and str(s["quality"].get("raw_status") or "").upper() == "VALID"
+            for s in segs
+        )
+        raw_status = "INVALID" if (stability == "unstable" or has_invalid) else ("VALID" if all_valid else "INCONCLUSIVE")
+        verdict = "valid" if raw_status == "VALID" else ("invalid" if raw_status == "INVALID" else "uncertain")
+
+        converted_runs.append(
+            {
+                "timestamp_utc": fp.get("recorded_at_utc"),
+                "environment_profile": env_profile,
+                "experiment_phase": "phase2_5phase",
+                "baseline_protocol": "baseline-v2",
+                "target_id": f"local:{model_name}",
+                "target_type": "local_ollama",
+                "model_name": model_name,
+                "prompt_id": "phase2_lifecycle_5phase",
+                "task_class": "phase2_lifecycle",
+                "replicate": fp.get("replicate"),
+                "status": "ok",
+                "latency_s": _to_float(pb.get("total_duration_s")),
+                "prompt_tokens": p_tok,
+                "completion_tokens": c_tok,
+                "energy_method": fp.get("energy_method") or sp.get("method") or "unknown",
+                "energy_domain": fp.get("energy_domain") or sp.get("domain") or "unknown",
+                "energy_kind": "measured",
+                "gross_energy_j": _to_float(pb.get("total_gross_energy_j")),
+                "baseline_power_w": _to_float(base.get("power_w")),
+                "baseline_pre_cv_pct": _to_float(base.get("pre_cv_pct")),
+                "baseline_post_cv_pct": _to_float(base.get("post_cv_pct")),
+                "baseline_drift_pct": _to_float(base.get("drift_pct")),
+                "baseline_stability": stability or None,
+                "baseline_energy_j": _to_float(pb.get("total_baseline_energy_j")),
+                "net_or_modelled_energy_j": _to_float(pb.get("total_incremental_energy_j")),
+                "cold_load_energy_j": cold_e,
+                "warm_up_energy_j": warm_e,
+                "prefill_energy_j": pre_e,
+                "decode_energy_j": dec_e,
+                "teardown_energy_j": tear_e,
+                "prefill_j_per_input_token": pre_jtok,
+                "decode_j_per_output_token": dec_jtok,
+                "lifecycle_overhead_j": overhead_e,
+                "marginal_inference_energy_j": marg_e,
+                "conservation_verified": pb.get("conservation_verified"),
+                "conservation_residual_j": _to_float(pb.get("conservation_residual_j")),
+                "phase_breakdown": pb,
+                "quality_verdict": verdict,
+                "quality_raw_status": raw_status,
+            }
+        )
+
+    phase_profiles: list[dict[str, Any]] = []
+    bursts = campaign.get("amortization_bursts")
+    if isinstance(bursts, list):
+        for b in bursts:
+            if not isinstance(b, Mapping):
+                continue
+            model_name = str(b.get("model_name") or "unknown")
+            cold_obj = b.get("cold_load") if isinstance(b.get("cold_load"), Mapping) else {}
+            warm_obj = b.get("warm_up") if isinstance(b.get("warm_up"), Mapping) else {}
+            tear_obj = b.get("teardown") if isinstance(b.get("teardown"), Mapping) else {}
+            base_obj = b.get("baseline") if isinstance(b.get("baseline"), Mapping) else {}
+            curve_obj = b.get("predicted_amortization_curve_j") if isinstance(b.get("predicted_amortization_curve_j"), Mapping) else {}
+            def _burst_e(obj: Mapping[str, Any]) -> float | None:
+                v = _to_float(obj.get("incremental_energy_j"))
+                return v if v is not None else _to_float(obj.get("gross_energy_j"))
+
+            phase_profiles.append(
+                {
+                    "recorded_at_utc": b.get("recorded_at_utc"),
+                    "environment_profile": env_profile,
+                    "model_name": model_name,
+                    "baseline_protocol": "baseline-v2",
+                    "prompt_id": f"amortization_burst_n{b.get('burst_n', 10)}",
+                    "energy_method": b.get("energy_method") or sp.get("method") or "unknown",
+                    "energy_domain": b.get("energy_domain") or sp.get("domain") or "unknown",
+                    "baseline_power_w": _to_float(base_obj.get("power_w")),
+                    "amortization_curve": dict(curve_obj),
+                    "phase_breakdown": {
+                        "schema_version": "casualwatt.phase-breakdown/1",
+                        "cold_load_energy_j": _burst_e(cold_obj),
+                        "warm_up_energy_j": _burst_e(warm_obj),
+                        "prefill_energy_j": statistics.mean(by_model_pre[model_name]) if by_model_pre.get(model_name) else None,
+                        "decode_energy_j": statistics.mean(by_model_dec[model_name]) if by_model_dec.get(model_name) else None,
+                        "teardown_energy_j": _burst_e(tear_obj),
+                        "prefill_j_per_input_token": statistics.mean(by_model_pre_jtok[model_name]) if by_model_pre_jtok.get(model_name) else None,
+                        "decode_j_per_output_token": statistics.mean(by_model_dec_jtok[model_name]) if by_model_dec_jtok.get(model_name) else None,
+                        "lifecycle_overhead_j": _to_float(b.get("lifecycle_overhead_inc_j")),
+                        "marginal_inference_energy_j": _to_float(b.get("marginal_req_mean_inc_j")),
+                        "conservation_verified": b.get("conservation_verified"),
+                        "conservation_residual_j": _to_float(b.get("conservation_residual_j")),
+                    },
+                }
+            )
+
+    return {
+        "schema_version": campaign.get("schema_version") or "casualwatt.phase2-lifecycle/1.0",
+        "saved_at_utc": campaign.get("finished_at_utc"),
+        "environment_profile": env_profile,
+        "metadata": {
+            "started_at_utc": campaign.get("started_at_utc"),
+            "finished_at_utc": campaign.get("finished_at_utc"),
+            "environment_profile": env_profile,
+            "host": dict(host),
+            "sensor_probe": {
+                "primary_available": bool(sp.get("available")),
+                "primary_method": sp.get("method") or "unknown",
+                "primary_domain": sp.get("domain") or "unknown",
+            },
+            "quiescence_check": dict(qc),
+        },
+        "runs": converted_runs,
+        "phase_profiles": phase_profiles,
+        "baseline_comparison": [],
+    }
+
+
 def extract_phase_segment_rows(campaign: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Extract lossless per-segment rows from both phase_profiles[] and runs[].phase_breakdown."""
+    campaign = _normalize_campaign_payload(campaign)
     meta = campaign.get("metadata") if isinstance(campaign.get("metadata"), Mapping) else {}
     runs = campaign.get("runs") if isinstance(campaign.get("runs"), list) else []
     env_profile = infer_environment_profile(meta, runs)
@@ -577,7 +806,8 @@ def build_multi_env_thesis_report(campaigns: Sequence[Mapping[str, Any]]) -> dic
     all_phase_profiles: list[dict[str, Any]] = []
     all_baseline_comparisons: list[dict[str, Any]] = []
 
-    for idx, camp in enumerate(campaigns):
+    for idx, raw_camp in enumerate(campaigns):
+        camp = _normalize_campaign_payload(raw_camp)
         meta = camp.get("metadata") if isinstance(camp.get("metadata"), Mapping) else {}
         runs = camp.get("runs") if isinstance(camp.get("runs"), list) else []
         phase_profs = camp.get("phase_profiles") if isinstance(camp.get("phase_profiles"), list) else []

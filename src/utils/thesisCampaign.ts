@@ -455,6 +455,287 @@ function meanOf(arr: number[]): number | null {
   return arr.reduce((a, b) => a + b, 0) / arr.length;
 }
 
+function inferEnvFromPhase2Payload(parsed: Record<string, unknown>): CampaignEnvironmentProfile | string {
+  const host = (parsed.host && typeof parsed.host === 'object' ? parsed.host : {}) as Record<string, unknown>;
+  const sp = (
+    parsed.sensor_probe && typeof parsed.sensor_probe === 'object' ? parsed.sensor_probe : {}
+  ) as Record<string, unknown>;
+  const sys = String(host.system || '').toLowerCase();
+  const method = String(sp.method || '').toLowerCase();
+  const domain = String(sp.domain || '').toLowerCase();
+  if (method.includes('nvml') || domain.includes('gpu')) return 'colab_gpu_nvml';
+  if (sys.includes('windows') || method.includes('emi')) return 'windows_cpu_emi';
+  if (sys.includes('linux') || method.includes('rapl')) return 'linux_live_cpu_rapl';
+  return 'unknown';
+}
+
+export function parseLoadedCampaignPayload(
+  parsed: Record<string, unknown>,
+  fileName: string,
+  lang: 'it' | 'en' = 'it',
+  idOverride?: string
+): LoadedThesisCampaign {
+  const isIt = lang === 'it';
+  const baseId = idOverride || `${fileName}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+  if (Array.isArray(parsed.runs)) {
+    return {
+      id: baseId,
+      fileName,
+      schema_version: typeof parsed.schema_version === 'string' ? parsed.schema_version : undefined,
+      saved_at_utc: typeof parsed.saved_at_utc === 'string' ? parsed.saved_at_utc : undefined,
+      environment_profile:
+        typeof parsed.environment_profile === 'string' ? parsed.environment_profile : undefined,
+      metadata:
+        parsed.metadata && typeof parsed.metadata === 'object'
+          ? (parsed.metadata as LoadedThesisCampaign['metadata'])
+          : undefined,
+      runs: parsed.runs as CampaignRunRecord[],
+      phase_profiles: Array.isArray(parsed.phase_profiles)
+        ? (parsed.phase_profiles as CampaignPhaseProfile[])
+        : [],
+      baseline_comparison: Array.isArray(parsed.baseline_comparison)
+        ? (parsed.baseline_comparison as Array<Record<string, unknown>>)
+        : []
+    };
+  }
+
+  // Support casualwatt.phase2-lifecycle/1.0 (five_phase_runs[] + amortization_bursts[])
+  if (
+    Array.isArray(parsed.five_phase_runs) ||
+    String(parsed.schema_version || '').startsWith('casualwatt.phase2-lifecycle')
+  ) {
+    const envProfile = inferEnvFromPhase2Payload(parsed);
+    const host = (parsed.host && typeof parsed.host === 'object' ? parsed.host : {}) as Record<string, unknown>;
+    const sp = (
+      parsed.sensor_probe && typeof parsed.sensor_probe === 'object' ? parsed.sensor_probe : {}
+    ) as Record<string, unknown>;
+    const qc = (
+      parsed.quiescence_check && typeof parsed.quiescence_check === 'object'
+        ? parsed.quiescence_check
+        : {}
+    ) as Record<string, unknown>;
+
+    const fivePhaseRuns = Array.isArray(parsed.five_phase_runs)
+      ? (parsed.five_phase_runs as Array<Record<string, unknown>>)
+      : [];
+    const bursts = Array.isArray(parsed.amortization_bursts)
+      ? (parsed.amortization_bursts as Array<Record<string, unknown>>)
+      : [];
+
+    const convertedRuns: CampaignRunRecord[] = [];
+    const byModelPrefill = new Map<string, number[]>();
+    const byModelDecode = new Map<string, number[]>();
+    const byModelPrefillJTok = new Map<string, number[]>();
+    const byModelDecodeJTok = new Map<string, number[]>();
+
+    for (const fp of fivePhaseRuns) {
+      const modelName = String(fp.model_name || 'unknown');
+      const pbRaw = (
+        fp.phase_breakdown && typeof fp.phase_breakdown === 'object'
+          ? { ...(fp.phase_breakdown as Record<string, unknown>) }
+          : {}
+      ) as CampaignPhaseBreakdown;
+      const segs = Array.isArray(pbRaw.segments) ? pbRaw.segments : [];
+      const segVal = (name: string): number | null => {
+        const match = segs.find((s) => String(s.phase || '').toLowerCase() === name);
+        if (!match) return null;
+        return toNum(match.incremental_energy_j) ?? toNum(match.gross_energy_j);
+      };
+
+      const coldE = toNum(pbRaw.cold_load_energy_j) ?? segVal('cold_load');
+      const warmE = toNum(pbRaw.warm_up_energy_j) ?? segVal('warm_up');
+      const prefillE = toNum(pbRaw.prefill_energy_j) ?? segVal('prefill');
+      const decodeE = toNum(pbRaw.decode_energy_j) ?? segVal('decode');
+      const teardownE = toNum(pbRaw.teardown_energy_j) ?? segVal('teardown');
+      const pTok = toNum(fp.prompt_tokens);
+      const cTok = toNum(fp.completion_tokens);
+      const preJTok =
+        toNum(pbRaw.prefill_j_per_input_token) ??
+        (prefillE !== null && pTok !== null && pTok > 0 ? prefillE / pTok : null);
+      const decJTok =
+        toNum(pbRaw.decode_j_per_output_token) ??
+        (decodeE !== null && cTok !== null && cTok > 0 ? decodeE / cTok : null);
+      const overheadE =
+        toNum(pbRaw.lifecycle_overhead_j) ??
+        (coldE !== null || teardownE !== null ? (coldE ?? 0) + (teardownE ?? 0) : null);
+      const margE =
+        toNum(pbRaw.marginal_inference_energy_j) ??
+        (prefillE !== null || decodeE !== null ? (prefillE ?? 0) + (decodeE ?? 0) : null);
+
+      pbRaw.cold_load_energy_j = coldE;
+      pbRaw.warm_up_energy_j = warmE;
+      pbRaw.prefill_energy_j = prefillE;
+      pbRaw.decode_energy_j = decodeE;
+      pbRaw.teardown_energy_j = teardownE;
+      pbRaw.prefill_j_per_input_token = preJTok;
+      pbRaw.decode_j_per_output_token = decJTok;
+      pbRaw.lifecycle_overhead_j = overheadE;
+      pbRaw.marginal_inference_energy_j = margE;
+
+      if (prefillE !== null) {
+        byModelPrefill.set(modelName, [...(byModelPrefill.get(modelName) || []), prefillE]);
+      }
+      if (decodeE !== null) {
+        byModelDecode.set(modelName, [...(byModelDecode.get(modelName) || []), decodeE]);
+      }
+      if (preJTok !== null) {
+        byModelPrefillJTok.set(modelName, [...(byModelPrefillJTok.get(modelName) || []), preJTok]);
+      }
+      if (decJTok !== null) {
+        byModelDecodeJTok.set(modelName, [...(byModelDecodeJTok.get(modelName) || []), decJTok]);
+      }
+
+      const base = (fp.baseline && typeof fp.baseline === 'object' ? fp.baseline : {}) as Record<string, unknown>;
+      const stability = String(base.stability || '').toLowerCase();
+      const hasInvalidSeg = segs.some(
+        (s) => String(s.quality?.raw_status || '').toUpperCase() === 'INVALID'
+      );
+      const allValidSegs =
+        segs.length > 0 &&
+        segs.every((s) => String(s.quality?.raw_status || '').toUpperCase() === 'VALID');
+      const rawStatus =
+        stability === 'unstable' || hasInvalidSeg
+          ? 'INVALID'
+          : allValidSegs
+            ? 'VALID'
+            : 'INCONCLUSIVE';
+      const verdict = rawStatus === 'VALID' ? 'valid' : rawStatus === 'INVALID' ? 'invalid' : 'uncertain';
+
+      convertedRuns.push({
+        timestamp_utc: typeof fp.recorded_at_utc === 'string' ? fp.recorded_at_utc : undefined,
+        environment_profile: envProfile,
+        experiment_phase: 'phase2_5phase',
+        baseline_protocol: 'baseline-v2',
+        target_id: `local:${modelName}`,
+        target_type: 'local_ollama',
+        model_name: modelName,
+        prompt_id: 'phase2_lifecycle_5phase',
+        task_class: 'phase2_lifecycle',
+        replicate: toNum(fp.replicate) ?? undefined,
+        status: 'ok',
+        latency_s: toNum(pbRaw.total_duration_s),
+        prompt_tokens: pTok,
+        completion_tokens: cTok,
+        energy_method: String(fp.energy_method || sp.method || 'unknown'),
+        energy_domain: String(fp.energy_domain || sp.domain || 'unknown'),
+        energy_kind: 'measured',
+        gross_energy_j: toNum(pbRaw.total_gross_energy_j),
+        baseline_power_w: toNum(base.power_w),
+        baseline_pre_cv_pct: toNum(base.pre_cv_pct),
+        baseline_post_cv_pct: toNum(base.post_cv_pct),
+        baseline_drift_pct: toNum(base.drift_pct),
+        baseline_stability: stability || undefined,
+        baseline_energy_j: toNum(pbRaw.total_baseline_energy_j),
+        net_or_modelled_energy_j: toNum(pbRaw.total_incremental_energy_j),
+        cold_load_energy_j: coldE,
+        warm_up_energy_j: warmE,
+        prefill_energy_j: prefillE,
+        decode_energy_j: decodeE,
+        teardown_energy_j: teardownE,
+        prefill_j_per_input_token: preJTok,
+        decode_j_per_output_token: decJTok,
+        lifecycle_overhead_j: overheadE,
+        marginal_inference_energy_j: margE,
+        conservation_verified:
+          typeof pbRaw.conservation_verified === 'boolean' ? pbRaw.conservation_verified : null,
+        conservation_residual_j: toNum(pbRaw.conservation_residual_j),
+        phase_breakdown: pbRaw,
+        quality_verdict: verdict,
+        quality_raw_status: rawStatus
+      });
+    }
+
+    const phaseProfiles: CampaignPhaseProfile[] = bursts.map((b) => {
+      const modelName = String(b.model_name || 'unknown');
+      const coldObj = (b.cold_load && typeof b.cold_load === 'object' ? b.cold_load : {}) as Record<string, unknown>;
+      const warmObj = (b.warm_up && typeof b.warm_up === 'object' ? b.warm_up : {}) as Record<string, unknown>;
+      const tearObj = (b.teardown && typeof b.teardown === 'object' ? b.teardown : {}) as Record<string, unknown>;
+      const baseObj = (b.baseline && typeof b.baseline === 'object' ? b.baseline : {}) as Record<string, unknown>;
+      const curveObj = (
+        b.predicted_amortization_curve_j && typeof b.predicted_amortization_curve_j === 'object'
+          ? b.predicted_amortization_curve_j
+          : {}
+      ) as Record<string, number | null>;
+
+      return {
+        recorded_at_utc: typeof b.recorded_at_utc === 'string' ? b.recorded_at_utc : undefined,
+        environment_profile: envProfile,
+        model_name: modelName,
+        baseline_protocol: 'baseline-v2',
+        prompt_id: `amortization_burst_n${b.burst_n ?? 10}`,
+        energy_method: String(b.energy_method || sp.method || 'unknown'),
+        energy_domain: String(b.energy_domain || sp.domain || 'unknown'),
+        baseline_power_w: toNum(baseObj.power_w),
+        amortization_curve: curveObj,
+        phase_breakdown: {
+          schema_version: 'casualwatt.phase-breakdown/1',
+          cold_load_energy_j: toNum(coldObj.incremental_energy_j) ?? toNum(coldObj.gross_energy_j),
+          warm_up_energy_j: toNum(warmObj.incremental_energy_j) ?? toNum(warmObj.gross_energy_j),
+          prefill_energy_j: meanOf(byModelPrefill.get(modelName) || []),
+          decode_energy_j: meanOf(byModelDecode.get(modelName) || []),
+          teardown_energy_j: toNum(tearObj.incremental_energy_j) ?? toNum(tearObj.gross_energy_j),
+          prefill_j_per_input_token: meanOf(byModelPrefillJTok.get(modelName) || []),
+          decode_j_per_output_token: meanOf(byModelDecodeJTok.get(modelName) || []),
+          lifecycle_overhead_j: toNum(b.lifecycle_overhead_inc_j),
+          marginal_inference_energy_j: toNum(b.marginal_req_mean_inc_j),
+          conservation_verified:
+            typeof b.conservation_verified === 'boolean' ? b.conservation_verified : null,
+          conservation_residual_j: toNum(b.conservation_residual_j)
+        }
+      };
+    });
+
+    return {
+      id: baseId,
+      fileName,
+      schema_version: typeof parsed.schema_version === 'string' ? parsed.schema_version : 'casualwatt.phase2-lifecycle/1.0',
+      saved_at_utc: typeof parsed.finished_at_utc === 'string' ? parsed.finished_at_utc : undefined,
+      environment_profile: envProfile,
+      metadata: {
+        started_at_utc: typeof parsed.started_at_utc === 'string' ? parsed.started_at_utc : undefined,
+        finished_at_utc: typeof parsed.finished_at_utc === 'string' ? parsed.finished_at_utc : undefined,
+        environment_profile: envProfile,
+        host: {
+          system: typeof host.system === 'string' ? host.system : undefined,
+          release: typeof host.release === 'string' ? host.release : undefined,
+          machine: typeof host.machine === 'string' ? host.machine : undefined,
+          processor: typeof host.processor === 'string' ? host.processor : undefined
+        },
+        sensor_probe: {
+          primary_available: typeof sp.available === 'boolean' ? sp.available : undefined,
+          primary_method: typeof sp.method === 'string' ? sp.method : undefined,
+          primary_domain: typeof sp.domain === 'string' ? sp.domain : undefined
+        },
+        quiescence_check: {
+          quiet_ready: typeof qc.quiet_ready === 'boolean' ? qc.quiet_ready : undefined
+        }
+      },
+      runs: convertedRuns,
+      phase_profiles: phaseProfiles,
+      baseline_comparison: []
+    };
+  }
+
+  // Helpful error if user uploaded a pre-generated summary report (*_report.json)
+  if (
+    Array.isArray(parsed.partitioned_summaries) ||
+    String(parsed.schema_version || '').includes('thesis-report')
+  ) {
+    throw new Error(
+      isIt
+        ? `${fileName} è un report già aggregato (privo di "runs[]"): carica invece il file grezzo di campagna (es. thesis_benchmark_...json senza "_report") oppure un file Fase 2 (phase2_*.json).`
+        : `${fileName} is an already-aggregated summary report (missing "runs[]"): please upload the raw campaign JSON (without "_report") or a Phase 2 file (phase2_*.json).`
+    );
+  }
+
+  throw new Error(
+    isIt
+      ? `${fileName}: campo "runs[]" mancante (carica un JSON di campagna thesis_benchmark_*.json o Fase 2 phase2_*.json).`
+      : `${fileName}: missing "runs[]" or "five_phase_runs[]" array.`
+  );
+}
+
 export function extractAllPhaseSegments(campaigns: LoadedThesisCampaign[]): PhaseSegmentCsvRow[] {
   const rows: PhaseSegmentCsvRow[] = [];
 

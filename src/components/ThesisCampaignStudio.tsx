@@ -50,6 +50,7 @@ import {
   getEnvironmentLabel,
   inferCampaignEnvironment,
   LoadedThesisCampaign,
+  parseLoadedCampaignPayload,
   ThesisCampaignConfig
 } from '../utils/thesisCampaign';
 
@@ -332,48 +333,26 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
     [config.models, installedModelNames]
   );
 
-  // Upload local campaign JSON files
+  // Upload local campaign JSON files (supports thesis_benchmark_*.json and phase2_*.json)
   const handleFileUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setUploadError(null);
     const added: LoadedThesisCampaign[] = [];
+    const errors: string[] = [];
     for (const file of Array.from(files)) {
       try {
         const text = await file.text();
         const parsed = JSON.parse(text) as Record<string, unknown>;
-        if (!Array.isArray(parsed.runs)) {
-          throw new Error(
-            isIt
-              ? `${file.name}: campo "runs[]" mancante (carica un JSON di campagna CasualWatt).`
-              : `${file.name}: missing "runs[]" array.`
-          );
-        }
-        const camp: LoadedThesisCampaign = {
-          id: `${file.name}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          fileName: file.name,
-          schema_version: typeof parsed.schema_version === 'string' ? parsed.schema_version : undefined,
-          saved_at_utc: typeof parsed.saved_at_utc === 'string' ? parsed.saved_at_utc : undefined,
-          environment_profile:
-            typeof parsed.environment_profile === 'string' ? parsed.environment_profile : undefined,
-          metadata:
-            parsed.metadata && typeof parsed.metadata === 'object'
-              ? (parsed.metadata as LoadedThesisCampaign['metadata'])
-              : undefined,
-          runs: parsed.runs as CampaignRunRecord[],
-          phase_profiles: Array.isArray(parsed.phase_profiles)
-            ? (parsed.phase_profiles as CampaignPhaseProfile[])
-            : [],
-          baseline_comparison: Array.isArray(parsed.baseline_comparison)
-            ? (parsed.baseline_comparison as Array<Record<string, unknown>>)
-            : []
-        };
-        added.push(camp);
+        added.push(parseLoadedCampaignPayload(parsed, file.name, lang));
       } catch (err) {
-        setUploadError(err instanceof Error ? err.message : `Errore lettura ${file.name}`);
+        errors.push(err instanceof Error ? err.message : `Errore lettura ${file.name}`);
       }
     }
     if (added.length > 0) {
       setLoadedCampaigns((prev) => [...prev, ...added]);
+    }
+    if (errors.length > 0) {
+      setUploadError(errors.join(' | '));
     }
   };
 
@@ -385,30 +364,16 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
       );
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const parsed = (await resp.json()) as Record<string, unknown>;
-      if (!Array.isArray(parsed.runs)) {
-        throw new Error(isIt ? 'Formato campagna non valido.' : 'Invalid campaign payload.');
+      const camp = parseLoadedCampaignPayload(
+        parsed,
+        entry.fileName,
+        lang,
+        `srv_${entry.source}_${entry.fileId}`
+      );
+      if (!camp.saved_at_utc && entry.savedAtUtc) camp.saved_at_utc = entry.savedAtUtc;
+      if (!camp.environment_profile && entry.environmentProfile) {
+        camp.environment_profile = entry.environmentProfile;
       }
-      const camp: LoadedThesisCampaign = {
-        id: `srv_${entry.source}_${entry.fileId}`,
-        fileName: entry.fileName,
-        schema_version: typeof parsed.schema_version === 'string' ? parsed.schema_version : undefined,
-        saved_at_utc: typeof parsed.saved_at_utc === 'string' ? parsed.saved_at_utc : entry.savedAtUtc,
-        environment_profile:
-          typeof parsed.environment_profile === 'string'
-            ? parsed.environment_profile
-            : entry.environmentProfile,
-        metadata:
-          parsed.metadata && typeof parsed.metadata === 'object'
-            ? (parsed.metadata as LoadedThesisCampaign['metadata'])
-            : undefined,
-        runs: parsed.runs as CampaignRunRecord[],
-        phase_profiles: Array.isArray(parsed.phase_profiles)
-          ? (parsed.phase_profiles as CampaignPhaseProfile[])
-          : [],
-        baseline_comparison: Array.isArray(parsed.baseline_comparison)
-          ? (parsed.baseline_comparison as Array<Record<string, unknown>>)
-          : []
-      };
       setLoadedCampaigns((prev) =>
         prev.some((c) => c.id === camp.id) ? prev : [...prev, camp]
       );
@@ -1676,7 +1641,10 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   accept=".json"
                   multiple
                   className="hidden"
-                  onChange={(e) => handleFileUpload(e.target.files)}
+                  onChange={(e) => {
+                    void handleFileUpload(e.target.files);
+                    e.target.value = '';
+                  }}
                 />
                 <button
                   type="button"
@@ -1762,7 +1730,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 Nessuna campagna caricata nello Studio Report Tesi
               </p>
               <p className="text-xs text-slate-400 max-w-xl mx-auto">
-                Genera ed esegui gli script allo Stadio 03 su Windows 11 (EMI), Linux Live USB (RAPL) e Google Colab (T4 NVML), oppure carica uno o più file <code className="font-mono text-slate-300">thesis_benchmark_*.json</code> dal pulsante qui sopra.
+                Genera ed esegui gli script allo Stadio 03 su Windows 11 (EMI), Linux Live USB (RAPL) e Google Colab (T4 NVML), oppure carica uno o più file <code className="font-mono text-slate-300">thesis_benchmark_*.json</code> (non <code className="font-mono text-slate-400">*_report.json</code>) e <code className="font-mono text-slate-300">phase2_*.json</code> dal pulsante qui sopra.
               </p>
             </div>
           ) : (

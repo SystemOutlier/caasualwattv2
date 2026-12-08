@@ -75,6 +75,12 @@ import {
   PairedTaskObservation,
   MaefCalibrationItem
 } from '../src/types';
+import {
+  parseLoadedCampaignPayload,
+  buildMultiEnvThesisReportClient,
+  exportThesisLatexClient,
+  extractAllPhaseSegments
+} from '../src/utils/thesisCampaign';
 
 function assert(condition: boolean, message: string) {
   if (!condition) {
@@ -2290,6 +2296,92 @@ async function runTests() {
       compatBreakdown?.decodeEnergyJ === 103.05,
     '20.8 normalizeBridgePhaseBreakdown mantiene prefill < 1s INCONCLUSIVE e recupera decode VALID + decodeEnergyJ'
   );
+
+  // -----------------------------------------------------------------
+  // TEST 21: Adattatore Caricamento Campagne & Fase 2 (ThesisCampaignStudio)
+  // -----------------------------------------------------------------
+  console.log('\n--- TEST GROUP 21: Adattatore JSON Fase 2 & Guardia Report Aggregato ---');
+
+  const assetsDir = path.join(process.cwd(), 'public', 'assets', 'aistudio');
+  const winP2Path = path.join(assetsDir, 'phase2_lifecycle_20261208_100644_8750e709.json');
+  const linP2Path = path.join(assetsDir, 'phase2_linux_rapl_20261208_021756_44873dc3.json');
+  const linRawPath = path.join(assetsDir, 'thesis_benchmark_20261208_010350_4d2fff04.json');
+  const linRepPath = path.join(assetsDir, 'thesis_benchmark_20261208_010350_report_0db28abd.json');
+
+  if (fs.existsSync(winP2Path) && fs.existsSync(linP2Path)) {
+    const winP2Camp = parseLoadedCampaignPayload(
+      JSON.parse(fs.readFileSync(winP2Path, 'utf-8')),
+      'phase2_lifecycle_20261208_100644.json',
+      'it'
+    );
+    const linP2Camp = parseLoadedCampaignPayload(
+      JSON.parse(fs.readFileSync(linP2Path, 'utf-8')),
+      'phase2_linux_rapl_20261208_021756.json',
+      'it'
+    );
+
+    assert(
+      winP2Camp.environment_profile === 'windows_cpu_emi' &&
+        winP2Camp.runs.length === 8 &&
+        winP2Camp.phase_profiles.length === 4,
+      '21.1 Adapter Fase 2 Windows EMI produce 8 repliche 5-fasi e 4 profili di ammortamento'
+    );
+    assert(
+      linP2Camp.environment_profile === 'linux_live_cpu_rapl' &&
+        linP2Camp.runs.length === 8 &&
+        linP2Camp.phase_profiles.length === 4,
+      '21.2 Adapter Fase 2 Linux RAPL produce 8 repliche 5-fasi e 4 profili di ammortamento'
+    );
+
+    const p2Report = buildMultiEnvThesisReportClient([winP2Camp, linP2Camp]);
+    const p2Segments = extractAllPhaseSegments([winP2Camp, linP2Camp]);
+    const p2Latex = exportThesisLatexClient(p2Report);
+
+    assert(
+      p2Report.totalRuns === 16 &&
+        p2Report.phaseProfiles.length === 8 &&
+        p2Segments.length === 80 &&
+        p2Report.environments.some((e) => e.environmentProfile === 'windows_cpu_emi') &&
+        p2Report.environments.some((e) => e.environmentProfile === 'linux_live_cpu_rapl'),
+      '21.3 Report Multi-Ambiente Fase 2 aggrega entrambi i domini (16 run, 8 profili, 80 segmenti senza duplicazioni)'
+    );
+    assert(
+      p2Latex.includes('tab:casualwatt_phase_breakdown') &&
+        p2Latex.includes('tab:casualwatt_emi_vs_rapl'),
+      '21.4 Exporter LaTeX Fase 2 genera tabelle 5-fasi e cross-validazione EMI vs RAPL'
+    );
+  }
+
+  if (fs.existsSync(linRawPath)) {
+    const linRawCamp = parseLoadedCampaignPayload(
+      JSON.parse(fs.readFileSync(linRawPath, 'utf-8')),
+      'thesis_benchmark_20261208_010350.json',
+      'it'
+    );
+    assert(
+      linRawCamp.environment_profile === 'linux_live_cpu_rapl' && linRawCamp.runs.length === 144,
+      '21.5 File grezzo Linux thesis_benchmark_20261208_010350.json caricato con 144 run'
+    );
+  }
+
+  if (fs.existsSync(linRepPath)) {
+    let rejectedAggregated = false;
+    let errMsg = '';
+    try {
+      parseLoadedCampaignPayload(
+        JSON.parse(fs.readFileSync(linRepPath, 'utf-8')),
+        'thesis_benchmark_20261208_010350_report.json',
+        'it'
+      );
+    } catch (e) {
+      rejectedAggregated = true;
+      errMsg = e instanceof Error ? e.message : String(e);
+    }
+    assert(
+      rejectedAggregated && errMsg.includes('report già aggregato'),
+      '21.6 Caricamento di *_report.json lancia errore diagnostico esplicito con indicazione file corretto'
+    );
+  }
 
   console.log('\n====================================================');
   console.log('🎉 TUTTI I TEST UNITARI DEI METODI SONO STATI SUPERATI!');

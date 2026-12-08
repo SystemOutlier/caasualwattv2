@@ -675,6 +675,24 @@ class ThesisReportTests(unittest.TestCase):
         self.assertIsNone(summary["prefill_energy_mean_j"])
         self.assertAlmostEqual(summary["decode_energy_mean_j"], 201.7, places=3)
 
+    def test_phase2_lifecycle_payload_adapter_both_os(self) -> None:
+        win_p2 = Path("public/assets/aistudio/phase2_lifecycle_20261208_100644_8750e709.json")
+        lin_p2 = Path("public/assets/aistudio/phase2_linux_rapl_20261208_021756_44873dc3.json")
+        if not (win_p2.exists() and lin_p2.exists()):
+            self.skipTest("Phase 2 archive fixtures not present")
+        win_data = json.loads(win_p2.read_text(encoding="utf-8"))
+        lin_data = json.loads(lin_p2.read_text(encoding="utf-8"))
+        report = build_multi_env_thesis_report([win_data, lin_data])
+        self.assertEqual(report["total_runs"], 16)
+        self.assertEqual(len(report["phase_profiles"]), 8)
+        self.assertEqual(report["total_phase_segments"], 80)
+        self.assertEqual(
+            len(extract_phase_segment_rows(win_data)) + len(extract_phase_segment_rows(lin_data)),
+            80,
+        )
+        envs = {e["environment_profile"] for e in report["environments"]}
+        self.assertEqual(envs, {"windows_cpu_emi", "linux_live_cpu_rapl"})
+
 
 if __name__ == "__main__":
     unittest.main()

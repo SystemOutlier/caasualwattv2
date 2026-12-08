@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CasualWatt — Report Sperimentale Multi-Ambiente</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f172a; background: #ffffff; margin: 2rem auto; max-width: 1180px; padding: 0 1.5rem; line-height: 1.5; }
+  h1 { font-size: 1.75rem; margin-bottom: 0.25rem; }
+  h2 { font-size: 1.15rem; margin-top: 2rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.35rem; }
+  .meta { font-size: 0.85rem; color: #475569; margin-bottom: 1.5rem; }
+  table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.82rem; }
+  th, td { border: 1px solid #cbd5e1; padding: 0.45rem 0.6rem; text-align: left; }
+  th { background: #f8fafc; font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
+</style>
+</head>
+<body>
+  <h1>CasualWatt — Report Sperimentale Multi-Ambiente</h1>
+  <div class="meta">
+    Generato (UTC): <code>2026-12-08T01:17:42Z</code> ·
+    Repliche totali: <strong>144</strong> ·
+    Segmenti 5-fasi salvati: <strong>288</strong>
+  </div>
+
+  <h2>1. Riepilogo Energetico e Accuratezza (Partizionato per Dominio)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Ambiente</th><th>Modello</th><th>Baseline</th>
+        <th class="num">Acc. % (Wilson 95%)</th><th class="num">Lat. (s)</th>
+        <th class="num">Gross (J)</th><th class="num">Net (J)</th>
+        <th class="num">J/tok</th><th class="num">ECPC (J)</th><th class="num">Valid %</th>
+      </tr>
+    </thead>
+    <tbody><tr><td>Linux Live USB — CPU (Linux RAPL)</td><td><code>hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest</code></td><td><code>baseline-v2</code></td><td class='num'>100.0% [79.6, 100.0]</td><td class='num'>21.01</td><td class='num'>555.053</td><td class='num'>181.461</td><td class='num'>0.2376</td><td class='num'>182.637</td><td class='num'>0.0%</td></tr><tr><td>Linux Live USB — CPU (Linux RAPL)</td><td><code>llama3.2:3b</code></td><td><code>baseline-v2</code></td><td class='num'>40.0% [19.8, 64.2]</td><td class='num'>17.66</td><td class='num'>498.651</td><td class='num'>216.243</td><td class='num'>1.2708</td><td class='num'>470.963</td><td class='num'>0.0%</td></tr><tr><td>Linux Live USB — CPU (Linux RAPL)</td><td><code>functiongemma:270m-it-fp16</code></td><td><code>baseline-v2</code></td><td class='num'>0.0% [0.0, 20.4]</td><td class='num'>0.74</td><td class='num'>20.437</td><td class='num'>8.738</td><td class='num'>0.4039</td><td class='num'>n/a</td><td class='num'>0.0%</td></tr><tr><td>Linux Live USB — CPU (Linux RAPL)</td><td><code>llama3.1:8b</code></td><td><code>baseline-v2</code></td><td class='num'>60.0% [35.8, 80.2]</td><td class='num'>31.12</td><td class='num'>935.120</td><td class='num'>988.727</td><td class='num'>4.5646</td><td class='num'>1462.241</td><td class='num'>0.0%</td></tr><tr><td>Linux Live USB — CPU (Linux RAPL)</td><td><code>hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest</code></td><td><code>baseline-legacy-v1</code></td><td class='num'>100.0% [79.6, 100.0]</td><td class='num'>14.53</td><td class='num'>459.065</td><td class='num'>370.347</td><td class='num'>0.5125</td><td class='num'>401.522</td><td class='num'>0.0%</td></tr><tr><td>Linux Live USB — CPU (Linux RAPL)</td><td><code>llama3.2:3b</code></td><td><code>baseline-legacy-v1</code></td><td class='num'>40.0% [19.8, 64.2]</td><td class='num'>13.81</td><td class='num'>460.599</td><td class='num'>444.044</td><td class='num'>1.7008</td><td class='num'>842.919</td><td class='num'>0.0%</td></tr><tr><td>Linux Live USB — CPU (Linux RAPL)</td><td><code>functiongemma:270m-it-fp16</code></td><td><code>baseline-legacy-v1</code></td><td class='num'>0.0% [0.0, 20.4]</td><td class='num'>0.64</td><td class='num'>18.940</td><td class='num'>16.027</td><td class='num'>0.4107</td><td class='num'>n/a</td><td class='num'>0.0%</td></tr><tr><td>Linux Live USB — CPU (Linux RAPL)</td><td><code>llama3.1:8b</code></td><td><code>baseline-legacy-v1</code></td><td class='num'>60.0% [35.8, 80.2]</td><td class='num'>27.58</td><td class='num'>924.295</td><td class='num'>973.023</td><td class='num'>4.1206</td><td class='num'>1238.184</td><td class='num'>0.0%</td></tr></tbody>
+  </table>
+
+  <h2>2. Cross-Validazione Stesso Silicio (Windows 11 EMI vs Linux Live RAPL)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Modello</th><th>Baseline</th>
+        <th class="num">P_base EMI (W)</th><th class="num">P_base RAPL (W)</th><th class="num">Δ P_base</th>
+        <th class="num">E_inc EMI (J)</th><th class="num">E_inc RAPL (J)</th><th class="num">Δ E_inc</th>
+      </tr>
+    </thead>
+    <tbody><tr><td colspan="8">Caricare sia Windows 11 EMI sia Linux Live RAPL sullo stesso modello per abilitare il confronto.</td></tr></tbody>
+  </table>
+
+  <h2>3. Decomposizione Energetica 5-Fasi e Ammortamento E_eff(N)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Ambiente</th><th>Modello</th>
+        <th class="num">Cold (J)</th><th class="num">Warm (J)</th><th class="num">Prefill (J)</th>
+        <th class="num">Decode (J)</th><th class="num">Teardown (J)</th>
+        <th class="num">Prefill J/tok</th><th class="num">Decode J/tok</th>
+        <th class="num">Residuo (J)</th>
+        <th class="num">E_eff(1)</th><th class="num">E_eff(10)</th><th class="num">E_eff(100)</th>
+      </tr>
+    </thead>
+    <tbody><tr><td colspan="13">Nessun profilo 5-fasi registrato.</td></tr></tbody>
+  </table>
+</body>
+</html>

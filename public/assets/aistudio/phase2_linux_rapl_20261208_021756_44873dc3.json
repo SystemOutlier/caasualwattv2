@@ -1,0 +1,3597 @@
+{
+  "schema_version": "casualwatt.phase2-lifecycle/1.0",
+  "started_at_utc": "2026-12-08T02:17:56.650400+00:00",
+  "host": {
+    "system": "Linux",
+    "release": "6.14.0-37-generic",
+    "processor": "x86_64"
+  },
+  "sensor_probe": {
+    "method": "unknown",
+    "domain": "unknown",
+    "available": false
+  },
+  "quiescence_check": {
+    "os_name": "linux",
+    "mode": "quiet_lab",
+    "on_ac_power": null,
+    "cpu_idle_percent": 99.2,
+    "cpu_busy_percent": 0.8,
+    "active_power_scheme": null,
+    "quiet_ready": false,
+    "warnings": [
+      "ac_power_status_unavailable"
+    ],
+    "blockers": []
+  },
+  "models": [
+    "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+    "llama3.2:3b",
+    "llama3.1:8b",
+    "llama3.2:3b-instruct-q4_K_M"
+  ],
+  "five_phase_runs": [
+    {
+      "model_name": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "replicate": 1,
+      "cold_load_duration_s": 1.0755,
+      "prompt_tokens": 308,
+      "completion_tokens": 256,
+      "baseline": {
+        "power_w": 4.6543,
+        "stability": "stable",
+        "pre_cv_pct": 4.91,
+        "post_cv_pct": 4.324,
+        "drift_pct": 5.183
+      },
+      "amortization_curve": {
+        "1": null,
+        "10": null,
+        "50": null,
+        "100": null
+      },
+      "phase_breakdown": {
+        "schema_version": "casualwatt.phase-breakdown/1",
+        "segments": [
+          {
+            "phase": "cold_load",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11445.025871025,
+            "end_monotonic_s": 11446.155627284,
+            "duration_s": 1.129756,
+            "average_power_w": 15.8368,
+            "gross_energy_j": 17.891738,
+            "baseline_energy_j": 5.258188,
+            "incremental_energy_j": 12.63355,
+            "share_of_total_gross_pct": 9.02,
+            "share_of_total_incremental_pct": 7.89,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.3787966735035877,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 5.183010558381789,
+              "cv_percent": 4.9104561588117805,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial",
+                "moderate_baseline_drift (5.18% in (5.0%, 15.0%])"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": 1.075511,
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11446.155627284,
+            "end_monotonic_s": 11446.334206175,
+            "duration_s": 0.178579,
+            "average_power_w": 29.6855,
+            "gross_energy_j": 5.301195,
+            "baseline_energy_j": 0.831154,
+            "incremental_energy_j": 4.470041,
+            "share_of_total_gross_pct": 2.67,
+            "share_of_total_incremental_pct": 2.79,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.05987582660409153,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 5.183010558381789,
+              "cv_percent": 4.9104561588117805,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial",
+                "moderate_baseline_drift (5.18% in (5.0%, 15.0%])"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11446.334206175,
+            "end_monotonic_s": 11446.908644949,
+            "duration_s": 0.574439,
+            "average_power_w": 37.5424,
+            "gross_energy_j": 21.565802,
+            "baseline_energy_j": 2.673592,
+            "incremental_energy_j": 18.89221,
+            "share_of_total_gross_pct": 10.87,
+            "share_of_total_incremental_pct": 11.8,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.19260393114795504,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 5.183010558381789,
+              "cv_percent": 4.9104561588117805,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial",
+                "moderate_baseline_drift (5.18% in (5.0%, 15.0%])"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 308,
+            "joules_per_token": 0.061338,
+            "gross_joules_per_token": 0.070019,
+            "ollama_reported_duration_s": 0.554422,
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11446.908644949,
+            "end_monotonic_s": 11451.238559373,
+            "duration_s": 4.329914,
+            "average_power_w": 33.0866,
+            "gross_energy_j": 143.262207,
+            "baseline_energy_j": 20.152582,
+            "incremental_energy_j": 123.109625,
+            "share_of_total_gross_pct": 72.2,
+            "share_of_total_incremental_pct": 76.89,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 1.4517796801734857,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 5.183010558381789,
+              "cv_percent": 4.9104561588117805,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial",
+                "moderate_baseline_drift (5.18% in (5.0%, 15.0%])"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 256,
+            "joules_per_token": 0.480897,
+            "gross_joules_per_token": 0.559618,
+            "ollama_reported_duration_s": 4.327866,
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11451.238559373,
+            "end_monotonic_s": 11453.257670316,
+            "duration_s": 2.019111,
+            "average_power_w": 5.153,
+            "gross_energy_j": 10.404514,
+            "baseline_energy_j": 9.397484,
+            "incremental_energy_j": 1.00703,
+            "share_of_total_gross_pct": 5.24,
+            "share_of_total_incremental_pct": 0.63,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.6769889545197175,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 5.183010558381789,
+              "cv_percent": 4.9104561588117805,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial",
+                "moderate_baseline_drift (5.18% in (5.0%, 15.0%])"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          }
+        ],
+        "total_duration_s": 8.231799,
+        "total_gross_energy_j": 198.425456,
+        "total_baseline_energy_j": 38.313,
+        "total_incremental_energy_j": 160.112456,
+        "conservation_verified": true,
+        "conservation_residual_j": 0.0,
+        "prefill_j_per_input_token": null,
+        "decode_j_per_output_token": null,
+        "cold_load_energy_j": null,
+        "warm_up_energy_j": null,
+        "prefill_energy_j": null,
+        "decode_energy_j": null,
+        "teardown_energy_j": null,
+        "lifecycle_overhead_j": null,
+        "marginal_inference_energy_j": null,
+        "checkpoints": [
+          {
+            "phase": "cold_load",
+            "event": "start",
+            "monotonic_s": 11445.025871025,
+            "value_j": 39.765646,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:04.926199Z",
+            "metadata": {}
+          },
+          {
+            "phase": "cold_load",
+            "event": "end",
+            "monotonic_s": 11446.155627284,
+            "value_j": 57.657384,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:06.055952Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "start",
+            "monotonic_s": 11446.155627284,
+            "value_j": 57.657384,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:06.055952Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "end",
+            "monotonic_s": 11446.334206175,
+            "value_j": 62.958579,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:06.234531Z",
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "event": "start",
+            "monotonic_s": 11446.334206175,
+            "value_j": 62.958579,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:06.234531Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "start",
+            "monotonic_s": 11446.908644949,
+            "value_j": 84.524381,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:06.808971Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "end",
+            "monotonic_s": 11451.238559373,
+            "value_j": 227.786588,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:11.138884Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "start",
+            "monotonic_s": 11451.238559373,
+            "value_j": 227.786588,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:11.138884Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "end",
+            "monotonic_s": 11453.257670316,
+            "value_j": 238.191102,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:13.158001Z",
+            "metadata": {}
+          }
+        ]
+      }
+    },
+    {
+      "model_name": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "replicate": 2,
+      "cold_load_duration_s": 1.0568,
+      "prompt_tokens": 308,
+      "completion_tokens": 256,
+      "baseline": {
+        "power_w": 4.5342,
+        "stability": "unstable",
+        "pre_cv_pct": 10.686,
+        "post_cv_pct": 4.225,
+        "drift_pct": 0.431
+      },
+      "amortization_curve": {
+        "1": null,
+        "10": null,
+        "50": null,
+        "100": null
+      },
+      "phase_breakdown": {
+        "schema_version": "casualwatt.phase-breakdown/1",
+        "segments": [
+          {
+            "phase": "cold_load",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11481.336876622,
+            "end_monotonic_s": 11482.448809025,
+            "duration_s": 1.111932,
+            "average_power_w": 15.9469,
+            "gross_energy_j": 17.731888,
+            "baseline_energy_j": 5.041775,
+            "incremental_energy_j": 12.690113,
+            "share_of_total_gross_pct": 8.87,
+            "share_of_total_incremental_pct": 7.85,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.8482057439085942,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 0.4311526824286838,
+              "cv_percent": 10.68551468060647,
+              "reasons": [
+                "baseline_cv_exceeds_hard_limit (10.69% > 10.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": 1.056774,
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11482.448809025,
+            "end_monotonic_s": 11482.625680143,
+            "duration_s": 0.176871,
+            "average_power_w": 29.8689,
+            "gross_energy_j": 5.282946,
+            "baseline_energy_j": 0.801977,
+            "incremental_energy_j": 4.480969,
+            "share_of_total_gross_pct": 2.64,
+            "share_of_total_incremental_pct": 2.77,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.13492105978319394,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 0.4311526824286838,
+              "cv_percent": 10.68551468060647,
+              "reasons": [
+                "baseline_cv_exceeds_hard_limit (10.69% > 10.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11482.625680143,
+            "end_monotonic_s": 11483.203700933,
+            "duration_s": 0.578021,
+            "average_power_w": 37.6516,
+            "gross_energy_j": 21.763433,
+            "baseline_energy_j": 2.620888,
+            "incremental_energy_j": 19.142545,
+            "share_of_total_gross_pct": 10.89,
+            "share_of_total_incremental_pct": 11.84,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.4409265822747744,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 0.4311526824286838,
+              "cv_percent": 10.68551468060647,
+              "reasons": [
+                "baseline_cv_exceeds_hard_limit (10.69% > 10.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 308,
+            "joules_per_token": 0.062151,
+            "gross_joules_per_token": 0.07066,
+            "ollama_reported_duration_s": 0.552553,
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11483.203700933,
+            "end_monotonic_s": 11487.743424795,
+            "duration_s": 4.539724,
+            "average_power_w": 31.847,
+            "gross_energy_j": 144.576778,
+            "baseline_energy_j": 20.584223,
+            "incremental_energy_j": 123.992555,
+            "share_of_total_gross_pct": 72.34,
+            "share_of_total_incremental_pct": 76.72,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 3.4629981508921692,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 0.4311526824286838,
+              "cv_percent": 10.68551468060647,
+              "reasons": [
+                "baseline_cv_exceeds_hard_limit (10.69% > 10.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 256,
+            "joules_per_token": 0.484346,
+            "gross_joules_per_token": 0.564753,
+            "ollama_reported_duration_s": 4.537887,
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11487.743424795,
+            "end_monotonic_s": 11489.767955307,
+            "duration_s": 2.024531,
+            "average_power_w": 5.1846,
+            "gross_energy_j": 10.496311,
+            "baseline_energy_j": 9.179719,
+            "incremental_energy_j": 1.316592,
+            "share_of_total_gross_pct": 5.25,
+            "share_of_total_incremental_pct": 0.81,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 1.5443550384553146,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 0.4311526824286838,
+              "cv_percent": 10.68551468060647,
+              "reasons": [
+                "baseline_cv_exceeds_hard_limit (10.69% > 10.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          }
+        ],
+        "total_duration_s": 8.431079,
+        "total_gross_energy_j": 199.851356,
+        "total_baseline_energy_j": 38.228582,
+        "total_incremental_energy_j": 161.622774,
+        "conservation_verified": false,
+        "conservation_residual_j": 0.0,
+        "prefill_j_per_input_token": null,
+        "decode_j_per_output_token": null,
+        "cold_load_energy_j": null,
+        "warm_up_energy_j": null,
+        "prefill_energy_j": null,
+        "decode_energy_j": null,
+        "teardown_energy_j": null,
+        "lifecycle_overhead_j": null,
+        "marginal_inference_energy_j": null,
+        "checkpoints": [
+          {
+            "phase": "cold_load",
+            "event": "start",
+            "monotonic_s": 11481.336876622,
+            "value_j": 367.094153,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:41.237203Z",
+            "metadata": {}
+          },
+          {
+            "phase": "cold_load",
+            "event": "end",
+            "monotonic_s": 11482.448809025,
+            "value_j": 384.826041,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:42.349134Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "start",
+            "monotonic_s": 11482.448809025,
+            "value_j": 384.826041,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:42.349134Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "end",
+            "monotonic_s": 11482.625680143,
+            "value_j": 390.108987,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:42.526006Z",
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "event": "start",
+            "monotonic_s": 11482.625680143,
+            "value_j": 390.108987,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:42.526006Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "start",
+            "monotonic_s": 11483.203700933,
+            "value_j": 411.87242,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:43.104028Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "end",
+            "monotonic_s": 11487.743424795,
+            "value_j": 556.449198,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:47.643750Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "start",
+            "monotonic_s": 11487.743424795,
+            "value_j": 556.449198,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:47.643750Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "end",
+            "monotonic_s": 11489.767955307,
+            "value_j": 566.945509,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:18:49.668287Z",
+            "metadata": {}
+          }
+        ]
+      }
+    },
+    {
+      "model_name": "llama3.2:3b",
+      "replicate": 1,
+      "cold_load_duration_s": 4.1338,
+      "prompt_tokens": 272,
+      "completion_tokens": 256,
+      "baseline": {
+        "power_w": 4.6429,
+        "stability": "stable",
+        "pre_cv_pct": 5.524,
+        "post_cv_pct": 3.122,
+        "drift_pct": 4.568
+      },
+      "amortization_curve": {
+        "1": null,
+        "10": null,
+        "50": null,
+        "100": null
+      },
+      "phase_breakdown": {
+        "schema_version": "casualwatt.phase-breakdown/1",
+        "segments": [
+          {
+            "phase": "cold_load",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11552.096325381,
+            "end_monotonic_s": 11556.588995916,
+            "duration_s": 4.492671,
+            "average_power_w": 15.1007,
+            "gross_energy_j": 67.842539,
+            "baseline_energy_j": 20.859212,
+            "incremental_energy_j": 46.983327,
+            "share_of_total_gross_pct": 9.8,
+            "share_of_total_incremental_pct": 8.09,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 1.476795193552824,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 4.5680237628470195,
+              "cv_percent": 5.524086821055692,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial",
+                "moderate_baseline_cv (5.52% in (5.0%, 10.0%])"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": 4.133841,
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11556.588995916,
+            "end_monotonic_s": 11556.886219329,
+            "duration_s": 0.297223,
+            "average_power_w": 33.8722,
+            "gross_energy_j": 10.067601,
+            "baseline_energy_j": 1.379991,
+            "incremental_energy_j": 8.68761,
+            "share_of_total_gross_pct": 1.45,
+            "share_of_total_incremental_pct": 1.5,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.09770093406849831,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 4.5680237628470195,
+              "cv_percent": 5.524086821055692,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial",
+                "moderate_baseline_cv (5.52% in (5.0%, 10.0%])"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11556.886219329,
+            "end_monotonic_s": 11559.67051065,
+            "duration_s": 2.784291,
+            "average_power_w": 39.4776,
+            "gross_energy_j": 109.917016,
+            "baseline_energy_j": 12.927305,
+            "incremental_energy_j": 96.989711,
+            "share_of_total_gross_pct": 15.87,
+            "share_of_total_incremental_pct": 16.71,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.9152302641090134,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 4.5680237628470195,
+              "cv_percent": 5.524086821055692,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial",
+                "moderate_baseline_cv (5.52% in (5.0%, 10.0%])"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 272,
+            "joules_per_token": 0.35658,
+            "gross_joules_per_token": 0.404107,
+            "ollama_reported_duration_s": 2.75913,
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11559.67051065,
+            "end_monotonic_s": 11574.163976462,
+            "duration_s": 14.493466,
+            "average_power_w": 34.0456,
+            "gross_energy_j": 493.438251,
+            "baseline_energy_j": 67.292331,
+            "incremental_energy_j": 426.14592,
+            "share_of_total_gross_pct": 71.26,
+            "share_of_total_incremental_pct": 73.4,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 4.764177671686033,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 4.5680237628470195,
+              "cv_percent": 5.524086821055692,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial",
+                "moderate_baseline_cv (5.52% in (5.0%, 10.0%])"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 256,
+            "joules_per_token": 1.664632,
+            "gross_joules_per_token": 1.927493,
+            "ollama_reported_duration_s": 14.492158,
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11574.163976462,
+            "end_monotonic_s": 11576.183411672,
+            "duration_s": 2.019435,
+            "average_power_w": 5.5229,
+            "gross_energy_j": 11.153108,
+            "baseline_energy_j": 9.376122,
+            "incremental_energy_j": 1.776986,
+            "share_of_total_gross_pct": 1.61,
+            "share_of_total_incremental_pct": 0.31,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.6638128010027778,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 4.5680237628470195,
+              "cv_percent": 5.524086821055692,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial",
+                "moderate_baseline_cv (5.52% in (5.0%, 10.0%])"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          }
+        ],
+        "total_duration_s": 24.087086,
+        "total_gross_energy_j": 692.418515,
+        "total_baseline_energy_j": 111.834961,
+        "total_incremental_energy_j": 580.583554,
+        "conservation_verified": true,
+        "conservation_residual_j": 0.0,
+        "prefill_j_per_input_token": null,
+        "decode_j_per_output_token": null,
+        "cold_load_energy_j": null,
+        "warm_up_energy_j": null,
+        "prefill_energy_j": null,
+        "decode_energy_j": null,
+        "teardown_energy_j": null,
+        "lifecycle_overhead_j": null,
+        "marginal_inference_energy_j": null,
+        "checkpoints": [
+          {
+            "phase": "cold_load",
+            "event": "start",
+            "monotonic_s": 11552.096325381,
+            "value_j": 1510.099284,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:19:51.996650Z",
+            "metadata": {}
+          },
+          {
+            "phase": "cold_load",
+            "event": "end",
+            "monotonic_s": 11556.588995916,
+            "value_j": 1577.941823,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:19:56.489321Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "start",
+            "monotonic_s": 11556.588995916,
+            "value_j": 1577.941823,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:19:56.489321Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "end",
+            "monotonic_s": 11556.886219329,
+            "value_j": 1588.009424,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:19:56.786544Z",
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "event": "start",
+            "monotonic_s": 11556.886219329,
+            "value_j": 1588.009424,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:19:56.786544Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "start",
+            "monotonic_s": 11559.67051065,
+            "value_j": 1697.92644,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:19:59.570837Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "end",
+            "monotonic_s": 11574.163976462,
+            "value_j": 2191.364691,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:20:14.064301Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "start",
+            "monotonic_s": 11574.163976462,
+            "value_j": 2191.364691,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:20:14.064301Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "end",
+            "monotonic_s": 11576.183411672,
+            "value_j": 2202.517799,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:20:16.083741Z",
+            "metadata": {}
+          }
+        ]
+      }
+    },
+    {
+      "model_name": "llama3.2:3b",
+      "replicate": 2,
+      "cold_load_duration_s": 2.0738,
+      "prompt_tokens": 272,
+      "completion_tokens": 256,
+      "baseline": {
+        "power_w": 4.6398,
+        "stability": "stable",
+        "pre_cv_pct": 2.998,
+        "post_cv_pct": 4.131,
+        "drift_pct": 0.909
+      },
+      "amortization_curve": {
+        "1": null,
+        "10": null,
+        "50": null,
+        "100": null
+      },
+      "phase_breakdown": {
+        "schema_version": "casualwatt.phase-breakdown/1",
+        "segments": [
+          {
+            "phase": "cold_load",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11594.23412036,
+            "end_monotonic_s": 11596.667092918,
+            "duration_s": 2.432973,
+            "average_power_w": 18.7303,
+            "gross_energy_j": 45.570196,
+            "baseline_energy_j": 11.288397,
+            "incremental_energy_j": 34.281799,
+            "share_of_total_gross_pct": 6.79,
+            "share_of_total_incremental_pct": 6.03,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.643368276929126,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 0.9086950204420996,
+              "cv_percent": 4.130947363261204,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": 2.073794,
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11596.667092918,
+            "end_monotonic_s": 11596.962354728,
+            "duration_s": 0.295262,
+            "average_power_w": 34.1067,
+            "gross_energy_j": 10.070409,
+            "baseline_energy_j": 1.369942,
+            "incremental_energy_j": 8.700467,
+            "share_of_total_gross_pct": 1.5,
+            "share_of_total_incremental_pct": 1.53,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.07807818518897382,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 0.9086950204420996,
+              "cv_percent": 4.130947363261204,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11596.962354728,
+            "end_monotonic_s": 11599.743112991,
+            "duration_s": 2.780758,
+            "average_power_w": 39.0456,
+            "gross_energy_j": 108.576321,
+            "baseline_energy_j": 12.902037,
+            "incremental_energy_j": 95.674284,
+            "share_of_total_gross_pct": 16.17,
+            "share_of_total_incremental_pct": 16.84,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.7353357300888014,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 0.9086950204420996,
+              "cv_percent": 4.130947363261204,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 272,
+            "joules_per_token": 0.351744,
+            "gross_joules_per_token": 0.399178,
+            "ollama_reported_duration_s": 2.755899,
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11599.743112991,
+            "end_monotonic_s": 11614.497292237,
+            "duration_s": 14.754179,
+            "average_power_w": 33.6358,
+            "gross_energy_j": 496.268261,
+            "baseline_energy_j": 68.455779,
+            "incremental_energy_j": 427.812482,
+            "share_of_total_gross_pct": 73.89,
+            "share_of_total_incremental_pct": 75.29,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 3.901552793019852,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 0.9086950204420996,
+              "cv_percent": 4.130947363261204,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 256,
+            "joules_per_token": 1.671143,
+            "gross_joules_per_token": 1.938548,
+            "ollama_reported_duration_s": 14.752751,
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11614.497292237,
+            "end_monotonic_s": 11616.52180721,
+            "duration_s": 2.024515,
+            "average_power_w": 5.4915,
+            "gross_energy_j": 11.117647,
+            "baseline_energy_j": 9.393254,
+            "incremental_energy_j": 1.724393,
+            "share_of_total_gross_pct": 1.66,
+            "share_of_total_incremental_pct": 0.3,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 0.535356926042487,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INCONCLUSIVE",
+              "snr": null,
+              "drift_percent": 0.9086950204420996,
+              "cv_percent": 4.130947363261204,
+              "reasons": [
+                "incremental_uncertainty_unavailable_or_partial"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          }
+        ],
+        "total_duration_s": 22.287687,
+        "total_gross_energy_j": 671.602834,
+        "total_baseline_energy_j": 103.409409,
+        "total_incremental_energy_j": 568.193425,
+        "conservation_verified": true,
+        "conservation_residual_j": 0.0,
+        "prefill_j_per_input_token": null,
+        "decode_j_per_output_token": null,
+        "cold_load_energy_j": null,
+        "warm_up_energy_j": null,
+        "prefill_energy_j": null,
+        "decode_energy_j": null,
+        "teardown_energy_j": null,
+        "lifecycle_overhead_j": null,
+        "marginal_inference_energy_j": null,
+        "checkpoints": [
+          {
+            "phase": "cold_load",
+            "event": "start",
+            "monotonic_s": 11594.23412036,
+            "value_j": 2286.311713,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:20:34.134448Z",
+            "metadata": {}
+          },
+          {
+            "phase": "cold_load",
+            "event": "end",
+            "monotonic_s": 11596.667092918,
+            "value_j": 2331.881909,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:20:36.567418Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "start",
+            "monotonic_s": 11596.667092918,
+            "value_j": 2331.881909,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:20:36.567418Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "end",
+            "monotonic_s": 11596.962354728,
+            "value_j": 2341.952318,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:20:36.862679Z",
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "event": "start",
+            "monotonic_s": 11596.962354728,
+            "value_j": 2341.952318,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:20:36.862679Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "start",
+            "monotonic_s": 11599.743112991,
+            "value_j": 2450.528639,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:20:39.643440Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "end",
+            "monotonic_s": 11614.497292237,
+            "value_j": 2946.7969,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:20:54.397617Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "start",
+            "monotonic_s": 11614.497292237,
+            "value_j": 2946.7969,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:20:54.397617Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "end",
+            "monotonic_s": 11616.52180721,
+            "value_j": 2957.914547,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:20:56.422136Z",
+            "metadata": {}
+          }
+        ]
+      }
+    },
+    {
+      "model_name": "llama3.1:8b",
+      "replicate": 1,
+      "cold_load_duration_s": 5.5957,
+      "prompt_tokens": 257,
+      "completion_tokens": 256,
+      "baseline": {
+        "power_w": 6.7115,
+        "stability": "unstable",
+        "pre_cv_pct": 5.704,
+        "post_cv_pct": 19.236,
+        "drift_pct": 20.046
+      },
+      "amortization_curve": {
+        "1": null,
+        "10": null,
+        "50": null,
+        "100": null
+      },
+      "phase_breakdown": {
+        "schema_version": "casualwatt.phase-breakdown/1",
+        "segments": [
+          {
+            "phase": "cold_load",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11736.905217403,
+            "end_monotonic_s": 11742.993410884,
+            "duration_s": 6.088193,
+            "average_power_w": 18.1867,
+            "gross_energy_j": 110.724265,
+            "baseline_energy_j": 40.860638,
+            "incremental_energy_j": 69.863627,
+            "share_of_total_gross_pct": 6.99,
+            "share_of_total_incremental_pct": 5.79,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 10.67907705909062,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 20.04626515473049,
+              "cv_percent": 19.23618587333452,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (20.05% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": 5.595741,
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11742.993410884,
+            "end_monotonic_s": 11743.673170763,
+            "duration_s": 0.67976,
+            "average_power_w": 35.3324,
+            "gross_energy_j": 24.017517,
+            "baseline_energy_j": 4.562178,
+            "incremental_energy_j": 19.455339,
+            "share_of_total_gross_pct": 1.52,
+            "share_of_total_incremental_pct": 1.61,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 1.1923418912641455,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 20.04626515473049,
+              "cv_percent": 19.23618587333452,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (20.05% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11743.673170763,
+            "end_monotonic_s": 11751.533486593,
+            "duration_s": 7.860316,
+            "average_power_w": 34.8791,
+            "gross_energy_j": 274.161102,
+            "baseline_energy_j": 52.754157,
+            "incremental_energy_j": 221.406945,
+            "share_of_total_gross_pct": 17.3,
+            "share_of_total_incremental_pct": 18.35,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 13.787491925036393,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 20.04626515473049,
+              "cv_percent": 19.23618587333452,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (20.05% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 257,
+            "joules_per_token": 0.861506,
+            "gross_joules_per_token": 1.066775,
+            "ollama_reported_duration_s": 7.835169,
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11751.533486593,
+            "end_monotonic_s": 11791.221105893,
+            "duration_s": 39.687619,
+            "average_power_w": 29.2175,
+            "gross_energy_j": 1159.574058,
+            "baseline_energy_j": 266.361678,
+            "incremental_energy_j": 893.21238,
+            "share_of_total_gross_pct": 73.17,
+            "share_of_total_incremental_pct": 74.03,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 69.61459850433603,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 20.04626515473049,
+              "cv_percent": 19.23618587333452,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (20.05% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 256,
+            "joules_per_token": 3.489111,
+            "gross_joules_per_token": 4.529586,
+            "ollama_reported_duration_s": 39.685889,
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11791.221105893,
+            "end_monotonic_s": 11793.246865097,
+            "duration_s": 2.025759,
+            "average_power_w": 7.9988,
+            "gross_energy_j": 16.203694,
+            "baseline_energy_j": 13.595792,
+            "incremental_energy_j": 2.607902,
+            "share_of_total_gross_pct": 1.02,
+            "share_of_total_incremental_pct": 0.22,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 3.55330997777699,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 20.04626515473049,
+              "cv_percent": 19.23618587333452,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (20.05% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          }
+        ],
+        "total_duration_s": 56.341648,
+        "total_gross_energy_j": 1584.680636,
+        "total_baseline_energy_j": 378.134443,
+        "total_incremental_energy_j": 1206.546193,
+        "conservation_verified": false,
+        "conservation_residual_j": 0.0,
+        "prefill_j_per_input_token": null,
+        "decode_j_per_output_token": null,
+        "cold_load_energy_j": null,
+        "warm_up_energy_j": null,
+        "prefill_energy_j": null,
+        "decode_energy_j": null,
+        "teardown_energy_j": null,
+        "lifecycle_overhead_j": null,
+        "marginal_inference_energy_j": null,
+        "checkpoints": [
+          {
+            "phase": "cold_load",
+            "event": "start",
+            "monotonic_s": 11736.905217403,
+            "value_j": 5881.240132,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:22:56.805542Z",
+            "metadata": {}
+          },
+          {
+            "phase": "cold_load",
+            "event": "end",
+            "monotonic_s": 11742.993410884,
+            "value_j": 5991.964397,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:23:02.893736Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "start",
+            "monotonic_s": 11742.993410884,
+            "value_j": 5991.964397,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:23:02.893736Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "end",
+            "monotonic_s": 11743.673170763,
+            "value_j": 6015.981914,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:23:03.573495Z",
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "event": "start",
+            "monotonic_s": 11743.673170763,
+            "value_j": 6015.981914,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:23:03.573495Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "start",
+            "monotonic_s": 11751.533486593,
+            "value_j": 6290.143016,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:23:11.433812Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "end",
+            "monotonic_s": 11791.221105893,
+            "value_j": 7449.717074,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:23:51.121433Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "start",
+            "monotonic_s": 11791.221105893,
+            "value_j": 7449.717074,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:23:51.121433Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "end",
+            "monotonic_s": 11793.246865097,
+            "value_j": 7465.920768,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:23:53.147192Z",
+            "metadata": {}
+          }
+        ]
+      }
+    },
+    {
+      "model_name": "llama3.1:8b",
+      "replicate": 2,
+      "cold_load_duration_s": 4.3417,
+      "prompt_tokens": 257,
+      "completion_tokens": 256,
+      "baseline": {
+        "power_w": 8.3769,
+        "stability": "unstable",
+        "pre_cv_pct": 19.488,
+        "post_cv_pct": 17.774,
+        "drift_pct": 28.162
+      },
+      "amortization_curve": {
+        "1": null,
+        "10": null,
+        "50": null,
+        "100": null
+      },
+      "phase_breakdown": {
+        "schema_version": "casualwatt.phase-breakdown/1",
+        "segments": [
+          {
+            "phase": "cold_load",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11838.347807309,
+            "end_monotonic_s": 11843.24294763,
+            "duration_s": 4.89514,
+            "average_power_w": 18.3446,
+            "gross_energy_j": 89.799147,
+            "baseline_energy_j": 41.006181,
+            "incremental_energy_j": 48.792966,
+            "share_of_total_gross_pct": 5.57,
+            "share_of_total_incremental_pct": 4.36,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 20.406258796256697,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 28.161992695081185,
+              "cv_percent": 19.48826416916856,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (28.16% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": 4.341706,
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11843.24294763,
+            "end_monotonic_s": 11844.104946576,
+            "duration_s": 0.861999,
+            "average_power_w": 28.8089,
+            "gross_energy_j": 24.83325,
+            "baseline_energy_j": 7.220893,
+            "incremental_energy_j": 17.612357,
+            "share_of_total_gross_pct": 1.54,
+            "share_of_total_incremental_pct": 1.58,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 3.5933951675945104,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 28.161992695081185,
+              "cv_percent": 19.48826416916856,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (28.16% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11844.104946576,
+            "end_monotonic_s": 11851.709709798,
+            "duration_s": 7.604763,
+            "average_power_w": 35.9871,
+            "gross_energy_j": 273.673554,
+            "baseline_energy_j": 63.704465,
+            "incremental_energy_j": 209.969089,
+            "share_of_total_gross_pct": 16.96,
+            "share_of_total_incremental_pct": 18.78,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 31.701801422648654,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 28.161992695081185,
+              "cv_percent": 19.48826416916856,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (28.16% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 257,
+            "joules_per_token": 0.817,
+            "gross_joules_per_token": 1.064878,
+            "ollama_reported_duration_s": 7.582053,
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11851.709709798,
+            "end_monotonic_s": 11895.463956597,
+            "duration_s": 43.754247,
+            "average_power_w": 27.5589,
+            "gross_energy_j": 1205.81924,
+            "baseline_energy_j": 366.525663,
+            "incremental_energy_j": 839.293577,
+            "share_of_total_gross_pct": 74.73,
+            "share_of_total_incremental_pct": 75.06,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 182.39732164266803,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 28.161992695081185,
+              "cv_percent": 19.48826416916856,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (28.16% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 256,
+            "joules_per_token": 3.278491,
+            "gross_joules_per_token": 4.710231,
+            "ollama_reported_duration_s": 43.753249,
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 11895.463956597,
+            "end_monotonic_s": 11897.487021536,
+            "duration_s": 2.023065,
+            "average_power_w": 9.6287,
+            "gross_energy_j": 19.479503,
+            "baseline_energy_j": 16.947046,
+            "incremental_energy_j": 2.532457,
+            "share_of_total_gross_pct": 1.21,
+            "share_of_total_incremental_pct": 0.23,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 8.433504251100246,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 28.161992695081185,
+              "cv_percent": 19.48826416916856,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (28.16% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          }
+        ],
+        "total_duration_s": 59.139214,
+        "total_gross_energy_j": 1613.604694,
+        "total_baseline_energy_j": 495.404248,
+        "total_incremental_energy_j": 1118.200446,
+        "conservation_verified": false,
+        "conservation_residual_j": 0.0,
+        "prefill_j_per_input_token": null,
+        "decode_j_per_output_token": null,
+        "cold_load_energy_j": null,
+        "warm_up_energy_j": null,
+        "prefill_energy_j": null,
+        "decode_energy_j": null,
+        "teardown_energy_j": null,
+        "lifecycle_overhead_j": null,
+        "marginal_inference_energy_j": null,
+        "checkpoints": [
+          {
+            "phase": "cold_load",
+            "event": "start",
+            "monotonic_s": 11838.347807309,
+            "value_j": 7777.620898,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:24:38.248132Z",
+            "metadata": {}
+          },
+          {
+            "phase": "cold_load",
+            "event": "end",
+            "monotonic_s": 11843.24294763,
+            "value_j": 7867.420045,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:24:43.143272Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "start",
+            "monotonic_s": 11843.24294763,
+            "value_j": 7867.420045,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:24:43.143272Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "end",
+            "monotonic_s": 11844.104946576,
+            "value_j": 7892.253295,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:24:44.005273Z",
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "event": "start",
+            "monotonic_s": 11844.104946576,
+            "value_j": 7892.253295,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:24:44.005273Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "start",
+            "monotonic_s": 11851.709709798,
+            "value_j": 8165.926849,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:24:51.610034Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "end",
+            "monotonic_s": 11895.463956597,
+            "value_j": 9371.746089,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:25:35.364282Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "start",
+            "monotonic_s": 11895.463956597,
+            "value_j": 9371.746089,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:25:35.364282Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "end",
+            "monotonic_s": 11897.487021536,
+            "value_j": 9391.225592,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:25:37.387349Z",
+            "metadata": {}
+          }
+        ]
+      }
+    },
+    {
+      "model_name": "llama3.2:3b-instruct-q4_K_M",
+      "replicate": 1,
+      "cold_load_duration_s": 4.0964,
+      "prompt_tokens": 272,
+      "completion_tokens": 256,
+      "baseline": {
+        "power_w": 7.5212,
+        "stability": "unstable",
+        "pre_cv_pct": 43.208,
+        "post_cv_pct": 18.811,
+        "drift_pct": 68.414
+      },
+      "amortization_curve": {
+        "1": null,
+        "10": null,
+        "50": null,
+        "100": null
+      },
+      "phase_breakdown": {
+        "schema_version": "casualwatt.phase-breakdown/1",
+        "segments": [
+          {
+            "phase": "cold_load",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 12170.733234791,
+            "end_monotonic_s": 12175.263248776,
+            "duration_s": 4.530014,
+            "average_power_w": 17.3629,
+            "gross_energy_j": 78.654217,
+            "baseline_energy_j": 34.07101,
+            "incremental_energy_j": 44.583207,
+            "share_of_total_gross_pct": 10.75,
+            "share_of_total_incremental_pct": 8.59,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 29.42912001537382,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 68.41446291874546,
+              "cv_percent": 43.20751684794952,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (68.41% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": 4.096373,
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 12175.263248776,
+            "end_monotonic_s": 12175.610148308,
+            "duration_s": 0.3469,
+            "average_power_w": 29.9649,
+            "gross_energy_j": 10.39481,
+            "baseline_energy_j": 2.609091,
+            "incremental_energy_j": 7.785719,
+            "share_of_total_gross_pct": 1.42,
+            "share_of_total_incremental_pct": 1.5,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 2.2536239389782726,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 68.41446291874546,
+              "cv_percent": 43.20751684794952,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (68.41% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 12175.610148308,
+            "end_monotonic_s": 12179.064617183,
+            "duration_s": 3.454469,
+            "average_power_w": 32.7245,
+            "gross_energy_j": 113.045731,
+            "baseline_energy_j": 25.981651,
+            "incremental_energy_j": 87.06408,
+            "share_of_total_gross_pct": 15.44,
+            "share_of_total_incremental_pct": 16.77,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 22.441868711298294,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 68.41446291874546,
+              "cv_percent": 43.20751684794952,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (68.41% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 272,
+            "joules_per_token": 0.320089,
+            "gross_joules_per_token": 0.415609,
+            "ollama_reported_duration_s": 3.427492,
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 12179.064617183,
+            "end_monotonic_s": 12197.006620993,
+            "duration_s": 17.942004,
+            "average_power_w": 28.7716,
+            "gross_energy_j": 516.220542,
+            "baseline_energy_j": 134.94488,
+            "incremental_energy_j": 381.275662,
+            "share_of_total_gross_pct": 70.53,
+            "share_of_total_incremental_pct": 73.44,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 116.5597689519522,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 68.41446291874546,
+              "cv_percent": 43.20751684794952,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (68.41% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 256,
+            "joules_per_token": 1.489358,
+            "gross_joules_per_token": 2.016486,
+            "ollama_reported_duration_s": 17.941199,
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 12197.006620993,
+            "end_monotonic_s": 12199.027759926,
+            "duration_s": 2.021139,
+            "average_power_w": 6.7493,
+            "gross_energy_j": 13.641322,
+            "baseline_energy_j": 15.201332,
+            "incremental_energy_j": -1.56001,
+            "share_of_total_gross_pct": 1.86,
+            "share_of_total_incremental_pct": -0.3,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 13.130277395168008,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 68.41446291874546,
+              "cv_percent": 43.20751684794952,
+              "reasons": [
+                "negative_incremental_energy_retained_never_clamped",
+                "baseline_drift_exceeds_hard_limit (68.41% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          }
+        ],
+        "total_duration_s": 28.294525,
+        "total_gross_energy_j": 731.956622,
+        "total_baseline_energy_j": 212.807964,
+        "total_incremental_energy_j": 519.148658,
+        "conservation_verified": false,
+        "conservation_residual_j": 0.0,
+        "prefill_j_per_input_token": null,
+        "decode_j_per_output_token": null,
+        "cold_load_energy_j": null,
+        "warm_up_energy_j": null,
+        "prefill_energy_j": null,
+        "decode_energy_j": null,
+        "teardown_energy_j": null,
+        "lifecycle_overhead_j": null,
+        "marginal_inference_energy_j": null,
+        "checkpoints": [
+          {
+            "phase": "cold_load",
+            "event": "start",
+            "monotonic_s": 12170.733234791,
+            "value_j": 16222.103003,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:30:10.633557Z",
+            "metadata": {}
+          },
+          {
+            "phase": "cold_load",
+            "event": "end",
+            "monotonic_s": 12175.263248776,
+            "value_j": 16300.75722,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:30:15.163573Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "start",
+            "monotonic_s": 12175.263248776,
+            "value_j": 16300.75722,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:30:15.163573Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "end",
+            "monotonic_s": 12175.610148308,
+            "value_j": 16311.15203,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:30:15.510473Z",
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "event": "start",
+            "monotonic_s": 12175.610148308,
+            "value_j": 16311.15203,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:30:15.510473Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "start",
+            "monotonic_s": 12179.064617183,
+            "value_j": 16424.197761,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:30:18.964943Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "end",
+            "monotonic_s": 12197.006620993,
+            "value_j": 16940.418303,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:30:36.906946Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "start",
+            "monotonic_s": 12197.006620993,
+            "value_j": 16940.418303,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:30:36.906946Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "end",
+            "monotonic_s": 12199.027759926,
+            "value_j": 16954.059625,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:30:38.928090Z",
+            "metadata": {}
+          }
+        ]
+      }
+    },
+    {
+      "model_name": "llama3.2:3b-instruct-q4_K_M",
+      "replicate": 2,
+      "cold_load_duration_s": 2.0703,
+      "prompt_tokens": 272,
+      "completion_tokens": 256,
+      "baseline": {
+        "power_w": 6.3836,
+        "stability": "unstable",
+        "pre_cv_pct": 3.718,
+        "post_cv_pct": 24.418,
+        "drift_pct": 50.034
+      },
+      "amortization_curve": {
+        "1": null,
+        "10": null,
+        "50": null,
+        "100": null
+      },
+      "phase_breakdown": {
+        "schema_version": "casualwatt.phase-breakdown/1",
+        "segments": [
+          {
+            "phase": "cold_load",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 12228.599957366,
+            "end_monotonic_s": 12231.023477406,
+            "duration_s": 2.42352,
+            "average_power_w": 18.9885,
+            "gross_energy_j": 46.019108,
+            "baseline_energy_j": 15.470674,
+            "incremental_energy_j": 30.548434,
+            "share_of_total_gross_pct": 6.69,
+            "share_of_total_incremental_pct": 5.68,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 9.602997794317647,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 50.03440233251965,
+              "cv_percent": 24.41754265077539,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (50.03% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": 2.070336,
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 12231.023477406,
+            "end_monotonic_s": 12231.32791637,
+            "duration_s": 0.304439,
+            "average_power_w": 34.1846,
+            "gross_energy_j": 10.407139,
+            "baseline_energy_j": 1.943403,
+            "incremental_energy_j": 8.463736,
+            "share_of_total_gross_pct": 1.51,
+            "share_of_total_incremental_pct": 1.57,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 1.2063142253998593,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 50.03440233251965,
+              "cv_percent": 24.41754265077539,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (50.03% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 12231.32791637,
+            "end_monotonic_s": 12234.09322922,
+            "duration_s": 2.765313,
+            "average_power_w": 39.6794,
+            "gross_energy_j": 109.725915,
+            "baseline_energy_j": 17.652527,
+            "incremental_energy_j": 92.073388,
+            "share_of_total_gross_pct": 15.96,
+            "share_of_total_incremental_pct": 17.11,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 10.957323546257012,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 50.03440233251965,
+              "cv_percent": 24.41754265077539,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (50.03% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 272,
+            "joules_per_token": 0.338505,
+            "gross_joules_per_token": 0.403404,
+            "ollama_reported_duration_s": 2.745066,
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 12234.09322922,
+            "end_monotonic_s": 12249.991938709,
+            "duration_s": 15.898709,
+            "average_power_w": 31.836,
+            "gross_energy_j": 506.150804,
+            "baseline_energy_j": 101.49029,
+            "incremental_energy_j": 404.660514,
+            "share_of_total_gross_pct": 73.62,
+            "share_of_total_incremental_pct": 75.21,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 62.99732192652193,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 50.03440233251965,
+              "cv_percent": 24.41754265077539,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (50.03% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": 256,
+            "joules_per_token": 1.580705,
+            "gross_joules_per_token": 1.977152,
+            "ollama_reported_duration_s": 15.897108,
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "provenance": "measured_counter_checkpoint",
+            "start_monotonic_s": 12249.991938709,
+            "end_monotonic_s": 12252.012995577,
+            "duration_s": 2.021057,
+            "average_power_w": 7.5166,
+            "gross_energy_j": 15.191428,
+            "baseline_energy_j": 12.901528,
+            "incremental_energy_j": 2.2899,
+            "share_of_total_gross_pct": 2.21,
+            "share_of_total_incremental_pct": 0.43,
+            "uncertainty_j": null,
+            "uncertainty_budget": {
+              "standard_uncertainty_j": null,
+              "conservative_bound_j": null,
+              "partial_baseline_standard_uncertainty_j": null,
+              "partial_baseline_conservative_bound_j": 8.008270748854141,
+              "partial_gross_standard_uncertainty_j": null,
+              "partial_gross_conservative_bound_j": null,
+              "partial_gross_unqualified_uncertainty_j": null,
+              "independence_assumed": true,
+              "gum_propagation_method": "unavailable_partial_or_unqualified",
+              "bound_propagation_method": "unavailable_missing_component_bound",
+              "reasons": [
+                "gross_uncertainty_missing_or_unqualified_for_gum",
+                "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+                "gross_conservative_bound_unavailable"
+              ]
+            },
+            "quality": {
+              "verdict": "uncertain",
+              "ui_badge": "uncertain",
+              "raw_status": "INVALID",
+              "snr": null,
+              "drift_percent": 50.03440233251965,
+              "cv_percent": 24.41754265077539,
+              "reasons": [
+                "baseline_drift_exceeds_hard_limit (50.03% > 15.0%)"
+              ]
+            },
+            "min_reliable_duration_s": 0.15,
+            "tokens": null,
+            "joules_per_token": null,
+            "gross_joules_per_token": null,
+            "ollama_reported_duration_s": null,
+            "metadata": {}
+          }
+        ],
+        "total_duration_s": 23.413038,
+        "total_gross_energy_j": 687.494394,
+        "total_baseline_energy_j": 149.458422,
+        "total_incremental_energy_j": 538.035972,
+        "conservation_verified": false,
+        "conservation_residual_j": 0.0,
+        "prefill_j_per_input_token": null,
+        "decode_j_per_output_token": null,
+        "cold_load_energy_j": null,
+        "warm_up_energy_j": null,
+        "prefill_energy_j": null,
+        "decode_energy_j": null,
+        "teardown_energy_j": null,
+        "lifecycle_overhead_j": null,
+        "marginal_inference_energy_j": null,
+        "checkpoints": [
+          {
+            "phase": "cold_load",
+            "event": "start",
+            "monotonic_s": 12228.599957366,
+            "value_j": 17127.555031,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:31:08.500288Z",
+            "metadata": {}
+          },
+          {
+            "phase": "cold_load",
+            "event": "end",
+            "monotonic_s": 12231.023477406,
+            "value_j": 17173.574139,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:31:10.923802Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "start",
+            "monotonic_s": 12231.023477406,
+            "value_j": 17173.574139,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:31:10.923802Z",
+            "metadata": {}
+          },
+          {
+            "phase": "warm_up",
+            "event": "end",
+            "monotonic_s": 12231.32791637,
+            "value_j": 17183.981278,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:31:11.228241Z",
+            "metadata": {}
+          },
+          {
+            "phase": "prefill",
+            "event": "start",
+            "monotonic_s": 12231.32791637,
+            "value_j": 17183.981278,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:31:11.228241Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "start",
+            "monotonic_s": 12234.09322922,
+            "value_j": 17293.707193,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:31:13.993555Z",
+            "metadata": {}
+          },
+          {
+            "phase": "decode",
+            "event": "end",
+            "monotonic_s": 12249.991938709,
+            "value_j": 17799.857997,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:31:29.892263Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "start",
+            "monotonic_s": 12249.991938709,
+            "value_j": 17799.857997,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:31:29.892263Z",
+            "metadata": {}
+          },
+          {
+            "phase": "teardown",
+            "event": "end",
+            "monotonic_s": 12252.012995577,
+            "value_j": 17815.049425,
+            "counter_id": "rapl-powercap-v2|/sys/class/powercap|package-0@/sys/class/powercap/intel-rapl:0#max=262143328850",
+            "method": "rapl",
+            "domain": "cpu_package",
+            "wall_time_utc": "2026-12-08T02:31:31.913321Z",
+            "metadata": {}
+          }
+        ]
+      }
+    }
+  ],
+  "amortization_bursts": [
+    {
+      "model_name": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "burst_n": 10,
+      "baseline": {
+        "power_w": 4.6269,
+        "stability": "stable",
+        "pre_cv_pct": 5.545,
+        "post_cv_pct": 4.609,
+        "drift_pct": 1.823
+      },
+      "cold_load": {
+        "duration_s": 1.1132,
+        "gross_energy_j": 17.6458,
+        "incremental_energy_j": 12.4953,
+        "ollama_load_duration_s": 1.0597
+      },
+      "warm_up": {
+        "duration_s": 0.1748,
+        "gross_energy_j": 5.2836,
+        "incremental_energy_j": 4.475
+      },
+      "teardown": {
+        "duration_s": 2.0189,
+        "gross_energy_j": 10.7833,
+        "incremental_energy_j": 1.4419
+      },
+      "total_session": {
+        "duration_s": 26.2167,
+        "gross_energy_j": 773.1706,
+        "incremental_energy_j": 651.8691
+      },
+      "conservation_verified": false,
+      "conservation_residual_j": 0.0002,
+      "lifecycle_overhead_inc_j": 13.9372,
+      "marginal_req_mean_inc_j": 63.3457,
+      "empirical_e_eff_no_warmup_j": 64.7394,
+      "predicted_amortization_curve_j": {
+        "1": 77.2829,
+        "10": 64.7394,
+        "50": 63.6244,
+        "100": 63.4851
+      },
+      "requests": [
+        {
+          "index": 1,
+          "duration_s": 2.7799,
+          "gross_energy_j": 91.9386,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0175,
+          "incremental_energy_j": 79.0763
+        },
+        {
+          "index": 2,
+          "duration_s": 2.2233,
+          "gross_energy_j": 71.2048,
+          "completion_tokens": 128,
+          "load_duration_s": 0.024,
+          "incremental_energy_j": 60.9179
+        },
+        {
+          "index": 3,
+          "duration_s": 2.2565,
+          "gross_energy_j": 71.6145,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0233,
+          "incremental_energy_j": 61.1739
+        },
+        {
+          "index": 4,
+          "duration_s": 2.2618,
+          "gross_energy_j": 71.8428,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0236,
+          "incremental_energy_j": 61.3777
+        },
+        {
+          "index": 5,
+          "duration_s": 2.2842,
+          "gross_energy_j": 73.1033,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0229,
+          "incremental_energy_j": 62.5346
+        },
+        {
+          "index": 6,
+          "duration_s": 2.2011,
+          "gross_energy_j": 71.5498,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0225,
+          "incremental_energy_j": 61.3656
+        },
+        {
+          "index": 7,
+          "duration_s": 2.2434,
+          "gross_energy_j": 72.0414,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0186,
+          "incremental_energy_j": 61.6615
+        },
+        {
+          "index": 8,
+          "duration_s": 2.2633,
+          "gross_energy_j": 72.3921,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0192,
+          "incremental_energy_j": 61.9201
+        },
+        {
+          "index": 9,
+          "duration_s": 2.2337,
+          "gross_energy_j": 72.2013,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0183,
+          "incremental_energy_j": 61.8662
+        },
+        {
+          "index": 10,
+          "duration_s": 2.1626,
+          "gross_energy_j": 71.5691,
+          "completion_tokens": 128,
+          "load_duration_s": 0.018,
+          "incremental_energy_j": 61.563
+        }
+      ]
+    },
+    {
+      "model_name": "llama3.2:3b",
+      "burst_n": 10,
+      "baseline": {
+        "power_w": 5.3181,
+        "stability": "unstable",
+        "pre_cv_pct": 5.117,
+        "post_cv_pct": 6.957,
+        "drift_pct": 21.97
+      },
+      "cold_load": {
+        "duration_s": 2.7015,
+        "gross_energy_j": 51.4573,
+        "incremental_energy_j": 37.0905,
+        "ollama_load_duration_s": 2.3312
+      },
+      "warm_up": {
+        "duration_s": 0.3139,
+        "gross_energy_j": 10.4511,
+        "incremental_energy_j": 8.7816
+      },
+      "teardown": {
+        "duration_s": 2.0258,
+        "gross_energy_j": 13.6687,
+        "incremental_energy_j": 2.8956
+      },
+      "total_session": {
+        "duration_s": 84.2748,
+        "gross_energy_j": 2729.0506,
+        "incremental_energy_j": 2280.8722
+      },
+      "conservation_verified": false,
+      "conservation_residual_j": 0.0002,
+      "lifecycle_overhead_inc_j": 39.9861,
+      "marginal_req_mean_inc_j": 223.2105,
+      "empirical_e_eff_no_warmup_j": 227.2091,
+      "predicted_amortization_curve_j": {
+        "1": 263.1966,
+        "10": 227.2091,
+        "50": 224.0102,
+        "100": 223.6103
+      },
+      "requests": [
+        {
+          "index": 1,
+          "duration_s": 10.5285,
+          "gross_energy_j": 361.27,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0165,
+          "incremental_energy_j": 305.2788
+        },
+        {
+          "index": 2,
+          "duration_s": 7.5553,
+          "gross_energy_j": 250.5757,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0204,
+          "incremental_energy_j": 210.3962
+        },
+        {
+          "index": 3,
+          "duration_s": 7.6975,
+          "gross_energy_j": 254.1604,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0207,
+          "incremental_energy_j": 213.2246
+        },
+        {
+          "index": 4,
+          "duration_s": 7.6221,
+          "gross_energy_j": 254.2935,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0203,
+          "incremental_energy_j": 213.7587
+        },
+        {
+          "index": 5,
+          "duration_s": 7.7945,
+          "gross_energy_j": 257.2434,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0246,
+          "incremental_energy_j": 215.7918
+        },
+        {
+          "index": 6,
+          "duration_s": 7.5738,
+          "gross_energy_j": 254.6818,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0237,
+          "incremental_energy_j": 214.4039
+        },
+        {
+          "index": 7,
+          "duration_s": 7.6485,
+          "gross_energy_j": 256.0321,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0218,
+          "incremental_energy_j": 215.3569
+        },
+        {
+          "index": 8,
+          "duration_s": 7.5536,
+          "gross_energy_j": 254.7076,
+          "completion_tokens": 128,
+          "load_duration_s": 0.019,
+          "incremental_energy_j": 214.5371
+        },
+        {
+          "index": 9,
+          "duration_s": 7.5674,
+          "gross_energy_j": 254.4927,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0183,
+          "incremental_energy_j": 214.2488
+        },
+        {
+          "index": 10,
+          "duration_s": 7.6923,
+          "gross_energy_j": 256.0161,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0239,
+          "incremental_energy_j": 215.108
+        }
+      ]
+    },
+    {
+      "model_name": "llama3.1:8b",
+      "burst_n": 10,
+      "baseline": {
+        "power_w": 7.695,
+        "stability": "unstable",
+        "pre_cv_pct": 12.912,
+        "post_cv_pct": 4.341,
+        "drift_pct": 72.363
+      },
+      "cold_load": {
+        "duration_s": 5.4547,
+        "gross_energy_j": 105.2938,
+        "incremental_energy_j": 63.32,
+        "ollama_load_duration_s": 4.8382
+      },
+      "warm_up": {
+        "duration_s": 0.8714,
+        "gross_energy_j": 25.647,
+        "incremental_energy_j": 18.9415
+      },
+      "teardown": {
+        "duration_s": 2.0193,
+        "gross_energy_j": 12.7471,
+        "incremental_energy_j": -2.7914
+      },
+      "total_session": {
+        "duration_s": 199.6063,
+        "gross_energy_j": 6148.1635,
+        "incremental_energy_j": 4612.1864
+      },
+      "conservation_verified": false,
+      "conservation_residual_j": 0.0002,
+      "lifecycle_overhead_inc_j": 60.5286,
+      "marginal_req_mean_inc_j": 453.2716,
+      "empirical_e_eff_no_warmup_j": 459.3245,
+      "predicted_amortization_curve_j": {
+        "1": 513.8002,
+        "10": 459.3245,
+        "50": 454.4822,
+        "100": 453.8769
+      },
+      "requests": [
+        {
+          "index": 1,
+          "duration_s": 27.0975,
+          "gross_energy_j": 848.1712,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0186,
+          "incremental_energy_j": 639.655
+        },
+        {
+          "index": 2,
+          "duration_s": 20.6609,
+          "gross_energy_j": 593.5193,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0191,
+          "incremental_energy_j": 434.533
+        },
+        {
+          "index": 3,
+          "duration_s": 19.5163,
+          "gross_energy_j": 577.1246,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0211,
+          "incremental_energy_j": 426.946
+        },
+        {
+          "index": 4,
+          "duration_s": 16.4047,
+          "gross_energy_j": 564.1188,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0205,
+          "incremental_energy_j": 437.8841
+        },
+        {
+          "index": 5,
+          "duration_s": 16.4902,
+          "gross_energy_j": 564.81,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0246,
+          "incremental_energy_j": 437.9174
+        },
+        {
+          "index": 6,
+          "duration_s": 16.2829,
+          "gross_energy_j": 563.3262,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0228,
+          "incremental_energy_j": 438.0287
+        },
+        {
+          "index": 7,
+          "duration_s": 18.4117,
+          "gross_energy_j": 568.6422,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0245,
+          "incremental_energy_j": 426.9635
+        },
+        {
+          "index": 8,
+          "duration_s": 19.6821,
+          "gross_energy_j": 574.3245,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0263,
+          "incremental_energy_j": 422.8701
+        },
+        {
+          "index": 9,
+          "duration_s": 19.467,
+          "gross_energy_j": 573.6655,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0265,
+          "incremental_energy_j": 423.8663
+        },
+        {
+          "index": 10,
+          "duration_s": 17.2477,
+          "gross_energy_j": 576.7735,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0238,
+          "incremental_energy_j": 444.0519
+        }
+      ]
+    },
+    {
+      "model_name": "llama3.2:3b-instruct-q4_K_M",
+      "burst_n": 10,
+      "baseline": {
+        "power_w": 6.453,
+        "stability": "stable",
+        "pre_cv_pct": 9.009,
+        "post_cv_pct": 1.247,
+        "drift_pct": 0.807
+      },
+      "cold_load": {
+        "duration_s": 2.7322,
+        "gross_energy_j": 49.9684,
+        "incremental_energy_j": 32.3374,
+        "ollama_load_duration_s": 2.3297
+      },
+      "warm_up": {
+        "duration_s": 0.3502,
+        "gross_energy_j": 10.5042,
+        "incremental_energy_j": 8.2444
+      },
+      "teardown": {
+        "duration_s": 2.0272,
+        "gross_energy_j": 14.5645,
+        "incremental_energy_j": 1.483
+      },
+      "total_session": {
+        "duration_s": 93.9646,
+        "gross_energy_j": 2684.1084,
+        "incremental_energy_j": 2077.7518
+      },
+      "conservation_verified": true,
+      "conservation_residual_j": 0.0,
+      "lifecycle_overhead_inc_j": 33.8204,
+      "marginal_req_mean_inc_j": 203.5687,
+      "empirical_e_eff_no_warmup_j": 206.9508,
+      "predicted_amortization_curve_j": {
+        "1": 237.3892,
+        "10": 206.9508,
+        "50": 204.2452,
+        "100": 203.907
+      },
+      "requests": [
+        {
+          "index": 1,
+          "duration_s": 11.7322,
+          "gross_energy_j": 356.6265,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0214,
+          "incremental_energy_j": 280.9182
+        },
+        {
+          "index": 2,
+          "duration_s": 8.5451,
+          "gross_energy_j": 247.2727,
+          "completion_tokens": 128,
+          "load_duration_s": 0.023,
+          "incremental_energy_j": 192.1309
+        },
+        {
+          "index": 3,
+          "duration_s": 8.6881,
+          "gross_energy_j": 251.5858,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0237,
+          "incremental_energy_j": 195.5212
+        },
+        {
+          "index": 4,
+          "duration_s": 8.6282,
+          "gross_energy_j": 250.9594,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0245,
+          "incremental_energy_j": 195.2813
+        },
+        {
+          "index": 5,
+          "duration_s": 8.561,
+          "gross_energy_j": 250.1153,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0254,
+          "incremental_energy_j": 194.8709
+        },
+        {
+          "index": 6,
+          "duration_s": 8.5359,
+          "gross_energy_j": 250.3051,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0237,
+          "incremental_energy_j": 195.2226
+        },
+        {
+          "index": 7,
+          "duration_s": 8.6206,
+          "gross_energy_j": 250.7943,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0278,
+          "incremental_energy_j": 195.1653
+        },
+        {
+          "index": 8,
+          "duration_s": 8.5571,
+          "gross_energy_j": 250.0936,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0244,
+          "incremental_energy_j": 194.8743
+        },
+        {
+          "index": 9,
+          "duration_s": 8.4724,
+          "gross_energy_j": 250.4684,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0269,
+          "incremental_energy_j": 195.7957
+        },
+        {
+          "index": 10,
+          "duration_s": 8.5143,
+          "gross_energy_j": 250.8502,
+          "completion_tokens": 128,
+          "load_duration_s": 0.0247,
+          "incremental_energy_j": 195.9071
+        }
+      ]
+    }
+  ],
+  "finished_at_utc": "2026-12-08T02:33:44.951818+00:00"
+}

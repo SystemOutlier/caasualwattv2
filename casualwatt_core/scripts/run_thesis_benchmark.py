@@ -1596,7 +1596,7 @@ def _measure_model_lifecycle_phases(
                 max_drift_percent=args.baseline_max_drift,
             )
             b_workflow = b_factory(req_stub, source)
-            b_workflow.capture_pre()
+            b_workflow.begin()
 
         checkpoints: list[PhaseCheckpoint] = []
         start_reading = source.read()
@@ -1670,8 +1670,8 @@ def _measure_model_lifecycle_phases(
 
         if b_workflow is not None:
             session_rec = b_workflow.finish()
-            baseline_snap = session_rec.snapshot
             baseline_analysis = session_rec.analysis
+            baseline_snap = baseline_analysis.snapshot if baseline_analysis is not None else None
 
         breakdown = aggregate_phase_breakdown(
             start_reading=start_reading,

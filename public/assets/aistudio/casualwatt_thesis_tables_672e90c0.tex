@@ -1,0 +1,88 @@
+% Generato da CasualWatt — Studio Report Tesi Multi-Ambiente
+% Richiede: \usepackage{booktabs}
+% Nota metrologica: i contatori hardware interni (EMI/RAPL/NVML) sono privi di taratura ISO/GUM k=1;
+% la validita operativa (Stabile / Valido) verifica CV <= 10%, Deriva <= 15% ed E_inc >= 0.
+
+\begin{table}[htbp]
+\centering
+\caption{Riepilogo sperimentale multi-ambiente partizionato per dominio fisico (Windows 11 EMI, Linux Live RAPL, Colab T4 NVML).}
+\label{tab:casualwatt_multi_env}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lllrrrrrr}
+\toprule
+Ambiente & Modello & Baseline & Acc. \% (IC 95\%) & Lat. (s) & $E_{\text{gross}}$ (J) & $E_{\text{inc}} \pm u$ (J) & ECPC (J) & Valid \% \\
+\midrule
+Windows 11 — CPU (Windows EMI) & \texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & \texttt{baseline-v2} & 73.3 [48.0, 89.1] & 14.99 & 416.173 & 363.403 & 539.002 & 65.0 \\
+Windows 11 — CPU (Windows EMI) & \texttt{llama3.2:3b} & \texttt{baseline-v2} & 40.0 [19.8, 64.3] & 31.52 & 892.283 & 780.759 & 2044.421 & 75.0 \\
+Windows 11 — CPU (Windows EMI) & \texttt{llama3.1:8b} & \texttt{baseline-v2} & 73.3 [48.0, 89.1] & 30.01 & 853.846 & 778.324 & 910.869 & 75.0 \\
+Windows 11 — CPU (Windows EMI) & \texttt{llama3.2:3b-instruct-q4\_K\_M} & \texttt{baseline-v2} & n/a & 24.94 & 669.121 & 523.932 & n/a & 0.0 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & \texttt{baseline-v2} & n/a & 8.33 & 199.138 & 160.868 & n/a & 0.0 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{llama3.2:3b} & \texttt{baseline-v2} & n/a & 23.19 & 682.011 & 574.388 & n/a & 0.0 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{llama3.1:8b} & \texttt{baseline-v2} & n/a & 57.74 & 1599.143 & 1162.373 & n/a & 0.0 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{llama3.2:3b-instruct-q4\_K\_M} & \texttt{baseline-v2} & n/a & 25.85 & 709.726 & 528.592 & n/a & 0.0 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & \texttt{baseline-v2} & 100.0 [79.6, 100.0] & 21.01 & 555.053 & 181.461 & 182.637 & 100.0 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{llama3.2:3b} & \texttt{baseline-v2} & 40.0 [19.8, 64.3] & 17.66 & 498.651 & 216.243 & 470.963 & 100.0 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{functiongemma:270m-it-fp16} & \texttt{baseline-v2} & 0.0 [0.0, 20.4] & 0.74 & 20.437 & 8.738 & n/a & 33.3 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{llama3.1:8b} & \texttt{baseline-v2} & 60.0 [35.8, 80.2] & 31.12 & 935.120 & 988.727 & 1462.241 & 5.6 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & \texttt{baseline-legacy-v1} & 100.0 [79.6, 100.0] & 14.53 & 459.065 & 370.347 & 401.522 & 72.2 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{llama3.2:3b} & \texttt{baseline-legacy-v1} & 40.0 [19.8, 64.3] & 13.81 & 460.599 & 444.044 & 842.919 & 77.8 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{functiongemma:270m-it-fp16} & \texttt{baseline-legacy-v1} & 0.0 [0.0, 20.4] & 0.64 & 18.940 & 16.027 & n/a & 72.2 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{llama3.1:8b} & \texttt{baseline-legacy-v1} & 60.0 [35.8, 80.2] & 27.58 & 924.295 & 973.023 & 1238.184 & 61.1 \\
+Windows 11 — CPU (Windows EMI) & \texttt{functiongemma:270m-it-fp16} & \texttt{baseline-v2} & 0.0 [0.0, 20.4] & 0.77 & 20.651 & 18.331 & n/a & 83.3 \\
+Windows 11 — CPU (Windows EMI) & \texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & \texttt{baseline-legacy-v1} & 73.3 [48.0, 89.1] & 15.43 & 446.434 & 388.732 & 545.097 & 83.3 \\
+Windows 11 — CPU (Windows EMI) & \texttt{llama3.2:3b} & \texttt{baseline-legacy-v1} & 40.0 [19.8, 64.3] & 32.00 & 924.847 & 857.614 & 2040.788 & 88.9 \\
+Windows 11 — CPU (Windows EMI) & \texttt{functiongemma:270m-it-fp16} & \texttt{baseline-legacy-v1} & 0.0 [0.0, 20.4] & 0.72 & 19.959 & 18.624 & n/a & 83.3 \\
+Windows 11 — CPU (Windows EMI) & \texttt{llama3.1:8b} & \texttt{baseline-legacy-v1} & 73.3 [48.0, 89.1] & 28.34 & 816.576 & 752.553 & 911.959 & 94.4 \\
+Google Colab — GPU NVIDIA T4 (NVML) & \texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & \texttt{baseline-v2} & 80.0 [54.8, 93.0] & 3.84 & 250.903 & 134.145 & 147.152 & 100.0 \\
+Google Colab — GPU NVIDIA T4 (NVML) & \texttt{llama3.2:3b} & \texttt{baseline-v2} & 40.0 [19.8, 64.3] & 6.07 & 405.055 & 227.660 & 573.381 & 94.4 \\
+Google Colab — GPU NVIDIA T4 (NVML) & \texttt{functiongemma:270m-it-fp16} & \texttt{baseline-v2} & 0.0 [0.0, 20.4] & 0.32 & 14.835 & 5.828 & n/a & 94.4 \\
+Google Colab — GPU NVIDIA T4 (NVML) & \texttt{llama3.1:8b} & \texttt{baseline-v2} & 80.0 [54.8, 93.0] & 5.13 & 348.249 & 207.641 & 239.400 & 100.0 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Cross-validazione sullo stesso hardware CPU: Windows 11 EMI contro Linux Live USB RAPL.}
+\label{tab:casualwatt_emi_vs_rapl}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrr}
+\toprule
+Modello & Baseline & $P_{\text{base}}$ EMI (W) & $P_{\text{base}}$ RAPL (W) & $\Delta P_{\text{base}}$ (\%) & $E_{\text{inc}}$ EMI (J) & $E_{\text{inc}}$ RAPL (J) & $\Delta E_{\text{inc}}$ (\%) \\
+\midrule
+\texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & \texttt{baseline-v2} & 3.43 & 17.82 & -80.75 & 363.403 & 181.461 & 100.27 \\
+\texttt{llama3.2:3b} & \texttt{baseline-v2} & 3.70 & 16.53 & -77.64 & 780.759 & 216.243 & 261.06 \\
+\texttt{llama3.1:8b} & \texttt{baseline-v2} & 3.53 & 5.36 & -34.15 & 778.324 & 988.727 & -21.28 \\
+\texttt{llama3.2:3b-instruct-q4\_K\_M} & \texttt{baseline-v2} & 5.82 & 6.95 & -16.35 & 523.932 & 528.592 & -0.88 \\
+\texttt{functiongemma:270m-it-fp16} & \texttt{baseline-v2} & 3.34 & 15.45 & -78.41 & 18.331 & 8.738 & 109.77 \\
+\texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & \texttt{baseline-legacy-v1} & 3.54 & 6.24 & -43.33 & 388.732 & 370.347 & 4.96 \\
+\texttt{llama3.2:3b} & \texttt{baseline-legacy-v1} & 3.56 & 5.41 & -34.24 & 857.614 & 444.044 & 93.14 \\
+\texttt{functiongemma:270m-it-fp16} & \texttt{baseline-legacy-v1} & 3.39 & 5.24 & -35.25 & 18.624 & 16.027 & 16.20 \\
+\texttt{llama3.1:8b} & \texttt{baseline-legacy-v1} & 3.44 & 5.47 & -37.08 & 752.553 & 973.023 & -22.66 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Decomposizione energetica in 5 fasi del ciclo di vita, residuo telescopico $\Delta_{\text{tel}}$ e costo ammortizzato $E_{\text{eff}}(N)$.}
+\label{tab:casualwatt_phase_breakdown}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrrrrr}
+\toprule
+Ambiente & Modello & Cold (J) & Warm (J) & Prefill (J) & Decode (J) & Tear. (J) & Pref. J/tok & Dec. J/tok & $\Delta_{\text{tel}}$ (J) & $E_{\text{eff}}(1)$ & $E_{\text{eff}}(100)$ \\
+\midrule
+Windows 11 — CPU (Windows EMI) & \texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & 17.084 & 5.084 & 23.623 & 126.706 & 1.688 & 0.05804 & 0.49495 & 0.0e+0 & 84.466 & 65.881 \\
+Windows 11 — CPU (Windows EMI) & \texttt{llama3.2:3b} & 34.915 & 7.158 & 91.603 & 380.665 & 2.808 & 0.25375 & 1.48697 & 0.0e+0 & 254.558 & 217.213 \\
+Windows 11 — CPU (Windows EMI) & \texttt{llama3.1:8b} & 59.901 & 15.753 & 225.732 & 689.214 & 13.559 & 0.65240 & 3.37850 & 0.0e+0 & 545.700 & 472.975 \\
+Windows 11 — CPU (Windows EMI) & \texttt{llama3.2:3b-instruct-q4\_K\_M} & 34.197 & 6.635 & 94.316 & 382.504 & 5.487 & 0.26126 & 1.49416 & 0.0e+0 & 247.531 & 208.244 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & 12.495 & 4.475 & 19.017 & 123.551 & 1.442 & 0.06174 & 0.48262 & 2.0e-4 & 77.283 & 63.485 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{llama3.2:3b} & 37.090 & 8.782 & 96.332 & 426.979 & 2.896 & 0.35416 & 1.66789 & 2.0e-4 & 263.197 & 223.610 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{llama3.1:8b} & 63.320 & 18.942 & 215.688 & 866.253 & -2.791 & 0.83925 & 3.38380 & 2.0e-4 & 513.800 & 453.877 \\
+Linux Live USB — CPU (Linux RAPL) & \texttt{llama3.2:3b-instruct-q4\_K\_M} & 32.337 & 8.244 & 89.569 & 392.968 & 1.483 & 0.32930 & 1.53503 & 0.0e+0 & 237.389 & 203.907 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

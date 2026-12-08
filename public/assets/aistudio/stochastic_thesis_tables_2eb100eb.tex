@@ -1,0 +1,20 @@
+% Generato da CasualWatt — Studio Report Tesi Multi-Ambiente
+% Richiede: \usepackage{booktabs}
+% Nota metrologica: i contatori hardware interni (EMI/RAPL/NVML) sono privi di taratura ISO/GUM k=1;
+% la validita operativa (Stabile / Valido) verifica CV <= 10%, Deriva <= 15% ed E_inc >= 0.
+
+\begin{table}[htbp]
+\centering
+\caption{Riepilogo sperimentale multi-ambiente partizionato per dominio fisico (Windows 11 EMI, Linux Live RAPL, Colab T4 NVML).}
+\label{tab:casualwatt_multi_env}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lllrrrrrr}
+\toprule
+Ambiente & Modello & Baseline & Acc. \% (IC 95\%) & Lat. (s) & $E_{\text{gross}}$ (J) & $E_{\text{inc}} \pm u$ (J) & ECPC (J) & Valid \% \\
+\midrule
+Windows 11 — CPU (Windows EMI) & \texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & \texttt{baseline-v2} & 100.0 [72.3, 100.0] & 17.47 & 483.096 & 410.777 & 449.895 & 0.0 \\
+Windows 11 — CPU (Windows EMI) & \texttt{llama3.2:3b} & \texttt{baseline-v2} & 50.0 [23.7, 76.3] & 9.33 & 261.407 & 232.473 & 153.545 & 53.3 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

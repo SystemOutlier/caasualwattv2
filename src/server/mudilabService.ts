@@ -228,9 +228,59 @@ export const HISTORICAL_321_AUDIT = {
   }
 };
 
-function runPythonBridge<T = Record<string, unknown>>(payload: Record<string, unknown>, timeoutMs = 25000): Promise<T> {
+interface PythonSpec {
+  cmd: string;
+  prefixArgs: string[];
+}
+
+let cachedWorkingPython: PythonSpec | null = null;
+
+async function resolveWorkingPython(): Promise<PythonSpec> {
+  if (cachedWorkingPython) return cachedWorkingPython;
+  const envOverride = (process.env.CASUALWATT_PYTHON || process.env.PYTHON || '').trim();
+  const candidates: PythonSpec[] = [];
+  if (envOverride) {
+    candidates.push({ cmd: envOverride, prefixArgs: [] });
+  }
+  if (process.platform === 'win32') {
+    candidates.push(
+      { cmd: 'python', prefixArgs: [] },
+      { cmd: 'py', prefixArgs: ['-3'] },
+      { cmd: 'python3', prefixArgs: [] }
+    );
+  } else {
+    candidates.push(
+      { cmd: 'python3', prefixArgs: [] },
+      { cmd: 'python', prefixArgs: [] }
+    );
+  }
+
+  for (const c of candidates) {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const p = spawn(c.cmd, [...c.prefixArgs, '--version'], { stdio: 'ignore' });
+        p.on('error', reject);
+        p.on('close', (code) => {
+          if (code === 0) resolve();
+          else reject(new Error(`exit ${code}`));
+        });
+      });
+      cachedWorkingPython = c;
+      return c;
+    } catch {
+      // try next
+    }
+  }
+
+  return process.platform === 'win32'
+    ? { cmd: 'python', prefixArgs: [] }
+    : { cmd: 'python3', prefixArgs: [] };
+}
+
+async function runPythonBridge<T = Record<string, unknown>>(payload: Record<string, unknown>, timeoutMs = 25000): Promise<T> {
+  const py = await resolveWorkingPython();
   return new Promise((resolve, reject) => {
-    const child = spawn('python3', ['-m', 'mudilab_sut.fixed_core.api_bridge'], {
+    const child = spawn(py.cmd, [...py.prefixArgs, '-m', 'mudilab_sut.fixed_core.api_bridge'], {
       cwd: process.cwd(),
       env: { ...process.env, PYTHONPATH: process.cwd() },
       stdio: ['pipe', 'pipe', 'pipe']

@@ -339,6 +339,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
     'B3_py_single_pass'
   ]);
   const [batchSubset, setBatchSubset] = useState<string>('8');
+  const [noThinkOllama, setNoThinkOllama] = useState<boolean>(true);
   const [batchRuns, setBatchRuns] = useState<MudilabRunTrace[]>([]);
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; currentLabel: string }>({
@@ -474,6 +475,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
         model: modelATarget.model,
         cloudProvider: modelATarget.cloudProvider,
         ollamaHost: serverConfig.host,
+        noThink: noThinkOllama,
         sensorBridgeHost: serverConfig.sensorBridgeHost,
         sensorBridgeConnected: serverConfig.sensorBridgeConnected,
         taskMeta
@@ -490,6 +492,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
           model: modelBTarget.model,
           cloudProvider: modelBTarget.cloudProvider,
           ollamaHost: serverConfig.host,
+          noThink: noThinkOllama,
           sensorBridgeHost: serverConfig.sensorBridgeHost,
           sensorBridgeConnected: serverConfig.sensorBridgeConnected,
           taskMeta
@@ -566,22 +569,81 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                 ? task.networkVariant
                 : networkVariant;
 
-            const trace = await runMudilabStrategy(
-              {
+            let trace: MudilabRunTrace;
+            try {
+              trace = await runMudilabStrategy(
+                {
+                  strategyId: strat,
+                  suiteId: selectedSuiteId,
+                  networkVariant: variantToUse,
+                  query: task.query,
+                  executionTarget: mt.executionTarget,
+                  model: mt.model,
+                  cloudProvider: mt.cloudProvider,
+                  ollamaHost: serverConfig.host,
+                  noThink: noThinkOllama,
+                  sensorBridgeHost: serverConfig.sensorBridgeHost,
+                  sensorBridgeConnected: serverConfig.sensorBridgeConnected,
+                  taskMeta: task
+                },
+                controller.signal
+              );
+            } catch (taskErr) {
+              if (controller.signal.aborted || (taskErr as Error).name === 'AbortError') {
+                throw taskErr;
+              }
+              const errMsg = taskErr instanceof Error ? taskErr.message : String(taskErr);
+              const track: 'C0' | 'A' | 'B' =
+                strat === 'C0_direct_llm' ? 'C0' : strat.startsWith('A') ? 'A' : 'B';
+              trace = {
+                runId: `mudi_err_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                timestampUtc: new Date().toISOString(),
                 strategyId: strat,
+                track,
+                toolCaller: track === 'C0' ? 'none' : track === 'A' ? 'llm' : 'python',
                 suiteId: selectedSuiteId,
                 networkVariant: variantToUse,
-                query: task.query,
+                networkName: activeNetwork?.name || 'unknown',
+                networkSha256: activeNetwork?.sha256 || '',
                 executionTarget: mt.executionTarget,
+                isSimulated: mt.executionTarget === 'simulator',
                 model: mt.model,
-                cloudProvider: mt.cloudProvider,
-                ollamaHost: serverConfig.host,
-                sensorBridgeHost: serverConfig.sensorBridgeHost,
-                sensorBridgeConnected: serverConfig.sensorBridgeConnected,
-                taskMeta: task
-              },
-              controller.signal
-            );
+                cloudProvider: mt.cloudProvider || null,
+                query: task.query,
+                taskId: task.taskId,
+                ramo: task.ramo,
+                predictedLabel: '',
+                predictedInput: {},
+                predictedTarget: {},
+                adjustments: [],
+                toolCalls: [],
+                toolResult: { ok: false, error: errMsg },
+                finalAnswer: `Runtime error: ${errMsg}`,
+                steps: [],
+                totalLatencyMs: 0,
+                totalPromptTokens: 0,
+                totalCompletionTokens: 0,
+                energy: { grossJ: 0, incrementalJ: null, domain: 'unavailable', qualityBadge: 'UNAVAILABLE' },
+                verdict: {
+                  labelOk: false,
+                  mappingOk: false,
+                  toolOk: false,
+                  numberOk: false,
+                  decisionOk: null,
+                  overallCorrect: false,
+                  failureCategory: 'tool_runtime_error',
+                  absError: null,
+                  notes: [errMsg],
+                  evaluationMode: track === 'C0' ? 'direct_no_tool' : 'tool_assisted',
+                  extractedProbability: null,
+                  extractedLower: null,
+                  extractedUpper: null,
+                  extractedDecision: null,
+                  expectedSummary: '',
+                  toleranceUsed: 0
+                }
+              };
+            }
             collected.push(trace);
             done++;
             setBatchRuns([...collected]);
@@ -2023,6 +2085,20 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                     </option>
                   </select>
                 </div>
+
+                <label className="flex items-start gap-2 text-[11px] font-mono text-slate-300 cursor-pointer select-none bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-2">
+                  <input
+                    type="checkbox"
+                    checked={noThinkOllama}
+                    onChange={(e) => setNoThinkOllama(e.target.checked)}
+                    className="mt-0.5 accent-emerald-500 shrink-0"
+                  />
+                  <span>
+                    {isIt
+                      ? 'Disabilita <think> su Ollama (think: false · consigliato per Qwen3)'
+                      : 'Disable Ollama <think> blocks (think: false · fast Qwen3)'}
+                  </span>
+                </label>
 
                 <div className="flex gap-2">
                   {!batchRunning ? (

@@ -1,0 +1,316 @@
+{
+  "aggregates": [
+    {
+      "groupKey": "local_ollama::local::hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest::C0_direct_llm",
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "executionTarget": "local_ollama",
+      "cloudProvider": null,
+      "tier": "local_slm",
+      "energyDomain": "cpu_package",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "n": 4,
+      "correct": 0,
+      "accuracy": 0,
+      "ci95": [
+        0,
+        0.4898908364545973
+      ],
+      "labelAccuracy": 1,
+      "mappingAccuracy": 1,
+      "toolInvokeRate": 0,
+      "totalEnergyJ": 4634.522,
+      "meanEnergyJ": 1158.6305,
+      "ecpcJ": null,
+      "meanLatencyMs": 38516.3,
+      "isOnPareto": false,
+      "deltaAccVsC0": null,
+      "deltaEcpcPctVsC0": null,
+      "byBranch": {
+        "cond_prob": {
+          "n": 4,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "inter": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "coherence": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "counterfactual": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        }
+      },
+      "failures": {
+        "direct_no_number": 3,
+        "direct_numeric_hallucination": 1
+      }
+    }
+  ],
+  "runs": [
+    {
+      "runId": "mudi_1796832097252_5pf5q",
+      "timestampUtc": "2026-12-09T16:01:37.253Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Given that the driving quality is normal, how likely is it that the age of the driver is senior?",
+      "taskId": "CP1",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"Age\":\"Senior\"},\"output_var\":\"Age\",\"output_val\":\"Senior\"}}",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 34049.5,
+          "promptTokens": 841,
+          "completionTokens": 1157,
+          "outputPreview": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"Age\":\"Senior\"},\"output_var\":\"Age\",\"output_val\":\"Senior\"}}"
+        }
+      ],
+      "totalLatencyMs": 34050,
+      "totalPromptTokens": 841,
+      "totalCompletionTokens": 1157,
+      "energy": {
+        "grossJ": 1014.125,
+        "incrementalJ": 832.405,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.211749",
+        "toleranceUsed": 0.005
+      }
+    },
+    {
+      "runId": "mudi_1796832190487_5r9b3",
+      "timestampUtc": "2026-12-09T16:03:10.487Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Given that the household owns another car, how likely is it that the socio-economic status is wealthy?",
+      "taskId": "CND01",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning|intervention|coherence|counterfactual\",\"input_vars\":{\"ThisCarDam\":\"Mild, Moderate, Severe\"},\"output_var\":\"SocioEcon\",\"output_val\":\"Wealthy\"}}",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 39660.1,
+          "promptTokens": 840,
+          "completionTokens": 1400,
+          "outputPreview": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning|intervention|coherence|counterfactual\",\"input_vars\":{\"ThisCarDam\":\"Mild, Moderate, Severe\"},\"output_var\":\"SocioEcon\",\"output_val\":\"Wealthy\"}}"
+        }
+      ],
+      "totalLatencyMs": 39660.2,
+      "totalPromptTokens": 840,
+      "totalCompletionTokens": 1400,
+      "energy": {
+        "grossJ": 1179.626,
+        "incrementalJ": 968.638,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.013640",
+        "toleranceUsed": 0.005
+      }
+    },
+    {
+      "runId": "mudi_1796832274419_gocjy",
+      "timestampUtc": "2026-12-09T16:04:34.419Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Given that the customer has a cautious risk aversion, how likely is it that the driver is senior?",
+      "taskId": "CND02",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"RiskAversion\":\"Cautious\"},\"output_var\":\"SeniorTrain\",\"output_val\":\"Senior\"}}",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 45395,
+          "promptTokens": 843,
+          "completionTokens": 1582,
+          "outputPreview": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"RiskAversion\":\"Cautious\"},\"output_var\":\"SeniorTrain\",\"output_val\":\"Senior\"}}"
+        }
+      ],
+      "totalLatencyMs": 45395,
+      "totalPromptTokens": 843,
+      "totalCompletionTokens": 1582,
+      "energy": {
+        "grossJ": 1395.588,
+        "incrementalJ": 1172.497,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.221422",
+        "toleranceUsed": 0.005
+      }
+    },
+    {
+      "runId": "mudi_1796832352949_jab83",
+      "timestampUtc": "2026-12-09T16:05:52.949Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Given that the customer has a cautious risk aversion, how likely is it that the socio-economic status is working-class?",
+      "taskId": "CND03",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"RiskAversion\":\"Cautious\"},\"output_var\":\"SocioEcon\",\"output_val\":\"Working-class\"},\"output_val\":\"0.5\"}",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 34960,
+          "promptTokens": 844,
+          "completionTokens": 1301,
+          "outputPreview": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"RiskAversion\":\"Cautious\"},\"output_var\":\"SocioEcon\",\"output_val\":\"Working-class\"},\"output_val\":\"0.5\"}"
+        }
+      ],
+      "totalLatencyMs": 34960,
+      "totalPromptTokens": 844,
+      "totalCompletionTokens": 1301,
+      "energy": {
+        "grossJ": 1045.183,
+        "incrementalJ": 874.612,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "direct_numeric_hallucination",
+        "absError": 0.06663941899999998,
+        "notes": [
+          "numeric diff=0.066639 > tol=0.005 (got 0.500000, expected 0.433361)"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": 0.5,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.433361",
+        "toleranceUsed": 0.005
+      }
+    }
+  ]
+}

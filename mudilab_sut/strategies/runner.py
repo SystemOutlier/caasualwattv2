@@ -17,6 +17,7 @@ import json
 import time
 from pathlib import Path
 from typing import Any
+import urllib.error
 import urllib.request
 
 from mudilab_sut.fixed_core.bif_engine import BifNetwork, load_bif_file
@@ -83,16 +84,20 @@ def _ollama_chat(
     *,
     tools: list[dict[str, Any]] | None = None,
     json_mode: bool = False,
+    no_think: bool = True,
+    num_predict: int = 448,
     temperature: float = 0.0,
-    timeout_s: float = 120.0,
+    timeout_s: float = 45.0,
 ) -> dict[str, Any]:
     url = f"{host.rstrip('/')}/api/chat"
     payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
         "stream": False,
-        "options": {"temperature": temperature},
+        "options": {"temperature": temperature, "num_predict": int(num_predict)},
     }
+    if no_think:
+        payload["think"] = False
     if tools:
         payload["tools"] = tools
     if json_mode:
@@ -100,8 +105,17 @@ def _ollama_chat(
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
     t0 = time.perf_counter()
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 400 and "think" in payload:
+            payload.pop("think", None)
+            req2 = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req2, timeout=timeout_s) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        else:
+            raise
     dt_ms = (time.perf_counter() - t0) * 1000.0
     msg = data.get("message", {})
     return {
@@ -183,7 +197,9 @@ def run_strategy(
         tools = _typed_tools_schema(net)
         sys_prompt = (
             "You are an expert in causal inference on a Bayesian Network.\n"
-            "You MUST call the `cau_inference` tool with exact variable names and states.\n"
+            "You MUST call `cau_inference` with ALL 4 required arguments: "
+            "label ('backward_reasoning' | 'intervention' | 'coherence' | 'counterfactual'), "
+            "input_vars (exact {Var: State} dict), output_var (exact variable), output_val (exact state).\n"
             "Call `read_graph` first if you need to check node names or states.\n"
         )
         if strategy_id == "A2_llm_tools_typed":
@@ -228,8 +244,9 @@ def run_strategy(
                 elif fname == "cau_inference":
                     lbl = str(raw_args.get("label", ""))
                     in_v = raw_args.get("input_vars") or raw_args.get("input") or {}
-                    out_v = raw_args.get("output_var")
-                    out_s = raw_args.get("output_val")
+                    out_obj = raw_args.get("output") if isinstance(raw_args.get("output"), dict) else {}
+                    out_v = raw_args.get("output_var") or (next(iter(out_obj.keys())) if out_obj else None)
+                    out_s = raw_args.get("output_val") or (next(iter(out_obj.values())) if out_obj else None)
                     out = cau_inference(
                         lbl,
                         input_vars=in_v,

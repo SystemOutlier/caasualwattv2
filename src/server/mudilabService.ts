@@ -341,10 +341,13 @@ const DISAMBIGUATION_RULES = `Disambiguation rules:
 interface ChatStepResult {
   content: string;
   toolCalls: Array<{ name: string; arguments: Record<string, unknown> }>;
+  rawToolCalls: unknown[];
   promptTokens: number;
   completionTokens: number;
   latencyMs: number;
 }
+
+const serverThinkSupportCache = new Map<string, boolean>();
 
 async function callOllamaNativeChat(params: {
   host: string;
@@ -352,25 +355,58 @@ async function callOllamaNativeChat(params: {
   messages: Array<Record<string, unknown>>;
   tools?: Array<Record<string, unknown>>;
   jsonMode?: boolean;
+  noThink?: boolean;
+  numPredict?: number;
   temperature?: number;
 }): Promise<ChatStepResult> {
   const url = `${params.host.replace(/\/$/, '')}/api/chat`;
-  const body: Record<string, unknown> = {
-    model: params.model,
-    messages: params.messages,
-    stream: false,
-    options: { temperature: params.temperature ?? 0 }
+  const cacheKey = `${url}::${params.model}`;
+  const disableThink = params.noThink !== false;
+  let tryNoThink = disableThink && serverThinkSupportCache.get(cacheKey) !== false;
+  let tryTools = Boolean(params.tools && params.tools.length > 0);
+  const maxTokens = params.numPredict ?? 448;
+
+  const makeBody = (withTools: boolean, withNoThink: boolean): Record<string, unknown> => {
+    const b: Record<string, unknown> = {
+      model: params.model,
+      messages: params.messages,
+      stream: false,
+      options: { temperature: params.temperature ?? 0, num_predict: maxTokens }
+    };
+    if (withNoThink) b.think = false;
+    if (withTools && params.tools && params.tools.length > 0) b.tools = params.tools;
+    if (params.jsonMode) b.format = 'json';
+    return b;
   };
-  if (params.tools && params.tools.length > 0) body.tools = params.tools;
-  if (params.jsonMode) body.format = 'json';
 
   const t0 = performance.now();
-  const resp = await fetch(url, {
+  let resp = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(120_000)
+    body: JSON.stringify(makeBody(tryTools, tryNoThink)),
+    signal: AbortSignal.timeout(45_000)
   });
+
+  for (let retry = 0; retry < 2 && resp.status === 400; retry++) {
+    const errTxt = await resp.clone().text().catch(() => '');
+    let changed = false;
+    if (tryNoThink && /think|unknown field|invalid option/i.test(errTxt)) {
+      serverThinkSupportCache.set(cacheKey, false);
+      tryNoThink = false;
+      changed = true;
+    } else if (tryTools && /does not support tools|tool/i.test(errTxt)) {
+      tryTools = false;
+      changed = true;
+    }
+    if (!changed) break;
+    resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(makeBody(tryTools, tryNoThink)),
+      signal: AbortSignal.timeout(45_000)
+    });
+  }
+
   if (!resp.ok) {
     const errTxt = await resp.text().catch(() => '');
     throw new Error(`Ollama /api/chat failed (${resp.status}): ${errTxt.slice(0, 260)}`);
@@ -397,6 +433,7 @@ async function callOllamaNativeChat(params: {
   return {
     content: String(msg.content || ''),
     toolCalls,
+    rawToolCalls: rawTcs,
     promptTokens: Number(data.prompt_eval_count || 0),
     completionTokens: Number(data.eval_count || 0),
     latencyMs
@@ -437,6 +474,37 @@ function buildTypedTools() {
       }
     }
   ];
+}
+
+function extractServerClassifierLabel(raw: string): string {
+  const clean = String(raw || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, ' ')
+    .replace(/<think>[\s\S]*$/gi, ' ')
+    .trim();
+  if (clean.includes('{')) {
+    const start = clean.indexOf('{');
+    const end = clean.lastIndexOf('}');
+    if (end > start) {
+      try {
+        const parsed = JSON.parse(clean.slice(start, end + 1)) as Record<string, unknown>;
+        const args = parsed.arguments && typeof parsed.arguments === 'object' ? (parsed.arguments as Record<string, unknown>) : null;
+        const candidate = String(args?.label ?? parsed.label ?? (parsed.tool !== 'cau_inference' ? parsed.tool || '' : '')).trim();
+        if (candidate) {
+          const hit = candidate
+            .toLowerCase()
+            .match(/\b(counterfactual|conterfactual|backward_reasoning|intervention|coherence|cond_prob|inter|influence)\b/);
+          if (hit) return hit[1];
+        }
+      } catch {
+        // fallback below
+      }
+    }
+  }
+  const tokenMatch = clean
+    .toLowerCase()
+    .match(/\b(counterfactual|conterfactual|backward_reasoning|intervention|coherence|cond_prob|inter|influence)\b/);
+  if (tokenMatch) return tokenMatch[1];
+  return clean.toLowerCase().replace(/[^a-z_]/g, '').slice(0, 40);
 }
 
 function parseToolEnvelopeFromCloudText(text: string): Array<{ name: string; arguments: Record<string, unknown> }> {
@@ -948,7 +1016,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         // LIVE execution via Ollama native `/api/chat` OR server-side Cloud Provider
         const runTextStep = async (
           stepPrompt: string,
-          opts?: { system?: string; jsonMode?: boolean; tools?: Array<Record<string, unknown>>; messages?: Array<Record<string, unknown>> }
+          opts?: { system?: string; jsonMode?: boolean; tools?: Array<Record<string, unknown>>; messages?: Array<Record<string, unknown>>; numPredict?: number }
         ): Promise<ChatStepResult> => {
           if (executionTarget === 'local_ollama') {
             const msgs =
@@ -963,6 +1031,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               messages: msgs,
               tools: opts?.tools,
               jsonMode: opts?.jsonMode,
+              numPredict: opts?.numPredict,
               temperature: 0
             });
           }
@@ -973,12 +1042,13 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             provider: cloudProvider,
             model,
             prompt: fullPrompt,
-            maxOutputTokens: 512,
+            maxOutputTokens: opts?.numPredict ?? 512,
             temperature: 0
           });
           return {
             content: out.text,
             toolCalls: opts?.tools ? parseToolEnvelopeFromCloudText(out.text) : [],
+            rawToolCalls: [],
             promptTokens: out.promptTokens,
             completionTokens: out.completionTokens,
             latencyMs: out.latencyMs
@@ -987,7 +1057,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
 
         if (strategyMeta.track === 'C0') {
           const directSystem = `You are a causal reasoning assistant answering WITHOUT any external computational tools.\nGiven the Bayesian Network structure below, answer the user's question directly and concisely:\n- For conditional probability or intervention queries, state the final decimal probability in [0, 1] (e.g., 0.2117).\n- For coherence queries, explicitly state whether the evidences are "strongly compatible" or "NOT strongly compatible" AND give the decimal probability.\n- For counterfactual queries, provide the exact probability interval [lower, upper] in [0, 1].\n\n${compactDesc}`;
-          const sDirect = await runTextStep(query, { system: directSystem });
+          const sDirect = await runTextStep(query, { system: directSystem, numPredict: 384 });
           totalPromptTokens += sDirect.promptTokens;
           totalCompletionTokens += sDirect.completionTokens;
           finalAnswer = sDirect.content;
@@ -1002,8 +1072,8 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           const tools = buildTypedTools();
           const sys =
             strategyId === 'A2_llm_tools_typed'
-              ? `You are an expert in causal inference.\nYou MUST invoke \`cau_inference\` with exact variable names and states.\n${compactDesc}\n${DISAMBIGUATION_RULES}`
-              : `You are an expert in causal inference.\nUse \`read_graph\` to inspect the network and \`cau_inference\` to compute the exact causal result. You MUST invoke \`cau_inference\`.`;
+              ? `You are an expert in causal inference.\nYou MUST invoke \`cau_inference\` with ALL 4 required arguments: label ("backward_reasoning" | "intervention" | "coherence" | "counterfactual"), input_vars (exact {Var: State} object), output_var (exact variable), output_val (exact state).\n${compactDesc}\n${DISAMBIGUATION_RULES}`
+              : `You are an expert in causal inference.\nUse \`read_graph\` to inspect the network and \`cau_inference\` to compute the exact causal result. You MUST invoke \`cau_inference\` with ALL 4 required arguments: label, input_vars, output_var, output_val.`;
           const cloudToolFormatHint =
             executionTarget === 'cloud_model'
               ? '\nAllowed values for "label" are ONLY: "backward_reasoning", "intervention", "coherence", "counterfactual".\nUse actual network variable names as JSON keys in "input_vars" (NEVER literal "Var"/"State").\nTo invoke a tool, reply ONLY with JSON: {"tool":"cau_inference","arguments":{"label":"backward_reasoning|intervention|coherence|counterfactual","input_vars":{"<VariableName>":"<StateName>"},"output_var":"<TargetVariableName>","output_val":"<TargetStateName>"}} or {"tool":"read_graph","arguments":{}}.'
@@ -1036,7 +1106,14 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               break;
             }
 
-            messages.push({ role: 'assistant', content: stepRes.content });
+            const assistantMsg: Record<string, unknown> = {
+              role: 'assistant',
+              content: stepRes.content || ''
+            };
+            if (stepRes.rawToolCalls.length > 0) {
+              assistantMsg.tool_calls = stepRes.rawToolCalls;
+            }
+            messages.push(assistantMsg);
             for (const tc of stepRes.toolCalls) {
               if (tc.name === 'read_graph') {
                 toolCalls.push({ caller: 'llm', name: 'read_graph', args: {}, ok: true });
@@ -1044,8 +1121,13 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               } else if (tc.name === 'cau_inference') {
                 const rawLbl = String(tc.arguments.label || '');
                 const rawInput = (tc.arguments.input_vars || tc.arguments.input || {}) as Record<string, unknown>;
-                const rawOutVar = String(tc.arguments.output_var || '');
-                const rawOutVal = String(tc.arguments.output_val || '');
+                const outObj =
+                  tc.arguments.output && typeof tc.arguments.output === 'object'
+                    ? (tc.arguments.output as Record<string, unknown>)
+                    : null;
+                const [outObjK, outObjV] = outObj ? Object.entries(outObj)[0] || ['', ''] : ['', ''];
+                const rawOutVar = String(tc.arguments.output_var || outObjK || '');
+                const rawOutVal = String(tc.arguments.output_val ?? outObjV ?? '');
                 const inf = await runPythonBridge<Record<string, unknown>>({
                   action: 'normalize_and_infer',
                   suiteId,
@@ -1077,7 +1159,10 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                 });
                 messages.push({ role: 'tool', content: JSON.stringify(inf) });
                 if (inf.ok) {
+                  preToolFailure = '';
                   finalAnswer = String(inf.answer || '');
+                } else {
+                  preToolFailure = String(inf.failureCategory || '');
                 }
               } else {
                 toolCalls.push({ caller: 'llm', name: tc.name, args: tc.arguments, ok: false, error: 'Unknown tool' });
@@ -1091,7 +1176,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           let rawPayloadText = '';
           if (strategyId === 'B3_py_single_pass') {
             const p1 = `${CLASSIFIER_SYSTEM}\n\n${compactDesc}\n${DISAMBIGUATION_RULES}\n\nIMPORTANT: In "input" and "output", use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\n"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\nReturn ONLY valid JSON: {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nQuery: ${query}`;
-            const s1 = await runTextStep(p1, { jsonMode: true });
+            const s1 = await runTextStep(p1, { jsonMode: true, numPredict: 256 });
             totalPromptTokens += s1.promptTokens;
             totalCompletionTokens += s1.completionTokens;
             rawPayloadText = s1.content;
@@ -1111,7 +1196,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             });
             if (!inf.ok) {
               const repPrompt = `Your JSON failed validation: ${Array.isArray(inf.errors) ? inf.errors.join('; ') : String(inf.error || '')}.\n"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\nUse ONLY exact variable names as JSON keys and exact state names as JSON values from:\n${compactDesc}\nQuery: ${query}\nReturn ONLY corrected JSON {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}.`;
-              const sRep = await runTextStep(repPrompt, { jsonMode: true });
+              const sRep = await runTextStep(repPrompt, { jsonMode: true, numPredict: 256 });
               totalPromptTokens += sRep.promptTokens;
               totalCompletionTokens += sRep.completionTokens;
               steps.push({
@@ -1132,15 +1217,10 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             predictedLabel = String(inf.canonicalLabel || '');
           } else {
             // B1 / B2: 2-step Classify + Extract
-            const sCls = await runTextStep(query, { system: CLASSIFIER_SYSTEM });
+            const sCls = await runTextStep(query, { system: CLASSIFIER_SYSTEM, numPredict: 48 });
             totalPromptTokens += sCls.promptTokens;
             totalCompletionTokens += sCls.completionTokens;
-            predictedLabel = sCls.content
-              .replace(/<think>[\s\S]*?<\/think>/gi, ' ')
-              .replace(/<think>[\s\S]*$/gi, ' ')
-              .trim()
-              .toLowerCase()
-              .replace(/[^a-z_]/g, '');
+            predictedLabel = extractServerClassifierLabel(sCls.content);
             steps.push({
               name: 'classificator',
               latencyMs: sCls.latencyMs,
@@ -1150,7 +1230,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             });
 
             const extPrompt = `Extract the query variables using ONLY this Bayesian Network vocabulary:\n${compactDesc}\n${DISAMBIGUATION_RULES}\nIMPORTANT: Use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\nReturn ONLY valid JSON: {"input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nLabel: ${predictedLabel}\nQuery: ${query}`;
-            const sExt = await runTextStep(extPrompt, { jsonMode: true });
+            const sExt = await runTextStep(extPrompt, { jsonMode: true, numPredict: 256 });
             totalPromptTokens += sExt.promptTokens;
             totalCompletionTokens += sExt.completionTokens;
             steps.push({

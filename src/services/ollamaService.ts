@@ -1664,15 +1664,28 @@ export class OllamaService {
       tokensSoFar: 0
     });
 
-    const response = await fetch(`${cleanHost}/api/generate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: model.tag,
-        prompt,
-        stream: true
-      })
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 90000);
+    let response: Response;
+    try {
+      response = await fetch(`${cleanHost}/api/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: model.tag,
+          prompt,
+          stream: true
+        }),
+        signal: controller.signal
+      });
+    } catch (err: any) {
+      clearTimeout(timeoutId);
+      if (err?.name === 'AbortError') {
+        throw new Error('Ollama generation timed out after 90s. Model may be hanging or unresponsive.');
+      }
+      throw err;
+    }
+    clearTimeout(timeoutId);
 
     if (!response.ok || !response.body) {
       throw new Error(`Ollama error HTTP ${response.status}: ${response.statusText}`);

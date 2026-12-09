@@ -1,0 +1,2717 @@
+{
+  "aggregates": [
+    {
+      "groupKey": "local_ollama::local::hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest::A2_llm_tools_typed",
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "executionTarget": "local_ollama",
+      "cloudProvider": null,
+      "tier": "local_slm",
+      "energyDomain": "cpu_package",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "toolCaller": "llm",
+      "n": 8,
+      "correct": 0,
+      "accuracy": 0,
+      "ci95": [
+        0,
+        0.32440756488388023
+      ],
+      "labelAccuracy": 0.125,
+      "mappingAccuracy": 0,
+      "toolInvokeRate": 0,
+      "totalEnergyJ": 118644.66399999999,
+      "meanEnergyJ": 14830.582999999999,
+      "ecpcJ": null,
+      "meanLatencyMs": 497319.10000000003,
+      "isOnPareto": false,
+      "deltaAccVsC0": 0,
+      "deltaEcpcPctVsC0": null,
+      "byBranch": {
+        "cond_prob": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "inter": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "coherence": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "counterfactual": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        }
+      },
+      "failures": {
+        "tool_runtime_error": 8
+      }
+    },
+    {
+      "groupKey": "local_ollama::local::hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest::B1_py_number_only",
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "executionTarget": "local_ollama",
+      "cloudProvider": null,
+      "tier": "local_slm",
+      "energyDomain": "cpu_package",
+      "strategyId": "B1_py_number_only",
+      "track": "B",
+      "toolCaller": "python",
+      "n": 8,
+      "correct": 0,
+      "accuracy": 0,
+      "ci95": [
+        0,
+        0.32440756488388023
+      ],
+      "labelAccuracy": 0,
+      "mappingAccuracy": 0,
+      "toolInvokeRate": 0,
+      "totalEnergyJ": 60497.25,
+      "meanEnergyJ": 7562.15625,
+      "ecpcJ": null,
+      "meanLatencyMs": 254706.6625,
+      "isOnPareto": false,
+      "deltaAccVsC0": 0,
+      "deltaEcpcPctVsC0": null,
+      "byBranch": {
+        "cond_prob": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "inter": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "coherence": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "counterfactual": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        }
+      },
+      "failures": {
+        "grounding_missing_output": 7,
+        "grounding_parse_error": 1
+      }
+    },
+    {
+      "groupKey": "local_ollama::local::hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest::B3_py_single_pass",
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "executionTarget": "local_ollama",
+      "cloudProvider": null,
+      "tier": "local_slm",
+      "energyDomain": "cpu_package",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "n": 6,
+      "correct": 0,
+      "accuracy": 0,
+      "ci95": [
+        2.7755575615628914e-17,
+        0.3903342879021653
+      ],
+      "labelAccuracy": 0.16666666666666666,
+      "mappingAccuracy": 0,
+      "toolInvokeRate": 0,
+      "totalEnergyJ": 4278.343,
+      "meanEnergyJ": 713.0571666666666,
+      "ecpcJ": null,
+      "meanLatencyMs": 24762.766666666666,
+      "isOnPareto": false,
+      "deltaAccVsC0": 0,
+      "deltaEcpcPctVsC0": null,
+      "byBranch": {
+        "cond_prob": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "inter": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        }
+      },
+      "failures": {
+        "grounding_missing_output": 5,
+        "grounding_invalid_state": 1
+      }
+    },
+    {
+      "groupKey": "local_ollama::local::hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest::C0_direct_llm",
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "executionTarget": "local_ollama",
+      "cloudProvider": null,
+      "tier": "local_slm",
+      "energyDomain": "cpu_package",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "n": 8,
+      "correct": 0,
+      "accuracy": 0,
+      "ci95": [
+        0,
+        0.32440756488388023
+      ],
+      "labelAccuracy": 1,
+      "mappingAccuracy": 1,
+      "toolInvokeRate": 0,
+      "totalEnergyJ": 5982.812,
+      "meanEnergyJ": 747.8515,
+      "ecpcJ": null,
+      "meanLatencyMs": 25729.849999999995,
+      "isOnPareto": false,
+      "deltaAccVsC0": null,
+      "deltaEcpcPctVsC0": null,
+      "byBranch": {
+        "cond_prob": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "inter": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "coherence": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        },
+        "counterfactual": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0,
+          "ecpcJ": null
+        }
+      },
+      "failures": {
+        "direct_no_number": 6,
+        "direct_coherence_mismatch": 2
+      }
+    }
+  ],
+  "runs": [
+    {
+      "runId": "mudi_1796834101497_3syhg",
+      "timestampUtc": "2026-12-09T16:35:01.497Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Given that the driving quality is normal, how likely is it that the age of the driver is senior?",
+      "taskId": "CP1",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"Age\":\"Senior\"},\"output_var\":\"Age\",\"output_val\":\"Senior\"}}",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 34642.8,
+          "promptTokens": 841,
+          "completionTokens": 1157,
+          "outputPreview": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"Age\":\"Senior\"},\"output_var\":\"Age\",\"output_val\":\"Senior\"}}"
+        }
+      ],
+      "totalLatencyMs": 34642.9,
+      "totalPromptTokens": 841,
+      "totalCompletionTokens": 1157,
+      "energy": {
+        "grossJ": 1053.67,
+        "incrementalJ": 819.202,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.211749",
+        "toleranceUsed": 0.005
+      }
+    },
+    {
+      "runId": "mudi_1796834234518_mnzhw",
+      "timestampUtc": "2026-12-09T16:37:14.518Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "What is the probability that the car has been stolen if we intervene to make it so that the car is worth ten thousand dollars?",
+      "taskId": "INT01",
+      "ramo": "inter",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"counterfactual\",\"input_vars\":{\"ThisCarDam\":\"TenThou\"},\"output_var\":\"Accident\",\"output_val\":\"Severe\"}}",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 31399.9,
+          "promptTokens": 846,
+          "completionTokens": 1083,
+          "outputPreview": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"counterfactual\",\"input_vars\":{\"ThisCarDam\":\"TenThou\"},\"output_var\":\"Accident\",\"output_val\":\"Severe\"}}"
+        }
+      ],
+      "totalLatencyMs": 31400,
+      "totalPromptTokens": 846,
+      "totalCompletionTokens": 1083,
+      "energy": {
+        "grossJ": 888.274,
+        "incrementalJ": 665.183,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.001669",
+        "toleranceUsed": 0.005
+      }
+    },
+    {
+      "runId": "mudi_1796834344174_7xwwq",
+      "timestampUtc": "2026-12-09T16:39:04.174Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Is it coherent that the medical cost is one thousand dollars given that the car is an older model and that the repair cost for this car is one thousand dollars?",
+      "taskId": "COH01",
+      "ramo": "coherence",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"coherence\",\"input_vars\":{\"ThisCarDam\":\"One Thousand\",\"ThisCarCost\":\"One Thousand\",\"VehicleYear\":\"Older\"},\"output_var\":\"CarValue\",\"output_val\":\"One Thousand\"}}",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 15062.9,
+          "promptTokens": 852,
+          "completionTokens": 561,
+          "outputPreview": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"coherence\",\"input_vars\":{\"ThisCarDam\":\"One Thousand\",\"ThisCarCost\":\"One Thousand\",\"VehicleYear\":\"Older\"},\"output_var\":\"CarValue\",\"output_val\":\"One Thousand\"}}"
+        }
+      ],
+      "totalLatencyMs": 15062.9,
+      "totalPromptTokens": 852,
+      "totalCompletionTokens": 561,
+      "energy": {
+        "grossJ": 435.062,
+        "incrementalJ": 328.272,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": false,
+        "overallCorrect": false,
+        "failureCategory": "direct_coherence_mismatch",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output",
+          "coherence decision mismatch: expected=compatible, got=None"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "compatible (P=0.9880)",
+        "toleranceUsed": 0.005
+      }
+    },
+    {
+      "runId": "mudi_1796834460134_d53um",
+      "timestampUtc": "2026-12-09T16:41:00.134Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "We observed that the car has an airbag and that the cushioning is fair. What would the probability that the cushioning is fair be if the world had been such that the car has no airbag?",
+      "taskId": "CF01",
+      "ramo": "counterfactual",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"ThisCarDam\":\"None\",\"RuggedAuto\":\"None\"},\"output_var\":\"Cushioning\",\"output_val\":\"Fair\"}}",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 29299.6,
+          "promptTokens": 862,
+          "completionTokens": 1040,
+          "outputPreview": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"ThisCarDam\":\"None\",\"RuggedAuto\":\"None\"},\"output_var\":\"Cushioning\",\"output_val\":\"Fair\"}}"
+        }
+      ],
+      "totalLatencyMs": 29299.6,
+      "totalPromptTokens": 862,
+      "totalCompletionTokens": 1040,
+      "energy": {
+        "grossJ": 841.166,
+        "incrementalJ": 633.918,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "missing counterfactual [lower, upper] interval in output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0000, 0.1827]",
+        "toleranceUsed": 0.005
+      }
+    },
+    {
+      "runId": "mudi_1796834599205_c316g",
+      "timestampUtc": "2026-12-09T16:43:19.205Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Given that the household owns another car, how likely is it that the socio-economic status is wealthy?",
+      "taskId": "CND01",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"ThisCarDam\":\"CarValue\"},\"output_var\":\"SocioEcon\",\"output_val\":\"Wealthy\"}}",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 47412.7,
+          "promptTokens": 840,
+          "completionTokens": 1542,
+          "outputPreview": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"ThisCarDam\":\"CarValue\"},\"output_var\":\"SocioEcon\",\"output_val\":\"Wealthy\"}}"
+        }
+      ],
+      "totalLatencyMs": 47412.7,
+      "totalPromptTokens": 840,
+      "totalCompletionTokens": 1542,
+      "energy": {
+        "grossJ": 1382.457,
+        "incrementalJ": 1043.979,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.013640",
+        "toleranceUsed": 0.005
+      }
+    },
+    {
+      "runId": "mudi_1796834710808_1g84n",
+      "timestampUtc": "2026-12-09T16:45:10.808Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "What is the probability that the total property cost is ten thousand dollars if we intervene to make it so that the repair cost for the other car is one thousand dollars?",
+      "taskId": "INT02",
+      "ramo": "inter",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"counterfactual\",\"input_vars\":{\"OtherCar\":\"True\"},\"output_var\":\"PropCost\",\"output_val\":\"TenThousand\"}}",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 12421.9,
+          "promptTokens": 855,
+          "completionTokens": 403,
+          "outputPreview": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"counterfactual\",\"input_vars\":{\"OtherCar\":\"True\"},\"output_var\":\"PropCost\",\"output_val\":\"TenThousand\"}}"
+        }
+      ],
+      "totalLatencyMs": 12421.9,
+      "totalPromptTokens": 855,
+      "totalCompletionTokens": 403,
+      "energy": {
+        "grossJ": 354.777,
+        "incrementalJ": 273.295,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.311336",
+        "toleranceUsed": 0.005
+      }
+    },
+    {
+      "runId": "mudi_1796834808517_xaenp",
+      "timestampUtc": "2026-12-09T16:46:48.517Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Is it coherent that the car has an antilock braking system given that the driver is senior and that the customer is not a good student?",
+      "taskId": "COH02",
+      "ramo": "coherence",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"coherence\",\"input_vars\":{\"ThisCarDam\":\"None\",\"Driver\":\"Senior\"},\"output_var\":\"CarDam\",\"output_val\":\"AntilockBrakingSystem\"}}",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 20567.4,
+          "promptTokens": 851,
+          "completionTokens": 760,
+          "outputPreview": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"coherence\",\"input_vars\":{\"ThisCarDam\":\"None\",\"Driver\":\"Senior\"},\"output_var\":\"CarDam\",\"output_val\":\"AntilockBrakingSystem\"}}"
+        }
+      ],
+      "totalLatencyMs": 20567.4,
+      "totalPromptTokens": 851,
+      "totalCompletionTokens": 760,
+      "energy": {
+        "grossJ": 605.144,
+        "incrementalJ": 473.148,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": false,
+        "overallCorrect": false,
+        "failureCategory": "direct_coherence_mismatch",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output",
+          "coherence decision mismatch: expected=compatible, got=None"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "compatible (P=0.7680)",
+        "toleranceUsed": 0.005
+      }
+    },
+    {
+      "runId": "mudi_1796834895091_l4kh8",
+      "timestampUtc": "2026-12-09T16:48:15.091Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "We observed that the car has an airbag and that the cushioning is good. What would the probability that the cushioning is good be if the world had been such that the car has no airbag?",
+      "taskId": "CF02",
+      "ramo": "counterfactual",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"counterfactual\",\"input_vars\":{\"ThisCarDam\":\"None\",\"CarValue\":\"Good\"},\"output_var\":\"Cushioning\",\"output_val\":\"Good\"}}",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 15031.4,
+          "promptTokens": 864,
+          "completionTokens": 558,
+          "outputPreview": "{\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"counterfactual\",\"input_vars\":{\"ThisCarDam\":\"None\",\"CarValue\":\"Good\"},\"output_var\":\"Cushioning\",\"output_val\":\"Good\"}}"
+        }
+      ],
+      "totalLatencyMs": 15031.4,
+      "totalPromptTokens": 864,
+      "totalCompletionTokens": 558,
+      "energy": {
+        "grossJ": 422.262,
+        "incrementalJ": 337.987,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "missing counterfactual [lower, upper] interval in output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0964, 0.2221]",
+        "toleranceUsed": 0.005
+      }
+    },
+    {
+      "runId": "mudi_1796835026177_sf2ey",
+      "timestampUtc": "2026-12-09T16:50:26.177Z",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "toolCaller": "llm",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Given that the driving quality is normal, how likely is it that the age of the driver is senior?",
+      "taskId": "CP1",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {
+        "DrivQuality": "Normal"
+      },
+      "predictedTarget": {
+        "Age": ""
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "name": "cau_inference",
+          "args": {
+            "input_vars": {
+              "DrivQuality": "Normal"
+            },
+            "output_var": "Age"
+          },
+          "ok": false,
+          "error": "Target value '' is not a valid state for 'Age'; allowed: ['Adolescent', 'Adult', 'Senior']."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "",
+        "adjustments": [],
+        "errors": [
+          "Target value '' is not a valid state for 'Age'; allowed: ['Adolescent', 'Adult', 'Senior']."
+        ],
+        "failureCategory": "grounding_invalid_state",
+        "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd"
+      },
+      "finalAnswer": "The question cannot be answered with the provided information because the necessary causal link between driving quality and age (as required by the tool's constraints) is not established. The tool's error indicates that the state 'Age' is invalid, suggesting a missing variable or a dependency not accounted for in the network. Without additional information or a valid causal pathway, the likelihood cannot be determined.",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 14634.8,
+          "promptTokens": 1010,
+          "completionTokens": 442,
+          "outputPreview": "cau_inference({\"input_vars\":{\"DrivQuality\":\"Normal\"},\"output_var\":\"Age\"})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 14563.6,
+          "promptTokens": 1135,
+          "completionTokens": 508,
+          "outputPreview": "The question cannot be answered with the provided information because the necessary causal link between driving quality and age (as required by the tool's constraints) is not established. The tool's error indicates that the state 'Age' is invalid, suggesting a"
+        }
+      ],
+      "totalLatencyMs": 29422.9,
+      "totalPromptTokens": 2145,
+      "totalCompletionTokens": 950,
+      "energy": {
+        "grossJ": 849.864,
+        "incrementalJ": 684.324,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "tool_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.211749",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796835148524_fq4tt",
+      "timestampUtc": "2026-12-09T16:52:28.524Z",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "toolCaller": "llm",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "What is the probability that the car has been stolen if we intervene to make it so that the car is worth ten thousand dollars?",
+      "taskId": "INT01",
+      "ramo": "inter",
+      "predictedLabel": "",
+      "predictedInput": {
+        "CarValue": "TenThou",
+        "OtherCarCost": "TenThou",
+        "ThisCarDam": "None"
+      },
+      "predictedTarget": {
+        "Accident": "None"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "name": "cau_inference",
+          "args": {
+            "input_vars": {
+              "CarValue": "TenThou",
+              "OtherCarCost": "TenThou",
+              "ThisCarDam": "None"
+            },
+            "output_var": "Accident",
+            "output_val": "None"
+          },
+          "ok": false,
+          "error": "Unsupported causal label '' (canonical='')."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "error": "Unsupported causal label '' (canonical='').",
+        "failure_category": "label_error",
+        "backend": "pyagrum",
+        "network_sha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+        "canonicalLabel": "",
+        "adjustments": []
+      },
+      "finalAnswer": "The question requires calculating the probability of theft given a specific intervention on the car's value, but the provided tools do not include a function for causal inference with such a specific query. The available function `cau_inference` is designed for posterior, do-intervention, coherence, or counterfactual bounds, but it cannot handle this type of probabilistic causal question directly. Therefore, further information or a different tool would be needed to answer this query.",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 11708.2,
+          "promptTokens": 1015,
+          "completionTokens": 423,
+          "outputPreview": "cau_inference({\"input_vars\":{\"CarValue\":\"TenThou\",\"OtherCarCost\":\"TenThou\",\"ThisCarDam\":\"None\"},\"output_var\":\"Accident\",\"output_val\":\"None\"})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 16799.5,
+          "promptTokens": 1128,
+          "completionTokens": 582,
+          "outputPreview": "The question requires calculating the probability of theft given a specific intervention on the car's value, but the provided tools do not include a function for causal inference with such a specific query. The available function `cau_inference` is designed fo"
+        }
+      ],
+      "totalLatencyMs": 28721.1,
+      "totalPromptTokens": 2143,
+      "totalCompletionTokens": 1005,
+      "energy": {
+        "grossJ": 820.512,
+        "incrementalJ": 664.642,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "tool_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.001669",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796835248464_4lh7m",
+      "timestampUtc": "2026-12-09T16:54:08.464Z",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "toolCaller": "llm",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Is it coherent that the medical cost is one thousand dollars given that the car is an older model and that the repair cost for this car is one thousand dollars?",
+      "taskId": "COH01",
+      "ramo": "coherence",
+      "predictedLabel": "",
+      "predictedInput": {
+        "MedCost": "Thousand",
+        "ThisCarCost": "Thousand",
+        "ThisCarDam": "None",
+        "VehicleYear": "Older"
+      },
+      "predictedTarget": {
+        "coherence": "coherence"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "name": "cau_inference",
+          "args": {
+            "input_vars": {
+              "MedCost": "Thousand",
+              "ThisCarCost": "Thousand",
+              "ThisCarDam": "None",
+              "VehicleYear": "Older"
+            },
+            "output_val": "coherence",
+            "output_var": "coherence"
+          },
+          "ok": false,
+          "error": "Target variable 'coherence' is not in network 'unknown'."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "",
+        "adjustments": [],
+        "errors": [
+          "Target variable 'coherence' is not in network 'unknown'."
+        ],
+        "failureCategory": "grounding_invalid_variable",
+        "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd"
+      },
+      "finalAnswer": "The coherence check cannot be performed because the variable \"coherence\" is not present in the network. The question about medical cost coherence requires a different variable or additional context not provided in the network.",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 15755,
+          "promptTokens": 1021,
+          "completionTokens": 557,
+          "outputPreview": "cau_inference({\"input_vars\":{\"MedCost\":\"Thousand\",\"ThisCarCost\":\"Thousand\",\"ThisCarDam\":\"None\",\"VehicleYear\":\"Older\"},\"output_val\":\"coherence\",\"output_var\":\"coherence\"})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 14375.2,
+          "promptTokens": 1135,
+          "completionTokens": 497,
+          "outputPreview": "The coherence check cannot be performed because the variable \"coherence\" is not present in the network. The question about medical cost coherence requires a different variable or additional context not provided in the network."
+        }
+      ],
+      "totalLatencyMs": 30350.4,
+      "totalPromptTokens": 2156,
+      "totalCompletionTokens": 1054,
+      "energy": {
+        "grossJ": 866.605,
+        "incrementalJ": 705.46,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": false,
+        "overallCorrect": false,
+        "failureCategory": "tool_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output",
+          "coherence decision mismatch: expected=compatible, got=None"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "compatible (P=0.9880)",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796835338523_6mlzu",
+      "timestampUtc": "2026-12-09T16:55:38.523Z",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "toolCaller": "llm",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "We observed that the car has an airbag and that the cushioning is fair. What would the probability that the cushioning is fair be if the world had been such that the car has no airbag?",
+      "taskId": "CF01",
+      "ramo": "counterfactual",
+      "predictedLabel": "",
+      "predictedInput": {
+        "Cushioning": "Fair",
+        "ThisCarDam": "None"
+      },
+      "predictedTarget": {
+        "Cushioning": "Fair"
+      },
+      "adjustments": [
+        "Removed duplicated target 'Cushioning' from input"
+      ],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "name": "cau_inference",
+          "args": {
+            "input_vars": {
+              "CarValue": "FiftyThou",
+              "MedCost": "TenThou",
+              "OtherCar": "False",
+              "OtherCarCost": "Million",
+              "PropCost": "Million",
+              "ThisCarDam": "None"
+            },
+            "output_var": "Cushioning",
+            "output_val": "Fair",
+            "intervention": "ThisCarDam: None"
+          },
+          "ok": false,
+          "error": "Unsupported causal label '' (canonical='')."
+        },
+        {
+          "caller": "llm",
+          "name": "cau_inference",
+          "args": {
+            "input_vars": {
+              "Cushioning": "True",
+              "ThisCarDam": "True"
+            },
+            "output_var": "Cushioning"
+          },
+          "ok": false,
+          "error": "Target value '' is not a valid state for 'Cushioning'; allowed: ['Poor', 'Fair', 'Good', 'Excellent']."
+        },
+        {
+          "caller": "llm",
+          "name": "cau_inference",
+          "args": {
+            "input_vars": {
+              "Cushioning": "Fair",
+              "ThisCarDam": "None"
+            },
+            "output_var": "Cushioning",
+            "output_val": "Fair"
+          },
+          "ok": false,
+          "error": "Unsupported causal label '' (canonical='')."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "error": "Unsupported causal label '' (canonical='').",
+        "failure_category": "label_error",
+        "backend": "pyagrum",
+        "network_sha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+        "canonicalLabel": "",
+        "adjustments": [
+          "Removed duplicated target 'Cushioning' from input"
+        ]
+      },
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 14746.3,
+          "promptTokens": 1031,
+          "completionTokens": 520,
+          "outputPreview": "cau_inference({\"input_vars\":{\"CarValue\":\"FiftyThou\",\"MedCost\":\"TenThou\",\"OtherCar\":\"False\",\"OtherCarCost\":\"Million\",\"PropCost\":\"Million\",\"ThisCarDam\":\"None\"},\"output_var\":\"Cushioning\",\"output_val\":\"Fair\",\"intervention\":\"ThisCarDam: None\"})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 10073.6,
+          "promptTokens": 1144,
+          "completionTokens": 353,
+          "outputPreview": "cau_inference({\"input_vars\":{\"Cushioning\":\"True\",\"ThisCarDam\":\"True\"},\"output_var\":\"Cushioning\"})"
+        },
+        {
+          "name": "llm_tool_turn_3",
+          "latencyMs": 9524.6,
+          "promptTokens": 1273,
+          "completionTokens": 322,
+          "outputPreview": "cau_inference({\"input_vars\":{\"Cushioning\":\"Fair\",\"ThisCarDam\":\"None\"},\"output_var\":\"Cushioning\",\"output_val\":\"Fair\"})"
+        }
+      ],
+      "totalLatencyMs": 34951.6,
+      "totalPromptTokens": 3448,
+      "totalCompletionTokens": 1195,
+      "energy": {
+        "grossJ": 1013.11,
+        "incrementalJ": 781.089,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "tool_runtime_error",
+        "absError": null,
+        "notes": [
+          "missing counterfactual [lower, upper] interval in output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0000, 0.1827]",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796835457453_ibijv",
+      "timestampUtc": "2026-12-09T16:57:37.453Z",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "toolCaller": "llm",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Given that the household owns another car, how likely is it that the socio-economic status is wealthy?",
+      "taskId": "CND01",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {
+        "CarValue": "FiveThou",
+        "OtherCarCost": "Thousand",
+        "ThisCarCost": "Thousand",
+        "ThisCarDam": "None"
+      },
+      "predictedTarget": {
+        "SocioEcon": "Wealthy"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "name": "cau_inference",
+          "args": {
+            "input_vars": {
+              "CarValue": "FiveThou",
+              "OtherCarCost": "Thousand",
+              "ThisCarCost": "Thousand",
+              "ThisCarDam": "None"
+            },
+            "output_var": "SocioEcon",
+            "output_val": "Wealthy"
+          },
+          "ok": false,
+          "error": "Unsupported causal label '' (canonical='')."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "error": "Unsupported causal label '' (canonical='').",
+        "failure_category": "label_error",
+        "backend": "pyagrum",
+        "network_sha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+        "canonicalLabel": "",
+        "adjustments": []
+      },
+      "finalAnswer": "The provided network and tools do not support causal inference for conditional probability (e.g., \"how likely is it...\"). The causal inference function requires specific variables and labels, which are not explicitly provided in the query. To proceed, additional information or a different approach (e.g., Bayesian network modeling) would be needed.",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 14336.7,
+          "promptTokens": 1009,
+          "completionTokens": 519,
+          "outputPreview": "cau_inference({\"input_vars\":{\"CarValue\":\"FiveThou\",\"OtherCarCost\":\"Thousand\",\"ThisCarCost\":\"Thousand\",\"ThisCarDam\":\"None\"},\"output_var\":\"SocioEcon\",\"output_val\":\"Wealthy\"})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 12756.3,
+          "promptTokens": 1122,
+          "completionTokens": 449,
+          "outputPreview": "The provided network and tools do not support causal inference for conditional probability (e.g., \"how likely is it...\"). The causal inference function requires specific variables and labels, which are not explicitly provided in the query. To proceed, addition"
+        }
+      ],
+      "totalLatencyMs": 27321.6,
+      "totalPromptTokens": 2131,
+      "totalCompletionTokens": 968,
+      "energy": {
+        "grossJ": 789.18,
+        "incrementalJ": 639.935,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "tool_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.013640",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796837421726_1jrh3",
+      "timestampUtc": "2026-12-09T17:30:21.726Z",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "toolCaller": "llm",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "What is the probability that the total property cost is ten thousand dollars if we intervene to make it so that the repair cost for the other car is one thousand dollars?",
+      "taskId": "INT02",
+      "ramo": "inter",
+      "predictedLabel": "",
+      "predictedInput": {
+        "OtherCarCost": "1000"
+      },
+      "predictedTarget": {
+        "PropCost": ""
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "name": "cau_inference",
+          "args": {
+            "input_vars": {
+              "OtherCarCost": "1000"
+            },
+            "output_var": "PropCost"
+          },
+          "ok": false,
+          "error": "Target value '' is not a valid state for 'PropCost'; allowed: ['Thousand', 'TenThou', 'HundredThou', 'Million']."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "",
+        "adjustments": [],
+        "errors": [
+          "Target value '' is not a valid state for 'PropCost'; allowed: ['Thousand', 'TenThou', 'HundredThou', 'Million']."
+        ],
+        "failureCategory": "grounding_invalid_state",
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 16413.6,
+          "promptTokens": 1024,
+          "completionTokens": 504,
+          "outputPreview": "cau_inference({\"input_vars\":{\"OtherCarCost\":\"1000\"},\"output_var\":\"PropCost\"})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 1843875.8,
+          "promptTokens": 1159,
+          "completionTokens": 40960,
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 1860502.8,
+      "totalPromptTokens": 2183,
+      "totalCompletionTokens": 41464,
+      "energy": {
+        "grossJ": 55843.039,
+        "incrementalJ": 45521.62,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "tool_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.311336",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796839461354_fytgc",
+      "timestampUtc": "2026-12-09T18:04:21.354Z",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "toolCaller": "llm",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Is it coherent that the car has an antilock braking system given that the driver is senior and that the customer is not a good student?",
+      "taskId": "COH02",
+      "ramo": "coherence",
+      "predictedLabel": "",
+      "predictedInput": {
+        "Customer": "SocioEcon",
+        "Driver": "SeniorTrain"
+      },
+      "predictedTarget": {
+        "CarDam": "None"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "name": "cau_inference",
+          "args": {
+            "input_vars": {
+              "Customer": "SocioEcon",
+              "Driver": "SeniorTrain"
+            },
+            "output_var": "CarDam",
+            "output_val": "None"
+          },
+          "ok": false,
+          "error": "Target variable 'CarDam' is not in network '\"unknown\"'."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "",
+        "adjustments": [],
+        "errors": [
+          "Target variable 'CarDam' is not in network '\"unknown\"'."
+        ],
+        "failureCategory": "grounding_invalid_variable",
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 17484.5,
+          "promptTokens": 1020,
+          "completionTokens": 542,
+          "outputPreview": "cau_inference({\"input_vars\":{\"Customer\":\"SocioEcon\",\"Driver\":\"SeniorTrain\"},\"output_var\":\"CarDam\",\"output_val\":\"None\"})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 1905069.2,
+          "promptTokens": 1136,
+          "completionTokens": 40960,
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 1922785.7,
+      "totalPromptTokens": 2156,
+      "totalCompletionTokens": 41502,
+      "energy": {
+        "grossJ": 57128.753,
+        "incrementalJ": 46658.95,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": false,
+        "overallCorrect": false,
+        "failureCategory": "tool_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output",
+          "coherence decision mismatch: expected=compatible, got=None"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "compatible (P=0.7680)",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796839627004_cgyjd",
+      "timestampUtc": "2026-12-09T18:07:07.004Z",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "toolCaller": "llm",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "We observed that the car has an airbag and that the cushioning is good. What would the probability that the cushioning is good be if the world had been such that the car has no airbag?",
+      "taskId": "CF02",
+      "ramo": "counterfactual",
+      "predictedLabel": "counterfactual",
+      "predictedInput": {
+        "car": "OtherCar",
+        "cushioning": "Cushioning"
+      },
+      "predictedTarget": {},
+      "adjustments": [
+        "variable 'cushioning' -> 'Cushioning' (case/spacing)",
+        "Cushioning: 'good' -> 'Good' (case/spacing)",
+        "Removed duplicated target 'Cushioning' from input"
+      ],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "name": "cau_inference",
+          "args": {
+            "input_vars": {
+              "car": "airbag",
+              "cushioning": "good"
+            },
+            "output_var": "cushioning",
+            "output_val": "good"
+          },
+          "ok": false,
+          "error": "Input variable 'car' is not in network '\"unknown\"'."
+        },
+        {
+          "caller": "llm",
+          "name": "cau_inference",
+          "args": {
+            "label": "counterfactual",
+            "output_val": "Good",
+            "input_vars": {
+              "car": "OtherCar",
+              "cushioning": "Cushioning"
+            }
+          },
+          "ok": false,
+          "error": "Missing target variable in 'output'."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "counterfactual",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "The observed data includes \"car has an airbag\" and \"cushioning is good.\" However, the network description does not include the variable \"car\" or \"cushioning.\" Since the required input variables are not present, the causal inference cannot be performed. The probability cannot be determined with the given information.",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 21330.6,
+          "promptTokens": 1033,
+          "completionTokens": 687,
+          "outputPreview": "cau_inference({\"input_vars\":{\"car\":\"airbag\",\"cushioning\":\"good\"},\"output_var\":\"cushioning\",\"output_val\":\"good\"})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 14688.5,
+          "promptTokens": 1195,
+          "completionTokens": 522,
+          "outputPreview": "cau_inference({\"label\":\"counterfactual\",\"output_val\":\"Good\",\"input_vars\":{\"car\":\"OtherCar\",\"cushioning\":\"Cushioning\"}})"
+        },
+        {
+          "name": "llm_tool_turn_3",
+          "latencyMs": 8042.4,
+          "promptTokens": 1308,
+          "completionTokens": 272,
+          "outputPreview": "The observed data includes \"car has an airbag\" and \"cushioning is good.\" However, the network description does not include the variable \"car\" or \"cushioning.\" Since the required input variables are not present, the causal inference cannot be performed. The pro"
+        }
+      ],
+      "totalLatencyMs": 44496.7,
+      "totalPromptTokens": 3536,
+      "totalCompletionTokens": 1481,
+      "energy": {
+        "grossJ": 1333.601,
+        "incrementalJ": 1074.313,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "tool_runtime_error",
+        "absError": null,
+        "notes": [
+          "missing counterfactual [lower, upper] interval in output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0964, 0.2221]",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796839732981_gl9vp",
+      "timestampUtc": "2026-12-09T18:08:52.981Z",
+      "strategyId": "B1_py_number_only",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Given that the driving quality is normal, how likely is it that the age of the driver is senior?",
+      "taskId": "CP1",
+      "ramo": "cond_prob",
+      "predictedLabel": "toolcounterfactualargumentslabelcounterfactualinput_varsvariablenamedriving_qualitystatenameage_of_driveroutput_varage_of_driveroutput_valsenior",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "toolcounterfactualargumentslabelcounterfactualinput_varsvariablenamedriving_qualitystatenameage_of_driveroutput_varage_of_driveroutput_valsenior",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd"
+      },
+      "finalAnswer": "Pre-tool validation failed: Missing target variable in 'output'.",
+      "steps": [
+        {
+          "name": "classificator",
+          "latencyMs": 11113.5,
+          "promptTokens": 233,
+          "completionTokens": 508,
+          "outputPreview": "toolcounterfactualargumentslabelcounterfactualinput_varsvariablenamedriving_qualitystatenameage_of_driveroutput_varage_of_driveroutput_valsenior"
+        },
+        {
+          "name": "translator",
+          "latencyMs": 11030.1,
+          "promptTokens": 938,
+          "completionTokens": 347,
+          "outputPreview": "{\n\n\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning|intervention|coherence|counterfactual\",\"input_vars\":{\"Age\":\"Senior\"},\"output_var\":\"Age\",\"output_val\":\"Senior\"}\n}"
+        }
+      ],
+      "totalLatencyMs": 22361.3,
+      "totalPromptTokens": 1171,
+      "totalCompletionTokens": 855,
+      "energy": {
+        "grossJ": 663.285,
+        "incrementalJ": 525.117,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "grounding_missing_output",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.211749",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796839830216_oelr2",
+      "timestampUtc": "2026-12-09T18:10:30.216Z",
+      "strategyId": "B1_py_number_only",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "What is the probability that the car has been stolen if we intervene to make it so that the car is worth ten thousand dollars?",
+      "taskId": "INT01",
+      "ramo": "inter",
+      "predictedLabel": "toolinterventionargumentslabelinterventioninput_varsvariablenamecarstatenameworthtenthousanddollarsoutput_varcaroutput_valstolen",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "toolinterventionargumentslabelinterventioninput_varsvariablenamecarstatenameworthtenthousanddollarsoutput_varcaroutput_valstolen",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd"
+      },
+      "finalAnswer": "Pre-tool validation failed: Missing target variable in 'output'.",
+      "steps": [
+        {
+          "name": "classificator",
+          "latencyMs": 10314.5,
+          "promptTokens": 238,
+          "completionTokens": 466,
+          "outputPreview": "toolinterventionargumentslabelinterventioninput_varsvariablenamecarstatenameworthtenthousanddollarsoutput_varcaroutput_valstolen"
+        },
+        {
+          "name": "translator",
+          "latencyMs": 12588.6,
+          "promptTokens": 941,
+          "completionTokens": 454,
+          "outputPreview": "{\n\n\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning|intervention|coherence|counterfactual\",\"input_vars\":{\"ThisCarDam\":\"Stolen\"},\"output_var\":\"Accident\",\"output_val\":\"Stolen\"}\n}"
+        }
+      ],
+      "totalLatencyMs": 23119.1,
+      "totalPromptTokens": 1179,
+      "totalCompletionTokens": 920,
+      "energy": {
+        "grossJ": 641.608,
+        "incrementalJ": 516.055,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "grounding_missing_output",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.001669",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796839923667_n2azf",
+      "timestampUtc": "2026-12-09T18:12:03.667Z",
+      "strategyId": "B1_py_number_only",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Is it coherent that the medical cost is one thousand dollars given that the car is an older model and that the repair cost for this car is one thousand dollars?",
+      "taskId": "COH01",
+      "ramo": "coherence",
+      "predictedLabel": "toolcoherenceargumentslabelcoherenceinput_varsvariablenamemedicalcoststatenameoutput_varcarisanoldermodeloutput_valthecarisanoldermodel",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "toolcoherenceargumentslabelcoherenceinput_varsvariablenamemedicalcoststatenameoutput_varcarisanoldermodeloutput_valthecarisanoldermodel",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd"
+      },
+      "finalAnswer": "Pre-tool validation failed: Missing target variable in 'output'.",
+      "steps": [
+        {
+          "name": "classificator",
+          "latencyMs": 11407.6,
+          "promptTokens": 244,
+          "completionTokens": 531,
+          "outputPreview": "toolcoherenceargumentslabelcoherenceinput_varsvariablenamemedicalcoststatenameoutput_varcarisanoldermodeloutput_valthecarisanoldermodel"
+        },
+        {
+          "name": "translator",
+          "latencyMs": 12752,
+          "promptTokens": 949,
+          "completionTokens": 464,
+          "outputPreview": "{\n\n\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"coherence\",\"input_vars\":{\"Carisanoldermodel\":\"older\",\"ThisCarDam\":\"Severe\"},\"output_var\":\"MedicalCost\",\"output_val\":\"Thousand\"}}"
+        }
+      ],
+      "totalLatencyMs": 24393.9,
+      "totalPromptTokens": 1193,
+      "totalCompletionTokens": 995,
+      "energy": {
+        "grossJ": 701.595,
+        "incrementalJ": 571.852,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": false,
+        "overallCorrect": false,
+        "failureCategory": "grounding_missing_output",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output",
+          "coherence decision mismatch: expected=compatible, got=None"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "compatible (P=0.9880)",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796840034374_yms5u",
+      "timestampUtc": "2026-12-09T18:13:54.374Z",
+      "strategyId": "B1_py_number_only",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "We observed that the car has an airbag and that the cushioning is fair. What would the probability that the cushioning is fair be if the world had been such that the car has no airbag?",
+      "taskId": "CF01",
+      "ramo": "counterfactual",
+      "predictedLabel": "toolcau_inferenceargumentslabelcounterfactualinput_varsairbaghas_airbagcushioningis_fairoutput_varcushioningoutput_valno_airbag_cushioning",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "toolcau_inferenceargumentslabelcounterfactualinput_varsairbaghas_airbagcushioningis_fairoutput_varcushioningoutput_valno_airbag_cushioning",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd"
+      },
+      "finalAnswer": "Pre-tool validation failed: Missing target variable in 'output'.",
+      "steps": [
+        {
+          "name": "classificator",
+          "latencyMs": 6955.1,
+          "promptTokens": 254,
+          "completionTokens": 326,
+          "outputPreview": "toolcau_inferenceargumentslabelcounterfactualinput_varsairbaghas_airbagcushioningis_fairoutput_varcushioningoutput_valno_airbag_cushioning"
+        },
+        {
+          "name": "translator",
+          "latencyMs": 11440.3,
+          "promptTokens": 966,
+          "completionTokens": 403,
+          "outputPreview": "{\n\n\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning|intervention|coherence|counterfactual\",\"input_vars\":{\"airbag\":\"no_airbag_cushioning\",\"cushioning\":\"fair\"},\"output_var\":\"cushioning\",\"output_val\":\"no_airbag_cushioning\"}\n}"
+        }
+      ],
+      "totalLatencyMs": 18609,
+      "totalPromptTokens": 1220,
+      "totalCompletionTokens": 729,
+      "energy": {
+        "grossJ": 515.746,
+        "incrementalJ": 421.85,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "grounding_missing_output",
+        "absError": null,
+        "notes": [
+          "missing counterfactual [lower, upper] interval in output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0000, 0.1827]",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796840153147_pqa79",
+      "timestampUtc": "2026-12-09T18:15:53.147Z",
+      "strategyId": "B1_py_number_only",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Given that the household owns another car, how likely is it that the socio-economic status is wealthy?",
+      "taskId": "CND01",
+      "ramo": "cond_prob",
+      "predictedLabel": "toolbackward_reasoningargumentslabelbackward_reasoninginput_varsvariablenameowning_carstatenamewealthyoutput_varwealthyoutput_valwealthy",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "toolbackward_reasoningargumentslabelbackward_reasoninginput_varsvariablenameowning_carstatenamewealthyoutput_varwealthyoutput_valwealthy",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd"
+      },
+      "finalAnswer": "Pre-tool validation failed: Missing target variable in 'output'.",
+      "steps": [
+        {
+          "name": "classificator",
+          "latencyMs": 7268.1,
+          "promptTokens": 232,
+          "completionTokens": 347,
+          "outputPreview": "toolbackward_reasoningargumentslabelbackward_reasoninginput_varsvariablenameowning_carstatenamewealthyoutput_varwealthyoutput_valwealthy"
+        },
+        {
+          "name": "translator",
+          "latencyMs": 14098.7,
+          "promptTokens": 936,
+          "completionTokens": 496,
+          "outputPreview": "{\n\n\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input_vars\":{\"owning_car\":\"None\",\"ThisCarDam\":\"None\"},\"output_var\":\"wealthy\",\"output_val\":\"wealthy\"}\n}"
+        }
+      ],
+      "totalLatencyMs": 21600.3,
+      "totalPromptTokens": 1168,
+      "totalCompletionTokens": 843,
+      "energy": {
+        "grossJ": 596.921,
+        "incrementalJ": 487.317,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "grounding_missing_output",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.013640",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796840284343_fipr2",
+      "timestampUtc": "2026-12-09T18:18:04.343Z",
+      "strategyId": "B1_py_number_only",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "What is the probability that the total property cost is ten thousand dollars if we intervene to make it so that the repair cost for the other car is one thousand dollars?",
+      "taskId": "INT02",
+      "ramo": "inter",
+      "predictedLabel": "toolinterventionargumentslabelinterventioninput_varsvariablenamestatenameoutput_vartargetvariablenameoutput_valtargetstatename",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "toolinterventionargumentslabelinterventioninput_varsvariablenamestatenameoutput_vartargetvariablenameoutput_valtargetstatename",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "Pre-tool validation failed: Missing target variable in 'output'.",
+      "steps": [
+        {
+          "name": "classificator",
+          "latencyMs": 15418.8,
+          "promptTokens": 245,
+          "completionTokens": 672,
+          "outputPreview": "toolinterventionargumentslabelinterventioninput_varsvariablenamestatenameoutput_vartargetvariablenameoutput_valtargetstatename"
+        },
+        {
+          "name": "translator",
+          "latencyMs": 34437.6,
+          "promptTokens": 946,
+          "completionTokens": 1100,
+          "outputPreview": "{\n\n\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning|intervention|coherence|counterfactual\",\"input_vars\":{\"ThisCarDam\":\"None\",\"CarValue\":\"FiveThou\",\"OtherCarCost\":\"Thousand\"},\"output_var\":\"TotalPropertyCost\",\"output_val\":\"TenThousand\"},\"output\":\""
+        }
+      ],
+      "totalLatencyMs": 50072,
+      "totalPromptTokens": 1191,
+      "totalCompletionTokens": 1772,
+      "energy": {
+        "grossJ": 1413.923,
+        "incrementalJ": 1163.663,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "grounding_missing_output",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.311336",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796840415809_86poz",
+      "timestampUtc": "2026-12-09T18:20:15.809Z",
+      "strategyId": "B1_py_number_only",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Is it coherent that the car has an antilock braking system given that the driver is senior and that the customer is not a good student?",
+      "taskId": "COH02",
+      "ramo": "coherence",
+      "predictedLabel": "toolcoherenceargumentslabelcoherenceinput_varsvariablenamecarstatenamehas_antilock_braking_systemoutput_vardriveroutput_valis_seniortargetvariablenamedriver",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "toolcoherenceargumentslabelcoherenceinput_varsvariablenamecarstatenamehas_antilock_braking_systemoutput_vardriveroutput_valis_seniortargetvariablenamedriver",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "Pre-tool validation failed: Missing target variable in 'output'.",
+      "steps": [
+        {
+          "name": "classificator",
+          "latencyMs": 6290,
+          "promptTokens": 241,
+          "completionTokens": 281,
+          "outputPreview": "toolcoherenceargumentslabelcoherenceinput_varsvariablenamecarstatenamehas_antilock_braking_systemoutput_vardriveroutput_valis_seniortargetvariablenamedriver"
+        },
+        {
+          "name": "translator",
+          "latencyMs": 12286.5,
+          "promptTokens": 954,
+          "completionTokens": 437,
+          "outputPreview": "{\n\n\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"coherence\",\"input_vars\":{\"Driver\":\"SeniorTrain\",\"GoodStudent\":\"SocioEcon\"},\"output_var\":\"Driver\",\"output_val\":\"Senior\"}\n}"
+        }
+      ],
+      "totalLatencyMs": 18778.2,
+      "totalPromptTokens": 1195,
+      "totalCompletionTokens": 718,
+      "energy": {
+        "grossJ": 525.937,
+        "incrementalJ": 430.458,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": false,
+        "overallCorrect": false,
+        "failureCategory": "grounding_missing_output",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output",
+          "coherence decision mismatch: expected=compatible, got=None"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "compatible (P=0.7680)",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796842405259_q0jsz",
+      "timestampUtc": "2026-12-09T18:53:25.259Z",
+      "strategyId": "B1_py_number_only",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "We observed that the car has an airbag and that the cushioning is good. What would the probability that the cushioning is good be if the world had been such that the car has no airbag?",
+      "taskId": "CF02",
+      "ramo": "counterfactual",
+      "predictedLabel": "toolcau_inferenceargumentslabelcounterfactualinput_varsairbagairbagcushioningcushioningoutput_varcushioningoutput_valgood",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "",
+        "adjustments": [],
+        "errors": [
+          "Unable to parse structured dictionary from output: invalid syntax (<unknown>, line 0)"
+        ],
+        "failureCategory": "grounding_parse_error",
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "Pre-tool validation failed: Unable to parse structured dictionary from output: invalid syntax (<unknown>, line 0)",
+      "steps": [
+        {
+          "name": "classificator",
+          "latencyMs": 8833.6,
+          "promptTokens": 254,
+          "completionTokens": 397,
+          "outputPreview": "toolcau_inferenceargumentslabelcounterfactualinput_varsairbagairbagcushioningcushioningoutput_varcushioningoutput_valgood"
+        },
+        {
+          "name": "translator",
+          "latencyMs": 1849673.3,
+          "promptTokens": 962,
+          "completionTokens": 40960,
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 1858719.5,
+      "totalPromptTokens": 1216,
+      "totalCompletionTokens": 41357,
+      "energy": {
+        "grossJ": 55438.235,
+        "incrementalJ": 45714.548,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "grounding_parse_error",
+        "absError": null,
+        "notes": [
+          "missing counterfactual [lower, upper] interval in output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0964, 0.2221]",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796842527553_giahx",
+      "timestampUtc": "2026-12-09T18:55:27.553Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Given that the driving quality is normal, how likely is it that the age of the driver is senior?",
+      "taskId": "CP1",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd"
+      },
+      "finalAnswer": "Pre-tool validation failed: Missing target variable in 'output'.",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 14368.9,
+          "promptTokens": 1054,
+          "completionTokens": 412,
+          "outputPreview": "{\n\n\"label\": \"counterfactual\", \"input\": {\"DrivingSkill\": \"Normal\", \"DrivHist\": \"Zero\"}, \"output\": {\"SeniorTrain\": \"Senior\"}}"
+        },
+        {
+          "name": "schema_auto_repair",
+          "latencyMs": 10171.6,
+          "promptTokens": 844,
+          "completionTokens": 336,
+          "outputPreview": "{\n\n\"tool\":\"counterfactual\",\"arguments\":{\"label\":\"counterfactual\",\"input\":{\"Age\":\"Senior\",\"SeniorTrain\":\"True\"},\"output\":{\"Age\":\"Senior\"}}}"
+        }
+      ],
+      "totalLatencyMs": 24944.6,
+      "totalPromptTokens": 1898,
+      "totalCompletionTokens": 748,
+      "energy": {
+        "grossJ": 733.276,
+        "incrementalJ": 583.976,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "grounding_missing_output",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.211749",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796842698236_uauos",
+      "timestampUtc": "2026-12-09T18:58:18.236Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "What is the probability that the car has been stolen if we intervene to make it so that the car is worth ten thousand dollars?",
+      "taskId": "INT01",
+      "ramo": "inter",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd"
+      },
+      "finalAnswer": "Pre-tool validation failed: Missing target variable in 'output'.",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 11228.3,
+          "promptTokens": 1059,
+          "completionTokens": 397,
+          "outputPreview": "{\n\n\"tool\":\"counterfactual\",\"arguments\":{\"label\":\"counterfactual\",\"input\":{\"ThisCarDam\":\"None\",\"CarValue\":\"TenThou\"},\"output\":{\"ThisCarDam\":\"None\",\"CarValue\":\"TenThou\"}}\n}"
+        },
+        {
+          "name": "schema_auto_repair",
+          "latencyMs": 10313.1,
+          "promptTokens": 833,
+          "completionTokens": 340,
+          "outputPreview": "{ \"tool\": \"cau_inference\", \"arguments\": {\"label\": \"intervention\", \"input\": {\"ThisCarDam\": \"TenThou\", \"CarValue\": \"TenThou\"}, \"output\": {\"ThisCarDam\": \"None\"}} }"
+        }
+      ],
+      "totalLatencyMs": 21970.6,
+      "totalPromptTokens": 1892,
+      "totalCompletionTokens": 737,
+      "energy": {
+        "grossJ": 617.2,
+        "incrementalJ": 503.635,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "grounding_missing_output",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.001669",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796842854007_boc6o",
+      "timestampUtc": "2026-12-09T19:00:54.007Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Is it coherent that the medical cost is one thousand dollars given that the car is an older model and that the repair cost for this car is one thousand dollars?",
+      "taskId": "COH01",
+      "ramo": "coherence",
+      "predictedLabel": "coherence",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [
+        "Removed duplicated target 'CarValue' from input"
+      ],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "coherence",
+        "adjustments": [
+          "Removed duplicated target 'CarValue' from input"
+        ],
+        "errors": [
+          "Input value 'Million' is not a valid state for 'ThisCarDam'; allowed: ['None', 'Mild', 'Moderate', 'Severe'].",
+          "Branch 'coherence' requires at least 1 valid input/evidence variable."
+        ],
+        "failureCategory": "grounding_invalid_state",
+        "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd"
+      },
+      "finalAnswer": "Pre-tool validation failed: Input value 'Million' is not a valid state for 'ThisCarDam'; allowed: ['None', 'Mild', 'Moderate', 'Severe'].; Branch 'coherence' requires at least 1 valid input/evidence variable.",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 9369.5,
+          "promptTokens": 1065,
+          "completionTokens": 336,
+          "outputPreview": "{ \"label\": \"coherence\", \"input\": {\"ThisCarDam\": \"One Thousand\", \"CarValue\": \"Older\"}, \"output\": {\"CarValue\": \"Older\"} }"
+        },
+        {
+          "name": "schema_auto_repair",
+          "latencyMs": 9788.9,
+          "promptTokens": 875,
+          "completionTokens": 320,
+          "outputPreview": "{ \"label\": \"coherence\", \"input\": {\"CarValue\": \"Million\", \"ThisCarDam\": \"Million\"}, \"output\": {\"CarValue\": \"Million\"} }"
+        }
+      ],
+      "totalLatencyMs": 19600.3,
+      "totalPromptTokens": 1940,
+      "totalCompletionTokens": 656,
+      "energy": {
+        "grossJ": 569.189,
+        "incrementalJ": 469.852,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": true,
+        "overallCorrect": false,
+        "failureCategory": "grounding_invalid_state",
+        "absError": 0.012045560200000027,
+        "notes": [
+          "numeric diff=0.012046 > tol=0.0055 (got 1.000000, expected 0.987954)"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 1,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": "compatible",
+        "expectedSummary": "compatible (P=0.9880)",
+        "toleranceUsed": 0.0055
+      }
+    },
+    {
+      "runId": "mudi_1796843042787_tre2h",
+      "timestampUtc": "2026-12-09T19:04:02.787Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "We observed that the car has an airbag and that the cushioning is fair. What would the probability that the cushioning is fair be if the world had been such that the car has no airbag?",
+      "taskId": "CF01",
+      "ramo": "counterfactual",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd"
+      },
+      "finalAnswer": "Pre-tool validation failed: Missing target variable in 'output'.",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 11483.8,
+          "promptTokens": 1075,
+          "completionTokens": 401,
+          "outputPreview": "{\n\n\"label\": \"counterfactual\", \"input\": {\"ThisCarDam\": \"None\", \"CarValue\": \"Fair\"}, \"output\": {\"CarValue\": \"Fair\"}}"
+        },
+        {
+          "name": "schema_auto_repair",
+          "latencyMs": 12629.1,
+          "promptTokens": 884,
+          "completionTokens": 421,
+          "outputPreview": "{\n\n\"tool\":\"backward_reasoning\",\"arguments\":{\"label\":\"backward_reasoning\",\"input\":{\"ThisCarDam\":\"Mild\",\"CarValue\":\"Million\"},\"output\":{\"CarValue\":\"Fair\"}}\n}"
+        }
+      ],
+      "totalLatencyMs": 24550.1,
+      "totalPromptTokens": 1959,
+      "totalCompletionTokens": 822,
+      "energy": {
+        "grossJ": 698.263,
+        "incrementalJ": 546.569,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "grounding_missing_output",
+        "absError": null,
+        "notes": [
+          "missing counterfactual [lower, upper] interval in output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0000, 0.1827]",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796843181747_um3wr",
+      "timestampUtc": "2026-12-09T19:06:21.747Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "unknown",
+      "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "Given that the household owns another car, how likely is it that the socio-economic status is wealthy?",
+      "taskId": "CND01",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "94c01027ef297aed2f36870416729e0335dfc0c84a420b1bc0a24dd6f1f782dd"
+      },
+      "finalAnswer": "Pre-tool validation failed: Missing target variable in 'output'.",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 14311,
+          "promptTokens": 1053,
+          "completionTokens": 508,
+          "outputPreview": "{\n\n\"label\": \"backward_reasoning\", \"input\": {\"SocioEcon\": \"Wealthy\"}, \"output\": {\"Wealthy\": \"Wealthy\"}}"
+        },
+        {
+          "name": "schema_auto_repair",
+          "latencyMs": 9532.9,
+          "promptTokens": 834,
+          "completionTokens": 312,
+          "outputPreview": "{\n\n\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"counterfactual\",\"input\":{\"SocioEcon\":\"Wealthy\"},\"output\":{\"Wealthy\":\"Wealthy\"}}}"
+        }
+      ],
+      "totalLatencyMs": 24261.4,
+      "totalPromptTokens": 1887,
+      "totalCompletionTokens": 820,
+      "energy": {
+        "grossJ": 696.317,
+        "incrementalJ": 549.531,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "grounding_missing_output",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.013640",
+        "toleranceUsed": 0.0005
+      }
+    },
+    {
+      "runId": "mudi_1796843362706_1t031",
+      "timestampUtc": "2026-12-09T19:09:22.706Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "local_ollama",
+      "isSimulated": false,
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "cloudProvider": null,
+      "query": "What is the probability that the total property cost is ten thousand dollars if we intervene to make it so that the repair cost for the other car is one thousand dollars?",
+      "taskId": "INT02",
+      "ramo": "inter",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "canonicalLabel": "",
+        "adjustments": [],
+        "errors": [
+          "Missing target variable in 'output'."
+        ],
+        "failureCategory": "grounding_missing_output",
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "Pre-tool validation failed: Missing target variable in 'output'.",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 11539.1,
+          "promptTokens": 1068,
+          "completionTokens": 338,
+          "outputPreview": "{\n\n\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"intervention\",\"input\":{\"ThisCarDam\":\"None\",\"CarValue\":\"FiftyThou\",\"OtherCar\":\"True\",\"ThisCarCost\":\"TenThou\"},\"output\":{\"TotalPropertyCost\":\"TenThou\"}}\n}"
+        },
+        {
+          "name": "schema_auto_repair",
+          "latencyMs": 21276.6,
+          "promptTokens": 842,
+          "completionTokens": 735,
+          "outputPreview": "{\n\n\"tool\":\"cau_inference\",\"arguments\":{\"label\":\"backward_reasoning\",\"input\":{\"ThisCarDam\":\"None\",\"ThisCarCost\":\"Thousand\"},\"output_var\":\"total_property_cost\",\"output_val\":\"TenThou\"}\n}"
+        }
+      ],
+      "totalLatencyMs": 33249.6,
+      "totalPromptTokens": 1910,
+      "totalCompletionTokens": 1073,
+      "energy": {
+        "grossJ": 964.098,
+        "incrementalJ": 786.377,
+        "domain": "cpu_package",
+        "qualityBadge": "VALID"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "overallCorrect": false,
+        "failureCategory": "grounding_missing_output",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.311336",
+        "toleranceUsed": 0.0005
+      }
+    }
+  ]
+}

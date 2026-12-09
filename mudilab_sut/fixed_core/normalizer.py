@@ -89,6 +89,28 @@ def strip_thinking_blocks(text: str) -> str:
 
 def canonicalize_label(raw_label: str) -> str:
     no_think = strip_thinking_blocks(raw_label)
+    # If the model returned a JSON/tool envelope, extract inner label before scanning tokens
+    if "{" in no_think:
+        try:
+            parsed = extract_json_object(no_think)
+            args = parsed.get("arguments")
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except Exception:
+                    args = None
+            candidate = None
+            if isinstance(args, dict) and args.get("label"):
+                candidate = str(args["label"])
+            elif parsed.get("label"):
+                candidate = str(parsed["label"])
+            elif parsed.get("tool") and _clean_token(str(parsed["tool"])) != "cauinference":
+                candidate = str(parsed["tool"])
+            if candidate:
+                no_think = candidate
+        except Exception:
+            pass
+
     cleaned = re.sub(r"[\s`\"'*]+", " ", no_think).strip().lower()
     if cleaned in LABEL_CANONICAL_MAP:
         return LABEL_CANONICAL_MAP[cleaned]
@@ -174,8 +196,45 @@ def normalize_translation(
         trace.failure_category = "grounding_parse_error"
         return trace
 
+    # Unwrap {"tool": "cau_inference", "arguments": {...}} or {"function": {"arguments": {...}}}
+    outer_tool = str(data.get("tool") or data.get("name") or "")
+    fn_block = data.get("function")
+    if isinstance(fn_block, dict) and "arguments" in fn_block and not any(
+        k in data for k in ("input", "input_vars", "evidence", "output", "output_var", "target")
+    ):
+        outer_tool = outer_tool or str(fn_block.get("name") or "")
+        inner_args = fn_block.get("arguments")
+        if isinstance(inner_args, str):
+            try:
+                inner_args = extract_json_object(inner_args)
+            except Exception:
+                inner_args = None
+        if isinstance(inner_args, dict):
+            data = dict(inner_args)
+            trace.adjustments.append("Unwrapped nested 'function.arguments' envelope")
+    elif "arguments" in data and not any(
+        k in data for k in ("input", "input_vars", "evidence", "output", "output_var", "target")
+    ):
+        inner_args = data.get("arguments")
+        if isinstance(inner_args, str):
+            try:
+                inner_args = extract_json_object(inner_args)
+            except Exception:
+                inner_args = None
+        if isinstance(inner_args, dict):
+            data = dict(inner_args)
+            trace.adjustments.append("Unwrapped nested 'arguments' envelope")
+
     label_in = raw_label if raw_label is not None else str(data.get("label", ""))
     trace.canonical_label = canonicalize_label(label_in)
+    if (
+        trace.canonical_label not in ("backward_reasoning", "intervention", "coherence", "counterfactual", "influence")
+        and outer_tool
+        and _clean_token(outer_tool) != "cauinference"
+    ):
+        fallback_lbl = canonicalize_label(outer_tool)
+        if fallback_lbl in ("backward_reasoning", "intervention", "coherence", "counterfactual", "influence"):
+            trace.canonical_label = fallback_lbl
 
     raw_input = data.get("input") or data.get("evidence") or data.get("input_vars") or {}
     raw_output = data.get("output") or data.get("target") or {}
@@ -190,6 +249,8 @@ def normalize_translation(
         raw_out_k, raw_out_v = next(iter(raw_output.items()))
     elif "output_var" in data and "output_val" in data:
         raw_out_k, raw_out_v = data["output_var"], data["output_val"]
+    elif data.get("output_var"):
+        raw_out_k, raw_out_v = data["output_var"], ""
     else:
         trace.errors.append("Missing target variable in 'output'.")
         trace.failure_category = "grounding_missing_output"

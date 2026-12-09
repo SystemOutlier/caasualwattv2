@@ -120,6 +120,34 @@ function stripThinkingBlocks(raw: string): string {
   return withoutClosed.replace(/<think>[\s\S]*$/gi, ' ').trim();
 }
 
+function extractBrowserClassifierLabel(raw: string): string {
+  const clean = stripThinkingBlocks(raw);
+  if (clean.includes('{')) {
+    const start = clean.indexOf('{');
+    const end = clean.lastIndexOf('}');
+    if (end > start) {
+      try {
+        const parsed = JSON.parse(clean.slice(start, end + 1)) as Record<string, unknown>;
+        const args = parsed.arguments && typeof parsed.arguments === 'object' ? (parsed.arguments as Record<string, unknown>) : null;
+        const candidate = String(args?.label ?? parsed.label ?? (parsed.tool !== 'cau_inference' ? parsed.tool || '' : '')).trim();
+        if (candidate) {
+          const hit = candidate
+            .toLowerCase()
+            .match(/\b(counterfactual|conterfactual|backward_reasoning|intervention|coherence|cond_prob|inter|influence)\b/);
+          if (hit) return hit[1];
+        }
+      } catch {
+        // fallback to token regex below
+      }
+    }
+  }
+  const tokenMatch = clean
+    .toLowerCase()
+    .match(/\b(counterfactual|conterfactual|backward_reasoning|intervention|coherence|cond_prob|inter|influence)\b/);
+  if (tokenMatch) return tokenMatch[1];
+  return clean.toLowerCase().replace(/[^a-z_]/g, '').slice(0, 40);
+}
+
 function parseBrowserToolEnvelope(rawText: string): Array<{ name: string; arguments: Record<string, unknown> }> {
   const clean = stripThinkingBlocks(rawText);
   const match = clean.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/i);
@@ -140,16 +168,22 @@ function parseBrowserToolEnvelope(rawText: string): Array<{ name: string; argume
   return [];
 }
 
+const ollamaThinkSupportCache = new Map<string, boolean>();
+
 async function callBrowserOllamaChat(params: {
   host: string;
   model: string;
   messages: Array<Record<string, unknown>>;
   tools?: Array<Record<string, unknown>>;
   jsonMode?: boolean;
+  noThink?: boolean;
+  numPredict?: number;
+  timeoutMs?: number;
   signal?: AbortSignal;
 }): Promise<{
   content: string;
   toolCalls: Array<{ name: string; arguments: Record<string, unknown> }>;
+  rawToolCalls: unknown[];
   promptTokens: number;
   completionTokens: number;
   latencyMs: number;
@@ -157,53 +191,96 @@ async function callBrowserOllamaChat(params: {
 }> {
   const cleanHost = params.host.replace(/\/$/, '');
   const t0 = performance.now();
-  const buildPayload = (withTools: boolean): Record<string, unknown> => {
+  const disableThink = params.noThink !== false;
+  const cacheKey = `${cleanHost}::${params.model}`;
+  const canSendThinkFalse = disableThink && ollamaThinkSupportCache.get(cacheKey) !== false;
+  const maxTokens = params.numPredict ?? 448;
+  const stepTimeoutMs = params.timeoutMs ?? 45000;
+  const hasToolsRequested = Boolean(params.tools && params.tools.length > 0);
+
+  const buildPayload = (withTools: boolean, withNoThink: boolean): Record<string, unknown> => {
     const p: Record<string, unknown> = {
       model: params.model,
-      messages: withTools
-        ? params.messages
-        : [
-            ...params.messages,
-            {
-              role: 'system',
-              content:
-                'To invoke a tool, reply ONLY with valid JSON: {"tool":"cau_inference","arguments":{"label":"backward_reasoning|intervention|coherence|counterfactual","input_vars":{"<VariableName>":"<StateName>"},"output_var":"<TargetVariableName>","output_val":"<TargetStateName>"}} or {"tool":"read_graph","arguments":{}}.'
-            }
-          ],
+      messages:
+        !withTools && hasToolsRequested
+          ? [
+              ...params.messages,
+              {
+                role: 'system',
+                content:
+                  'To invoke a tool, reply ONLY with valid JSON: {"tool":"cau_inference","arguments":{"label":"backward_reasoning|intervention|coherence|counterfactual","input_vars":{"<VariableName>":"<StateName>"},"output_var":"<TargetVariableName>","output_val":"<TargetStateName>"}} or {"tool":"read_graph","arguments":{}}.'
+              }
+            ]
+          : params.messages,
       stream: false,
-      options: { temperature: 0 }
+      options: { temperature: 0, num_predict: maxTokens }
     };
+    if (withNoThink) p.think = false;
     if (withTools && params.tools && params.tools.length > 0) p.tools = params.tools;
     if (params.jsonMode) p.format = 'json';
     return p;
   };
 
+  // Combine user AbortSignal with a hard per-step timeout so a stalled model cannot hang for 10+ minutes
+  const stepController = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    stepController.abort();
+  }, stepTimeoutMs);
+  const onParentAbort = () => stepController.abort();
+  if (params.signal) {
+    if (params.signal.aborted) stepController.abort();
+    else params.signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+
   let resp: Response;
   let usedToolsFallback = false;
+  let tryTools = Boolean(params.tools && params.tools.length > 0);
+  let tryNoThink = canSendThinkFalse;
+
   try {
     resp = await fetch(`${cleanHost}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildPayload(Boolean(params.tools && params.tools.length > 0))),
-      signal: params.signal
+      body: JSON.stringify(buildPayload(tryTools, tryNoThink)),
+      signal: stepController.signal
     });
-    if (resp.status === 400 && params.tools && params.tools.length > 0) {
+
+    // Retry gracefully if Ollama rejects `think` or `tools` on this model/version (HTTP 400)
+    for (let retry = 0; retry < 2 && resp.status === 400; retry++) {
       const errTxt = await resp.clone().text().catch(() => '');
-      if (/does not support tools|tool/i.test(errTxt)) {
+      let changed = false;
+      if (tryNoThink && /think|unknown field|invalid option/i.test(errTxt)) {
+        ollamaThinkSupportCache.set(cacheKey, false);
+        tryNoThink = false;
+        changed = true;
+      } else if (tryTools && /does not support tools|tool/i.test(errTxt)) {
         usedToolsFallback = true;
-        resp = await fetch(`${cleanHost}/api/chat`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(buildPayload(false)),
-          signal: params.signal
-        });
+        tryTools = false;
+        changed = true;
       }
+      if (!changed) break;
+      resp = await fetch(`${cleanHost}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildPayload(tryTools, tryNoThink)),
+        signal: stepController.signal
+      });
     }
   } catch (err) {
+    clearTimeout(timer);
+    if (params.signal) params.signal.removeEventListener('abort', onParentAbort);
+    if (timedOut) {
+      throw new Error(`Timeout Ollama (${Math.round(stepTimeoutMs / 1000)}s) su ${params.model}.`);
+    }
     if ((err as Error).name === 'AbortError') throw err;
     throw new Error(
       `Ollama locale non raggiungibile su ${cleanHost}. Avvia Ollama con OLLAMA_ORIGINS="*" (es. OLLAMA_ORIGINS="*" ollama serve) oppure seleziona un modello Cloud o Dry-Run.`
     );
+  } finally {
+    clearTimeout(timer);
+    if (params.signal) params.signal.removeEventListener('abort', onParentAbort);
   }
 
   if (!resp.ok) {
@@ -245,6 +322,7 @@ async function callBrowserOllamaChat(params: {
   return {
     content: rawContent,
     toolCalls,
+    rawToolCalls: rawTools,
     promptTokens: Number(data.prompt_eval_count || 0),
     completionTokens: Number(data.eval_count || 0),
     latencyMs,
@@ -291,13 +369,14 @@ async function runLocalOllamaMudilabStrategy(
     query: string;
     model: string;
     ollamaHost: string;
+    noThink?: boolean;
     sensorBridgeHost?: string | null;
     sensorBridgeConnected?: boolean;
     taskMeta?: MudilabBenchmarkTask | null;
   },
   signal?: AbortSignal
 ): Promise<MudilabRunTrace> {
-  const { strategyId, suiteId, networkVariant, query, model, ollamaHost, taskMeta } = params;
+  const { strategyId, suiteId, networkVariant, query, model, ollamaHost, noThink = true, taskMeta } = params;
   const track: 'C0' | 'A' | 'B' =
     strategyId === 'C0_direct_llm' ? 'C0' : strategyId.startsWith('A') ? 'A' : 'B';
   const toolCaller: 'none' | 'llm' | 'python' =
@@ -350,6 +429,8 @@ async function runLocalOllamaMudilabStrategy(
         { role: 'system', content: directSystem },
         { role: 'user', content: query }
       ],
+      noThink,
+      numPredict: 384,
       signal
     });
     totalPromptTokens += sDirect.promptTokens;
@@ -367,8 +448,8 @@ async function runLocalOllamaMudilabStrategy(
     const tools = buildBrowserTypedTools();
     const sys =
       strategyId === 'A2_llm_tools_typed'
-        ? `You are an expert in causal inference.\nYou MUST invoke \`cau_inference\` with exact variable names and states.\n${compactDesc}\n${BROWSER_DISAMBIGUATION_RULES}`
-        : `You are an expert in causal inference.\nUse \`read_graph\` to inspect the network and \`cau_inference\` to compute the exact causal result. You MUST invoke \`cau_inference\`.`;
+        ? `You are an expert in causal inference.\nYou MUST invoke \`cau_inference\` with ALL 4 required arguments: label ("backward_reasoning" | "intervention" | "coherence" | "counterfactual"), input_vars (exact {Var: State} object), output_var (exact variable), output_val (exact state).\n${compactDesc}\n${BROWSER_DISAMBIGUATION_RULES}`
+        : `You are an expert in causal inference.\nUse \`read_graph\` to inspect the network and \`cau_inference\` to compute the exact causal result. You MUST invoke \`cau_inference\` with ALL 4 required arguments: label, input_vars, output_var, output_val.`;
     const messages: Array<Record<string, unknown>> = [
       { role: 'system', content: sys },
       { role: 'user', content: query }
@@ -380,6 +461,8 @@ async function runLocalOllamaMudilabStrategy(
         model,
         messages,
         tools,
+        noThink,
+        numPredict: 384,
         signal
       });
       totalPromptTokens += stepRes.promptTokens;
@@ -401,7 +484,15 @@ async function runLocalOllamaMudilabStrategy(
         break;
       }
 
-      messages.push({ role: 'assistant', content: stepRes.content });
+      const assistantMsg: Record<string, unknown> = {
+        role: 'assistant',
+        content: stepRes.content || ''
+      };
+      if (stepRes.rawToolCalls.length > 0) {
+        assistantMsg.tool_calls = stepRes.rawToolCalls;
+      }
+      messages.push(assistantMsg);
+
       for (const tc of stepRes.toolCalls) {
         if (tc.name === 'read_graph') {
           toolCalls.push({ caller: 'llm', name: 'read_graph', args: {}, ok: true });
@@ -409,8 +500,13 @@ async function runLocalOllamaMudilabStrategy(
         } else if (tc.name === 'cau_inference') {
           const rawLbl = String(tc.arguments.label || '');
           const rawInput = (tc.arguments.input_vars || tc.arguments.input || {}) as Record<string, unknown>;
-          const rawOutVar = String(tc.arguments.output_var || '');
-          const rawOutVal = String(tc.arguments.output_val || '');
+          const outObj =
+            tc.arguments.output && typeof tc.arguments.output === 'object'
+              ? (tc.arguments.output as Record<string, unknown>)
+              : null;
+          const [outObjK, outObjV] = outObj ? Object.entries(outObj)[0] || ['', ''] : ['', ''];
+          const rawOutVar = String(tc.arguments.output_var || outObjK || '');
+          const rawOutVal = String(tc.arguments.output_val ?? outObjV ?? '');
           const inf = await normalizeAndInferViaServer({
             suiteId,
             networkVariant,
@@ -442,7 +538,12 @@ async function runLocalOllamaMudilabStrategy(
               : String(inf.error || (Array.isArray(inf.errors) ? inf.errors.join('; ') : 'Tool error'))
           });
           messages.push({ role: 'tool', content: JSON.stringify(inf) });
-          if (inf.ok) finalAnswer = String(inf.answer || '');
+          if (inf.ok) {
+            preToolFailure = '';
+            finalAnswer = String(inf.answer || '');
+          } else {
+            preToolFailure = String(inf.failureCategory || '');
+          }
         } else {
           toolCalls.push({ caller: 'llm', name: tc.name, args: tc.arguments, ok: false, error: 'Unknown tool' });
           messages.push({ role: 'tool', content: `Error: unknown tool ${tc.name}` });
@@ -459,6 +560,8 @@ async function runLocalOllamaMudilabStrategy(
         model,
         messages: [{ role: 'user', content: p1 }],
         jsonMode: true,
+        noThink,
+        numPredict: 256,
         signal
       });
       totalPromptTokens += s1.promptTokens;
@@ -480,6 +583,8 @@ async function runLocalOllamaMudilabStrategy(
           model,
           messages: [{ role: 'user', content: repPrompt }],
           jsonMode: true,
+          noThink,
+          numPredict: 256,
           signal
         });
         totalPromptTokens += sRep.promptTokens;
@@ -504,12 +609,14 @@ async function runLocalOllamaMudilabStrategy(
           { role: 'system', content: BROWSER_CLASSIFIER_SYSTEM },
           { role: 'user', content: query }
         ],
+        noThink,
+        numPredict: 48,
         signal
       });
       totalPromptTokens += sCls.promptTokens;
       totalCompletionTokens += sCls.completionTokens;
       totalEvalS += sCls.evalDurationS;
-      predictedLabel = stripThinkingBlocks(sCls.content).toLowerCase().replace(/[^a-z_]/g, '');
+      predictedLabel = extractBrowserClassifierLabel(sCls.content);
       steps.push({
         name: 'classificator',
         latencyMs: sCls.latencyMs,
@@ -524,6 +631,8 @@ async function runLocalOllamaMudilabStrategy(
         model,
         messages: [{ role: 'user', content: extPrompt }],
         jsonMode: true,
+        noThink,
+        numPredict: 256,
         signal
       });
       totalPromptTokens += sExt.promptTokens;
@@ -572,6 +681,8 @@ async function runLocalOllamaMudilabStrategy(
               content: `Question: ${query}\nExact causal engine output: ${finalAnswer}\nWrite a concise 2-sentence causal explanation preserving the exact computed number.`
             }
           ],
+          noThink,
+          numPredict: 256,
           signal
         });
         totalPromptTokens += sExp.promptTokens;
@@ -714,6 +825,7 @@ export async function runMudilabStrategy(
     model: string;
     cloudProvider?: string | null;
     ollamaHost?: string;
+    noThink?: boolean;
     sensorBridgeHost?: string | null;
     sensorBridgeConnected?: boolean;
     taskMeta?: MudilabBenchmarkTask | null;
@@ -729,6 +841,7 @@ export async function runMudilabStrategy(
         query: params.query,
         model: params.model,
         ollamaHost: params.ollamaHost || 'http://localhost:11434',
+        noThink: params.noThink ?? true,
         sensorBridgeHost: params.sensorBridgeHost,
         sensorBridgeConnected: params.sensorBridgeConnected,
         taskMeta: params.taskMeta

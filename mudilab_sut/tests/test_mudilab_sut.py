@@ -16,8 +16,9 @@ from mudilab_sut.fixed_core.evaluator import (
     normalize_coherence_decision,
     run_evaluator_golden_audit,
 )
-from mudilab_sut.fixed_core.normalizer import normalize_translation
-from mudilab_sut.fixed_core.tools_fixed import cau_inference, read_graph
+from mudilab_sut.fixed_core.normalizer import canonicalize_label, normalize_translation
+from mudilab_sut.fixed_core.tools_fixed import DEFAULT_BIF_PATH, cau_inference, read_graph
+from mudilab_sut.fixed_core.bif_engine import load_bif_file
 
 DATA_ROOT = Path(__file__).resolve().parents[1] / "data"
 
@@ -133,6 +134,39 @@ class MudilabSutRegressionTests(unittest.TestCase):
         audit = run_evaluator_golden_audit()
         self.assertEqual(audit["total"], 12)
         self.assertTrue(audit["allPassed"], f"Failed audit cases: {[c for c in audit['cases'] if not c['passed']]}")
+
+    def test_unwrap_tool_arguments_envelope_and_classifier_json(self) -> None:
+        net = load_bif_file(DEFAULT_BIF_PATH)
+        self.assertEqual(
+            canonicalize_label('{"tool":"backward_reasoning","arguments":{"label":"backward_reasoning"}}'),
+            "backward_reasoning",
+        )
+        self.assertEqual(
+            canonicalize_label('{"tool":"cau_inference","arguments":{"label":"counterfactual"}}'),
+            "counterfactual",
+        )
+
+        # Wrapped output object {"tool":"cau_inference","arguments":{"label":..., "input":..., "output":...}}
+        tr1 = normalize_translation(
+            '{"tool":"cau_inference","arguments":{"label":"intervention","input":{"OtherCarCost":"1000"},"output":{"PropCost":"TenThou"}}}',
+            net,
+        )
+        self.assertTrue(tr1.ok, f"Expected wrapped output dict to normalize: {tr1.errors}")
+        self.assertEqual(tr1.canonical_label, "intervention")
+        self.assertEqual(tr1.input_vars, {"OtherCarCost": "Thousand"})
+        self.assertEqual(tr1.output_var, "PropCost")
+        self.assertEqual(tr1.output_val, "TenThou")
+
+        # Wrapped output_var / output_val format
+        tr2 = normalize_translation(
+            '{"tool":"cau_inference","arguments":{"label":"backward_reasoning","input_vars":{"DrivQuality":"Normal"},"output_var":"Age","output_val":"Senior"}}',
+            net,
+        )
+        self.assertTrue(tr2.ok, f"Expected wrapped output_var/val to normalize: {tr2.errors}")
+        self.assertEqual(tr2.canonical_label, "backward_reasoning")
+        self.assertEqual(tr2.input_vars, {"DrivQuality": "Normal"})
+        self.assertEqual(tr2.output_var, "Age")
+        self.assertEqual(tr2.output_val, "Senior")
 
 
 if __name__ == "__main__":

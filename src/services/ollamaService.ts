@@ -262,6 +262,57 @@ export class OllamaService {
     return 'host_emi';
   }
 
+  static normalizeQuiescenceReport(raw: unknown): QuiescenceReport | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const q = raw as Record<string, unknown>;
+    const acPower =
+      typeof q.ac_power === 'boolean'
+        ? q.ac_power
+        : typeof q.on_ac_power === 'boolean'
+          ? q.on_ac_power
+          : null;
+    const cpuBusy =
+      typeof q.cpu_busy_pct === 'number' && Number.isFinite(q.cpu_busy_pct)
+        ? q.cpu_busy_pct
+        : typeof q.cpu_busy_percent === 'number' && Number.isFinite(q.cpu_busy_percent)
+          ? q.cpu_busy_percent
+          : typeof q.cpu_idle_percent === 'number' && Number.isFinite(q.cpu_idle_percent)
+            ? Number((100 - q.cpu_idle_percent).toFixed(2))
+            : null;
+    const powerPlan =
+      typeof q.active_power_plan === 'string' && q.active_power_plan
+        ? q.active_power_plan
+        : typeof q.active_power_scheme === 'string' && q.active_power_scheme
+          ? q.active_power_scheme
+          : null;
+    const warnings = Array.isArray(q.warnings) ? q.warnings.map(String) : [];
+    const blockers = Array.isArray(q.blockers) ? q.blockers.map(String) : [];
+    const recommendedActions = Array.isArray(q.recommended_actions)
+      ? q.recommended_actions.map(String)
+      : undefined;
+
+    return {
+      mode: typeof q.mode === 'string' ? q.mode : 'quiet_lab',
+      quiet_ready: Boolean(q.quiet_ready),
+      ac_power: acPower,
+      cpu_busy_pct: cpuBusy,
+      active_power_plan: powerPlan,
+      warnings,
+      recommended_actions: recommendedActions,
+      os_name: typeof q.os_name === 'string' ? q.os_name : null,
+      on_ac_power: acPower,
+      cpu_busy_percent: cpuBusy,
+      cpu_idle_percent:
+        typeof q.cpu_idle_percent === 'number' && Number.isFinite(q.cpu_idle_percent)
+          ? q.cpu_idle_percent
+          : cpuBusy !== null
+            ? Number((100 - cpuBusy).toFixed(2))
+            : null,
+      active_power_scheme: powerPlan,
+      blockers
+    };
+  }
+
   /**
    * Probes optional local CasualWatt Python Sensor Bridge (for real Windows EMI / Linux RAPL / NVML)
    */
@@ -286,7 +337,7 @@ export class OllamaService {
         provider,
         domain: this.mapBridgeDomain(provider, data.domain),
         capabilities: data.capabilities && typeof data.capabilities === 'object' ? data.capabilities : undefined,
-        quiescence: data.quiescence && typeof data.quiescence === 'object' ? data.quiescence : null
+        quiescence: this.normalizeQuiescenceReport(data.quiescence)
       };
     } catch {
       return { ok: false };
@@ -352,7 +403,7 @@ export class OllamaService {
         domain: probe ? this.mapBridgeDomain(provider, probe.domain) : undefined,
         capabilities:
           probe?.capabilities && typeof probe.capabilities === 'object' ? probe.capabilities : undefined,
-        quiescence: probe?.quiescence && typeof probe.quiescence === 'object' ? probe.quiescence : null,
+        quiescence: this.normalizeQuiescenceReport(probe?.quiescence),
         error: data.error
       };
     } catch (err: any) {
@@ -1465,7 +1516,7 @@ export class OllamaService {
         if (startRes.ok) {
           const d = await startRes.json();
           bridgeSessionId = d.session_id || null;
-          if (d.quiescence) sessionQuiescence = d.quiescence;
+          if (d.quiescence) sessionQuiescence = this.normalizeQuiescenceReport(d.quiescence);
           if (Array.isArray(d.pre_block_means) && d.pre_block_means.length > 0) {
             preMeans = d.pre_block_means.filter((v: unknown): v is number => typeof v === 'number');
           }

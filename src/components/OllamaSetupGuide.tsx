@@ -121,8 +121,10 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
     }
   };
 
-  const capabilitiesEntries = Object.entries(serverConfig.bridgeCapabilities || {});
-  const quiescence = serverConfig.bridgeQuiescence;
+  const capabilitiesEntries = Object.entries(serverConfig.bridgeCapabilities || {}).filter(
+    ([, cap]) => Boolean(cap && typeof cap === 'object')
+  );
+  const quiescence = OllamaService.normalizeQuiescenceReport(serverConfig.bridgeQuiescence);
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
@@ -169,8 +171,8 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
                       : 'Starting Ollama...'
                     : serverConfig.isConnected
                       ? lang === 'it'
-                        ? `Ollama Connesso (${serverConfig.availableModels.length})`
-                        : `Ollama Connected (${serverConfig.availableModels.length})`
+                        ? `Ollama Connesso (${(serverConfig.availableModels || []).length})`
+                        : `Ollama Connected (${(serverConfig.availableModels || []).length})`
                       : lang === 'it'
                         ? 'Avvia & Connetti Ollama'
                         : 'Start & Connect Ollama'}
@@ -384,7 +386,7 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
                   ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
                   : 'bg-amber-950/40 border-amber-500/40 text-amber-300'
               }`}>
-                <span>quiet_ready ({quiescence.mode})</span>
+                <span>quiet_ready ({quiescence.mode || 'quiet_lab'})</span>
                 <span className="font-mono font-bold">{quiescence.quiet_ready ? 'TRUE' : 'FALSE'}</span>
               </div>
 
@@ -392,13 +394,19 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
                 <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
                   <span className="text-slate-400 block text-[10px]">AC Power</span>
                   <span className="text-white font-bold">
-                    {quiescence.ac_power === null ? 'Unknown' : quiescence.ac_power ? 'AC Connected' : 'On Battery!'}
+                    {quiescence.ac_power === null || quiescence.ac_power === undefined
+                      ? 'Unknown'
+                      : quiescence.ac_power
+                        ? 'AC Connected'
+                        : 'On Battery!'}
                   </span>
                 </div>
                 <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
                   <span className="text-slate-400 block text-[10px]">CPU Idle Noise</span>
                   <span className="text-white font-bold">
-                    {quiescence.cpu_busy_pct !== null ? `${quiescence.cpu_busy_pct.toFixed(1)}%` : 'Unknown'}
+                    {typeof quiescence.cpu_busy_pct === 'number' && Number.isFinite(quiescence.cpu_busy_pct)
+                      ? `${quiescence.cpu_busy_pct.toFixed(1)}%`
+                      : 'Unknown'}
                   </span>
                 </div>
               </div>
@@ -410,7 +418,15 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
                 </div>
               )}
 
-              {quiescence.warnings.length > 0 && (
+              {Array.isArray(quiescence.blockers) && quiescence.blockers.length > 0 && (
+                <ul className="space-y-1 text-[11px] text-rose-300 bg-rose-950/30 border border-rose-500/30 rounded-xl p-3">
+                  {quiescence.blockers.map((b, i) => (
+                    <li key={i}>• Blocker: {b}</li>
+                  ))}
+                </ul>
+              )}
+
+              {Array.isArray(quiescence.warnings) && quiescence.warnings.length > 0 && (
                 <ul className="space-y-1 text-[11px] text-amber-300 bg-amber-950/30 border border-amber-500/30 rounded-xl p-3">
                   {quiescence.warnings.map((w, i) => (
                     <li key={i}>• {w}</li>

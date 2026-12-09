@@ -1023,6 +1023,12 @@ export interface QuiescenceReport {
   active_power_plan: string | null;
   warnings: string[];
   recommended_actions?: string[];
+  os_name?: string | null;
+  on_ac_power?: boolean | null;
+  cpu_busy_percent?: number | null;
+  cpu_idle_percent?: number | null;
+  active_power_scheme?: string | null;
+  blockers?: string[];
 }
 
 export type OllamaDiagnosticCode =

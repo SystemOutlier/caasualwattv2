@@ -68,14 +68,21 @@ Ogni proporzione con denominatore $N = 0$ restituisce rigorosamente `null` (`Non
 - **Clopper-Pearson esatto** quando $N < 30$ oppure $\hat{p} < 0.05$ oppure $\hat{p} > 0.95$ (inclusi i casi estremi $0/N$ e $N/N$);
 - **Wilson Score** nel regime intermedio ($N \ge 30$ e $0.05 \le \hat{p} \le 0.95$).
 
-### 3.3 Risoluzione dell'Ambiguità EPCL vs $E_{\text{tok,corr}}$ e Conservazione del Segno $E_{\text{inc}}$
+### 3.3 Dual-ECPC (Strict 100% + Available-Subset $\ge 80\%$), $\bar{E}_{\text{correct}}$ Separata, $E_{\text{tok,corr}}$ e Conservazione del Segno $E_{\text{inc}}$
 
-Per eliminare ogni discrepanza tra numeratore e denominatore negli aggregati di batch:
+Per eliminare ogni discrepanza tra numeratore e denominatore negli aggregati di batch, preservare il contratto *fail-closed* e al contempo non disperdere l'informazione sperimentale quando una minoranza di prove presenta deriva basale, MAEF v1.0.1 adotta lo schema **Dual-ECPC** affiancato da metriche diagnostiche rigorosamente separate:
 
-- **ECPC Lordo** (costo energetico per risposta corretta sull'intera spesa del batch):
+- **ECPC Lordo** (costo energetico per risposta corretta sull'intera spesa del batch, includendo sia le risposte corrette sia gli errori al numeratore):
   $$\text{ECPC}_{\text{gross}} = \frac{\sum_{i \in \mathcal{E}_{\text{elig}}} E_{\text{gross},i}}{|\mathcal{C}|} \quad [\text{J/risposta corretta}]$$
-- **ECPC Incrementale** (con conservazione rigorosa del segno di $E_{\text{inc},i} = E_{\text{gross},i} - P_{\text{base}}\Delta t_i$, senza mai troncare a zero i valori negativi da rumore/deriva e con flag `negative_subtraction_observed` o `below_noise_floor` quando $0 \le E_{\text{inc}} < 2u$):
-  $$\text{ECPC}_{\text{inc}} = \frac{\sum_{i \in \mathcal{E}_{\text{elig}}} E_{\text{inc},i}}{|\mathcal{C}|} \quad [\text{J/risposta corretta}]$$
+- **ECPC Incrementale — Dual-ECPC** (con conservazione rigorosa del segno di $E_{\text{inc},i} = E_{\text{gross},i} - P_{\text{base}}\Delta t_i$, senza mai troncare a zero i valori negativi da rumore/deriva e con flag `negative_subtraction_observed` o `below_noise_floor` quando $0 \le E_{\text{inc}} < 2u$):
+  1. **Strict 100% (*fail-closed*, `ecpc_incremental_j` / `ecpc_net_j`):** definito solo quando la copertura dell'energia incrementale è totale ($|\mathcal{E}_{\text{inc}}| / |\mathcal{T}| = 100\%$, nessun dominio misto, $|\mathcal{C}| > 0$):
+     $$\text{ECPC}_{\text{inc,strict}} = \frac{\sum_{i \in \mathcal{E}_{\text{elig}}} E_{\text{inc},i}}{|\mathcal{C}|} \quad [\text{J/risposta corretta}]$$
+  2. **Available-Subset Omogeneo Sempre Visibile (`ecpc_incremental_available_j` / `ecpc_net_available_j`):** definito sul medesimo sottoinsieme omogeneo $\mathcal{V}_{\text{inc}}$ di prove dotate di misura incrementale ogniqualvolta $|\mathcal{V}_{\text{inc}}| > 0$ e $|\mathcal{C} \cap \mathcal{V}_{\text{inc}}| > 0$:
+     $$\text{ECPC}_{\text{inc,avail}} = \frac{\sum_{i \in \mathcal{V}_{\text{inc}}} E_{\text{inc},i}}{|\mathcal{C} \cap \mathcal{V}_{\text{inc}}|} \quad [\text{J/risposta corretta}]$$
+     Numeratore e denominatore insistono **sempre esattamente sullo stesso insieme $\mathcal{V}_{\text{inc}}$** (vietato mescolare `net` e `gross` o dividere una somma parziale per il conteggio totale $|\mathcal{C}|$). Per non nascondere mai dati sperimentali utili, il software espone sempre il valore numerico anche sotto la soglia dell'$80\%$ o in presenza di baseline con deriva/varianza, affiancandolo però obbligatoriamente al rapporto di copertura $\rho_{\text{inc}}$, allo stato esplicito `ecpc_incremental_availability_status` $\in \{\texttt{COMPLETE}\;(\rho=100\%,\;\text{stabile}),\;\texttt{QUALIFIED\_PARTIAL}\;(80\% \le \rho < 100\%),\;\texttt{UNSTABLE\_LOW\_COVERAGE}\;(\rho < 80\%),\;\texttt{UNSTABLE\_BASELINE\_INCLUDED},\;\texttt{NO\_CORRECT\_RESPONSES},\;\texttt{MIXED\_DOMAIN},\;\texttt{UNAVAILABLE}\}$ e al relativo avviso `ecpc_instability_warning` (mentre il campo *strict* rimane `null`).
+- **Energia Media delle Sole Risposte Corrette ($\bar{E}_{\text{correct}}$, metrica diagnostica separata):**
+  $$\bar{E}_{\text{correct,gross}} = \frac{\sum_{i \in \mathcal{C}} E_{\text{gross},i}}{|\mathcal{C}|}, \qquad \bar{E}_{\text{correct,inc}} = \frac{\sum_{i \in \mathcal{C} \cap \mathcal{V}_{\text{inc}}} E_{\text{inc},i}}{|\mathcal{C} \cap \mathcal{V}_{\text{inc}}|} \quad [\text{J/risposta corretta}]$$
+  $\bar{E}_{\text{correct}}$ misura il costo medio condizionato al successo, ma **non sostituisce mai l'ECPC**: escludendo dal numeratore l'energia sprecata sulle risposte errate, infatti, favorirebbe impropriamente modelli che risolvono solo i prompt più brevi/semplici fallendo quelli lunghi (fenomeno di *inversione di ranking* dimostrato empiricamente nella campagna Windows 11 dell'8 dicembre 2026: `llama3.2:3b` mostra $\bar{E}_{\text{correct,inc}} = 224{,}90\text{ J} < 345{,}16\text{ J}$ di `Qwen3-0.6B-Q6_K`, ma sul vero $\text{ECPC}_{\text{inc,avail}}$ perde $695{,}21\text{ J}$ contro $605{,}17\text{ J}$).
 - **Energia per Token di Output delle Sole Risposte Corrette** ($E_{\text{tok,corr}}$, superando la vecchia ambiguità EPCL): numeratore e denominatore insistono rigorosamente sullo stesso insieme $\mathcal{C}$ delle sole risposte corrette verificate:
   $$E_{\text{tok,corr}} = \frac{\sum_{i \in \mathcal{C}} E_{\text{gross},i}}{\sum_{i \in \mathcal{C}} N_{\text{output},i}} \quad [\text{J/token}]$$
   Se anche una sola risposta in $\mathcal{C}$ è priva di misura energetica valida o mescola domini/metodi eterogenei, $E_{\text{tok,corr}}$ fallisce chiuso a `null`.
@@ -161,7 +168,7 @@ Il modulo `paired_statistics` (Python e TypeScript in parità 1:1) confronta due
 
 | Componente | Versione Canonica | Verifica Automatica |
 | :--- | :---: | :--- |
-| Core metrologico e valutativo | `casualwatt-core/4.1.0` | Suite `unittest` Python (70+ test) |
+| Core metrologico e valutativo | `casualwatt-core/4.1.0` | Suite `unittest` Python (`105` test su `13` moduli, inclusi contratti Dual-ECPC) |
 | Validatore deterministico | `deterministic-validator/4.1.0` | Suite `test_evaluation_methods.ts` (Gruppi 1–19) |
 | Specifica valutativa MAEF | `maef/1.0.1` | Parità numerica Python ↔ TypeScript (`test_server_and_contracts.ts`, controlli 1.1–1.13) |
 | Suite standard clean-room | `suite-maef-cleanroom-v1` (`1.0.1`) | Audit automatico 6/6 classi e parità ID/schema Python ↔ TypeScript |

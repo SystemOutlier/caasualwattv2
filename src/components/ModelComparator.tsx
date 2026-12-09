@@ -449,6 +449,9 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
           ? Number((meanEnergyPerAttemptJ / slot.estimatedAccuracy).toFixed(1))
           : null;
       const ecpcIncrementalJ = liveCand?.ecpcIncrementalJ ?? null;
+      const ecpcGrossAvailableJ = liveCand?.maefSummary?.ecpcGrossAvailableJ ?? null;
+      const ecpcIncrementalAvailableJ = liveCand?.maefSummary?.ecpcIncrementalAvailableJ ?? null;
+      const ecpcInstabilityWarning = liveCand?.maefSummary?.ecpcInstabilityWarning ?? null;
       const energyPerOutputTokenCorrectResponsesJ: number | null = liveCand
         ? (liveCand.energyPerOutputTokenCorrectResponsesJ ?? null)
         : slot.estimatedAccuracy > 0 && joulesPerToken !== null
@@ -471,6 +474,9 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         meanEnergyPerAttemptJ,
         energyPerCorrectJ,
         ecpcIncrementalJ,
+        ecpcGrossAvailableJ,
+        ecpcIncrementalAvailableJ,
+        ecpcInstabilityWarning,
         energyPerOutputTokenCorrectResponsesJ,
         cloudModelledJPerAttempt: liveCand ? liveCand.cloudModelledJPerAttempt : null,
         ci95,
@@ -833,19 +839,39 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                     <span className="font-mono font-bold text-teal-400">{slot.speeds.genTokensPerSec} tok/s</span>
                   </div>
 
-                  <div
-                    className="flex justify-between items-center"
-                    title={lang === 'it' ? 'Energy Cost Per Correct Response (lorda e incrementale E_inc)' : 'Energy Cost Per Correct Response (Gross and net incremental E_inc)'}
-                  >
-                    <span className="text-slate-400 flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5 text-amber-400" />
-                      ECPC (Gross / Inc):
-                    </span>
-                    <span className="font-mono font-bold text-emerald-400">
-                      {slot.energyPerCorrectJ !== null ? `${slot.energyPerCorrectJ} J` : 'UNDEFINED'}
-                      {slot.ecpcIncrementalJ !== null ? ` / ${slot.ecpcIncrementalJ} J` : ''}
-                    </span>
-                  </div>
+                  {(() => {
+                    const shownGross = slot.energyPerCorrectJ ?? slot.ecpcGrossAvailableJ;
+                    const shownInc = slot.ecpcIncrementalJ ?? slot.ecpcIncrementalAvailableJ;
+                    const isUnstableEcpc =
+                      Boolean(slot.ecpcInstabilityWarning) ||
+                      (shownGross !== null && slot.energyPerCorrectJ === null) ||
+                      (shownInc !== null && slot.ecpcIncrementalJ === null);
+                    return (
+                      <div
+                        className="flex justify-between items-center gap-2"
+                        title={
+                          slot.ecpcInstabilityWarning ??
+                          (lang === 'it'
+                            ? 'Energy Cost Per Correct Response (lorda e incrementale E_inc)'
+                            : 'Energy Cost Per Correct Response (Gross and net incremental E_inc)')
+                        }
+                      >
+                        <span className="text-slate-400 flex items-center gap-1.5">
+                          <Zap className="w-3.5 h-3.5 text-amber-400" />
+                          ECPC (Gross / Inc):
+                        </span>
+                        <span className={`font-mono font-bold text-right ${isUnstableEcpc ? 'text-amber-300' : 'text-emerald-400'}`}>
+                          {shownGross !== null ? `${shownGross} J` : 'UNDEFINED'}
+                          {shownInc !== null ? ` / ${shownInc} J` : ''}
+                          {isUnstableEcpc && (shownGross !== null || shownInc !== null) && (
+                            <span className="ml-1.5 px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-bold">
+                              ⚠ {lang === 'it' ? 'INSTABILE' : 'UNSTABLE'}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })()}
 
                   <div
                     className="flex justify-between items-center"

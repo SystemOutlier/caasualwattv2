@@ -12,7 +12,8 @@ import {
   AlertTriangle,
   FileBarChart2,
   Activity,
-  FlaskConical
+  FlaskConical,
+  GitBranch
 } from 'lucide-react';
 import { AppTab, Language, OllamaServerConfig } from '../types';
 import { TRANSLATIONS } from '../data/translations';
@@ -53,9 +54,15 @@ export const Navbar: React.FC<NavbarProps> = ({
       icon: <Play className="w-3.5 h-3.5" />
     },
     {
+      id: 'mudilab',
+      label: t.nav.mudilab,
+      title: lang === 'it' ? 'Banco sperimentale black-box MUDILab: Track A (LLM Tools) vs Track B (Python), batterie certificate, registro bug e relazione tesi' : 'MUDILab black-box SUT workbench: Track A (LLM Tools) vs Track B (Python), certified suites, bug register, and thesis report',
+      icon: <GitBranch className="w-3.5 h-3.5" />
+    },
+    {
       id: 'campaign',
       label: t.nav.campaign,
-      title: lang === 'it' ? 'Orchestra campagne multi-ambiente (Win11 EMI, Linux RAPL, Colab T4) e genera tabelle per la tesi' : 'Orchestrate multi-environment thesis campaigns (Win11 EMI, Linux RAPL, Colab T4) and thesis tables',
+      title: lang === 'it' ? 'Orchestra campagne multi-ambiente (Win11 EMI, Linux RAPL, Colab T4) e genera relazioni HTML, Markdown, LaTeX e CSV' : 'Orchestrate multi-environment campaigns (Win11 EMI, Linux RAPL, Colab T4) and generate HTML, Markdown, LaTeX, and CSV reports',
       icon: <FlaskConical className="w-3.5 h-3.5" />
     },
     {
@@ -99,6 +106,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="border-b border-slate-800 bg-slate-950/85 backdrop-blur-md sticky top-0 z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Top Row: Logo & Right Controls */}
         <div className="flex items-center justify-between h-16 gap-3">
           {/* Logo & Identity */}
           <div className="flex items-center gap-3 cursor-pointer select-none shrink-0" onClick={() => setCurrentTab('bench')}>
@@ -116,25 +124,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               </p>
             </div>
           </div>
-
-          {/* Navigation Tabs */}
-          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800/80 text-[11px] xl:text-xs font-semibold overflow-x-auto">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setCurrentTab(tab.id)}
-                title={tab.title}
-                className={`flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 rounded-lg transition-all whitespace-nowrap shrink-0 ${
-                  currentTab === tab.id
-                    ? 'bg-emerald-500 text-slate-950 shadow-sm font-bold'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
-                }`}
-              >
-                {tab.icon}
-                {tab.label}
-              </button>
-            ))}
-          </nav>
 
           {/* Right Controls: Bridge, Ollama Status & Lang */}
           <div className="flex items-center gap-2 shrink-0">
@@ -248,14 +237,17 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {/* Tablet/Mobile Navigation bar */}
-        <div className="flex lg:hidden items-center py-2 border-t border-slate-900 overflow-x-auto gap-1 text-xs font-medium">
+        {/* Second Row: Navigation Tabs */}
+        <div className="flex items-center py-2.5 border-t border-slate-900 overflow-x-auto gap-1.5 text-xs font-semibold">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setCurrentTab(tab.id)}
-              className={`px-2.5 py-1 rounded-md shrink-0 flex items-center gap-1 ${
-                currentTab === tab.id ? 'bg-emerald-500 text-slate-950 font-bold' : 'text-slate-300'
+              title={tab.title}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all whitespace-nowrap shrink-0 ${
+                currentTab === tab.id
+                  ? 'bg-emerald-500 text-slate-950 shadow-sm font-bold'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
               }`}
             >
               {tab.icon}

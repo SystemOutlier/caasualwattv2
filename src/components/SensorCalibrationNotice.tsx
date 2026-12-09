@@ -34,7 +34,7 @@ export const SensorCalibrationNotice: React.FC<SensorCalibrationNoticeProps> = (
               stabilità operativa della sessione (
               <span className="font-mono text-slate-300">CV ≤ 10%</span>,{' '}
               <span className="font-mono text-slate-300">Deriva ≤ 15%</span>, contatori continui); l&apos;assenza di
-              taratura certificata esterna viene documentata nella metodologia della tesi anziché ripetuta su ogni singola prova.
+              taratura certificata esterna viene documentata nella documentazione metodologica anziché ripetuta su ogni singola prova.
             </>
           ) : (
             <>
@@ -45,7 +45,7 @@ export const SensorCalibrationNotice: React.FC<SensorCalibrationNoticeProps> = (
               <span className="font-semibold text-emerald-400">Stable / Valid</span> certifies operational session
               stability (<span className="font-mono text-slate-300">CV ≤ 10%</span>,{' '}
               <span className="font-mono text-slate-300">Drift ≤ 15%</span>, continuous counters), while uncalibrated
-              sensor margins are documented once in the thesis methodology rather than flagged per run.
+              sensor margins are documented once in the methodology documentation rather than flagged per run.
             </>
           )}
         </p>

@@ -803,6 +803,12 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       endToEndEnergyJ: totalEndToEndJoules !== null ? Number(totalEndToEndJoules.toFixed(3)) : null,
       ecpcGrossJ: ecpcJoules !== null ? Number(ecpcJoules.toFixed(3)) : null,
       ecpcIncrementalJ: ecpcIncrementalJoules !== null ? Number(ecpcIncrementalJoules.toFixed(3)) : null,
+      ecpcGrossAvailableJ: liveMaef.ecpcGrossAvailableJ,
+      ecpcIncrementalAvailableJ: liveMaef.ecpcIncrementalAvailableJ,
+      ecpcIncrementalAvailabilityStatus: liveMaef.ecpcIncrementalAvailabilityStatus,
+      ecpcInstabilityWarning: liveMaef.ecpcInstabilityWarning,
+      meanEnergyCorrectOnlyGrossJ: liveMaef.meanEnergyCorrectOnlyGrossJ,
+      meanEnergyCorrectOnlyIncrementalJ: liveMaef.meanEnergyCorrectOnlyIncrementalJ,
       ecpcDistributionStats: ecpcDistStats,
       energyPerOutputTokenCorrectResponsesJ: energyPerOutputTokenCorrectResponsesJ !== null ? Number(energyPerOutputTokenCorrectResponsesJ.toFixed(4)) : null,
       isolatedJudgeEnergyJ: enableIsolatedJudge && totalJudgeJoules !== null ? Number(totalJudgeJoules.toFixed(3)) : null,
@@ -1489,18 +1495,49 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 block">E_inc</span>
-                      <span className="font-bold text-emerald-400">
+                      <span className={`font-bold ${(item.result.incrementalJoules ?? 0) < 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
                         {item.result.incrementalJoules !== null ? `${item.result.incrementalJoules} J` : 'N/A'}
                       </span>
+                      {item.result.incrementalJoules !== null &&
+                        (item.result.qualityBadge !== 'VALID' || item.result.baselineEvidence?.isStable === false) && (
+                          <span
+                            className="text-[9px] text-amber-400 font-bold block"
+                            title={lang === 'it' ? 'Valore mantenuto a fini diagnostici: baseline instabile o qualità non VALID' : 'Value retained for diagnostics: unstable baseline or non-VALID gate'}
+                          >
+                            ⚠ {lang === 'it' ? 'instabile' : 'unstable'}
+                          </span>
+                        )}
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 block">ECPC (Gross / Inc)</span>
-                      <span className="font-bold text-emerald-300">
-                        {item.ecpcGrossJ !== null ? `${item.ecpcGrossJ.toFixed(1)} J` : 'UNDEF'}
-                      </span>
-                      {item.ecpcIncrementalJ !== null && (
-                        <span className="text-[10px] text-slate-400 block">inc {item.ecpcIncrementalJ.toFixed(1)} J</span>
-                      )}
+                      {(() => {
+                        const isItemUnstable =
+                          item.result.qualityBadge !== 'VALID' || item.result.baselineEvidence?.isStable === false;
+                        const shownGross =
+                          item.ecpcGrossJ !== null
+                            ? item.ecpcGrossJ
+                            : item.outcome.correctnessVerdict === 'correct' && typeof item.result.totalJoules === 'number'
+                              ? item.result.totalJoules
+                              : null;
+                        const shownInc =
+                          item.ecpcIncrementalJ !== null
+                            ? item.ecpcIncrementalJ
+                            : item.outcome.correctnessVerdict === 'correct' && typeof item.result.incrementalJoules === 'number'
+                              ? item.result.incrementalJoules
+                              : null;
+                        return (
+                          <>
+                            <span className={`font-bold ${isItemUnstable && shownGross !== null ? 'text-amber-300' : 'text-emerald-300'}`}>
+                              {shownGross !== null ? `${shownGross.toFixed(1)} J` : 'UNDEF'}
+                            </span>
+                            {shownInc !== null && (
+                              <span className={`text-[10px] block ${isItemUnstable ? 'text-amber-400' : 'text-slate-400'}`}>
+                                inc {shownInc.toFixed(1)} J{isItemUnstable ? ' ⚠' : ''}
+                              </span>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 block">J/tok (Correct)</span>
@@ -1597,21 +1634,56 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               </span>
             </div>
 
-            <div className="bg-slate-950/80 p-3.5 rounded-xl border border-emerald-500/30">
-              <span className="text-emerald-400 block text-[10px] uppercase font-bold">ECPC Gross / Inc</span>
-              <span className="text-xl font-bold font-mono text-emerald-300 mt-1 block">
-                {ecpcJoules !== null ? `${ecpcJoules.toFixed(1)} J` : 'UNDEFINED'}
-              </span>
-              <span className="text-[10px] text-slate-400 font-mono block">
-                {correctCount > 0
-                  ? `${correctCount} ok • Inc: ${ecpcIncrementalJoules !== null ? `${ecpcIncrementalJoules.toFixed(1)} J` : 'N/A'}`
-                  : lang === 'it' ? 'Indefinito (0 corrette)' : 'Undefined (0 correct)'}
-              </span>
-              <span className="text-[10px] text-slate-500 font-mono block">
-                E-Valid: {liveMaef.nEnergyEligible}/{liveMaef.nTotalAttempts}
-                {ecpcDistStats.count > 0 ? ` • Med ${ecpcDistStats.median?.toFixed(1)}J` : ''}
-              </span>
-            </div>
+            {(() => {
+              const displayGross = ecpcJoules ?? liveMaef.ecpcGrossAvailableJ;
+              const displayInc = ecpcIncrementalJoules ?? liveMaef.ecpcIncrementalAvailableJ;
+              const hasInstability =
+                Boolean(liveMaef.ecpcInstabilityWarning) ||
+                (displayGross !== null && ecpcJoules === null) ||
+                (displayInc !== null && ecpcIncrementalJoules === null);
+              return (
+                <div
+                  className={`bg-slate-950/80 p-3.5 rounded-xl border ${
+                    hasInstability ? 'border-amber-500/50' : 'border-emerald-500/30'
+                  }`}
+                  title={liveMaef.ecpcInstabilityWarning ?? undefined}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-emerald-400 block text-[10px] uppercase font-bold">ECPC Gross / Inc</span>
+                    {hasInstability && (displayGross !== null || displayInc !== null) && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono font-bold">
+                        ⚠ {lang === 'it' ? 'INSTABILE' : 'UNSTABLE'}
+                      </span>
+                    )}
+                  </div>
+                  <span className={`text-xl font-bold font-mono mt-1 block ${hasInstability ? 'text-amber-300' : 'text-emerald-300'}`}>
+                    {displayGross !== null ? `${displayGross.toFixed(1)} J` : 'UNDEFINED'}
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono block">
+                    {correctCount > 0
+                      ? `${correctCount} ok • Inc: ${displayInc !== null ? `${displayInc.toFixed(1)} J` : 'N/A'}`
+                      : lang === 'it' ? 'Indefinito (0 corrette)' : 'Undefined (0 correct)'}
+                  </span>
+                  {liveMaef.meanEnergyCorrectOnlyGrossJ !== null && (
+                    <span className="text-[10px] text-slate-400 font-mono block">
+                      Ē_corr: {liveMaef.meanEnergyCorrectOnlyGrossJ.toFixed(1)} J
+                      {liveMaef.meanEnergyCorrectOnlyIncrementalJ !== null
+                        ? ` (inc ${liveMaef.meanEnergyCorrectOnlyIncrementalJ.toFixed(1)} J)`
+                        : ''}
+                    </span>
+                  )}
+                  {hasInstability && liveMaef.ecpcInstabilityWarning && (
+                    <span className="text-[9px] text-amber-300/90 font-mono block mt-0.5 leading-tight">
+                      ⚠ {liveMaef.ecpcInstabilityWarning}
+                    </span>
+                  )}
+                  <span className="text-[10px] text-slate-500 font-mono block">
+                    E-Valid: {liveMaef.nEnergyEligible}/{liveMaef.nTotalAttempts}
+                    {ecpcDistStats.count > 0 ? ` • Med ${ecpcDistStats.median?.toFixed(1)}J` : ''}
+                  </span>
+                </div>
+              );
+            })()}
 
             <div className="bg-slate-950/80 p-3.5 rounded-xl border border-teal-500/30">
               <div className="flex items-center justify-between">

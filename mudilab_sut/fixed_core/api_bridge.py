@@ -1,0 +1,517 @@
+"""JSON stdin/stdout bridge for Express (`src/server/mudilabService.ts`) to invoke mudilab_sut as a black-box workload.
+
+Keeps `mudilab_sut/fixed_core/` as the single mathematical source of truth for BIF parsing,
+DAG/CPT certification, exact causal inference, canonical normalization, and oracle evaluation.
+"""
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+import re
+import sys
+from typing import Any
+
+from mudilab_sut.fixed_core.benchmark_builder import (
+    DATA_ROOT,
+    build_and_save_bnlearn_suites,
+    generate_certified_suite_for_bif,
+)
+from mudilab_sut.fixed_core.bif_engine import (
+    HAS_PYAGRUM,
+    CausalEngine,
+    certify_bif_network,
+    load_bif_file,
+    parse_bif_text,
+    perturb_bif_network,
+    serialize_bif,
+)
+from mudilab_sut.fixed_core.evaluator import evaluate_prediction, run_evaluator_golden_audit
+from mudilab_sut.fixed_core.normalizer import canonicalize_label, normalize_translation
+from mudilab_sut.fixed_core.tools_fixed import cau_inference
+
+CUSTOM_DIR = DATA_ROOT / "custom"
+
+
+def _ensure_builtin_suites() -> None:
+    bn_dir = DATA_ROOT / "bnlearn"
+    if not (bn_dir / "asia_benchmark.json").exists() or not (bn_dir / "sachs_benchmark.json").exists():
+        build_and_save_bnlearn_suites()
+
+
+def _network_summary(net_path: Path) -> dict[str, Any]:
+    net = load_bif_file(net_path)
+    cert = certify_bif_network(net)
+    return {
+        "name": net.name,
+        "path": str(net_path),
+        "sha256": net.sha256,
+        "nodeCount": len(net.node_order),
+        "arcCount": len(net.arcs),
+        "status": cert.status,
+        "isAcyclic": cert.is_acyclic,
+        "cptValid": cert.cpt_valid,
+        "issues": cert.issues,
+        "engineBackend": "pyagrum" if HAS_PYAGRUM else "exact_ve",
+        "nodes": [
+            {
+                "name": n,
+                "states": list(net.nodes[n].states),
+                "parents": list(net.nodes[n].parents),
+            }
+            for n in net.node_order
+        ],
+        "arcs": [{"from": u, "to": v} for u, v in net.arcs],
+        "compactDescription": net.describe_compact(),
+    }
+
+
+def _load_insurance_tasks() -> list[dict[str, Any]]:
+    ins_dir = DATA_ROOT / "insurance"
+    base_net = load_bif_file(ins_dir / "insurance_grafo.bif")
+    pert_net = load_bif_file(ins_dir / "insurance_grafo_perturbato.bif")
+    tasks: list[dict[str, Any]] = []
+    with open(ins_dir / "benchmark_161.csv", "r", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            is_pert = "perturbato" in row["rete"]
+            ev = json.loads(row["evidence_json"]) if row["evidence_json"] else {}
+            interv = json.loads(row["intervention_json"]) if row["intervention_json"] else {}
+            tasks.append({
+                "taskId": row["task_id"],
+                "query": row["query"],
+                "ramo": row["ramo"],
+                "expectedLabel": row["etichetta_attesa"],
+                "evidence": ev,
+                "intervention": interv,
+                "targetVariable": row["target_variable"],
+                "targetState": row["target_state"],
+                "expectedProbability": float(row["expected_probability"]) if row["expected_probability"] else None,
+                "expectedLower": float(row["expected_lower"]) if row["expected_lower"] else None,
+                "expectedUpper": float(row["expected_upper"]) if row["expected_upper"] else None,
+                "expectedDecision": row["expected_decision"] or None,
+                "networkVariant": "perturbed" if is_pert else "base",
+                "networkSha256": pert_net.sha256 if is_pert else base_net.sha256,
+                "split": row["split"],
+                "oracleMethod": row["oracole"],
+            })
+    return tasks
+
+
+def _load_json_suite_tasks(json_path: Path) -> list[dict[str, Any]]:
+    raw = json.loads(json_path.read_text(encoding="utf-8"))
+    out: list[dict[str, Any]] = []
+    for t in raw.get("tasks", []):
+        out.append({
+            "taskId": t["task_id"],
+            "query": t["query"],
+            "ramo": t["ramo"],
+            "expectedLabel": t["etichetta_attesa"],
+            "evidence": t.get("evidence") or {},
+            "intervention": t.get("intervention") or {},
+            "targetVariable": t["target_variable"],
+            "targetState": t["target_state"],
+            "expectedProbability": t.get("expected_probability"),
+            "expectedLower": t.get("expected_lower"),
+            "expectedUpper": t.get("expected_upper"),
+            "expectedDecision": t.get("expected_decision"),
+            "networkVariant": t.get("network_variant", "base"),
+            "networkSha256": t.get("network_sha256", ""),
+            "split": t.get("split", "dev"),
+            "oracleMethod": t.get("oracle_method", "exact_ve"),
+        })
+    return out
+
+
+def _resolve_suite_paths(suite_id: str) -> tuple[Path, Path, str]:
+    if suite_id == "insurance_161":
+        d = DATA_ROOT / "insurance"
+        return d / "insurance_grafo.bif", d / "insurance_grafo_perturbato.bif", "Insurance (27 nodi · Core MUDILab)"
+    if suite_id == "asia_bnlearn":
+        d = DATA_ROOT / "bnlearn"
+        return d / "asia.bif", d / "asia_perturbed.bif", "Asia (8 nodi · bnlearn Medico)"
+    if suite_id == "sachs_bnlearn":
+        d = DATA_ROOT / "bnlearn"
+        return d / "sachs.bif", d / "sachs_perturbed.bif", "Sachs (11 nodi · bnlearn Biologico)"
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", suite_id)
+    cdir = CUSTOM_DIR / safe
+    if cdir.exists():
+        meta = json.loads((cdir / "suite.json").read_text(encoding="utf-8"))
+        return cdir / "base.bif", cdir / "perturbed.bif", meta.get("title", safe)
+    raise ValueError(f"Unknown suite_id '{suite_id}'")
+
+
+def handle_catalog() -> dict[str, Any]:
+    _ensure_builtin_suites()
+    suites: list[dict[str, Any]] = []
+
+    ins_base = DATA_ROOT / "insurance" / "insurance_grafo.bif"
+    ins_pert = DATA_ROOT / "insurance" / "insurance_grafo_perturbato.bif"
+    ins_tasks = _load_insurance_tasks()
+    suites.append({
+        "suiteId": "insurance_161",
+        "title": "Insurance Core (161 Query · Base + Perturbata)",
+        "domain": "Assicurazioni Auto · Rete originale MUDILab",
+        "source": "Mudilab_originale + benchmark deterministico certificato",
+        "totalTasks": len(ins_tasks),
+        "certified": True,
+        "baseNetwork": _network_summary(ins_base),
+        "perturbedNetwork": _network_summary(ins_pert),
+        "branchCounts": {
+            r: sum(1 for t in ins_tasks if t["ramo"] == r)
+            for r in ("cond_prob", "inter", "coherence", "counterfactual")
+        },
+    })
+
+    for sid, title, dom, fname in [
+        ("asia_bnlearn", "Asia · bnlearn Standard (24 Query)", "Diagnostica Polmonare · Lauritzen & Spiegelhalter", "asia"),
+        ("sachs_bnlearn", "Sachs · bnlearn Standard (24 Query)", "Segnalazione Proteica · Sachs et al.", "sachs"),
+    ]:
+        bn_dir = DATA_ROOT / "bnlearn"
+        tasks = _load_json_suite_tasks(bn_dir / f"{fname}_benchmark.json")
+        suites.append({
+            "suiteId": sid,
+            "title": title,
+            "domain": dom,
+            "source": "bnlearn Bayesian Network Repository (BIF ufficiale + Dirichlet(1) perturbata)",
+            "totalTasks": len(tasks),
+            "certified": True,
+            "baseNetwork": _network_summary(bn_dir / f"{fname}.bif"),
+            "perturbedNetwork": _network_summary(bn_dir / f"{fname}_perturbed.bif"),
+            "branchCounts": {
+                r: sum(1 for t in tasks if t["ramo"] == r)
+                for r in ("cond_prob", "inter", "coherence", "counterfactual")
+            },
+        })
+
+    if CUSTOM_DIR.exists():
+        for cdir in sorted(CUSTOM_DIR.iterdir()):
+            sjson = cdir / "suite.json"
+            if cdir.is_dir() and sjson.exists():
+                try:
+                    raw = json.loads(sjson.read_text(encoding="utf-8"))
+                    tasks = _load_json_suite_tasks(sjson)
+                    suites.append({
+                        "suiteId": cdir.name,
+                        "title": raw.get("title", cdir.name),
+                        "domain": "Dataset Esterno Importato",
+                        "source": raw.get("source", "Upload utente certificato"),
+                        "totalTasks": len(tasks),
+                        "certified": bool(raw.get("certified", True)),
+                        "baseNetwork": _network_summary(cdir / "base.bif"),
+                        "perturbedNetwork": _network_summary(cdir / "perturbed.bif"),
+                        "branchCounts": {
+                            r: sum(1 for t in tasks if t["ramo"] == r)
+                            for r in ("cond_prob", "inter", "coherence", "counterfactual")
+                        },
+                    })
+                except Exception:
+                    continue
+
+    return {
+        "engineBackend": "pyagrum" if HAS_PYAGRUM else "exact_ve",
+        "hasPyAgrum": HAS_PYAGRUM,
+        "suites": suites,
+    }
+
+
+def handle_suite_detail(suite_id: str) -> dict[str, Any]:
+    _ensure_builtin_suites()
+    base_p, pert_p, title = _resolve_suite_paths(suite_id)
+    if suite_id == "insurance_161":
+        tasks = _load_insurance_tasks()
+    elif suite_id == "asia_bnlearn":
+        tasks = _load_json_suite_tasks(DATA_ROOT / "bnlearn" / "asia_benchmark.json")
+    elif suite_id == "sachs_bnlearn":
+        tasks = _load_json_suite_tasks(DATA_ROOT / "bnlearn" / "sachs_benchmark.json")
+    else:
+        tasks = _load_json_suite_tasks(base_p.parent / "suite.json")
+    return {
+        "suiteId": suite_id,
+        "title": title,
+        "baseNetwork": _network_summary(base_p),
+        "perturbedNetwork": _network_summary(pert_p),
+        "tasks": tasks,
+    }
+
+
+def handle_probe(payload: dict[str, Any]) -> dict[str, Any]:
+    suite_id = str(payload.get("suiteId") or "insurance_161")
+    variant = str(payload.get("networkVariant") or "base")
+    base_p, pert_p, _ = _resolve_suite_paths(suite_id)
+    bif_p = pert_p if variant == "perturbed" else base_p
+    res = cau_inference(
+        label=str(payload.get("label") or "backward_reasoning"),
+        input_vars=payload.get("inputVars") or {},
+        output_var=payload.get("outputVar"),
+        output_val=payload.get("outputVal"),
+        bif_path=bif_p,
+    )
+    return res
+
+
+def handle_certify(payload: dict[str, Any]) -> dict[str, Any]:
+    bif_text = str(payload.get("bifText") or "")
+    suite_name = str(payload.get("suiteName") or "custom_bn").strip()
+    save_suite = bool(payload.get("save", False))
+    csv_text = payload.get("csvText")
+
+    if not bif_text.strip():
+        return {"ok": False, "error": "BIF content is empty."}
+
+    net = parse_bif_text(bif_text)
+    cert = certify_bif_network(net)
+    result: dict[str, Any] = {
+        "ok": True,
+        "certification": {
+            "networkName": cert.network_name,
+            "sha256": cert.sha256,
+            "nodeCount": cert.node_count,
+            "arcCount": cert.arc_count,
+            "isAcyclic": cert.is_acyclic,
+            "cptValid": cert.cpt_valid,
+            "status": cert.status,
+            "issues": cert.issues,
+            "engineBackend": cert.engine_backend,
+        },
+        "nodes": [
+            {"name": n, "states": list(net.nodes[n].states), "parents": list(net.nodes[n].parents)}
+            for n in net.node_order
+        ],
+        "arcs": [{"from": u, "to": v} for u, v in net.arcs],
+    }
+
+    if cert.status != "CERTIFIED":
+        result["saved"] = False
+        result["generatedTasksCount"] = 0
+        return result
+
+    # Validate optional user CSV queries or auto-generate certified 4-branch benchmark
+    custom_tasks: list[dict[str, Any]] = []
+    csv_issues: list[str] = []
+    eng = CausalEngine(net, prefer_pyagrum=False)
+
+    if isinstance(csv_text, str) and csv_text.strip():
+        reader = csv.DictReader(csv_text.splitlines())
+        for idx, row in enumerate(reader, 1):
+            try:
+                ramo = (row.get("ramo") or row.get("branch") or "cond_prob").strip()
+                tvar = (row.get("target_variable") or row.get("output_var") or "").strip()
+                tstate = (row.get("target_state") or row.get("output_val") or "").strip()
+                ev_raw = row.get("evidence_json") or row.get("input_json") or "{}"
+                int_raw = row.get("intervention_json") or "{}"
+                ev = json.loads(ev_raw) if ev_raw.strip() else {}
+                interv = json.loads(int_raw) if int_raw.strip() else {}
+                inp = interv if ramo in ("inter", "counterfactual") and interv else ev
+
+                if ramo == "cond_prob":
+                    prob = eng.posterior(tvar, inp)[tstate]
+                    exp_p, exp_lo, exp_hi, exp_dec = round(prob, 10), None, None, None
+                    exp_lbl = "backward_reasoning"
+                elif ramo == "inter":
+                    prob = eng.intervention(tvar, inp)[tstate]
+                    exp_p, exp_lo, exp_hi, exp_dec = round(prob, 10), None, None, None
+                    exp_lbl = "intervention"
+                elif ramo == "coherence":
+                    c = eng.coherence(tvar, tstate, inp)
+                    exp_p, exp_lo, exp_hi, exp_dec = round(c["probability"], 10), None, None, c["decision"]
+                    exp_lbl = "coherence"
+                elif ramo == "counterfactual":
+                    ck, cv = next(iter(inp.items()))
+                    b = eng.counterfactual_bounds(tvar, tstate, ck, cv)
+                    exp_p, exp_lo, exp_hi, exp_dec = None, round(b["lower"], 10), round(b["upper"], 10), None
+                    exp_lbl = "counterfactual"
+                else:
+                    csv_issues.append(f"Row {idx}: unsupported branch '{ramo}'")
+                    continue
+
+                # Cross-check against supplied expected_probability if present
+                if row.get("expected_probability") and exp_p is not None:
+                    supplied = float(row["expected_probability"])
+                    if abs(supplied - exp_p) > 1e-3:
+                        csv_issues.append(
+                            f"Row {idx} ({row.get('task_id', idx)}): supplied oracle {supplied} differs from exact BIF {exp_p:.6f} -> recomputed exact value used."
+                        )
+
+                custom_tasks.append({
+                    "task_id": row.get("task_id") or f"EXT_{idx:02d}",
+                    "query": row.get("query") or f"Query {idx} on {tvar}={tstate}",
+                    "ramo": ramo,
+                    "etichetta_attesa": exp_lbl,
+                    "evidence": ev,
+                    "intervention": interv,
+                    "target_variable": tvar,
+                    "target_state": tstate,
+                    "expected_probability": exp_p,
+                    "expected_lower": exp_lo,
+                    "expected_upper": exp_hi,
+                    "expected_decision": exp_dec,
+                    "network_variant": "base",
+                    "network_sha256": net.sha256,
+                    "split": row.get("split") or ("dev" if idx % 2 == 1 else "held-out"),
+                    "oracle_method": "certified_exact_recomputed",
+                })
+            except Exception as exc:
+                csv_issues.append(f"Row {idx}: rejected ({exc})")
+
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]+", "_", suite_name.lower()).strip("_") or f"custom_{net.sha256[:6]}"
+    pert_net = perturb_bif_network(net, seed=13)
+    pert_text = serialize_bif(pert_net)
+
+    if not custom_tasks:
+        # Auto-generate certified non-degenerate queries directly from the uploaded BIF
+        tmp_dir = CUSTOM_DIR / f"_tmp_{safe_id}"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        (tmp_dir / "base.bif").write_text(bif_text, encoding="utf-8")
+        (tmp_dir / "perturbed.bif").write_text(pert_text, encoding="utf-8")
+        generated = generate_certified_suite_for_bif(
+            safe_id,
+            tmp_dir / "base.bif",
+            tmp_dir / "perturbed.bif",
+            phrases={},
+            per_branch=5,
+            seed=13,
+        )
+        custom_tasks = generated["tasks"]
+        if not save_suite:
+            for p in tmp_dir.iterdir():
+                p.unlink(missing_ok=True)
+            tmp_dir.rmdir()
+        else:
+            target_dir = CUSTOM_DIR / safe_id
+            target_dir.mkdir(parents=True, exist_ok=True)
+            (target_dir / "base.bif").write_text(bif_text, encoding="utf-8")
+            (target_dir / "perturbed.bif").write_text(pert_text, encoding="utf-8")
+            generated["title"] = f"{suite_name} ({len(custom_tasks)} Query · Certificata)"
+            generated["source"] = "Upload utente certificato"
+            generated["certified"] = True
+            (target_dir / "suite.json").write_text(json.dumps(generated, indent=2), encoding="utf-8")
+            if tmp_dir != target_dir and tmp_dir.exists():
+                for p in tmp_dir.iterdir():
+                    p.unlink(missing_ok=True)
+                tmp_dir.rmdir()
+    elif save_suite:
+        target_dir = CUSTOM_DIR / safe_id
+        target_dir.mkdir(parents=True, exist_ok=True)
+        (target_dir / "base.bif").write_text(bif_text, encoding="utf-8")
+        (target_dir / "perturbed.bif").write_text(pert_text, encoding="utf-8")
+        suite_doc = {
+            "suite_id": safe_id,
+            "title": f"{suite_name} ({len(custom_tasks)} Query · Certificata)",
+            "source": "Upload utente (BIF + CSV certificato)",
+            "certified": True,
+            "tasks": custom_tasks,
+        }
+        (target_dir / "suite.json").write_text(json.dumps(suite_doc, indent=2), encoding="utf-8")
+
+    result["saved"] = save_suite
+    result["suiteId"] = safe_id
+    result["generatedTasksCount"] = len(custom_tasks)
+    result["csvIssues"] = csv_issues
+    result["sampleTasks"] = custom_tasks[:8]
+    return result
+
+
+def handle_normalize_and_infer(payload: dict[str, Any]) -> dict[str, Any]:
+    suite_id = str(payload.get("suiteId") or "insurance_161")
+    variant = str(payload.get("networkVariant") or "base")
+    base_p, pert_p, _ = _resolve_suite_paths(suite_id)
+    bif_p = pert_p if variant == "perturbed" else base_p
+    net = load_bif_file(bif_p)
+
+    raw_label = payload.get("rawLabel")
+    raw_payload = payload.get("rawPayload")
+    norm = normalize_translation(raw_payload, net, raw_label=raw_label)
+    if not norm.ok:
+        return {
+            "ok": False,
+            "canonicalLabel": norm.canonical_label,
+            "adjustments": norm.adjustments,
+            "errors": norm.errors,
+            "failureCategory": norm.failure_category,
+            "networkSha256": net.sha256,
+        }
+
+    inf = cau_inference(
+        label=norm.canonical_label or canonicalize_label(str(raw_label or "")),
+        input_vars=norm.input_vars,
+        output_var=norm.output_var,
+        output_val=norm.output_val,
+        network=net,
+    )
+    inf["canonicalLabel"] = norm.canonical_label
+    inf["adjustments"] = list(dict.fromkeys([*norm.adjustments, *inf.get("adjustments", [])]))
+    return inf
+
+
+def handle_evaluate(payload: dict[str, Any]) -> dict[str, Any]:
+    require_tool = payload.get("requireTool")
+    require_label = payload.get("requireLabel")
+    v = evaluate_prediction(
+        ramo=str(payload["ramo"]),
+        expected_label=str(payload["expectedLabel"]),
+        expected_input=payload.get("expectedInput") or {},
+        expected_target_var=str(payload["expectedTargetVar"]),
+        expected_target_state=str(payload["expectedTargetState"]),
+        expected_probability=payload.get("expectedProbability"),
+        expected_lower=payload.get("expectedLower"),
+        expected_upper=payload.get("expectedUpper"),
+        expected_decision=payload.get("expectedDecision"),
+        predicted_label=payload.get("predictedLabel"),
+        predicted_input=payload.get("predictedInput"),
+        predicted_target_var=payload.get("predictedTargetVar"),
+        predicted_target_state=payload.get("predictedTargetState"),
+        predicted_probability=payload.get("predictedProbability"),
+        predicted_lower=payload.get("predictedLower"),
+        predicted_upper=payload.get("predictedUpper"),
+        predicted_decision=payload.get("predictedDecision"),
+        predicted_text=str(payload.get("predictedText") or ""),
+        tool_invoked=bool(payload.get("toolInvoked")),
+        tool_error=payload.get("toolError"),
+        pre_tool_failure_category=str(payload.get("preToolFailureCategory") or ""),
+        require_tool=True if require_tool is None else bool(require_tool),
+        require_label=True if require_label is None else bool(require_label),
+    )
+    return {
+        "labelOk": v.label_ok,
+        "mappingOk": v.mapping_ok,
+        "toolOk": v.tool_ok,
+        "numberOk": v.number_ok,
+        "decisionOk": v.decision_ok,
+        "overallCorrect": v.overall_correct,
+        "failureCategory": v.failure_category,
+        "absError": v.abs_error,
+        "notes": v.notes,
+        "evaluationMode": v.evaluation_mode,
+        "extractedProbability": v.extracted_probability,
+        "extractedLower": v.extracted_lower,
+        "extractedUpper": v.extracted_upper,
+        "extractedDecision": v.extracted_decision,
+        "expectedSummary": v.expected_summary,
+        "toleranceUsed": v.tolerance_used,
+    }
+
+
+def main() -> None:
+    req = json.loads(sys.stdin.read() or "{}")
+    action = req.get("action")
+    if action == "catalog":
+        out = handle_catalog()
+    elif action == "suite_detail":
+        out = handle_suite_detail(str(req.get("suiteId") or "insurance_161"))
+    elif action == "probe":
+        out = handle_probe(req)
+    elif action == "certify":
+        out = handle_certify(req)
+    elif action == "normalize_and_infer":
+        out = handle_normalize_and_infer(req)
+    elif action == "evaluate":
+        out = handle_evaluate(req)
+    elif action == "audit_evaluator":
+        out = run_evaluator_golden_audit()
+    else:
+        out = {"ok": False, "error": f"Unknown action '{action}'"}
+    print(json.dumps(out, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

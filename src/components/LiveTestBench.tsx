@@ -1730,7 +1730,16 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               <p className="mt-2 text-[10px] text-slate-400 font-mono">
                 {lastResult
                   ? lastResult.incrementalJoules !== null
-                    ? `E_inc: ${lastResult.incrementalJoules >= 0 ? '+' : ''}${lastResult.incrementalJoules} J`
+                    ? (
+                      <>
+                        {`E_inc: ${lastResult.incrementalJoules >= 0 ? '+' : ''}${lastResult.incrementalJoules} J`}
+                        {(lastResult.qualityBadge !== 'VALID' || lastResult.baselineEvidence?.isStable === false) && (
+                          <span className="ml-1.5 text-amber-400 font-bold">
+                            ⚠ {lang === 'it' ? 'instabile' : 'unstable'}
+                          </span>
+                        )}
+                      </>
+                    )
                     : `Domain: ${lastResult.grossEnergy.domain}`
                   : 'Awaiting finish'}
               </p>
@@ -2038,32 +2047,54 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
 
               {/* Energy Metrics Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
-                <div
-                  className="bg-slate-950/80 border border-slate-800 rounded-lg p-3"
-                  title={
-                    lang === 'it'
-                      ? 'Energy Cost Per Correct Response: Joule necessari per ottenere una risposta fattualmente corretta (non definito se errata o unverified)'
-                      : 'Energy Cost Per Correct Response: Joules required for one factually correct answer (undefined if incorrect or unverified)'
-                  }
-                >
-                  <span className="text-[10px] font-bold uppercase text-emerald-400 block">
-                    ECPC (Gross / Incremental)
-                  </span>
-                  <span className="text-lg font-black font-mono text-white mt-0.5 block">
-                    {lastResult.evaluation.ecpcGrossJ !== null && lastResult.evaluation.ecpcGrossJ !== undefined
-                      ? `${lastResult.evaluation.ecpcGrossJ} J`
-                      : lastResult.evaluation.ecpcJ !== null && lastResult.evaluation.ecpcJ !== undefined
-                        ? `${lastResult.evaluation.ecpcJ} J`
-                        : 'UNDEFINED'}
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-mono">
-                    {lastResult.evaluation.correctnessVerdict === 'correct'
-                      ? `1 corretta — E_inc: ${lastResult.evaluation.ecpcIncrementalJ !== null && lastResult.evaluation.ecpcIncrementalJ !== undefined ? `${lastResult.evaluation.ecpcIncrementalJ} J` : 'N/A'}`
-                      : lastResult.evaluation.correctnessVerdict === 'unverified'
-                        ? 'Indefinito: risposta unverified (mai 0 J)'
-                        : 'Indefinito su risposta errata'}
-                  </span>
-                </div>
+                {(() => {
+                  const isUnstableRun =
+                    lastResult.qualityBadge !== 'VALID' || lastResult.baselineEvidence?.isStable === false;
+                  const displayEcpcGross =
+                    lastResult.evaluation.ecpcGrossJ ??
+                    lastResult.evaluation.ecpcJ ??
+                    (lastResult.evaluation.correctnessVerdict === 'correct' && lastResult.totalJoules !== null
+                      ? lastResult.totalJoules
+                      : null);
+                  const displayEcpcInc =
+                    lastResult.evaluation.ecpcIncrementalJ ??
+                    (lastResult.evaluation.correctnessVerdict === 'correct' && lastResult.incrementalJoules !== null
+                      ? lastResult.incrementalJoules
+                      : null);
+                  return (
+                    <div
+                      className={`bg-slate-950/80 border rounded-lg p-3 ${
+                        isUnstableRun && displayEcpcGross !== null ? 'border-amber-500/40' : 'border-slate-800'
+                      }`}
+                      title={
+                        lang === 'it'
+                          ? 'Energy Cost Per Correct Response: Joule necessari per ottenere una risposta fattualmente corretta (mostrato con avviso anche se baseline instabile)'
+                          : 'Energy Cost Per Correct Response: Joules required for one factually correct answer (shown with warning even if baseline is unstable)'
+                      }
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-bold uppercase text-emerald-400 block">
+                          ECPC (Gross / Incremental)
+                        </span>
+                        {isUnstableRun && displayEcpcGross !== null && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono font-bold">
+                            ⚠ {lang === 'it' ? 'INSTABILE' : 'UNSTABLE'}
+                          </span>
+                        )}
+                      </div>
+                      <span className={`text-lg font-black font-mono mt-0.5 block ${isUnstableRun && displayEcpcGross !== null ? 'text-amber-300' : 'text-white'}`}>
+                        {displayEcpcGross !== null ? `${displayEcpcGross} J` : 'UNDEFINED'}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        {lastResult.evaluation.correctnessVerdict === 'correct'
+                          ? `1 corretta — E_inc: ${displayEcpcInc !== null ? `${displayEcpcInc} J` : 'N/A'}${isUnstableRun ? ' (⚠ baseline instabile)' : ''}`
+                          : lastResult.evaluation.correctnessVerdict === 'unverified'
+                            ? 'Indefinito: risposta unverified (mai 0 J)'
+                            : 'Indefinito su risposta errata'}
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 <div
                   className="bg-slate-950/80 border border-slate-800 rounded-lg p-3"
@@ -2209,11 +2240,16 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               </div>
 
               <div
-                className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-xl"
+                className={`bg-slate-950/80 border p-3.5 rounded-xl ${
+                  lastResult.incrementalEnergy.joules !== null &&
+                  (lastResult.incrementalEnergy.status !== 'VALID' || lastResult.baselineEvidence?.isStable === false)
+                    ? 'border-amber-500/40'
+                    : 'border-slate-800'
+                }`}
                 title={
                   lang === 'it'
-                    ? 'Energia incrementale netta firmata (E_totale - E_baseline): isola il costo aggiuntivo dell’inferenza rispetto al PC a riposo'
-                    : 'Signed net incremental energy (E_gross - E_baseline): isolates inference cost above idle baseline'
+                    ? 'Energia incrementale netta firmata (E_totale - E_baseline): sempre mostrata anche se instabile, con avviso esplicito'
+                    : 'Signed net incremental energy (E_gross - E_baseline): always shown even when unstable, with explicit warning'
                 }
               >
                 <div className="flex items-center justify-between mb-1">
@@ -2225,6 +2261,12 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                     ? `${lastResult.incrementalEnergy.joules >= 0 ? '+' : ''}${typeof lastResult.incrementalEnergy.joules === 'number' ? lastResult.incrementalEnergy.joules.toFixed(2) : lastResult.incrementalEnergy.joules} J`
                     : 'N/A (Cloud)'}
                 </span>
+                {lastResult.incrementalEnergy.joules !== null &&
+                  (lastResult.incrementalEnergy.status !== 'VALID' || lastResult.baselineEvidence?.isStable === false) && (
+                    <span className="text-[10px] text-amber-300 font-mono font-bold block mt-0.5">
+                      ⚠ {lang === 'it' ? 'Valore instabile (baseline con deriva/varianza)' : 'Unstable value (baseline drift/variance)'}
+                    </span>
+                  )}
                 <span className="text-[10px] text-slate-400 font-mono block">
                   {lastResult.incrementalEnergy.joules !== null
                     ? `GUM k=1: ${lastResult.incrementalEnergy.standardUncertaintyJ !== null && lastResult.incrementalEnergy.standardUncertaintyJ !== undefined ? `±${lastResult.incrementalEnergy.standardUncertaintyJ} J` : 'N/A (non qualif.)'}`

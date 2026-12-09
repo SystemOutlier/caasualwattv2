@@ -1949,6 +1949,148 @@ class WorkloadsAndEvaluationTests(unittest.TestCase):
         self.assertFalse(cal_comp.is_verified_comparison)
         self.assertEqual(cal_comp.judge_calibration_status, "calibrated")
 
+    def test_dual_ecpc_available_subset_coverage_and_correct_only_mean(self) -> None:
+        from casualwatt.evaluation import (
+            ComplianceStatus,
+            EvaluationLayer,
+            EvaluationOutcome,
+            EvaluationRecord,
+            ExecutionStatus,
+            summarize_maef_evaluations,
+        )
+
+        def _mk_pair(
+            idx: int,
+            correct: bool,
+            gross_j: float,
+            inc_j: float | None,
+        ) -> tuple[EvaluationRecord, MeasurementResult]:
+            rid = f"dr{idx}"
+            wid = f"dw{idx}"
+            ev = EvaluationRecord(
+                f"de{idx}", "exp", rid, wid, f"t{idx}", "ds", "1", "test", "det", "4.1.0",
+                EvaluationOutcome.CORRECT if correct else EvaluationOutcome.INCORRECT,
+                f"a{idx}",
+                evaluation_layer=EvaluationLayer.L2_DETERMINISTIC,
+                execution_status=ExecutionStatus.COMPLETED,
+                partial_score=1.0 if correct else 0.0,
+                compliance_status=ComplianceStatus.COMPLIANT,
+                output_tokens=20,
+            )
+            meas = MeasurementResult(
+                f"dm_{rid}",
+                None,
+                MeasurementStatus.COMPLETE,
+                EnergyQuantity(gross_j, EnergyKind.MEASURED, "emi-counter", "cpu_package"),
+                None,
+                EnergyQuantity(inc_j, EnergyKind.DERIVED, "emi-counter", "cpu_package") if inc_j is not None else None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                run_id=rid,
+                workload_id=wid,
+            )
+            return ev, meas
+
+        # 1. COMPLETE (15/15 = 100%): strict == available
+        pairs_full = [_mk_pair(i, i < 9, 100.0, 80.0) for i in range(15)]
+        s_full = summarize_maef_evaluations([p[0] for p in pairs_full], [p[1] for p in pairs_full])
+        self.assertEqual(s_full.ecpc_incremental_availability_status, "COMPLETE")
+        self.assertEqual(s_full.ecpc_incremental_coverage_ratio, 1.0)
+        self.assertEqual(s_full.ecpc_incremental_j, s_full.ecpc_incremental_available_j)
+        self.assertAlmostEqual(s_full.ecpc_incremental_available_j or 0.0, (15 * 80.0) / 9, places=3)
+        self.assertAlmostEqual(s_full.mean_energy_correct_only_gross_j or 0.0, 100.0, places=3)
+        self.assertAlmostEqual(s_full.mean_energy_correct_only_incremental_j or 0.0, 80.0, places=3)
+
+        # 2. QUALIFIED_PARTIAL (14/15 = 93.3% >= 80%): strict is None, available uses matched subset (8 correct in 14 net rows)
+        pairs_partial = [
+            _mk_pair(0, True, 500.0, None),  # drifted correct run -> excluded from BOTH numerator & denominator
+            *[_mk_pair(i, i < 9, 100.0, 80.0) for i in range(1, 15)],
+        ]
+        s_partial = summarize_maef_evaluations([p[0] for p in pairs_partial], [p[1] for p in pairs_partial])
+        self.assertIsNone(s_partial.ecpc_incremental_j)
+        self.assertEqual(s_partial.ecpc_incremental_availability_status, "QUALIFIED_PARTIAL")
+        self.assertAlmostEqual(s_partial.ecpc_incremental_coverage_ratio or 0.0, round(14 / 15, 4), places=4)
+        # Matched subset has 14 rows * 80 J = 1120 J divided by 8 correct rows inside that subset = 140.0 J (never /9 and never mixing 500 J gross)
+        self.assertAlmostEqual(s_partial.ecpc_incremental_available_j or 0.0, 1120.0 / 8.0, places=3)
+        self.assertAlmostEqual(s_partial.ecpc_gross_j or 0.0, (500.0 + 14 * 100.0) / 9.0, places=3)
+        self.assertAlmostEqual(s_partial.mean_energy_correct_only_gross_j or 0.0, (500.0 + 8 * 100.0) / 9.0, places=3)
+        self.assertAlmostEqual(s_partial.mean_energy_correct_only_incremental_j or 0.0, 80.0, places=3)
+
+        # 3. UNSTABLE_LOW_COVERAGE (11/15 = 73.3% < 80%): strict is None, available STILL shows value + instability warning
+        pairs_low = [
+            *[_mk_pair(i, True, 100.0, None) for i in range(4)],
+            *[_mk_pair(i, i < 9, 100.0, 80.0) for i in range(4, 15)],
+        ]
+        s_low = summarize_maef_evaluations([p[0] for p in pairs_low], [p[1] for p in pairs_low])
+        self.assertIsNone(s_low.ecpc_incremental_j)
+        self.assertIsNotNone(s_low.ecpc_incremental_available_j)
+        # 11 net rows * 80 J = 880 J divided by 5 correct rows in that subset = 176.0 J
+        self.assertAlmostEqual(s_low.ecpc_incremental_available_j or 0.0, 880.0 / 5.0, places=3)
+        self.assertEqual(s_low.ecpc_incremental_availability_status, "UNSTABLE_LOW_COVERAGE")
+        self.assertIsNotNone(s_low.ecpc_instability_warning)
+        self.assertIn("INSTABILE", s_low.ecpc_instability_warning or "")
+
+        # 4. NO_CORRECT_RESPONSES: 0 correct -> all ECPC & correct-only means are None
+        pairs_zero = [_mk_pair(i, False, 100.0, 80.0) for i in range(15)]
+        s_zero = summarize_maef_evaluations([p[0] for p in pairs_zero], [p[1] for p in pairs_zero])
+        self.assertIsNone(s_zero.ecpc_gross_j)
+        self.assertIsNone(s_zero.ecpc_incremental_j)
+        self.assertIsNone(s_zero.ecpc_incremental_available_j)
+        self.assertEqual(s_zero.ecpc_incremental_availability_status, "NO_CORRECT_RESPONSES")
+        self.assertIsNone(s_zero.mean_energy_correct_only_gross_j)
+        self.assertIsNone(s_zero.mean_energy_correct_only_incremental_j)
+
+        # 5. Ranking-inversion separation: Model B solves only cheap prompts (lower E_corr)
+        #    while wasting heavy energy on failures -> true ECPC still selects Model A.
+        model_a = [
+            *[_mk_pair(i, True, 400.0, 345.0) for i in range(8)],
+            *[_mk_pair(i, False, 390.0, 346.0) for i in range(8, 14)],
+            _mk_pair(14, True, 420.0, None),
+        ]
+        model_b = [
+            *[_mk_pair(i, True, 255.0, 225.0) for i in range(6)],
+            *[_mk_pair(i, False, 400.0, 353.0) for i in range(6, 14)],
+            _mk_pair(14, False, 410.0, None),
+        ]
+        sa = summarize_maef_evaluations([p[0] for p in model_a], [p[1] for p in model_a])
+        sb = summarize_maef_evaluations([p[0] for p in model_b], [p[1] for p in model_b])
+        self.assertLess(sb.mean_energy_correct_only_incremental_j or 0.0, sa.mean_energy_correct_only_incremental_j or 0.0)
+        self.assertLess(sa.ecpc_incremental_available_j or 0.0, sb.ecpc_incremental_available_j or 0.0)
+
+        # 6. UNSTABLE_BASELINE_INCLUDED: 15/15 numeric net readings exist, 1 has unstable baseline ->
+        #    strict stays None (fail-closed), available STILL shows numeric value + explicit warning.
+        from dataclasses import replace as dc_replace
+        from casualwatt.domain import BaselineSnapshot
+
+        unstable_snap = BaselineSnapshot(
+            power_w=20.0,
+            method="emi-counter",
+            domain="cpu_package",
+            session_id="s-unst",
+            profile_id="p-unst",
+            uncertainty_w=8.0,
+            stability="unstable",
+        )
+        pairs_unst = [_mk_pair(i, i < 10, 100.0, 75.0) for i in range(15)]
+        ev0, m0 = pairs_unst[0]
+        pairs_unst[0] = (
+            ev0,
+            dc_replace(
+                m0,
+                baseline_energy=EnergyQuantity(25.0, EnergyKind.DERIVED, "emi-counter", "cpu_package"),
+                baseline=unstable_snap,
+            ),
+        )
+        s_unst = summarize_maef_evaluations([p[0] for p in pairs_unst], [p[1] for p in pairs_unst])
+        self.assertIsNone(s_unst.ecpc_incremental_j)
+        self.assertEqual(s_unst.ecpc_incremental_availability_status, "UNSTABLE_BASELINE_INCLUDED")
+        self.assertAlmostEqual(s_unst.ecpc_incremental_available_j or 0.0, (15 * 75.0) / 10.0, places=3)
+        self.assertIsNotNone(s_unst.ecpc_instability_warning)
+        self.assertIn("INSTABILE", s_unst.ecpc_instability_warning or "")
+
 
 if __name__ == "__main__":
     unittest.main()

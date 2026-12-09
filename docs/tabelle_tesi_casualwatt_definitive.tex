@@ -187,12 +187,12 @@ Modello (Chiamate OK) & $B_{\text{req}}$ / $B_{\text{res}}$ (B) & $B_{\text{tot}
 Strumento / Metodologia & Domini e Sensori Supportati & Acquisizione & Baseline \& Deriva & Protezione \& Segno & Decomposizione \& Qualità & Note Operative / Accessibilità \\
 \midrule
 \textbf{CasualWatt V4} & CPU (EMI, RAPL), GPU (NVML/AMDSMI), Cloud (T1--T5), Rete V3.2 & Contatori cumulativi HW + Roofline/EcoLogits + Power Model & Sì (\texttt{baseline-v2} pre/post, $\text{CV}\le 10\%$, $\text{Der.}\le 15\%$) & \emph{Fail-closed}, nessun \emph{clamping} a $0$, GUM dichiarato & 5 fasi ($\Delta_{\text{tel}}=0$), $E_{\text{eff}}(N)$, MAEF \texttt{ECPC} + Pareto & Operativo su Win11, Linux e Colab T4 \\
-\textbf{CodeCarbon} & CPU (RAPL/TDP), GPU (NVML), RAM stimata & \emph{Polling} software ($W\times\Delta t$, std 1--15\,s) & No (solo energia lorda totale) & Nessun gate su CV/deriva basale & Sessione unica, nessuna metrica di accuratezza & Zona cieca $\le 1\text{ s}$ (\texttt{0.0 J} su \texttt{gpt2}/\texttt{opt-350m}) \\
+\textbf{CodeCarbon} (v3.3.3) & CPU (RAPL/TDP), GPU (NVML), RAM stimata (20\,W fissi) & \emph{Polling} software ($W\times\Delta t$, std 15\,s; flush a \texttt{stop()}) & No (solo energia lorda totale + RAM euristica) & Nessun gate su CV/deriva basale & Sessione unica, nessuna metrica di accuratezza & Cieco $\le 1{,}7\text{ s}$ su Colab GPU; inflazione $1{,}90\times\text{–}1{,}94\times$ con RAM su Win11 \\
 \textbf{NVML Diretto} (\texttt{pynvml}) & Solo GPU NVIDIA (\texttt{gpu\_board}) & Contatore cumulativo firmware (\texttt{mJ}) & No (lordo incluso idle VM $\sim 9{,}5\text{–}30\text{ W}$) & Nessun gate sub-secondo automatico & Totale sessione; campionamento interno \emph{part-time} & Ground-check su lordo GPU, non copre CPU/Cloud \\
-\textbf{EnergiBridge} & CPU (RAPL/Win MSR), Apple Silicon, alcuni GPU & \emph{Polling} CLI ad alta frequenza & Manuale lato utente & Nessun gate statistico pre/post integrato & Totale per comando CLI & Ottimo campionatore cross-OS, privo di MAEF/ECPC \\
-\textbf{PyJoules / Scaphandre} & CPU Intel RAPL / DRAM; NVML (parziale) & Lettura periodica \texttt{/sys/class/powercap} o MSR & No (solo attribuzione processo/PID lordo) & Richiede driver MSR su Win11 & Totale processo / container & Bloccato in sandbox Colab (permessi kernel MSR/\texttt{powercap}) \\
-\textbf{PowerAPI / SmartWatts} & CPU/RAM Linux multi-tenant via RAPL + PMC & Regressione auto-calibrante su PMC Linux & Disaggregazione basata su PMC & Ricalibrazione su deriva $>2{,}0\text{ W}$ & Attribuzione per container Linux & Solo Linux bare-metal/server; non copre Win11 o Cloud \\
-\textbf{EcoLogits} & Solo API Cloud remote (\texttt{cloud\_server}) & Modello parametrico top-down + PUE & \emph{Not applicable} & Stima parametrica (\emph{uncertainty range}) & Stima singola chiamata, nessuna fase 5-step & Richiede latenza reale (integrata nel Tier 3 di CasualWatt) \\
+\textbf{EnergiBridge} (v0.0.7) & CPU (RAPL/Win MSR), Apple Silicon, alcuni GPU & \emph{Polling} CLI MSR ad alta frequenza & Manuale lato utente & Nessun gate statistico pre/post integrato & Totale per comando CLI (include spawn processo) & Converge a $+0{,}83\%$ mediano vs EMI; bias $+4\text{ J}$ su run $<1\text{ s}$ \\
+\textbf{PyJoules / Scaphandre} & CPU Intel RAPL / DRAM; NVML (parziale) & Lettura periodica \texttt{/sys/class/powercap} o MSR & No (solo attribuzione processo/PID lordo) & PyJoules solo Linux; Scaphandre Win dismesso (2025) & Totale processo / container & Esclusi per OS su Win11 (senza binari Win) e bloccati in Colab \\
+\textbf{PowerAPI / SmartWatts} & CPU/RAM Linux multi-tenant via RAPL + PMC & Regressione auto-calibrante su PMC Linux & Disaggregazione basata su PMC & Ricalibrazione su deriva $>2{,}0\text{ W}$ & Attribuzione per container Linux & Solo Linux bare-metal/server; escluso su Win11 e Cloud \\
+\textbf{EcoLogits} (v0.12.0) & Solo API Cloud remote (\texttt{cloud\_server}) & Modello parametrico top-down + PUE & \emph{Not applicable} & Stima parametrica (\emph{uncertainty range}) & Singola chiamata; lacune su open-weight HF/OR & Integrato in Tier 3; bias latenza $+0{,}71\%$ (max $+5{,}68\%$ su Gemini) \\
 \textbf{ML.ENERGY / TokenPowerBench} & GPU Datacenter multi-GPU / serving batching & Integrazione temporale + fasi Prefill/Decode & Steady-state saturation (\emph{continuous batching}) & Integrato \emph{clean-room} in CasualWatt & EDP, $e_{\text{prefill}}/e_{\text{decode}}$, fairness multi-GPU & Orientato a cluster GPU dedicati \\
 \bottomrule
 \end{tabular}%
@@ -232,4 +232,64 @@ Metrica \texttt{EDP} & \texttt{Qwen3-0.6B} (Win / Lin / T4) & $7655.4$ / $4596.8
 \end{tabular}%
 }
 \end{table}
+
+% ------------------------------------------------------------------------------
+% TABELLA 9: Campagna comparativa multi-strumento locale su Windows 11 CPU
+% ------------------------------------------------------------------------------
+\begin{table}[htbp]
+\centering
+\caption{Confronto empirico diretto multi-strumento sullo stesso host quiescente Windows 11 (\texttt{Intel Core i9-13900HK}, \texttt{cpu\_idle} $= 99{,}2\%$, AC power, suite \texttt{thesis} $R=3$, $N=18$ prove per modello e strumento; $270$ record locali totali, $0$ errori). Confronto tra \textbf{CasualWatt V4} (EMI), \textbf{EnergiBridge v0.0.7} (MSR), \textbf{CodeCarbon 3.3.3} ($0{,}5\text{ s}$ e $15\text{ s}$) e \textbf{TokenPowerBench Eq.~(1)}.}
+\label{tab:casualwatt_multitool_local}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrrrrr}
+\toprule
+Modello & Strumento & $E_{\text{gross}}$ (J) & $E_{\text{inc}}$ (J) & Idle \% & RAM\textsubscript{mod} (J) & Tot.+RAM / $E_{\text{inc}}$ & $\Delta E_{\text{gross}}$ vs CW (Med.) & $E_{\text{gross}}/\text{tok}$ (J) & Lat. (s) & Acc. \% & V / Q / X \\
+\midrule
+\texttt{functiongemma:270m} & \textbf{CasualWatt V4} (EMI) & 20.11 & 18.94\textsuperscript{a} & 11.97 & — & — & 0.00\% (0.00\%) & 0.501 & 0.73 & 0.0 & 13 / 3 / 2 \\
+\texttt{functiongemma:270m} & EnergiBridge v0.0.7 (MSR) & 22.01 & — & — & — & — & $+12.10\%$ ($+7.89\%$)\textsuperscript{b} & 0.548 & 0.73 & 0.0 & n/a \\
+\texttt{functiongemma:270m} & CodeCarbon 3.3.3 (0.5\,s) & 19.93 & — & — & 14.14 & $1.92\times$ & $-1.34\%$ ($-1.37\%$) & 0.496 & 0.71 & 0.0 & n/a \\
+\texttt{functiongemma:270m} & CodeCarbon 3.3.3 (15\,s) & 19.93 & — & — & 14.08 & $1.92\times$ & $-1.09\%$ ($-1.01\%$) & 0.496 & 0.70 & 0.0 & n/a \\
+\texttt{functiongemma:270m} & TokenPowerBench Eq.~(1) & 20.06 & — & — & — & — & $-0.29\%$ ($-0.26\%$) & 0.500 & 0.73 & 0.0 & n/a \\
+\midrule
+\texttt{Qwen3-0.6B-Q6\_K} & \textbf{CasualWatt V4} (EMI) & 399.41 & 347.04\textsuperscript{a} & 11.36 & — & — & 0.00\% (0.00\%) & 0.594 & 13.88 & 60.0 & 17 / 0 / 1 \\
+\texttt{Qwen3-0.6B-Q6\_K} & EnergiBridge v0.0.7 (MSR) & 398.59 & — & — & — & — & $-0.41\%$ ($+0.83\%$) & 0.598 & 13.75 & 53.3 & n/a \\
+\texttt{Qwen3-0.6B-Q6\_K} & CodeCarbon 3.3.3 (0.5\,s) & 390.46 & — & — & 269.88 & $1.90\times$ & $-2.01\%$ ($+0.26\%$) & 0.594 & 13.52 & 60.0 & n/a \\
+\texttt{Qwen3-0.6B-Q6\_K} & CodeCarbon 3.3.3 (15\,s) & 396.89 & — & — & 275.54 & $1.94\times$ & $-0.01\%$ ($-0.12\%$) & 0.593 & 13.78 & 53.3 & n/a \\
+\texttt{Qwen3-0.6B-Q6\_K} & TokenPowerBench Eq.~(1) & 399.24 & — & — & — & — & $-0.04\%$ ($-0.02\%$) & 0.594 & 13.88 & 60.0 & n/a \\
+\midrule
+\texttt{llama3.2:3b} & \textbf{CasualWatt V4} (EMI) & 433.19 & 403.97\textsuperscript{a} & 11.96 & — & — & 0.00\% (0.00\%) & 1.886 & 15.18 & 40.0 & 17 / 0 / 1 \\
+\texttt{llama3.2:3b} & EnergiBridge v0.0.7 (MSR) & 505.35 & — & — & — & — & $+27.50\%$ ($+0.83\%$)\textsuperscript{c} & 1.926 & 17.59 & 40.0 & n/a \\
+\texttt{llama3.2:3b} & CodeCarbon 3.3.3 (0.5\,s) & 433.84 & — & — & 302.57 & $1.93\times$ & $-0.57\%$ ($+0.07\%$) & 1.889 & 15.16 & 40.0 & n/a \\
+\texttt{llama3.2:3b} & CodeCarbon 3.3.3 (15\,s) & 411.40 & — & — & 287.37 & $1.89\times$ & $-2.34\%$ ($-0.20\%$) & 1.874 & 14.37 & 40.0 & n/a \\
+\texttt{llama3.2:3b} & TokenPowerBench Eq.~(1) & 433.15 & — & — & — & — & $-0.01\%$ ($-0.01\%$) & 1.886 & 15.18 & 40.0 & n/a \\
+\bottomrule
+\end{tabular}%
+}
+\\[4pt]
+\footnotesize{\emph{Nota:} \texttt{V/Q/X} indica \texttt{VALID / QUALIFIED (uncertain) / UNAVAILABLE (fail-closed)} su CasualWatt (gate $\text{CV}\le 25\%$, $\text{Deriva}\le 20\%$); gli altri strumenti non dispongono di Quality Gate né di sottrazione basale. \textsuperscript{a}Media su prove con $E_{\text{inc}}$ disponibile ($16/18$ su \texttt{functiongemma}, $17/18$ su \texttt{Qwen3} e \texttt{llama3.2:3b}; l'esclusione \emph{fail-closed} di \texttt{maef\_cr\_001} r1 per deriva $>55\%$ spiega perché $E_{\text{inc}}$ su $17$ run risulti prossimo a $E_{\text{gross}}$ su $18$ run, mentre sui run appaiati la quota idle è $11{,}36\%\text{–}11{,}97\%$). Applicando lo schema \textbf{Dual-ECPC} sui $15$ run verificabili (copertura netta $14/15 = 93{,}3\% \ge 80\%$, stato \texttt{QUALIFIED\_PARTIAL}), \texttt{Qwen3-0.6B-Q6\_K} ottiene $\text{ECPC}_{\text{gross}}=665{,}64\text{ J}$, $\text{ECPC}_{\text{net,avail}}=605{,}17\text{ J}$ e $\bar{E}_{\text{corr,net}}=345{,}16\text{ J}$ ($\bar{E}_{\text{corr,gross}}=404{,}38\text{ J}$), mentre \texttt{llama3.2:3b} ottiene $\text{ECPC}_{\text{gross}}=788{,}71\text{ J}$, $\text{ECPC}_{\text{net,avail}}=695{,}21\text{ J}$ e $\bar{E}_{\text{corr,net}}=224{,}90\text{ J}$ ($\bar{E}_{\text{corr,gross}}=254{,}57\text{ J}$), con $\text{ECPC}_{\text{net,strict}}=\text{null}$ su entrambi e su \texttt{functiongemma:270m} ($0$ corrette). \textsuperscript{b}Overhead di spawn CLI Python ($\sim 2{,}5\text{–}4{,}5\text{ J}$) incidente sulle durate sub-secondo. \textsuperscript{c}La mediana appaiata coincide a $+0{,}83\%$; la media sale al $+27{,}50\%$ per l'overhead CLI su \texttt{maef\_cr\_001} ($0{,}16\text{ s}$) e una divergenza stocastica di Ollama in \texttt{maef\_cr\_005} r1 ($1024$ vs $434$ token, $2067{,}3$ vs $818{,}3\text{ J}$, con $J/\text{tok}$ coerenti a $2{,}02$ vs $1{,}89\text{ J/tok}$). CodeCarbon inietta un modello RAM fisso da $20{,}00\text{ W}$ ($+67{,}6\%\text{–}+70{,}4\%$ del lordo CPU).}
+\end{table}
+
+% ------------------------------------------------------------------------------
+% TABELLA 10: Campagna comparativa Cloud e Paradosso dell'Attesa Client-Side
+% ------------------------------------------------------------------------------
+\begin{table}[htbp]
+\centering
+\caption{Confronto multi-strumento Cloud ($72$ chiamate totali, $67$ OK, $5$ errori transitori DNS/timeout) tra \textbf{CasualWatt V4} (Tier 2 Roofline / Tier 3 EcoLogits), \textbf{EcoLogits 0.12.0}, misura \textbf{Client-Side Wait} (CasualWatt EMI vs CodeCarbon $0{,}5\text{ s}$) e \textbf{Network V3.2}.}
+\label{tab:casualwatt_multitool_cloud}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrrrrr}
+\toprule
+Target Cloud & Tier CW & OK / Tot. & Acc. \% & $E_{\text{cloud}}$ CW (J) & EcoLogits (J) & Bias Lat. & ECPC (J) & Client CW\textsubscript{net} Med. [Mean] (J) & Client CC\textsubscript{cpu} Med. [Mean] (J) & Client CC\textsubscript{ram} Med. [Mean] (J) & Net CPE 10\,W (J) \\
+\midrule
+\texttt{deepseek/deepseek-chat} (OR) & Tier 2 & 18 / 18 & 80.0 & $1755.60 \pm 838.56$ & n/a\textsuperscript{a} & n/a & 1900.27 & 0.48 [3.94] & 51.83 [262.28]\textsuperscript{b} & 327.05 [1615.32]\textsuperscript{b} & 97.86 \\
+\texttt{llama-3.1-8b-instruct} (OR) & Tier 2 & 18 / 18 & 40.0 & $637.13 \pm 303.16$ & n/a\textsuperscript{a} & n/a & 1653.02 & 0.24 [0.53] & 56.32 [112.69]\textsuperscript{b} & 322.08 [684.53]\textsuperscript{b} & 106.24 \\
+\texttt{openai/gpt-4o-mini} (OR$\to$OAI) & Tier 3 & 16 / 18\textsuperscript{c} & 40.0 & $19.13 \pm 1.67$ & 19.13 & $+0.00\%$ & 39.08 & 0.20 [$-0.31$] & 36.62 [32.34] & 224.41 [198.78] & 91.20 \\
+\texttt{gemini-3.5-flash-lite} (Google) & Tier 3 & 15 / 18\textsuperscript{c} & 76.9 & $103.84 \pm 76.30$ & 103.84 & $+0.71\%$\textsuperscript{d} & 69.50 & 1.01 [0.22] & 61.60 [95.41] & 385.87 [576.39] & 220.79 \\
+\bottomrule
+\end{tabular}%
+}
+\\[4pt]
+\footnotesize{\emph{Nota:} \emph{Network V3.2} volumetrico (\texttt{CT Fixed 2021}) resta compreso tra $0{,}0112$ e $0{,}0186\text{ J/chiamata}$ ($4$–$5$ ordini di grandezza sotto il CPE $10\text{ W}$). \textsuperscript{a}EcoLogits 0.12.0 restituisce oggetto privo di attributo \texttt{.energy} sui target open-weight mappati \texttt{huggingface\_hub/*}, lacuna colmata automaticamente dal Tier 2 Roofline di CasualWatt. \textsuperscript{b}Medie gonfiate da $2$–$3$ repliche con retry HTTP automatico (es.\ fino a $909{,}5\text{ J}$ CPU e $5600{,}4\text{ J}$ RAM su \texttt{deepseek} r2); anche sulle mediane prive di retry, CodeCarbon attribuisce $36{,}6\text{–}61{,}6\text{ J}$ CPU + $224{,}4\text{–}385{,}9\text{ J}$ RAM all'attesa passiva di rete, contro $0{,}20\text{–}1{,}01\text{ J}$ netti reali rilevati da CasualWatt EMI. \textsuperscript{c}Errori transitori di rete/timeout (\texttt{getaddrinfo}/\texttt{TimeoutError}): $2$ su \texttt{gpt-4o-mini} (\texttt{maef\_cr\_009}) e $3$ su \texttt{gemini-3.5-flash-lite}. \textsuperscript{d}Scarto medio tra stima con e senza latenza reale (fino a $+5{,}68\%$ sulle chiamate brevi).}
+\end{table}
+
 

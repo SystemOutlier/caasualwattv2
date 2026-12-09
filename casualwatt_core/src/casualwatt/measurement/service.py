@@ -295,48 +295,53 @@ class MeasurementService:
             reasons.append("baseline_method_domain_or_session_mismatch")
             baseline = None
 
-        usable_baseline = baseline
-        if baseline is not None and baseline.stability != "stable":
+        baseline_is_unstable = baseline is not None and baseline.stability != "stable"
+        if baseline_is_unstable:
             reasons.append("baseline_not_stable")
-            usable_baseline = None
+            reasons.append("incremental_energy_computed_from_unstable_baseline")
 
         baseline_energy = incremental = None
-        if usable_baseline is None:
+        if baseline is None:
             reasons.append("baseline_unavailable_incremental_not_computed")
         else:
-            baseline_j = usable_baseline.power_w * interval.duration_s
+            baseline_j = baseline.power_w * interval.duration_s
             baseline_u = (
-                usable_baseline.uncertainty_w * interval.duration_s
-                if usable_baseline.uncertainty_w is not None
+                baseline.uncertainty_w * interval.duration_s
+                if baseline.uncertainty_w is not None
                 else None
             )
+            baseline_notes = [
+                f"session_id={baseline.session_id}",
+                f"profile_id={baseline.profile_id}",
+                f"protocol_version={baseline.protocol_version}",
+                f"baseline_type={baseline.baseline_type}",
+            ]
+            if baseline_is_unstable:
+                baseline_notes.append(
+                    f"WARNING: baseline stability={baseline.stability}; retained with instability warning"
+                )
             baseline_energy = EnergyQuantity(
                 baseline_j,
                 EnergyKind.DERIVED,
                 "session_baseline_power_times_counter_interval",
-                usable_baseline.domain,
+                baseline.domain,
                 baseline_u,
                 ("baseline.power_w", "counter_interval.duration_s"),
-                (
-                    f"session_id={usable_baseline.session_id}",
-                    f"profile_id={usable_baseline.profile_id}",
-                    f"protocol_version={usable_baseline.protocol_version}",
-                    f"baseline_type={usable_baseline.baseline_type}",
-                ),
+                tuple(baseline_notes),
             )
             incremental_u = propagate_incremental_uncertainty_j(
                 gross_uncertainty_j=gross_u,
-                baseline_uncertainty_w=usable_baseline.uncertainty_w,
+                baseline_uncertainty_w=baseline.uncertainty_w,
                 duration_s=interval.duration_s,
             )
             dual_budget = propagate_dual_incremental_uncertainty(
                 duration_s=interval.duration_s,
                 gross_standard_uncertainty_j=None,
                 gross_qualified_for_gum=False,
-                baseline_standard_uncertainty_w=usable_baseline.standard_uncertainty_w,
-                baseline_qualified_for_gum=usable_baseline.standard_uncertainty_w is not None,
+                baseline_standard_uncertainty_w=baseline.standard_uncertainty_w,
+                baseline_qualified_for_gum=baseline.standard_uncertainty_w is not None,
                 gross_conservative_bound_j=None,
-                baseline_conservative_bound_w=usable_baseline.conservative_bound_w,
+                baseline_conservative_bound_w=baseline.conservative_bound_w,
                 gross_unqualified_uncertainty_j=gross_u,
                 independence_assumed=True,
             )
@@ -344,12 +349,20 @@ class MeasurementService:
                 inc_semantics = "gum_standard_k1"
             elif incremental_u is not None:
                 inc_semantics = "combined_unqualified_legacy_rss"
-            elif gross_u is None and usable_baseline.uncertainty_w is not None:
+            elif gross_u is None and baseline.uncertainty_w is not None:
                 inc_semantics = "partial_baseline_only"
-            elif gross_u is not None and usable_baseline.uncertainty_w is None:
+            elif gross_u is not None and baseline.uncertainty_w is None:
                 inc_semantics = "partial_gross_only"
             else:
                 inc_semantics = "unavailable"
+            inc_notes = [
+                "signed value retained; total GUM and total conservative bound remain None when any component is missing/unqualified",
+                *dual_budget.reasons,
+            ]
+            if baseline_is_unstable:
+                inc_notes.append(
+                    f"WARNING: baseline unstable (stability={baseline.stability}); incremental value shown for visibility only"
+                )
             incremental = EnergyQuantity(
                 gross.joules - baseline_j,
                 EnergyKind.MODELLED if is_modelled_source else EnergyKind.DERIVED,
@@ -357,10 +370,7 @@ class MeasurementService:
                 start.domain,
                 incremental_u,
                 ("gross_energy", "baseline_energy"),
-                (
-                    "signed value retained; total GUM and total conservative bound remain None when any component is missing/unqualified",
-                    *dual_budget.reasons,
-                ),
+                tuple(inc_notes),
                 uncertainty_semantics=inc_semantics,
                 coverage_factor_k=1.0 if dual_budget.standard_uncertainty_j is not None else None,
                 qualified_for_gum=dual_budget.standard_uncertainty_j is not None,
@@ -395,7 +405,7 @@ class MeasurementService:
             if workload_error
             else (
                 MeasurementStatus.COMPLETE
-                if usable_baseline is not None
+                if baseline is not None
                 else MeasurementStatus.INCOMPLETE
             )
         )
@@ -408,7 +418,7 @@ class MeasurementService:
                 baseline_energy,
                 incremental,
                 attribution,
-                usable_baseline,
+                baseline,
                 start,
                 end,
                 usage,

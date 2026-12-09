@@ -1,0 +1,276 @@
+% ==============================================================================
+% CasualWatt V4 — Appendice Definitiva della Tesi: Suite di Test, Protocolli
+%                 Riproducibili e Dettaglio delle Prove Sperimentali
+%
+% Nota compilazione: includere al termine del documento principale dopo le
+% Conclusioni con:
+%   \input{Appendice_Tesi_Test_e_Protocolli}
+% Richiede: \usepackage[utf8]{inputenc}, \usepackage[T1]{fontenc},
+%           \usepackage[italian]{babel}, \usepackage{amsmath,amssymb,booktabs,graphicx}
+% ==============================================================================
+
+\appendix
+\chapter{Suite di Test di Validazione Software, Protocolli Sperimentali e Dettaglio delle Prove}
+\label{app:test_protocolli}
+
+La presente appendice documenta integralmente l'infrastruttura di verifica di \textbf{CasualWatt V4} allo scopo di garantire la piena riproducibilità scientifica della prima parte della tesi: (i) la suite automatica di \textbf{105 test unitari e di integrazione} sui contratti metrologici e software; (ii) la specifica dei task \emph{clean-room} \textbf{MAEF v1.0.1}; (iii) i profili hardware/software e i comandi CLI esatti di tutte le campagne; (iv) il dettaglio per-prompt della campagna comparativa multi-strumento Windows 11 ($270$ record locali) e (v) i registri completi di audit \texttt{baseline-v2} vs \texttt{v1}, prospetto \textbf{Dual-ECPC} vs $\bar{E}_{\text{correct}}$, diagnostica \textbf{SweetSpot} LOOCV ed eventi transitori Cloud.
+
+% ==============================================================================
+\section{Suite Automatica di Verifica Software (\texttt{casualwatt\_core})}
+\label{app:sec_unit_tests}
+% ==============================================================================
+
+L'integrità degli invarianti metrologici di \texttt{casualwatt\_core} (conservazione telescopica dei contatori, divieto di \emph{clamping} a zero, separazione dei domini fisici, blocco \emph{fail-closed}, schema \textbf{Dual-ECPC}, fallback canonico EcoLogits e modelli \emph{clean-room}) è verificata continuativamente tramite una suite Python \texttt{unittest} composta da \textbf{105 test distribuiti su 13 moduli}, eseguita integralmente con esito positivo (\textbf{105/105 OK, 0 errori, 0 fallimenti}) tramite il comando:
+
+\begin{verbatim}
+PYTHONPATH=casualwatt_core/src python3 -m unittest discover \
+    -s casualwatt_core/tests -t casualwatt_core -v
+\end{verbatim}
+
+La Tabella~\ref{tab:app_unit_tests} sintetizza la copertura funzionale e metrologica di ciascun modulo di test.
+
+\begin{table}[htbp]
+\centering
+\caption{Inventario completo della suite automatica di test unitari e di integrazione di \texttt{casualwatt\_core} (105/105 superati).}
+\label{tab:app_unit_tests}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrl}
+\toprule
+Modulo di Test (\texttt{casualwatt\_core/tests/}) & N.\ Test & Invarianti e Contratti Verificati \\
+\midrule
+\texttt{test\_workloads\_evaluation.py} & 16 & Adattatore workload, Ollama, stimatori, P4.12, Pareto, MAEF e \textbf{Dual-ECPC} / $\bar{E}_{\text{correct}}$ \\
+\texttt{test\_baseline\_protocol.py} & 13 & Protocollo \texttt{baseline-v2} pre/post, semi-range P4.12, diagnostica derive, controllo quiescenza \\
+\texttt{test\_independent\_methods.py} & 11 & Implementazioni \emph{clean-room}: TokenPowerBench Eq.~(1), SweetSpot Eq.~(5)--(6), ML.ENERGY, Rete V3.2 \\
+\texttt{test\_tool\_comparison\_study.py} & 11 & Orchestratore multi-strumento, audit \texttt{v2} vs \texttt{v1}, Dual-ECPC + soglia $80\%$, EcoLogits, TPB live \\
+\texttt{test\_domain\_and\_gating.py} & 10 & Immutabilità domini fisici, matrice di capacità e Quality Gate a 3 stati \emph{fail-closed} \\
+\texttt{test\_providers\_contracts.py} & 9 & Contratti sensori Windows EMI, Linux RAPL (fixture \texttt{sysfs} + \emph{wraparound}), unità GPU NVML, PawnIO \\
+\texttt{test\_thesis\_report.py} & 8 & Aggregazione multi-ambiente, Dual-ECPC omogeneo senza mix net/gross, persistenza 5 fasi ed export \\
+\texttt{test\_cloud\_orchestrator.py} & 7 & Motore Cloud unificato Tier 1--5, routing Roofline/EcoLogits, inviluppo analitico, \texttt{tier\_5\_unavailable} \\
+\texttt{test\_phase\_measurement.py} & 7 & Misura per-fase LLM (5 fasi), conservazione telescopica $\Delta_{\text{tel}}=0$, endpoint Bridge \texttt{/mark} \\
+\texttt{test\_bridge\_http.py} & 4 & Integrazione HTTP locale del Sensor Bridge (\texttt{/probe}, \texttt{/session/begin}, \texttt{/session/\{id\}/finish}) \\
+\texttt{test\_service\_and\_storage.py} & 4 & Attribuzione energetica, \texttt{MeasurementService}, confronti \texttt{CounterInterval}, storage \emph{hash-chained} \\
+\texttt{test\_phase2\_study.py} & 3 & Orchestrazione Fase 2 (repliche a 5 fasi + burst consecutivi + curva ammortamento $E_{\text{eff}}(N)$) \\
+\texttt{test\_experiment\_orchestrator.py} & 2 & \texttt{PairedExperimentOrchestrator}, validazione schema, isolamento \emph{cold-load}, campo \texttt{raw\_status} \\
+\midrule
+\textbf{Totale Suite Automatica} & \textbf{105} & \textbf{100\% superati (0 errori, 0 fallimenti)} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+% ==============================================================================
+\section{Specifica della Suite Funzionale Clean-Room MAEF v1.0.1}
+\label{app:sec_maef_suite}
+% ==============================================================================
+
+Per calcolare l'indicatore accoppiato \textbf{ECPC} (\emph{Energy Cost per Correct Prediction}) senza rischio di contaminazione da dataset pubblici di addestramento, le campagne sperimentali impiegano la suite \emph{clean-room} \textbf{MAEF v1.0.1} (Tabella~\ref{tab:app_maef_suite}), nella configurazione completa \texttt{--suite thesis} ($6$ task rappresentativi, di cui $5$ auto-verificabili L1/L2 e $1$ aperto di controllo) e nel sottoinsieme rapido \texttt{--suite quick} ($3$ task).
+
+\begin{table}[htbp]
+\centering
+\caption{Task della suite \emph{clean-room} MAEF v1.0.1 impiegati nelle campagne sperimentali (\texttt{--suite thesis} e \texttt{--suite quick}).}
+\label{tab:app_maef_suite}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llllcc}
+\toprule
+Identificativo Prompt & Classe Task (\texttt{task\_class}) & Tipo Verifica & Criterio di Valutazione Automatica & \texttt{quick} & \texttt{thesis} \\
+\midrule
+\texttt{maef\_cr\_001\_math\_multi\_step} & \texttt{numeric\_exact\_or\_tol} & Auto (L2) & Estrazione valore numerico esatto ($148{,}5 \pm 0{,}01$) & Sì & Sì \\
+\texttt{maef\_cr\_002\_json\_schema\_extract} & \texttt{structured\_json\_value} & Auto (L1+L2) & Parsing JSON valido + corrispondenza chiavi/valori & Sì & Sì \\
+\texttt{maef\_cr\_003\_code\_sliding\_avg} & \texttt{code\_execution} & Auto (L2) & Esecuzione codice Python su $5$ casi di test unitari & No & Sì \\
+\texttt{maef\_cr\_005\_bayes\_sensor\_fault} & \texttt{bayesian\_distribution} & Auto (L1+L2) & JSON valido + probabilità a posteriori bayesiana entro tolleranza & No & Sì \\
+\texttt{maef\_cr\_007\_ifeval\_bullets\_words} & \texttt{instruction\_constraints\_only} & Auto (L1) & Verifica deterministica di $4$ vincoli strutturali/lessicali (IFEval) & No & Sì \\
+\texttt{maef\_cr\_009\_open\_factual\_ecpc} & \texttt{factual\_open\_ended} & Controllo & Risposta discorsiva aperta (esclusa dal denominatore ECPC) & Sì & Sì \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+% ==============================================================================
+\section{Configurazioni Ambientali e Comandi CLI Riproducibili}
+\label{app:sec_protocols_cli}
+% ==============================================================================
+
+La Tabella~\ref{tab:app_env_specs} riepiloga le configurazioni hardware, software e sensoriali degli ambienti impiegati nei test della prima parte della tesi, seguita dai comandi CLI esatti per riprodurre ciascuna campagna.
+
+\begin{table}[htbp]
+\centering
+\caption{Specifiche hardware, sistemi operativi, sensori energetici e versioni degli strumenti nelle campagne sperimentali (5--8 dicembre 2026).}
+\label{tab:app_env_specs}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llllll}
+\toprule
+Ambiente / Campagna & Hardware / Target & Sistema Operativo & Sensore / Dominio & Strumenti e Versioni & Stato Quiescenza \\
+\midrule
+Windows 11 CPU (Tri-Env, Fase 2, $T=0{,}7$) & Intel Core i9-13900HK (AC) & Windows 11 (\texttt{10.0.26300}) & EMI (\texttt{cpu\_package}, pWh) & CasualWatt V4, Ollama & Profilo Bilanciato (\texttt{cpu\_busy} $= 3{,}4\%$) \\
+Windows 11 CPU + Cloud Multi-Tool & Intel Core i9-13900HK (AC) & Windows 11 (\texttt{10.0.26300}) & EMI + MSR (\texttt{cpu\_package}) & CW V4, EnergiBridge v0.0.7, CodeCarbon 3.3.3, EcoLogits 0.12.0, Python 3.15.2 & \texttt{quiet\_ready = True} (\texttt{cpu\_idle} $= 99{,}2\%$) \\
+Linux Live CPU (Tri-Env, Fase 2) & Intel Core i9-13900HK (AC) & Linux Mint 22.3 Live USB & RAPL (\texttt{cpu\_package}, $\mu$J) & CasualWatt V4, Ollama & Live OS (\texttt{cpu\_busy} $= 9{,}3\%$, C-state drift) \\
+Google Colab GPU (Tri-Env, CodeCarbon) & NVIDIA Tesla T4 (16\,GB) & Ubuntu Linux (Colab VM) & NVML (\texttt{gpu\_board}, mJ) & CasualWatt V4, \texttt{pynvml}, CodeCarbon & Stabile ($\text{CV} \le 1{,}86\%$, $\text{Der.} \le 0{,}68\%$) \\
+Cloud API (OpenRouter + Google AI) & \texttt{deepseek-chat}, \texttt{llama-3.1-8b}, \texttt{gpt-4o-mini}, \texttt{gemini-3.5-flash-lite} & Remoto (HTTPS) & \texttt{cloud\_server} + \texttt{network} & CasualWatt V4 (T2 Roofline / T3 EcoLogits / Rete V3.2) & Multi-tenant remoto (\texttt{MODELLED}) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+I comandi principali eseguiti per produrre i dataset JSON originali archiviati nella tesi sono:
+
+\begin{verbatim}
+# 1. Benchmark MAEF Appaiato Tri-Ambiente (T = 0.0, suite thesis, R = 3)
+py casualwatt_core/scripts/run_thesis_benchmark.py \
+    --suite thesis --runs 3 --temperature 0.0 --num-predict 4096
+
+# 2. Decomposizione Energetica in 5 Fasi e Ammortamento Burst (Fase 2)
+py casualwatt_core/scripts/run_phase2_lifecycle_study.py \
+    --replicates 2 --burst-n 10 --num-predict 128
+
+# 3. Studio di Sensibilita Stocastica (T = 0.7, suite quick, R = 5)
+py casualwatt_core/scripts/run_thesis_benchmark.py \
+    --suite quick --runs 5 --temperature 0.7
+
+# 4. Campagna Comparativa Multi-Strumento Locale CPU + Cloud (8 Dic 2026)
+py casualwatt_core/scripts/run_tool_comparison_study.py \
+    --suite thesis --runs 3 \
+    --energibridge-path "C:\...\tool\energibridge-v0.0.7\energibridge.exe"
+\end{verbatim}
+
+% ==============================================================================
+\section{Dettaglio Per-Prompt della Campagna Comparativa Locale (270 Record)}
+\label{app:sec_per_prompt}
+% ==============================================================================
+
+La Tabella~\ref{tab:app_multitool_per_prompt} disaggrega per singolo prompt MAEF (media su $R=3$ repliche) i $270$ record locali acquisiti l'8 dicembre 2026 su Windows 11 quiescente. Si evidenziano direttamente: (i) il caso sub-secondo \texttt{maef\_cr\_001} su \texttt{llama3.2:3b} ($0{,}17\text{ s}$, $2$ token di output), unico prompt in cui la fase \texttt{prefill} domina ($59{,}8\%$) e l'overhead CLI di EnergiBridge raddoppia l'energia ($8{,}48$ contro $4{,}03\text{ J}$); (ii) la divergenza di lunghezza in \texttt{maef\_cr\_005} su \texttt{llama3.2:3b} nel run EnergiBridge ($630{,}7$ token medi contro $434{,}0$ per via dei $1024$ token in \texttt{r1}); (iii) il contributo statico RAM di CodeCarbon ($20{,}00\text{ W}$ fissi) su ciascun prompt.
+
+\begin{table}[htbp]
+\centering
+\caption{Dettaglio per-prompt (media su $R=3$ repliche) della campagna comparativa multi-strumento su Windows 11 CPU (\texttt{Intel Core i9-13900HK}, \texttt{cpu\_idle} $= 99{,}2\%$).}
+\label{tab:app_multitool_per_prompt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrrrr}
+\toprule
+Modello & Prompt MAEF & Tok.\textsubscript{in/out} (EB\textsubscript{out}) & Lat. (s) & Acc. & CW $E_{\text{gross}}$ (J) & CW $E_{\text{inc}}$ (J) & EB $E_{\text{gross}}$ (J) & CC\textsubscript{0.5s} CPU (J) & CC\textsubscript{0.5s} RAM (J) & TPB Pre / Dec (\%) \\
+\midrule
+\texttt{functiongemma:270m} & \texttt{maef\_cr\_001} & 71 / 15.0 (15.0) & 0.31 & 0/3 & 8.01 & 7.02\textsuperscript{a} & 8.39 & 7.83 & 5.70 & 18.6 / 81.4 \\
+\texttt{functiongemma:270m} & \texttt{maef\_cr\_002} & 76 / 46.0 (46.0) & 0.82 & 0/3 & 22.72 & 20.21 & 25.42 & 22.60 & 16.15 & 6.2 / 93.8 \\
+\texttt{functiongemma:270m} & \texttt{maef\_cr\_003} & 79 / 63.0 (63.0) & 1.12 & 0/3 & 30.97 & 27.54 & 31.35 & 31.40 & 22.14 & 4.7 / 95.3 \\
+\texttt{functiongemma:270m} & \texttt{maef\_cr\_005} & 102 / 22.0 (22.0) & 0.43 & 0/3 & 11.45 & 10.15\textsuperscript{a} & 15.66 & 11.16 & 7.99 & 13.1 / 86.9 \\
+\texttt{functiongemma:270m} & \texttt{maef\_cr\_007} & 62 / 25.0 (25.0) & 0.49 & 0/3 & 13.14 & 11.18 & 14.73 & 12.81 & 9.16 & 13.5 / 86.5 \\
+\texttt{functiongemma:270m} & \texttt{maef\_cr\_009} & 60 / 70.0 (70.0) & 1.24 & open & 34.38 & 30.63 & 36.50 & 33.75 & 23.68 & 3.7 / 96.3 \\
+\midrule
+\texttt{Qwen3-0.6B-Q6\_K} & \texttt{maef\_cr\_001} & 78 / 704.0 (625.0) & 14.54 & 3/3 & 414.85 & 320.10\textsuperscript{a} & 360.66 & 358.86 & 249.50 & 0.6 / 99.4 \\
+\texttt{Qwen3-0.6B-Q6\_K} & \texttt{maef\_cr\_002} & 78 / 469.0 (469.0) & 9.01 & 3/3 & 259.84 & 231.36 & 263.24 & 262.34 & 181.03 & 0.5 / 99.5 \\
+\texttt{Qwen3-0.6B-Q6\_K} & \texttt{maef\_cr\_003} & 85 / 1024.0 (1024.0) & 22.27 & 0/3 & 640.67 & 566.31 & 645.87 & 643.65 & 445.49 & 0.2 / 99.8 \\
+\texttt{Qwen3-0.6B-Q6\_K} & \texttt{maef\_cr\_005} & 107 / 877.0 (926.0) & 18.69 & 3/3 & 538.45 & 475.67 & 581.38 & 540.18 & 372.02 & 0.2 / 99.8 \\
+\texttt{Qwen3-0.6B-Q6\_K} & \texttt{maef\_cr\_007} & 75 / 269.0 (263.0) & 4.85 & 0/3 & 143.11 & 127.05 & 138.39 & 138.06 & 93.88 & 2.0 / 98.0 \\
+\texttt{Qwen3-0.6B-Q6\_K} & \texttt{maef\_cr\_009} & 67 / 689.0 (689.0) & 13.90 & open & 399.54 & 352.75 & 402.02 & 399.68 & 277.35 & 0.3 / 99.7 \\
+\midrule
+\texttt{llama3.2:3b} & \texttt{maef\_cr\_001} & 87 / 2.0 (2.0) & 0.17 & 0/3 & 4.03 & 3.29\textsuperscript{a} & 8.48 & 3.92 & 2.89 & 59.8 / 40.2 \\
+\texttt{llama3.2:3b} & \texttt{maef\_cr\_002} & 86 / 56.0 (56.0) & 3.31 & 3/3 & 97.08 & 86.14 & 99.09 & 96.28 & 65.16 & 2.3 / 97.7 \\
+\texttt{llama3.2:3b} & \texttt{maef\_cr\_003} & 100 / 225.0 (225.0) & 14.37 & 3/3 & 412.06 & 363.67 & 413.78 & 418.55 & 291.71 & 0.5 / 99.5 \\
+\texttt{llama3.2:3b} & \texttt{maef\_cr\_005} & 118 / 434.0 (630.7) & 29.07 & 0/3 & 826.71 & 728.05 & 1247.47\textsuperscript{b} & 834.45 & 584.46 & 0.3 / 99.7 \\
+\texttt{llama3.2:3b} & \texttt{maef\_cr\_007} & 88 / 129.3 (129.0) & 8.15 & 0/3 & 237.55 & 210.37 & 235.38 & 230.53 & 158.84 & 3.7 / 96.3 \\
+\texttt{llama3.2:3b} & \texttt{maef\_cr\_009} & 82 / 532.0 (532.0) & 36.02 & open & 1021.70 & 898.75 & 1027.93 & 1019.29 & 712.36 & 0.2 / 99.8 \\
+\bottomrule
+\end{tabular}%
+}
+\\[4pt]
+\footnotesize{\emph{Nota:} \textsuperscript{a}Media di $E_{\text{inc}}$ su $2/3$ repliche valide (una replica bloccata \emph{fail-closed} in Tabella~\ref{tab:app_audit_nonvalid}). \textsuperscript{b}Include \texttt{maef\_cr\_005} r1 con $1024$ token generati da Ollama ($2067{,}30\text{ J}$ in $72{,}17\text{ s}$) contro $434$ token nelle repliche r2--r3 ($837{,}6\text{ J}$ medi).}
+\end{table}
+
+% ==============================================================================
+\section{Audit Quality Gate (\texttt{baseline-v2} vs \texttt{v1}), Diagnostica SweetSpot e Registro Anomalie Cloud}
+\label{app:sec_audit_diagnostics}
+% ==============================================================================
+
+A supporto della piena tracciabilità metrologica, le Tabelle~\ref{tab:app_audit_nonvalid},~\ref{tab:app_dual_ecpc},~\ref{tab:app_sweetspot_diag} e~\ref{tab:app_cloud_anomalies} riportano senza omissioni tutte le prove bloccate o qualificate dal Quality Gate CasualWatt, il prospetto completo \textbf{Dual-ECPC} vs $\bar{E}_{\text{correct}}$ sui $15$ run verificabili per modello, tutti gli $11$ fit \textbf{SweetSpot Eq.~(5)--(6)} e tutti gli errori/spike osservati nella fase Cloud.
+
+\begin{table}[htbp]
+\centering
+\caption{Elenco integrale delle $7$ prove locali CasualWatt non-\texttt{VALID} su $54$ nella campagna comparativa (gate $\text{CV}\le 25\%$, $\text{Deriva}\le 20\%$) e confronto diagnostico \texttt{baseline-v2} vs \texttt{baseline-legacy-v1}.}
+\label{tab:app_audit_nonvalid}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrrcc}
+\toprule
+Modello & Prompt (Rep.) & Verdetto CW & Lat. (s) & $E_{\text{gross}}$ (J) & $P_{\text{pre}}$ (W) & $P_{\text{post}}$ (W) & CV (\%) & Deriva (\%) & Accettato da \texttt{v1}? & Bias $v2-v1$ (J) \\
+\midrule
+\texttt{functiongemma:270m} & \texttt{maef\_cr\_001} (r1) & \texttt{UNAVAILABLE} & 0.32 & 8.01 & 7.14 & 4.02 & 49.0 & \textbf{55.9} & \textbf{Sì (sfuggito)} & $+0.50$ \\
+\texttt{functiongemma:270m} & \texttt{maef\_cr\_001} (r3) & \texttt{QUALIFIED} & 0.31 & 7.86 & 3.04 & 3.06 & 34.8 & 0.7 & Sì & $-0.00$ \\
+\texttt{functiongemma:270m} & \texttt{maef\_cr\_002} (r3) & \texttt{QUALIFIED} & 0.81 & 22.61 & 3.02 & 3.06 & 44.7 & 1.3 & Sì & $-0.02$ \\
+\texttt{functiongemma:270m} & \texttt{maef\_cr\_005} (r3) & \texttt{UNAVAILABLE} & 0.41 & 11.35 & 5.55 & 4.01 & 54.5 & 32.2 & No & $+0.31$ \\
+\texttt{functiongemma:270m} & \texttt{maef\_cr\_007} (r1) & \texttt{QUALIFIED} & 0.50 & 13.94 & 4.78 & 7.10 & 19.0 & 39.1 & Sì & $-0.58$ \\
+\texttt{Qwen3-0.6B-Q6\_K} & \texttt{maef\_cr\_001} (r1) & \texttt{UNAVAILABLE} & 18.70 & 526.41 & 3.02 & 5.56 & 15.5 & \textbf{59.4} & \textbf{Sì (sfuggito)} & \textbf{$-23.80$} \\
+\texttt{llama3.2:3b} & \texttt{maef\_cr\_001} (r1) & \texttt{UNAVAILABLE} & 0.18 & 4.43 & 6.97 & 3.31 & 7.2 & \textbf{71.2} & \textbf{Sì (sfuggito)} & $+0.33$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Prospetto \textbf{Dual-ECPC} (Strict $100\%$ + Available-Subset omogeneo $\ge 80\%$) e metrica diagnostica separata $\bar{E}_{\text{correct}}$ sui $15$ run verificabili MAEF della campagna comparativa Windows 11 (8 dicembre 2026).}
+\label{tab:app_dual_ecpc}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccrrrrrl}
+\toprule
+Modello & Corrette (Tot. / Net) & Copertura Netta & Stato Dual-ECPC & $\text{ECPC}_{\text{gross}}$ (J) & $\text{ECPC}_{\text{net,strict}}$ (J) & $\text{ECPC}_{\text{net,avail}}$ (J) & $\bar{E}_{\text{corr,gross}}$ (J) & $\bar{E}_{\text{corr,net}}$ (J) & Interpretazione Ranking \\
+\midrule
+\texttt{functiongemma:270m} & $0/15$ ($0/13$) & $86{,}7\%$ & \texttt{NO\_CORRECT\_RESPONSES} & \texttt{null} & \texttt{null} & \texttt{null} & \texttt{null} & \texttt{null} & $0\%$ accuratezza ($\text{ECPC}=+\infty$) \\
+\texttt{Qwen3-0.6B-Q6\_K} & $9/15$ ($8/14$) & $93{,}3\%$ & \texttt{QUALIFIED\_PARTIAL} & \textbf{665.64} & \texttt{null} & \textbf{605.17} & 404.38 & 345.16 & \textbf{1\textsuperscript{o} su vero ECPC} ($60{,}0\%$ acc.) \\
+\texttt{llama3.2:3b} & $6/15$ ($6/14$) & $93{,}3\%$ & \texttt{QUALIFIED\_PARTIAL} & 788.71 & \texttt{null} & 695.21 & \textbf{254.57}\textsuperscript{a} & \textbf{224.90}\textsuperscript{a} & 2\textsuperscript{o} su ECPC (inversione su $\bar{E}_{\text{corr}}$) \\
+\bottomrule
+\end{tabular}%
+}
+\\[4pt]
+\footnotesize{\emph{Nota:} \textsuperscript{a}\texttt{llama3.2:3b} mostra $\bar{E}_{\text{corr,net}}$ inferiore del $35\%$ rispetto a \texttt{Qwen3-0.6B-Q6\_K} solo perché supera i due task più brevi (\texttt{maef\_cr\_002}, \texttt{maef\_cr\_003}) ignorando l'energia dissipata sui task lunghi falliti (\texttt{maef\_cr\_005}: $728{,}05\text{ J}$ netti; \texttt{maef\_cr\_007}: $210{,}37\text{ J}$ netti). Per tale motivo $\bar{E}_{\text{correct}}$ viene esposta sempre separatamente e non sostituisce mai l'ECPC.}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Diagnostica completa dei fit \textbf{SweetSpot Eq.~(5)--(6)} sugli $11$ gruppi locali e Cloud Tier 2 (\texttt{ridge\_lambda} $= 0{,}0$).}
+\label{tab:app_sweetspot_diag}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrr}
+\toprule
+Gruppo (\texttt{dominio:modello}) & $N_{\text{punti}}$ & $N_{\text{oss}}$ & In-sample MAPE (\%) & LOOCV MAPE (\%) & LOOCV Med. (\%) & Fold LOOCV & $n_{\text{out}}^*$ Eq.~(6) \\
+\midrule
+\texttt{cloud\_tier2:deepseek-chat} & 15 & 18 & 0.0015 & \textbf{0.0080} & 0.0018 & 15 & 2099.6 \\
+\texttt{cloud\_tier2:llama-3.1-8b-instruct} & 9 & 18 & 0.00003 & \textbf{0.00017} & 0.00011 & 9 & 554.2 \\
+\midrule
+\texttt{local\_cw\_gross:Qwen3-0.6B-Q6\_K} & 8 & 18 & 0.839 & \textbf{7.409} & 4.258 & 8 & n/a \\
+\texttt{local\_cw\_net:Qwen3-0.6B-Q6\_K} & 7 & 17 & 0.604 & 31.989 & 6.011 & 7 & n/a \\
+\texttt{local\_cw\_gross:llama3.2:3b} & 7 & 18 & 1.320 & 17574.1\textsuperscript{a} & 823.7\textsuperscript{a} & 7 & n/a \\
+\texttt{local\_cw\_net:llama3.2:3b} & 7 & 17 & 1.341 & 18190.0\textsuperscript{a} & 820.7\textsuperscript{a} & 7 & n/a \\
+\texttt{local\_cw\_net:functiongemma:270m} & 6 & 16 & $<10^{-11}$ & n/a\textsuperscript{b} & n/a & 0 & 70.3 \\
+\texttt{local\_cw\_gross:functiongemma:270m} & 6 & 18 & $<10^{-11}$ & n/a\textsuperscript{b} & n/a & 0 & 114.5 \\
+\texttt{local\_cc\_0\_5s:functiongemma:270m} & 6 & 18 & $<10^{-11}$ & n/a\textsuperscript{b} & n/a & 0 & 44.9 \\
+\texttt{local\_cc\_0\_5s:Qwen3-0.6B-Q6\_K} & 6 & 18 & $<10^{-10}$ & n/a\textsuperscript{b} & n/a & 0 & 429.2 \\
+\texttt{local\_cc\_0\_5s:llama3.2:3b} & 6 & 18 & $<10^{-6}$ & n/a\textsuperscript{b} & n/a & 0 & 31.0 \\
+\bottomrule
+\end{tabular}%
+}
+\\[4pt]
+\footnotesize{\emph{Nota:} \textsuperscript{a}Divergenza da mal-condizionamento non regolarizzato (\texttt{ridge\_lambda = 0}) con $7$ punti e dipolo a $1$ token su \texttt{maef\_cr\_007}: $(n_{\text{in}}=88, n_{\text{out}}=129)$ a $203{,}13\text{ J}$ contro $(88, 130)$ a $224{,}86\text{ J}$ (cache KV fredda in \texttt{r1}). \textsuperscript{b}Con esattamente $6$ punti distinti per $6$ parametri ($\theta_0\dots\theta_5$), il sistema è interpolato esattamente e non consente fold LOOCV.}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Registro degli errori transitori di rete ($5/72$) e dei principali spike di durata \emph{client-wait} da retry HTTP nella campagna Cloud comparativa.}
+\label{tab:app_cloud_anomalies}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lllrrrl}
+\toprule
+Target Cloud & Prompt (Rep.) & Categoria Evento & Lat. HTTP (s) & Client CW\textsubscript{gross} / CW\textsubscript{net} (J) & Client CC\textsubscript{cpu} / CC\textsubscript{ram} (J) & Diagnosi Tecnica \\
+\midrule
+\texttt{gemini-3.5-flash-lite} & \texttt{maef\_cr\_003} (r2, r3) & Errore rete ($2$ run) & — & — & — & \texttt{TimeoutError} / errore transitorio DNS \\
+\texttt{gemini-3.5-flash-lite} & \texttt{maef\_cr\_009} (r1) & Errore rete ($1$ run) & — & — & — & \texttt{TimeoutError} / errore transitorio DNS \\
+\texttt{openai/gpt-4o-mini} & \texttt{maef\_cr\_009} (r1, r3) & Errore rete ($2$ run) & — & — & — & \texttt{getaddrinfo failed} / errore transitorio \\
+\midrule
+\texttt{deepseek/deepseek-chat} & \texttt{maef\_cr\_001} (r2) & Spike retry CC & 14.29 & — & 505.4 / 3091.1 & Retry HTTP automatico nel wrapper client \\
+\texttt{deepseek/deepseek-chat} & \texttt{maef\_cr\_003} (r2) & Spike retry CC & 12.89 & — & 909.5 / 5600.4 & Retry HTTP automatico nel wrapper client \\
+\texttt{deepseek/deepseek-chat} & \texttt{maef\_cr\_002} (r1) & Spike retry CW & 6.14 & 474.0 / 18.7 & — & Attesa backoff prolungata; netto minimo \\
+\texttt{deepseek/deepseek-chat} & \texttt{maef\_cr\_003} (r1) & Spike retry CW & 9.61 & 459.7 / 2.3 & — & Attesa backoff prolungata; netto minimo \\
+\texttt{deepseek/deepseek-chat} & \texttt{maef\_cr\_005} (r1) & Spike retry CW & 6.20 & 910.3 / 24.0 & — & Attesa backoff prolungata; netto minimo \\
+\texttt{llama-3.1-8b-instruct} & \texttt{maef\_cr\_007} (r2) & Spike retry CC & 9.42 & — & 424.9 / 2624.4 & Retry HTTP automatico nel wrapper client \\
+\texttt{openai/gpt-4o-mini} & \texttt{maef\_cr\_003} (r3) & Spike retry CW & 10.06 & 418.8 / $-5.5$ & — & Attesa backoff prolungata; netto $\approx 0$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

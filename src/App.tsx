@@ -8,6 +8,7 @@ import { RunHistory } from './components/RunHistory';
 import { ResultsViewer } from './components/ResultsViewer';
 import { OllamaSetupGuide } from './components/OllamaSetupGuide';
 import { ThesisCampaignStudio } from './components/ThesisCampaignStudio';
+import { MudilabWorkbench } from './components/MudilabWorkbench';
 import {
   AppTab,
   Language,
@@ -553,6 +554,16 @@ export function App() {
           />
         )}
 
+        {currentTab === 'mudilab' && (
+          <MudilabWorkbench
+            lang={lang}
+            serverConfig={serverConfig}
+            cloudProviders={cloudProviders}
+            onOpenResultsViewer={() => setCurrentTab('results')}
+            onRefreshConnection={() => checkConnections(serverConfig.host, serverConfig.sensorBridgeHost)}
+          />
+        )}
+
         {currentTab === 'campaign' && (
           <ThesisCampaignStudio
             lang={lang}
@@ -650,40 +661,67 @@ export function App() {
         )}
       </main>
 
-      <footer className="border-t border-slate-900 bg-slate-950/90 py-6 mt-12 text-xs text-slate-500">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <div className="w-5 h-5 rounded-md bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-              <Zap className="w-3 h-3 fill-emerald-400" />
+      <footer className="border-t border-slate-900 bg-slate-950/90 py-4 mt-12 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <div className="w-5 h-5 rounded-md bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                <Zap className="w-3 h-3 fill-emerald-400" />
+              </div>
+              <span className="font-bold text-slate-300">CasualWatt</span>
+              <span>—</span>
+              <span>{lang === 'it' ? 'Core Metrologico + Proxy Cloud + Bridge Locale' : 'Metrology Core + Cloud Proxy + Local Bridge'}</span>
             </div>
-            <span className="font-bold text-slate-300">CasualWatt</span>
-            <span>—</span>
-            <span>{lang === 'it' ? 'Core Metrologico + Proxy Cloud + Bridge Locale' : 'Metrology Core + Cloud Proxy + Local Bridge'}</span>
+
+            <div className="flex items-center gap-4 text-[11px]">
+              <button
+                onClick={() => setCurrentTab('campaign')}
+                className="text-slate-400 hover:text-emerald-400 transition-colors"
+              >
+                {lang === 'it' ? 'Campagne e Report' : 'Campaigns & Reports'}
+              </button>
+              <span>•</span>
+              <button
+                onClick={() => setCurrentTab('results')}
+                className="text-slate-400 hover:text-emerald-400 transition-colors"
+              >
+                Results Viewer
+              </button>
+              <span>•</span>
+              <button
+                onClick={() => setCurrentTab('guide')}
+                className="text-slate-400 hover:text-emerald-400 transition-colors"
+              >
+                Ollama &amp; Sensor Bridge
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-4 text-[11px]">
-            <span>SystemOutlier / Massimo Danilo Giuliana</span>
-            <span>•</span>
-            <button
-              onClick={() => setCurrentTab('campaign')}
-              className="text-slate-400 hover:text-emerald-400 transition-colors"
-            >
-              {lang === 'it' ? 'Campagna Tesi' : 'Thesis Campaign'}
-            </button>
-            <span>•</span>
-            <button
-              onClick={() => setCurrentTab('results')}
-              className="text-slate-400 hover:text-emerald-400 transition-colors"
-            >
-              Results Viewer
-            </button>
-            <span>•</span>
-            <button
-              onClick={() => setCurrentTab('guide')}
-              className="text-slate-400 hover:text-emerald-400 transition-colors"
-            >
-              Ollama &amp; Sensor Bridge
-            </button>
+          <div className="pt-2 border-t border-slate-900/85 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-semibold text-slate-300">Banco di prova:</span>
+              <span className="text-emerald-400">{selectedModel.name}</span>
+              <span>•</span>
+              <span>{selectedHardware.name}</span>
+              <span>•</span>
+              <span className={serverConfig.isConnected ? 'text-emerald-400' : 'text-amber-400'}>
+                {serverConfig.isConnected ? (lang === 'it' ? 'Ollama attivo' : 'Ollama active') : (lang === 'it' ? 'Simulazione fisica' : 'Physics simulation')}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <span className={`w-2 h-2 rounded-full ${serverConfig.sensorBridgeConnected ? 'bg-emerald-400 animate-pulse' : 'bg-slate-600'}`} />
+                <span>Sensor Bridge: {serverConfig.sensorBridgeConnected ? (lang === 'it' ? 'Connesso' : 'Connected') : (lang === 'it' ? 'Offline' : 'Offline')}</span>
+              </div>
+              <span>•</span>
+              <button
+                onClick={() => setCurrentTab('guide')}
+                className="text-emerald-400 hover:underline font-medium cursor-pointer"
+              >
+                Setup &amp; Bridge
+              </button>
+            </div>
           </div>
         </div>
       </footer>

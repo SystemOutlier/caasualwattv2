@@ -1,6 +1,6 @@
 export type Language = 'en' | 'it';
 
-export type AppTab = 'bench' | 'campaign' | 'comparator' | 'hardware' | 'batch' | 'history' | 'results' | 'guide';
+export type AppTab = 'bench' | 'mudilab' | 'campaign' | 'comparator' | 'hardware' | 'batch' | 'history' | 'results' | 'guide';
 
 export type HardwareCategory = 'apple_silicon' | 'nvidia_gpu' | 'amd_gpu' | 'cpu_only' | 'custom';
 
@@ -729,6 +729,21 @@ export interface MaefBatchSummary {
   meanEnergyPerAttemptJ: number | null;
   ecpcGrossJ: number | null;
   ecpcIncrementalJ: number | null;
+  ecpcGrossAvailableJ: number | null;
+  ecpcIncrementalAvailableJ: number | null;
+  ecpcIncrementalCoverageRatio: number | null;
+  ecpcIncrementalAvailabilityStatus:
+    | 'COMPLETE'
+    | 'QUALIFIED_PARTIAL'
+    | 'UNSTABLE_LOW_COVERAGE'
+    | 'UNSTABLE_BASELINE_INCLUDED'
+    | 'NO_CORRECT_RESPONSES'
+    | 'MIXED_DOMAIN'
+    | 'UNAVAILABLE';
+  ecpcInstabilityWarning: string | null;
+  unstableIncrementalRunCount: number;
+  meanEnergyCorrectOnlyGrossJ: number | null;
+  meanEnergyCorrectOnlyIncrementalJ: number | null;
   energyPerOutputTokenCorrectResponsesJ: number | null;
   // Step 4: Strictly isolated Judge energy (opt-in system total never alters candidate ECPC)
   nJudgeEnergyMeasured: number;

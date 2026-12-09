@@ -31,6 +31,7 @@ import {
   normalizeRawQualityStatus
 } from '../utils/energyCalculator';
 import { SensorCalibrationNotice } from './SensorCalibrationNotice';
+import { GoogleDriveExporter, DriveExportArtifact } from './GoogleDriveExporter';
 import {
   buildMultiEnvThesisReportClient,
   CampaignEnvironmentProfile,
@@ -493,7 +494,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   gridRegion: selectedRegion,
                   baselineProtocol: proto,
                   envMode: 'quiet_lab',
-                  goal: `Thesis Campaign (${config.environment}) ${label}`,
+                  goal: `CasualWatt Campaign (${config.environment}) ${label}`,
                   host: config.ollamaHost || serverConfig.host,
                   bridgeHost: serverConfig.sensorBridgeHost,
                   forceSimulation: !serverConfig.isConnected,
@@ -746,6 +747,64 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
     return { ns, series, maxY };
   }, [filteredPhaseProfiles]);
 
+  const campaignDriveArtifacts = useMemo<DriveExportArtifact[]>(() => {
+    if (loadedCampaigns.length === 0) return [];
+    const stamp = new Date().toISOString().slice(0, 10);
+    const items: DriveExportArtifact[] = [
+      {
+        id: 'html',
+        label: isIt ? 'Report HTML' : 'HTML Report',
+        fileName: `casualwatt_campaign_report_${stamp}.html`,
+        mimeType: 'text/html;charset=utf-8',
+        description: 'CasualWatt Multi-Environment Campaign Report (HTML)',
+        getContent: () => exportThesisHtmlClient(report)
+      },
+      {
+        id: 'markdown',
+        label: 'Markdown (.md)',
+        fileName: `casualwatt_campaign_report_${stamp}.md`,
+        mimeType: 'text/markdown;charset=utf-8',
+        description: 'CasualWatt Multi-Environment Campaign Report (Markdown)',
+        getContent: () => exportThesisMarkdownClient(report)
+      },
+      {
+        id: 'latex',
+        label: 'LaTeX (.tex)',
+        fileName: `casualwatt_campaign_tables_${stamp}.tex`,
+        mimeType: 'application/x-tex;charset=utf-8',
+        description: 'CasualWatt Multi-Environment Booktabs LaTeX Tables',
+        getContent: () => latexPreview
+      },
+      {
+        id: 'json',
+        label: 'JSON',
+        fileName: `casualwatt_campaign_report_${stamp}.json`,
+        mimeType: 'application/json;charset=utf-8',
+        description: 'CasualWatt Multi-Environment Aggregated Report (JSON)',
+        getContent: () => JSON.stringify(report, null, 2)
+      },
+      {
+        id: 'runs_csv',
+        label: 'Runs CSV',
+        fileName: `casualwatt_campaign_runs_${stamp}.csv`,
+        mimeType: 'text/csv;charset=utf-8',
+        description: 'CasualWatt Campaign Replicates Canonical CSV',
+        getContent: () => exportCampaignRunsCsvClient(loadedCampaigns)
+      }
+    ];
+    if (report.phaseSegments.length > 0) {
+      items.push({
+        id: 'phases_csv',
+        label: `Phases CSV (${report.phaseSegments.length})`,
+        fileName: `casualwatt_campaign_phases_${stamp}.csv`,
+        mimeType: 'text/csv;charset=utf-8',
+        description: 'CasualWatt 5-Phase Breakdown Granular CSV',
+        getContent: () => exportPhaseSegmentsCsvClient(report.phaseSegments)
+      });
+    }
+    return items;
+  }, [loadedCampaigns, report, latexPreview, isIt]);
+
   const stages: Array<{ id: StudioStage; index: string; label: string }> = [
     { id: 'preflight', index: '01', label: isIt ? 'Ambiente & Pre-Volo' : 'Environment & Pre-Flight' },
     { id: 'protocol', index: '02', label: isIt ? 'Protocollo Comune' : 'Shared Protocol' },
@@ -754,8 +813,8 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
       id: 'report',
       index: '04',
       label: isIt
-        ? `Studio Report Tesi (${loadedCampaigns.length})`
-        : `Thesis Report Studio (${loadedCampaigns.length})`
+        ? `Studio Report (${loadedCampaigns.length})`
+        : `Report Studio (${loadedCampaigns.length})`
     }
   ];
 
@@ -772,7 +831,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
               : 'Windows 11 CPU EMI · Linux Live USB CPU RAPL · Google Colab GPU T4 NVML'}
           </p>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-100 [text-wrap:balance]">
-            {isIt ? 'Campagna Sperimentale Multi-Ambiente & Studio Report Tesi' : 'Multi-Environment Thesis Campaign & Report Studio'}
+            {isIt ? 'Campagne Multi-Ambiente & Studio Report' : 'Multi-Environment Campaigns & Report Studio'}
           </h1>
         </div>
 
@@ -817,7 +876,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
               </h2>
               <p className="text-xs text-slate-400 mt-1">
                 {isIt
-                  ? 'Esegui la stessa suite su ciascun ambiente e unisci poi i JSON nello Studio Report Tesi.'
+                  ? 'Esegui la stessa suite su ciascun ambiente e unisci poi i JSON nello Studio Report.'
                   : 'Run the exact same suite on each environment, then merge the JSONs in the Report Studio.'}
               </p>
             </div>
@@ -1093,7 +1152,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 <ul className="space-y-2 text-xs text-slate-300 leading-relaxed">
                   <li>1. Avvia lo <strong>stesso PC fisico</strong> dalla chiavetta USB Live Linux e monta una partizione/USB persistente per <span className="font-mono text-slate-100">{config.outputDir}</span>, altrimenti i risultati in RAM andranno persi al riavvio.</li>
                   <li>2. Lo script <span className="font-mono text-slate-100">.sh</span> applica automaticamente <span className="font-mono text-slate-100">chmod a+r /sys/class/powercap/intel-rapl*</span> per leggere RAPL senza errori di permessi.</li>
-                  <li>3. Usa gli <strong>stessi identici modelli e la stessa suite MAEF</strong> eseguiti su Windows 11: lo Studio Report Tesi accoppierà automaticamente i due JSON per la tabella di <strong>Cross-Validazione EMI vs RAPL sullo stesso silicio</strong>.</li>
+                  <li>3. Usa gli <strong>stessi identici modelli e la stessa suite MAEF</strong> eseguiti su Windows 11: lo Studio Report accoppierà automaticamente i due JSON per la tabella di <strong>Cross-Validazione EMI vs RAPL sullo stesso silicio</strong>.</li>
                 </ul>
               )}
 
@@ -1150,8 +1209,8 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 {(
                   [
                     { id: 'quick', label: 'Quick (3)' },
-                    { id: 'thesis', label: 'Tesi (6)' },
-                    { id: 'cleanroom', label: 'Completa (12)' }
+                    { id: 'thesis', label: 'Standard (6)' },
+                    { id: 'cleanroom', label: isIt ? 'Completa (12)' : 'Full (12)' }
                   ] as const
                 ).map((item) => (
                   <button
@@ -1162,7 +1221,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                       item.id === 'quick'
                         ? isIt ? 'Suite rapida (3 task rappresentativi) per smoke test o debug' : 'Fast 3-task suite for quick checks and smoke tests'
                         : item.id === 'thesis'
-                          ? isIt ? 'Batteria consigliata per tesi (6 task bilanciati multi-dominio)' : 'Recommended 6-task balanced thesis benchmark battery'
+                          ? isIt ? 'Batteria standard consigliata (6 task bilanciati multi-dominio)' : 'Recommended 6-task balanced multi-domain benchmark battery'
                           : isIt ? 'Batteria estesa completa (12 task deterministici clean-room)' : 'Full 12-task deterministic clean-room battery'
                     }
                     className={`py-1.5 px-2 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
@@ -1435,7 +1494,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 <div className="p-3 rounded-lg bg-slate-950 border border-slate-800">
                   <div className="font-mono text-amber-400 font-semibold">*_tables.tex + *_report.md</div>
                   <p className="text-slate-400 mt-1">
-                    Tabelle LaTeX <span className="font-mono text-slate-300">booktabs</span> e Markdown pronti per la tesi con Wilson 95% CI, confronto v2 vs v1, cross-validazione EMI vs RAPL e ammortamento E_eff(N).
+                    Tabelle LaTeX <span className="font-mono text-slate-300">booktabs</span> e Markdown pronti per relazioni tecniche e pubblicazioni con Wilson 95% CI, confronto v2 vs v1, cross-validazione EMI vs RAPL e ammortamento E_eff(N).
                   </p>
                 </div>
                 <div className="p-3 rounded-lg bg-slate-950 border border-slate-800">
@@ -1519,10 +1578,10 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
 
             <div className="pt-2 border-t border-slate-800 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
               <span>
-                Per fondere da CLI i 3 JSON di Windows, Linux Live e Colab in un unico pacchetto tesi:
+                Per fondere da CLI i 3 JSON di Windows, Linux Live e Colab in un unico pacchetto report:
               </span>
               <code className="font-mono text-cyan-300">
-                python -m casualwatt.cli thesis-report win.json linux.json colab.json --output-dir thesis_final
+                python -m casualwatt.cli thesis-report win.json linux.json colab.json --output-dir report_final
               </code>
             </div>
           </div>
@@ -1536,7 +1595,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
               <p className="text-xs text-slate-400 mt-1">
                 {config.environment === 'colab_gpu_nvml'
                   ? 'Per Google Colab GPU T4 usa lo script Python qui a sinistra direttamente nella cella Colab, poi carica il JSON nello Studio Report.'
-                  : 'Avvia la raccolta direttamente contro Ollama e Sensor Bridge locali. Per la misura definitiva di tesi resta preferibile il launcher headless a sinistra.'}
+                  : 'Avvia la raccolta direttamente contro Ollama e Sensor Bridge locali. Per misure riproducibili ad alta precisione resta preferibile il launcher headless a sinistra.'}
               </p>
             </div>
 
@@ -1622,7 +1681,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setStage('report')}
-                title={isIt ? 'Apri lo Studio Report Tesi per unire i JSON ed esportare LaTeX/CSV' : 'Open Thesis Report Studio to merge JSON campaigns and export LaTeX/CSV'}
+                title={isIt ? 'Apri lo Studio Report per unire i JSON ed esportare HTML, Markdown, LaTeX e CSV' : 'Open Report Studio to merge JSON campaigns and export HTML, Markdown, LaTeX, and CSV'}
                 className="px-3.5 py-2.5 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Vai al Report →
@@ -1659,21 +1718,35 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* STAGE 04: MULTI-ENVIRONMENT THESIS REPORT STUDIO                      */}
+      {/* STAGE 04: MULTI-ENVIRONMENT REPORT STUDIO                             */}
       {/* ===================================================================== */}
       {stage === 'report' && (
         <div className="space-y-6">
           <SensorCalibrationNotice lang={lang} />
+
+          <GoogleDriveExporter
+            lang={lang}
+            artifacts={campaignDriveArtifacts}
+            contextLabel={loadedCampaigns.length > 0 ? `${loadedCampaigns.length} ${isIt ? 'campagne' : 'campaigns'}` : undefined}
+            emptyMessage={
+              isIt
+                ? 'Carica almeno una campagna JSON qui sotto per generare ed esportare il report multi-ambiente nel tuo Google Drive.'
+                : 'Load at least one campaign JSON below to generate and export the multi-environment report to your Google Drive.'
+            }
+            className=""
+          />
 
           {/* Top Loader & Export Strip */}
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <h2 className="text-base font-semibold text-slate-100">
-                  Studio Report Tesi Multi-Ambiente
+                  {isIt ? 'Studio Report Multi-Ambiente' : 'Multi-Environment Report Studio'}
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Carica insieme i file JSON di Windows 11 (EMI), Linux Live USB (RAPL) e Google Colab (T4 NVML) per generare tabelle LaTeX, cross-validazione e decomposizione 5-fasi.
+                  {isIt
+                    ? 'Carica insieme i file JSON di Windows 11 (EMI), Linux Live USB (RAPL) e Google Colab (T4 NVML) per generare relazioni HTML/Markdown/LaTeX, cross-validazione e decomposizione 5-fasi.'
+                    : 'Merge campaign JSON files from Windows 11 (EMI), Linux Live USB (RAPL), and Google Colab (T4 NVML) to generate HTML/Markdown/LaTeX reports, cross-validation, and 5-phase breakdowns.'}
                 </p>
               </div>
 
@@ -1692,11 +1765,11 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  title={isIt ? 'Seleziona uno o più file thesis_benchmark_*.json dal computer per fonderli nel report' : 'Upload one or more thesis_benchmark_*.json files to merge them into the report'}
+                  title={isIt ? 'Seleziona uno o più file JSON di campagna dal computer per fonderli nel report' : 'Upload one or more campaign JSON files to merge them into the report'}
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  Carica JSON Campagne
+                  {isIt ? 'Carica JSON Campagne' : 'Upload Campaign JSONs'}
                 </button>
                 <button
                   type="button"
@@ -1772,10 +1845,10 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
           {loadedCampaigns.length === 0 ? (
             <div className="bg-slate-900 border border-slate-800 rounded-xl p-10 text-center space-y-3">
               <p className="text-sm font-medium text-slate-200">
-                Nessuna campagna caricata nello Studio Report Tesi
+                {isIt ? 'Nessuna campagna caricata nello Studio Report' : 'No campaigns loaded in Report Studio'}
               </p>
               <p className="text-xs text-slate-400 max-w-xl mx-auto">
-                Genera ed esegui gli script allo Stadio 03 su Windows 11 (EMI), Linux Live USB (RAPL) e Google Colab (T4 NVML), oppure carica uno o più file <code className="font-mono text-slate-300">thesis_benchmark_*.json</code> (non <code className="font-mono text-slate-400">*_report.json</code>) e <code className="font-mono text-slate-300">phase2_*.json</code> dal pulsante qui sopra.
+                Genera ed esegui gli script allo Stadio 03 su Windows 11 (EMI), Linux Live USB (RAPL) e Google Colab (T4 NVML), oppure carica uno o più file JSON grezzi di campagna (es. <code className="font-mono text-slate-300">thesis_benchmark_*.json</code> o <code className="font-mono text-slate-300">phase2_*.json</code>, non <code className="font-mono text-slate-400">*_report.json</code>) dal pulsante qui sopra.
               </p>
             </div>
           ) : (
@@ -1849,7 +1922,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                                 ? isIt ? 'Breakdown lossless delle 5 fasi e curva di ammortamento energetico E_eff(N)' : 'Lossless 5-phase breakdown and amortized E_eff(N) curve'
                                 : tab.id === 'pareto'
                                   ? isIt ? 'Frontiera di Pareto partizionata per accuratezza vs energia' : 'Partitioned accuracy vs energy Pareto frontier'
-                                  : isIt ? 'Anteprima e copia del codice LaTeX booktabs pronto per la tesi' : 'Preview booktabs LaTeX tables ready for your thesis'
+                                  : isIt ? 'Anteprima e copia del codice LaTeX booktabs pronto per report e pubblicazioni' : 'Preview booktabs LaTeX tables ready for reports and papers'
                         }
                         className={`px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                           reportSubView === tab.id
@@ -1891,9 +1964,9 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      downloadTextFile('casualwatt_thesis_tables.tex', latexPreview, 'application/x-tex;charset=utf-8')
+                      downloadTextFile('casualwatt_campaign_tables.tex', latexPreview, 'application/x-tex;charset=utf-8')
                     }
-                    title={isIt ? 'Scarica le tabelle LaTeX booktabs pronte per essere incluse nel capitolo sperimentale' : 'Download booktabs LaTeX tables for your thesis'}
+                    title={isIt ? 'Scarica le tabelle LaTeX booktabs pronte per report e pubblicazioni' : 'Download booktabs LaTeX tables for reports and papers'}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <FileCode2 className="w-3.5 h-3.5" />
@@ -1903,7 +1976,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                     type="button"
                     onClick={() =>
                       downloadTextFile(
-                        'casualwatt_thesis_report.md',
+                        'casualwatt_campaign_report.md',
                         exportThesisMarkdownClient(report),
                         'text/markdown;charset=utf-8'
                       )
@@ -1918,7 +1991,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                     type="button"
                     onClick={() =>
                       downloadTextFile(
-                        'casualwatt_thesis_report.html',
+                        'casualwatt_campaign_report.html',
                         exportThesisHtmlClient(report),
                         'text/html;charset=utf-8'
                       )
@@ -1933,7 +2006,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                     type="button"
                     onClick={() =>
                       downloadTextFile(
-                        'casualwatt_thesis_runs.csv',
+                        'casualwatt_campaign_runs.csv',
                         exportCampaignRunsCsvClient(loadedCampaigns),
                         'text/csv;charset=utf-8'
                       )
@@ -1948,7 +2021,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                     type="button"
                     onClick={() =>
                       downloadTextFile(
-                        'casualwatt_thesis_phases.csv',
+                        'casualwatt_campaign_phases.csv',
                         exportPhaseSegmentsCsvClient(report.phaseSegments),
                         'text/csv;charset=utf-8'
                       )
@@ -2365,7 +2438,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="text-sm font-semibold text-slate-100">
-                        Codice LaTeX Pronto per la Tesi (booktabs)
+                        {isIt ? 'Codice LaTeX Pronto per Report e Pubblicazioni (booktabs)' : 'Publication-Ready LaTeX Code (booktabs)'}
                       </h3>
                       <p className="text-xs text-slate-400">
                         Include riepilogo multi-ambiente, cross-validazione EMI vs RAPL e decomposizione completa 5-fasi.

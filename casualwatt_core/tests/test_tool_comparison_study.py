@@ -694,6 +694,151 @@ class TestToolComparisonStudy(unittest.TestCase):
         self.assertIn("tokenpowerbench", buf.getvalue())
         self.assertIn("ml_energy", buf.getvalue())
 
+    def test_dual_ecpc_local_summary_thresholds_and_markdown(self) -> None:
+        # 14/15 net coverage (93.3% >= 80%) on Model A (8 net-correct + 1 drifted correct)
+        # and Model B (6 cheap net-correct + 8 costly wrong + 1 drifted wrong) -> ranking inversion check
+        records = []
+        # Model A: 14 net rows (8 correct @ 345 J, 6 wrong @ 346 J) + 1 drifted correct (gross 400, net None)
+        for i in range(15):
+            is_drifted = i == 0
+            is_correct = i < 9
+            records.append(
+                {
+                    "tool": "casualwatt_v4",
+                    "model_name": "qwen_a",
+                    "domain": "cpu_package",
+                    "method": "emi-counter",
+                    "task_id": f"t{i}",
+                    "status": "ok",
+                    "verdict": "uncertain" if is_drifted else "valid",
+                    "auto_correct": is_correct,
+                    "gross_energy_j": 400.0,
+                    "net_energy_j": None if is_drifted else (345.0 if is_correct else 346.0),
+                    "latency_s": 5.0,
+                    "prompt_tokens": 50,
+                    "completion_tokens": 100,
+                }
+            )
+        # Model B: 14 net rows (6 cheap correct @ 225 J, 8 costly wrong @ 353 J) + 1 drifted wrong
+        for i in range(15):
+            is_drifted = i == 0
+            is_correct = 1 <= i <= 6
+            records.append(
+                {
+                    "tool": "casualwatt_v4",
+                    "model_name": "llama_b",
+                    "domain": "cpu_package",
+                    "method": "emi-counter",
+                    "task_id": f"t{i}",
+                    "status": "ok",
+                    "verdict": "uncertain" if is_drifted else "valid",
+                    "auto_correct": is_correct,
+                    "gross_energy_j": 255.0 if is_correct else 400.0,
+                    "net_energy_j": None if is_drifted else (225.0 if is_correct else 353.0),
+                    "latency_s": 5.0,
+                    "prompt_tokens": 50,
+                    "completion_tokens": 100,
+                }
+            )
+        # Model C: 11/15 net coverage (73.3% < 80%) -> UNSTABLE_LOW_COVERAGE (value STILL shown + warning)
+        for i in range(15):
+            records.append(
+                {
+                    "tool": "casualwatt_v4",
+                    "model_name": "low_cov_c",
+                    "domain": "cpu_package",
+                    "method": "emi-counter",
+                    "task_id": f"t{i}",
+                    "status": "ok",
+                    "verdict": "uncertain" if i < 4 else "valid",
+                    "auto_correct": i < 8,
+                    "gross_energy_j": 100.0,
+                    "net_energy_j": None if i < 4 else 80.0,
+                    "latency_s": 3.0,
+                    "prompt_tokens": 40,
+                    "completion_tokens": 60,
+                }
+            )
+        # Model D: 15/15 net values retained, 1 with unstable baseline -> UNSTABLE_BASELINE_INCLUDED
+        for i in range(15):
+            records.append(
+                {
+                    "tool": "casualwatt_v4",
+                    "model_name": "unstable_d",
+                    "domain": "cpu_package",
+                    "method": "emi-counter",
+                    "task_id": f"t{i}",
+                    "status": "ok",
+                    "verdict": "invalid" if i == 0 else "valid",
+                    "auto_correct": i < 10,
+                    "gross_energy_j": 100.0,
+                    "net_energy_j": 75.0,
+                    "net_energy_unstable": i == 0,
+                    "latency_s": 3.0,
+                    "prompt_tokens": 40,
+                    "completion_tokens": 60,
+                }
+            )
+
+        summary = {row["model_name"]: row for row in cmp_study._summarize_local(records)}
+
+        qa = summary["qwen_a"]
+        self.assertIsNone(qa["ecpc_net_j"])
+        self.assertEqual(qa["ecpc_net_availability_status"], "QUALIFIED_PARTIAL")
+        self.assertAlmostEqual(qa["ecpc_net_coverage_pct"], 93.3, places=1)
+        self.assertAlmostEqual(qa["ecpc_net_available_j"], (8 * 345.0 + 6 * 346.0) / 8.0, places=3)
+        self.assertAlmostEqual(qa["mean_energy_correct_only_net_j"], 345.0, places=3)
+
+        lb = summary["llama_b"]
+        self.assertIsNone(lb["ecpc_net_j"])
+        self.assertEqual(lb["ecpc_net_availability_status"], "QUALIFIED_PARTIAL")
+        self.assertAlmostEqual(lb["ecpc_net_available_j"], (6 * 225.0 + 8 * 353.0) / 6.0, places=3)
+        self.assertAlmostEqual(lb["mean_energy_correct_only_net_j"], 225.0, places=3)
+        # Ranking inversion proof: E_corr favors llama_b, true ECPC_net_avail favors qwen_a
+        self.assertLess(lb["mean_energy_correct_only_net_j"], qa["mean_energy_correct_only_net_j"])
+        self.assertLess(qa["ecpc_net_available_j"], lb["ecpc_net_available_j"])
+
+        lc = summary["low_cov_c"]
+        self.assertIsNone(lc["ecpc_net_j"])
+        # 11 net rows * 80 J / 4 correct in subset (indices 4..7) = 220.0 J
+        self.assertAlmostEqual(lc["ecpc_net_available_j"], (11 * 80.0) / 4.0, places=3)
+        self.assertEqual(lc["ecpc_net_availability_status"], "UNSTABLE_LOW_COVERAGE")
+        self.assertIn("INSTABILE", lc["ecpc_instability_warning"] or "")
+
+        ud = summary["unstable_d"]
+        self.assertIsNone(ud["ecpc_net_j"])
+        self.assertAlmostEqual(ud["ecpc_net_available_j"], (15 * 75.0) / 10.0, places=3)
+        self.assertEqual(ud["ecpc_net_availability_status"], "UNSTABLE_BASELINE_INCLUDED")
+        self.assertEqual(ud["unstable_net_runs"], 1)
+        self.assertIn("INSTABILE", ud["ecpc_instability_warning"] or "")
+
+        # Markdown rendering includes ECPC Net Avail badge, instability warning tags & E_corr Net column
+        with tempfile.TemporaryDirectory() as tmp:
+            md_path = Path(tmp) / "dual_ecpc.md"
+            cmp_study._write_markdown_report(
+                path=md_path,
+                payload={
+                    "finished_at_utc": "2026-12-08T17:50:35Z",
+                    "host": {"system": "Windows", "release": "11", "processor": "x86_64", "python_version": "3.12"},
+                    "tool_probes": {},
+                    "sota_capability_matrix": [],
+                    "local_summary": list(summary.values()),
+                    "paired_local_deltas": [],
+                    "baseline_v2_vs_v1_audit": [],
+                    "tokenpowerbench_phase_summary": [],
+                    "ml_energy_pareto": {},
+                    "sweetspot_checks": [],
+                    "cloud_summary": [],
+                },
+            )
+            md_text = md_path.read_text(encoding="utf-8")
+            self.assertIn("ECPC Net Avail (J)", md_text)
+            self.assertIn("E_corr Net (J)", md_text)
+            self.assertIn("[93.3%]", md_text)
+            self.assertIn("[INSTABILE 73.3%]", md_text)
+            self.assertIn("75.000 [INSTABILE]", md_text)
+            self.assertIn("[INSTABILE baseline]", md_text)
+
 
 if __name__ == "__main__":
     unittest.main()

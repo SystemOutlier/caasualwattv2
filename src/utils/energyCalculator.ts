@@ -3498,6 +3498,105 @@ export function computeMaefBatchSummary(
       ? Number((fullEnergyAgg.totalIncrementalJ / nCorrectVerified).toFixed(3))
       : null;
 
+  // Always-visible Dual-ECPC over homogeneous physical readings (retaining unstable/partial values with explicit warnings)
+  const verifiedCorrectSet = new Set(verifiedCorrectRuns);
+  const grossPhysicalRuns = runs.filter(
+    r => typeof r.totalJoules === 'number' && Number.isFinite(r.totalJoules) && r.totalJoules >= 0
+  );
+  const incPhysicalRuns = runs.filter(
+    r => typeof r.incrementalJoules === 'number' && Number.isFinite(r.incrementalJoules)
+  );
+  const isRunUnstableForDisplay = (r: BenchmarkResult): boolean => {
+    const norm = normalizeRawQualityStatus(r.rawStatus ?? r.qualityStatus);
+    if (norm === 'INVALID' || norm === 'UNAVAILABLE' || norm === 'INCONCLUSIVE') return true;
+    if (r.baselineEvidence && r.baselineEvidence.isStable === false) return true;
+    return false;
+  };
+  const grossPhysIdentities = new Set(
+    grossPhysicalRuns.map(r => `${r.grossEnergy?.method || 'unspecified'}|${r.grossEnergy?.domain || 'simulated_physics'}`)
+  );
+  const incPhysIdentities = new Set(
+    incPhysicalRuns.map(r => `${r.grossEnergy?.method || 'unspecified'}|${r.grossEnergy?.domain || 'simulated_physics'}`)
+  );
+
+  let ecpcGrossAvailableJ: number | null = null;
+  let unstableGrossRunCount = 0;
+  if (grossPhysicalRuns.length > 0 && grossPhysIdentities.size === 1) {
+    const corrInGross = grossPhysicalRuns.filter(r => verifiedCorrectSet.has(r)).length;
+    unstableGrossRunCount = grossPhysicalRuns.filter(isRunUnstableForDisplay).length;
+    if (corrInGross > 0) {
+      const sumGrossPhys = grossPhysicalRuns.reduce((acc, r) => acc + (r.totalJoules as number), 0);
+      ecpcGrossAvailableJ = Number((sumGrossPhys / corrInGross).toFixed(3));
+    }
+  }
+
+  let ecpcIncrementalAvailableJ: number | null = null;
+  let ecpcIncrementalCoverageRatio: number | null =
+    nTotalAttempts > 0 ? Number((incPhysicalRuns.length / nTotalAttempts).toFixed(4)) : null;
+  let ecpcIncrementalAvailabilityStatus: MaefBatchSummary['ecpcIncrementalAvailabilityStatus'] = 'UNAVAILABLE';
+  let ecpcInstabilityWarning: string | null = null;
+  const unstableIncrementalRunCount = incPhysicalRuns.filter(isRunUnstableForDisplay).length;
+
+  if (incPhysIdentities.size > 1) {
+    ecpcIncrementalAvailabilityStatus = 'MIXED_DOMAIN';
+    ecpcIncrementalCoverageRatio = null;
+  } else if (incPhysicalRuns.length === 0 || nTotalAttempts === 0) {
+    ecpcIncrementalAvailabilityStatus = 'UNAVAILABLE';
+  } else {
+    const corrInInc = incPhysicalRuns.filter(r => verifiedCorrectSet.has(r)).length;
+    if (corrInInc === 0) {
+      ecpcIncrementalAvailabilityStatus = 'NO_CORRECT_RESPONSES';
+    } else {
+      const sumIncPhys = incPhysicalRuns.reduce((acc, r) => acc + (r.incrementalJoules as number), 0);
+      ecpcIncrementalAvailableJ = Number((sumIncPhys / corrInInc).toFixed(3));
+      const covRatio = incPhysicalRuns.length / nTotalAttempts;
+      const covPct = Number((covRatio * 100).toFixed(1));
+      if (unstableIncrementalRunCount > 0) {
+        ecpcIncrementalAvailabilityStatus = 'UNSTABLE_BASELINE_INCLUDED';
+        ecpcInstabilityWarning =
+          `INSTABILE: include ${unstableIncrementalRunCount}/${incPhysicalRuns.length} prove con baseline instabile/deriva` +
+          (incPhysicalRuns.length < nTotalAttempts ? ` (copertura ${covPct}%)` : '');
+      } else if (covRatio < 0.8) {
+        ecpcIncrementalAvailabilityStatus = 'UNSTABLE_LOW_COVERAGE';
+        ecpcInstabilityWarning = `INSTABILE: copertura netta parziale ${covPct}% (< 80%); valore mostrato a fini esplorativi`;
+      } else if (incPhysicalRuns.length < nTotalAttempts) {
+        ecpcIncrementalAvailabilityStatus = 'QUALIFIED_PARTIAL';
+        ecpcInstabilityWarning = `PARZIALE: copertura netta ${covPct}% (${incPhysicalRuns.length}/${nTotalAttempts} prove)`;
+      } else {
+        ecpcIncrementalAvailabilityStatus = 'COMPLETE';
+      }
+    }
+  }
+
+  if (
+    ecpcInstabilityWarning === null &&
+    ecpcGrossAvailableJ !== null &&
+    ecpcGrossJ === null
+  ) {
+    if (unstableGrossRunCount > 0) {
+      ecpcInstabilityWarning = `INSTABILE: include ${unstableGrossRunCount}/${grossPhysicalRuns.length} prove non valide/instabili`;
+    } else if (grossPhysicalRuns.length < nTotalAttempts) {
+      const grossCovPct = Number(((grossPhysicalRuns.length / nTotalAttempts) * 100).toFixed(1));
+      ecpcInstabilityWarning = `PARZIALE: copertura lorda ${grossCovPct}% (${grossPhysicalRuns.length}/${nTotalAttempts} prove)`;
+    }
+  }
+
+  // Separate complementary diagnostic metric: mean energy of verified-correct responses only (never substituted for ECPC)
+  const corrGrossVals = verifiedCorrectRuns
+    .filter(r => typeof r.totalJoules === 'number' && Number.isFinite(r.totalJoules) && r.totalJoules >= 0)
+    .map(r => r.totalJoules as number);
+  const corrIncVals = verifiedCorrectRuns
+    .filter(r => typeof r.incrementalJoules === 'number' && Number.isFinite(r.incrementalJoules))
+    .map(r => r.incrementalJoules as number);
+  const meanEnergyCorrectOnlyGrossJ =
+    grossPhysIdentities.size <= 1 && corrGrossVals.length > 0
+      ? Number((corrGrossVals.reduce((a, b) => a + b, 0) / corrGrossVals.length).toFixed(3))
+      : null;
+  const meanEnergyCorrectOnlyIncrementalJ =
+    incPhysIdentities.size <= 1 && corrIncVals.length > 0
+      ? Number((corrIncVals.reduce((a, b) => a + b, 0) / corrIncVals.length).toFixed(3))
+      : null;
+
   const energyPerOutputTokenCorrectResponsesJ =
     computeBatchEnergyPerCorrectOutputToken(verifiedCorrectRuns);
 
@@ -3652,6 +3751,14 @@ export function computeMaefBatchSummary(
     meanEnergyPerAttemptJ,
     ecpcGrossJ,
     ecpcIncrementalJ,
+    ecpcGrossAvailableJ,
+    ecpcIncrementalAvailableJ,
+    ecpcIncrementalCoverageRatio,
+    ecpcIncrementalAvailabilityStatus,
+    ecpcInstabilityWarning,
+    unstableIncrementalRunCount,
+    meanEnergyCorrectOnlyGrossJ,
+    meanEnergyCorrectOnlyIncrementalJ,
     energyPerOutputTokenCorrectResponsesJ,
     nJudgeEnergyMeasured,
     totalIsolatedJudgeEnergyJ,

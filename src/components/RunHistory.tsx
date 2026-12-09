@@ -286,7 +286,19 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
                         {run.totalJoules !== null && run.totalJoules !== undefined ? `${run.totalJoules} J` : 'UNAVAILABLE'}
                       </td>
                       <td className={`px-4 py-3 font-bold ${(incVal ?? 0) < 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                        {incVal !== undefined && incVal !== null ? `${incVal >= 0 ? '+' : ''}${incVal} J` : 'N/A'}
+                        {incVal !== undefined && incVal !== null ? (
+                          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                            <span>{`${incVal >= 0 ? '+' : ''}${incVal} J`}</span>
+                            {(rawStatus !== 'VALID' || run.baselineEvidence?.isStable === false) && (
+                              <span
+                                className="px-1 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9px] font-bold"
+                                title={lang === 'it' ? 'Valore mantenuto ma instabile (baseline non stabile o gate non VALID)' : 'Value retained but unstable (unstable baseline or non-VALID gate)'}
+                              >
+                                ⚠ {lang === 'it' ? 'instabile' : 'unstable'}
+                              </span>
+                            )}
+                          </span>
+                        ) : 'N/A'}
                       </td>
                       <td className="px-4 py-3 text-[11px] whitespace-nowrap">
                         {run.evaluation ? (

@@ -187,6 +187,98 @@ class ServiceAndStorageTests(unittest.TestCase):
         )
         self.assertAlmostEqual(cmp.signed_difference_j, 1.0, places=9)
 
+    def test_measurement_service_retains_unstable_baseline_energy_with_warning_and_replays(self) -> None:
+        phase = {"mode": "pre_idle"}
+
+        class _DriftingClock:
+            def __init__(self, src: _MockSource) -> None:
+                self.src = src
+
+            def monotonic(self) -> float:
+                return self.src.t
+
+            def sleep(self, sec: float) -> None:
+                # 10 W pre-idle -> 28 W post-idle creates massive pre/post drift (> 90%) -> unstable baseline
+                watts = 10.0 if phase["mode"] == "pre_idle" else (45.0 if phase["mode"] == "work" else 28.0)
+                self.src.advance(max(sec, 0.05), watts)
+
+        src = _MockSource(None)
+        clk = _DriftingClock(src)
+        sampler = CumulativeCounterPowerSampler(src, minimum_interval_s=0.2, sleeper=clk.sleep)
+        collector = AdaptiveBaselineWindowCollector(
+            sampler,
+            AdaptiveWindowConfig(
+                min_duration_s=0.6,
+                max_duration_s=1.5,
+                sample_interval_s=0.2,
+                min_samples=3,
+                stability_tail_samples=2,
+            ),
+            clock=clk.monotonic,
+            sleeper=clk.sleep,
+        )
+        analyzer = SessionBaselineAnalyzer(
+            BaselineProtocolConfig(min_samples_per_window=3, min_window_duration_s=0.6)
+        )
+        workflow = BaselineSessionWorkflow(
+            session_id="s-drift",
+            profile_id="p-drift",
+            method="mock-emi",
+            domain="cpu_package",
+            collector=collector,
+            analyzer=analyzer,
+            blocks_per_phase=3,
+            max_blocks_per_phase=3,
+            sleeper=clk.sleep,
+        )
+        service = MeasurementService(src, _FakeBaselineProvider(), None)
+        req = MeasurementRequest(
+            workload_id="w-drift",
+            method="mock-emi",
+            domain="cpu_package",
+            session_id="s-drift",
+            result_id="res-drift",
+            run_id="run-drift",
+        )
+
+        def workload() -> None:
+            phase["mode"] = "work"
+            src.advance(2.0, 45.0)
+            phase["mode"] = "post_idle"
+
+        res = service.execute(req, workload, baseline_session=workflow)
+        assert res.gross_energy and res.baseline_energy and res.incremental_energy and res.baseline and res.quality
+        self.assertEqual(res.baseline.stability, "unstable")
+        self.assertAlmostEqual(res.gross_energy.joules, 90.0, places=5)
+        self.assertGreater(res.baseline_energy.joules, 0.0)
+        self.assertAlmostEqual(
+            res.incremental_energy.joules,
+            res.gross_energy.joules - res.baseline_energy.joules,
+            places=5,
+        )
+        self.assertIn("baseline_not_stable", res.reasons)
+        self.assertIn("incremental_energy_computed_from_unstable_baseline", res.reasons)
+        self.assertNotEqual(res.quality.verdict, QualityVerdict.VALID)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = CanonicalRunStore(tmp)
+            store.create_run(
+                RunManifest(
+                    run_id="run-drift",
+                    experiment_id="exp-drift",
+                    protocol_version="casualwatt-v2",
+                    created_at_utc="2026-12-08T12:00:00Z",
+                    software_commit="test",
+                    host_fingerprint="fp",
+                    platform="Mock",
+                    platform_version="1",
+                    source={"method": "mock-emi", "domain": "cpu_package", "counter_id": "pkg0"},
+                )
+            )
+            store.append_result(res)
+            replay = store.replay_measurement("run-drift", "res-drift")
+            self.assertTrue(all(replay["matches_recorded"].values()))
+
     def test_casualwatt_core_excludes_mudilab_and_pyagrum(self) -> None:
         src_root = Path(__file__).resolve().parents[1] / "src"
         for py_file in src_root.rglob("*.py"):

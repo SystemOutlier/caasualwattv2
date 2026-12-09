@@ -1,0 +1,1025 @@
+import type {
+  MudilabBenchmarkTask,
+  MudilabBranch,
+  MudilabCertifyResponse,
+  MudilabEvaluatorAuditResponse,
+  MudilabOverviewResponse,
+  MudilabRunTrace,
+  MudilabStrategyAggregate,
+  MudilabStrategyId,
+  MudilabSuiteDetail,
+  MudilabVerdict
+} from '../types/mudilab';
+
+export async function fetchMudilabOverview(): Promise<MudilabOverviewResponse> {
+  const resp = await fetch('/api/mudilab/overview');
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
+  }
+  return (await resp.json()) as MudilabOverviewResponse;
+}
+
+export async function fetchMudilabSuite(suiteId: string): Promise<MudilabSuiteDetail> {
+  const resp = await fetch(`/api/mudilab/suite/${encodeURIComponent(suiteId)}`);
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
+  }
+  return (await resp.json()) as MudilabSuiteDetail;
+}
+
+export async function probeMudilabOracle(params: {
+  suiteId: string;
+  networkVariant: 'base' | 'perturbed';
+  label: string;
+  inputVars: Record<string, string>;
+  outputVar: string;
+  outputVal: string;
+}): Promise<Record<string, unknown>> {
+  const resp = await fetch('/api/mudilab/probe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params)
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
+  }
+  return (await resp.json()) as Record<string, unknown>;
+}
+
+export async function certifyExternalDataset(params: {
+  suiteName: string;
+  bifText: string;
+  csvText?: string | null;
+  save: boolean;
+}): Promise<MudilabCertifyResponse> {
+  const resp = await fetch('/api/mudilab/certify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params)
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
+  }
+  return (await resp.json()) as MudilabCertifyResponse;
+}
+
+const BROWSER_CLASSIFIER_SYSTEM = `Classify the causal inference query into EXACTLY ONE of these 4 labels:
+- backward_reasoning: conditional/posterior probability P(Y=y | X=x) from observed facts (no intervention/do).
+- intervention: causal effect P(Y=y | do(X=x)) when we actively set, force, mandate, or intervene on X.
+- coherence: checking if multiple observations are compatible/coherent with a target state.
+- counterfactual: probability bounds of a counterfactual "what would have happened if..." or "had X been...".
+Reply ONLY with the single label word.`;
+
+const BROWSER_DISAMBIGUATION_RULES = `Mapping rules:
+- Use ONLY exact variable names and exact state names listed in the network description.
+- Never invent natural-language numbers like "fifty thousand dollars"; use the exact canonical state (e.g. "FiftyThou").
+- For Insurance network: distinguish Age vs VehicleYear, ThisCarCost vs CarValue vs OtherCarCost, MedCost vs ILiCost vs PropCost, MakeModel vs DrivingSkill vs DrivQuality.`;
+
+function buildBrowserTypedTools(): Array<Record<string, unknown>> {
+  return [
+    {
+      type: 'function',
+      function: {
+        name: 'read_graph',
+        description: 'Return the exact Bayesian Network variables, discrete states, and parent-child arcs.',
+        parameters: { type: 'object', properties: {}, required: [] }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'cau_inference',
+        description: 'Compute exact Bayesian Network causal inference (posterior, do-intervention, coherence, or Tian-Pearl counterfactual bounds).',
+        parameters: {
+          type: 'object',
+          properties: {
+            label: {
+              type: 'string',
+              enum: ['backward_reasoning', 'intervention', 'coherence', 'counterfactual']
+            },
+            input_vars: {
+              type: 'object',
+              description: 'Observed evidence or intervention variables mapped to exact state strings.'
+            },
+            output_var: { type: 'string', description: 'Exact target variable name.' },
+            output_val: { type: 'string', description: 'Exact target state name.' }
+          },
+          required: ['label', 'input_vars', 'output_var', 'output_val']
+        }
+      }
+    }
+  ];
+}
+
+async function callBrowserOllamaChat(params: {
+  host: string;
+  model: string;
+  messages: Array<Record<string, unknown>>;
+  tools?: Array<Record<string, unknown>>;
+  jsonMode?: boolean;
+  signal?: AbortSignal;
+}): Promise<{
+  content: string;
+  toolCalls: Array<{ name: string; arguments: Record<string, unknown> }>;
+  promptTokens: number;
+  completionTokens: number;
+  latencyMs: number;
+  evalDurationS: number;
+}> {
+  const cleanHost = params.host.replace(/\/$/, '');
+  const t0 = performance.now();
+  const payload: Record<string, unknown> = {
+    model: params.model,
+    messages: params.messages,
+    stream: false,
+    options: { temperature: 0 }
+  };
+  if (params.tools && params.tools.length > 0) payload.tools = params.tools;
+  if (params.jsonMode) payload.format = 'json';
+
+  let resp: Response;
+  try {
+    resp = await fetch(`${cleanHost}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: params.signal
+    });
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err;
+    throw new Error(
+      `Ollama locale non raggiungibile su ${cleanHost}. Avvia Ollama con OLLAMA_ORIGINS="*" (es. OLLAMA_ORIGINS="*" ollama serve) oppure seleziona un modello Cloud o Dry-Run.`
+    );
+  }
+
+  if (!resp.ok) {
+    const txt = await resp.text().catch(() => '');
+    throw new Error(`Ollama /api/chat (${params.model}) HTTP ${resp.status}: ${txt.slice(0, 220)}`);
+  }
+
+  const data = (await resp.json()) as Record<string, unknown>;
+  const msg = (data.message || {}) as Record<string, unknown>;
+  const rawTools = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+  const toolCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
+  for (const tc of rawTools) {
+    if (!tc || typeof tc !== 'object') continue;
+    const fn = ((tc as Record<string, unknown>).function || tc) as Record<string, unknown>;
+    const name = String(fn.name || '');
+    let args: Record<string, unknown> = {};
+    if (typeof fn.arguments === 'string') {
+      try {
+        args = JSON.parse(fn.arguments) as Record<string, unknown>;
+      } catch {
+        args = {};
+      }
+    } else if (fn.arguments && typeof fn.arguments === 'object') {
+      args = fn.arguments as Record<string, unknown>;
+    }
+    if (name) toolCalls.push({ name, arguments: args });
+  }
+
+  const totalNs = Number(data.total_duration || 0);
+  const evalNs = Number(data.eval_duration || 0) + Number(data.prompt_eval_duration || 0);
+  const latencyMs = Math.round((performance.now() - t0) * 100) / 100;
+  const evalDurationS = evalNs > 0 ? evalNs / 1e9 : totalNs > 0 ? totalNs / 1e9 : latencyMs / 1000;
+
+  return {
+    content: String(msg.content || ''),
+    toolCalls,
+    promptTokens: Number(data.prompt_eval_count || 0),
+    completionTokens: Number(data.eval_count || 0),
+    latencyMs,
+    evalDurationS
+  };
+}
+
+async function normalizeAndInferViaServer(params: {
+  suiteId: string;
+  networkVariant: 'base' | 'perturbed';
+  rawLabel?: string | null;
+  rawPayload: unknown;
+}): Promise<Record<string, unknown>> {
+  const resp = await fetch('/api/mudilab/normalize-infer', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params)
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
+  }
+  return (await resp.json()) as Record<string, unknown>;
+}
+
+async function evaluateViaServer(payload: Record<string, unknown>): Promise<MudilabVerdict> {
+  const resp = await fetch('/api/mudilab/evaluate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
+  }
+  return (await resp.json()) as MudilabVerdict;
+}
+
+async function runLocalOllamaMudilabStrategy(
+  params: {
+    strategyId: MudilabStrategyId;
+    suiteId: string;
+    networkVariant: 'base' | 'perturbed';
+    query: string;
+    model: string;
+    ollamaHost: string;
+    sensorBridgeHost?: string | null;
+    sensorBridgeConnected?: boolean;
+    taskMeta?: MudilabBenchmarkTask | null;
+  },
+  signal?: AbortSignal
+): Promise<MudilabRunTrace> {
+  const { strategyId, suiteId, networkVariant, query, model, ollamaHost, taskMeta } = params;
+  const track: 'C0' | 'A' | 'B' =
+    strategyId === 'C0_direct_llm' ? 'C0' : strategyId.startsWith('A') ? 'A' : 'B';
+  const toolCaller: 'none' | 'llm' | 'python' =
+    track === 'C0' ? 'none' : track === 'A' ? 'llm' : 'python';
+
+  const suite = await fetchMudilabSuite(suiteId);
+  const net = networkVariant === 'perturbed' ? suite.perturbedNetwork : suite.baseNetwork;
+  const compactDesc = net.compactDescription;
+
+  let bridgeSessionId: string | null = null;
+  const bridgeUrl = params.sensorBridgeConnected && params.sensorBridgeHost ? params.sensorBridgeHost.replace(/\/$/, '') : null;
+  if (bridgeUrl) {
+    try {
+      const bResp = await fetch(`${bridgeUrl}/session/begin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workload_id: `mudilab:${strategyId}:${taskMeta?.taskId || 'custom'}` })
+      });
+      if (bResp.ok) {
+        const bData = (await bResp.json()) as Record<string, unknown>;
+        if (typeof bData.session_id === 'string') bridgeSessionId = bData.session_id;
+      }
+    } catch {
+      bridgeSessionId = null;
+    }
+  }
+
+  const tStart = performance.now();
+  const steps: MudilabRunTrace['steps'] = [];
+  const toolCalls: MudilabRunTrace['toolCalls'] = [];
+  const adjustments: string[] = [];
+
+  let predictedLabel = '';
+  let predictedInput: Record<string, string> = {};
+  let predictedTargetVar = '';
+  let predictedTargetState = '';
+  let toolResult: Record<string, unknown> | null = null;
+  let finalAnswer = '';
+  let preToolFailure = '';
+  let totalPromptTokens = 0;
+  let totalCompletionTokens = 0;
+  let totalEvalS = 0;
+
+  if (track === 'C0') {
+    const directSystem = `You are a causal reasoning assistant answering WITHOUT any external computational tools.\nGiven the Bayesian Network structure below, answer the user's question directly and concisely:\n- For conditional probability or intervention queries, state the final decimal probability in [0, 1] (e.g., 0.2117).\n- For coherence queries, explicitly state whether the evidences are "strongly compatible" or "NOT strongly compatible" AND give the decimal probability.\n- For counterfactual queries, provide the exact probability interval [lower, upper] in [0, 1].\n\n${compactDesc}`;
+    const sDirect = await callBrowserOllamaChat({
+      host: ollamaHost,
+      model,
+      messages: [
+        { role: 'system', content: directSystem },
+        { role: 'user', content: query }
+      ],
+      signal
+    });
+    totalPromptTokens += sDirect.promptTokens;
+    totalCompletionTokens += sDirect.completionTokens;
+    totalEvalS += sDirect.evalDurationS;
+    finalAnswer = sDirect.content;
+    steps.push({
+      name: 'direct_zero_tool_llm',
+      latencyMs: sDirect.latencyMs,
+      promptTokens: sDirect.promptTokens,
+      completionTokens: sDirect.completionTokens,
+      outputPreview: sDirect.content.slice(0, 260)
+    });
+  } else if (track === 'A') {
+    const tools = buildBrowserTypedTools();
+    const sys =
+      strategyId === 'A2_llm_tools_typed'
+        ? `You are an expert in causal inference.\nYou MUST invoke \`cau_inference\` with exact variable names and states.\n${compactDesc}\n${BROWSER_DISAMBIGUATION_RULES}`
+        : `You are an expert in causal inference.\nUse \`read_graph\` to inspect the network and \`cau_inference\` to compute the exact causal result. You MUST invoke \`cau_inference\`.`;
+    const messages: Array<Record<string, unknown>> = [
+      { role: 'system', content: sys },
+      { role: 'user', content: query }
+    ];
+
+    for (let turn = 0; turn < 3; turn++) {
+      const stepRes = await callBrowserOllamaChat({
+        host: ollamaHost,
+        model,
+        messages,
+        tools,
+        signal
+      });
+      totalPromptTokens += stepRes.promptTokens;
+      totalCompletionTokens += stepRes.completionTokens;
+      totalEvalS += stepRes.evalDurationS;
+      steps.push({
+        name: `llm_tool_turn_${turn + 1}`,
+        latencyMs: stepRes.latencyMs,
+        promptTokens: stepRes.promptTokens,
+        completionTokens: stepRes.completionTokens,
+        outputPreview:
+          stepRes.toolCalls.length > 0
+            ? stepRes.toolCalls.map((t) => `${t.name}(${JSON.stringify(t.arguments)})`).join('; ').slice(0, 260)
+            : stepRes.content.slice(0, 260)
+      });
+
+      if (stepRes.toolCalls.length === 0) {
+        finalAnswer = stepRes.content;
+        break;
+      }
+
+      messages.push({ role: 'assistant', content: stepRes.content });
+      for (const tc of stepRes.toolCalls) {
+        if (tc.name === 'read_graph') {
+          toolCalls.push({ caller: 'llm', name: 'read_graph', args: {}, ok: true });
+          messages.push({ role: 'tool', content: compactDesc });
+        } else if (tc.name === 'cau_inference') {
+          const rawLbl = String(tc.arguments.label || '');
+          const rawInput = (tc.arguments.input_vars || tc.arguments.input || {}) as Record<string, unknown>;
+          const rawOutVar = String(tc.arguments.output_var || '');
+          const rawOutVal = String(tc.arguments.output_val || '');
+          const inf = await normalizeAndInferViaServer({
+            suiteId,
+            networkVariant,
+            rawLabel: rawLbl,
+            rawPayload: {
+              input: rawInput,
+              output: rawOutVar ? { [rawOutVar]: rawOutVal } : tc.arguments.output || {}
+            }
+          });
+          toolResult = inf;
+          predictedLabel = String(inf.canonicalLabel || rawLbl);
+          predictedInput = (inf.normalized_input || rawInput) as Record<string, string>;
+          if (inf.normalized_output && typeof inf.normalized_output === 'object') {
+            const [k, v] = Object.entries(inf.normalized_output as Record<string, string>)[0] || ['', ''];
+            predictedTargetVar = k;
+            predictedTargetState = v;
+          } else {
+            predictedTargetVar = rawOutVar;
+            predictedTargetState = rawOutVal;
+          }
+          if (Array.isArray(inf.adjustments)) adjustments.push(...inf.adjustments.map(String));
+          toolCalls.push({
+            caller: 'llm',
+            name: 'cau_inference',
+            args: tc.arguments,
+            ok: Boolean(inf.ok),
+            error: inf.ok
+              ? undefined
+              : String(inf.error || (Array.isArray(inf.errors) ? inf.errors.join('; ') : 'Tool error'))
+          });
+          messages.push({ role: 'tool', content: JSON.stringify(inf) });
+          if (inf.ok) finalAnswer = String(inf.answer || '');
+        } else {
+          toolCalls.push({ caller: 'llm', name: tc.name, args: tc.arguments, ok: false, error: 'Unknown tool' });
+          messages.push({ role: 'tool', content: `Error: unknown tool ${tc.name}` });
+        }
+      }
+      if (toolResult && toolResult.ok) break;
+    }
+  } else {
+    // Track B: Python-orchestrated tool calling via Ollama JSON extraction
+    if (strategyId === 'B3_py_single_pass') {
+      const p1 = `${BROWSER_CLASSIFIER_SYSTEM}\n\n${compactDesc}\n${BROWSER_DISAMBIGUATION_RULES}\n\nReturn ONLY JSON:\n{"label": "<one of 4 labels>", "input": {"Var": "State"}, "output": {"TargetVar": "TargetState"}}\nQuery: ${query}`;
+      const s1 = await callBrowserOllamaChat({
+        host: ollamaHost,
+        model,
+        messages: [{ role: 'user', content: p1 }],
+        jsonMode: true,
+        signal
+      });
+      totalPromptTokens += s1.promptTokens;
+      totalCompletionTokens += s1.completionTokens;
+      totalEvalS += s1.evalDurationS;
+      steps.push({
+        name: 'single_pass_extract',
+        latencyMs: s1.latencyMs,
+        promptTokens: s1.promptTokens,
+        completionTokens: s1.completionTokens,
+        outputPreview: s1.content.slice(0, 260)
+      });
+
+      let inf = await normalizeAndInferViaServer({ suiteId, networkVariant, rawPayload: s1.content });
+      if (!inf.ok) {
+        const repPrompt = `Your JSON failed validation: ${Array.isArray(inf.errors) ? inf.errors.join('; ') : String(inf.error || '')}.\nUse ONLY exact variable/state names from:\n${compactDesc}\nQuery: ${query}\nReturn ONLY corrected JSON {"label": "...", "input": {...}, "output": {...}}.`;
+        const sRep = await callBrowserOllamaChat({
+          host: ollamaHost,
+          model,
+          messages: [{ role: 'user', content: repPrompt }],
+          jsonMode: true,
+          signal
+        });
+        totalPromptTokens += sRep.promptTokens;
+        totalCompletionTokens += sRep.completionTokens;
+        totalEvalS += sRep.evalDurationS;
+        steps.push({
+          name: 'schema_auto_repair',
+          latencyMs: sRep.latencyMs,
+          promptTokens: sRep.promptTokens,
+          completionTokens: sRep.completionTokens,
+          outputPreview: sRep.content.slice(0, 260)
+        });
+        inf = await normalizeAndInferViaServer({ suiteId, networkVariant, rawPayload: sRep.content });
+      }
+      toolResult = inf;
+      predictedLabel = String(inf.canonicalLabel || '');
+    } else {
+      const sCls = await callBrowserOllamaChat({
+        host: ollamaHost,
+        model,
+        messages: [
+          { role: 'system', content: BROWSER_CLASSIFIER_SYSTEM },
+          { role: 'user', content: query }
+        ],
+        signal
+      });
+      totalPromptTokens += sCls.promptTokens;
+      totalCompletionTokens += sCls.completionTokens;
+      totalEvalS += sCls.evalDurationS;
+      predictedLabel = sCls.content.trim().toLowerCase().replace(/[^a-z_]/g, '');
+      steps.push({
+        name: 'classificator',
+        latencyMs: sCls.latencyMs,
+        promptTokens: sCls.promptTokens,
+        completionTokens: sCls.completionTokens,
+        outputPreview: predictedLabel
+      });
+
+      const extPrompt = `Extract the query variables using ONLY this Bayesian Network vocabulary:\n${compactDesc}\n${BROWSER_DISAMBIGUATION_RULES}\nReturn ONLY valid JSON: {"input": {"Var": "State"}, "output": {"TargetVar": "TargetState"}}\nLabel: ${predictedLabel}\nQuery: ${query}`;
+      const sExt = await callBrowserOllamaChat({
+        host: ollamaHost,
+        model,
+        messages: [{ role: 'user', content: extPrompt }],
+        jsonMode: true,
+        signal
+      });
+      totalPromptTokens += sExt.promptTokens;
+      totalCompletionTokens += sExt.completionTokens;
+      totalEvalS += sExt.evalDurationS;
+      steps.push({
+        name: 'translator',
+        latencyMs: sExt.latencyMs,
+        promptTokens: sExt.promptTokens,
+        completionTokens: sExt.completionTokens,
+        outputPreview: sExt.content.slice(0, 260)
+      });
+
+      toolResult = await normalizeAndInferViaServer({
+        suiteId,
+        networkVariant,
+        rawLabel: predictedLabel,
+        rawPayload: sExt.content
+      });
+      predictedLabel = String(toolResult.canonicalLabel || predictedLabel);
+    }
+
+    if (toolResult && Array.isArray(toolResult.adjustments)) {
+      adjustments.push(...toolResult.adjustments.map(String));
+    }
+    if (toolResult && toolResult.ok) {
+      predictedInput = (toolResult.normalized_input || {}) as Record<string, string>;
+      const [ov, os] = Object.entries((toolResult.normalized_output || {}) as Record<string, string>)[0] || ['', ''];
+      predictedTargetVar = ov;
+      predictedTargetState = os;
+      toolCalls.push({
+        caller: 'python',
+        name: 'cau_inference',
+        args: { label: predictedLabel, input_vars: predictedInput, output_var: ov, output_val: os },
+        ok: true
+      });
+      finalAnswer = String(toolResult.answer || '');
+
+      if (strategyId === 'B2_py_explained') {
+        const sExp = await callBrowserOllamaChat({
+          host: ollamaHost,
+          model,
+          messages: [
+            {
+              role: 'user',
+              content: `Question: ${query}\nExact causal engine output: ${finalAnswer}\nWrite a concise 2-sentence causal explanation preserving the exact computed number.`
+            }
+          ],
+          signal
+        });
+        totalPromptTokens += sExp.promptTokens;
+        totalCompletionTokens += sExp.completionTokens;
+        totalEvalS += sExp.evalDurationS;
+        steps.push({
+          name: 'causal_explainer',
+          latencyMs: sExp.latencyMs,
+          promptTokens: sExp.promptTokens,
+          completionTokens: sExp.completionTokens,
+          outputPreview: sExp.content.slice(0, 260)
+        });
+        finalAnswer = `${finalAnswer}\n\n${sExp.content}`;
+      }
+    } else {
+      preToolFailure = String(toolResult?.failureCategory || 'grounding_validation_failed');
+      finalAnswer = `Pre-tool validation failed: ${
+        Array.isArray(toolResult?.errors) ? toolResult.errors.join('; ') : String(toolResult?.error || 'invalid mapping')
+      }`;
+    }
+  }
+
+  const totalLatencyMs = Math.round((performance.now() - tStart) * 100) / 100;
+
+  let energyGrossJ = 0;
+  let energyIncrementalJ: number | null = null;
+  let energyDomain = 'local_ollama_physics';
+  let qualityBadge: 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE' = 'UNCERTAIN';
+
+  if (bridgeSessionId && bridgeUrl) {
+    try {
+      const fResp = await fetch(`${bridgeUrl}/session/${encodeURIComponent(bridgeSessionId)}/finish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      if (fResp.ok) {
+        const fData = (await fResp.json()) as Record<string, unknown>;
+        const gJ = Number(fData.gross_energy_j ?? fData.energy_j ?? 0);
+        if (gJ > 0) {
+          energyGrossJ = Math.round(gJ * 1000) / 1000;
+          energyIncrementalJ =
+            fData.incremental_energy_j != null ? Math.round(Number(fData.incremental_energy_j) * 1000) / 1000 : null;
+          energyDomain = String(fData.domain || 'host_emi');
+          qualityBadge = String(fData.quality_badge || 'VALID') as 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE';
+        }
+      }
+    } catch {
+      // fallback below
+    }
+  }
+
+  if (energyGrossJ <= 0) {
+    const durS = Math.max(0.1, totalEvalS || totalLatencyMs / 1000);
+    energyGrossJ = Math.round(durS * 42 * 100) / 100;
+    energyIncrementalJ = Math.round(durS * 28 * 100) / 100;
+    energyDomain = 'local_ollama_physics';
+    qualityBadge = 'UNCERTAIN';
+  }
+
+  let verdict: MudilabVerdict | null = null;
+  if (taskMeta) {
+    const expIn =
+      (taskMeta.evidence && Object.keys(taskMeta.evidence).length > 0 ? taskMeta.evidence : taskMeta.intervention) || {};
+    verdict = await evaluateViaServer({
+      ramo: taskMeta.ramo,
+      expectedLabel: taskMeta.expectedLabel,
+      expectedInput: expIn,
+      expectedTargetVar: taskMeta.targetVariable,
+      expectedTargetState: taskMeta.targetState,
+      expectedProbability: taskMeta.expectedProbability ?? null,
+      expectedLower: taskMeta.expectedLower ?? null,
+      expectedUpper: taskMeta.expectedUpper ?? null,
+      expectedDecision: taskMeta.expectedDecision ?? null,
+      predictedLabel,
+      predictedInput,
+      predictedTargetVar,
+      predictedTargetState,
+      predictedProbability: toolResult?.probability ?? null,
+      predictedLower: toolResult?.lower ?? null,
+      predictedUpper: toolResult?.upper ?? null,
+      predictedDecision: toolResult?.decision ?? null,
+      predictedText: finalAnswer,
+      toolInvoked: toolCalls.some((tc) => tc.name === 'cau_inference'),
+      toolError:
+        toolResult?.ok === false
+          ? String(toolResult.error || (Array.isArray(toolResult.errors) ? toolResult.errors.join('; ') : 'error'))
+          : null,
+      preToolFailureCategory: preToolFailure,
+      requireTool: track !== 'C0',
+      requireLabel: track !== 'C0'
+    });
+  }
+
+  return {
+    runId: `mudi_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    timestampUtc: new Date().toISOString(),
+    strategyId,
+    track,
+    toolCaller,
+    suiteId,
+    networkVariant,
+    networkName: net.name,
+    networkSha256: net.sha256,
+    executionTarget: 'local_ollama',
+    isSimulated: false,
+    model,
+    cloudProvider: null,
+    query,
+    taskId: taskMeta?.taskId || null,
+    ramo: taskMeta?.ramo || null,
+    predictedLabel,
+    predictedInput,
+    predictedTarget: predictedTargetVar ? { [predictedTargetVar]: predictedTargetState } : {},
+    adjustments,
+    toolCalls,
+    toolResult,
+    finalAnswer,
+    steps,
+    totalLatencyMs,
+    totalPromptTokens,
+    totalCompletionTokens,
+    energy: {
+      grossJ: energyGrossJ,
+      incrementalJ: energyIncrementalJ,
+      domain: energyDomain,
+      qualityBadge
+    },
+    verdict
+  };
+}
+
+export async function runMudilabStrategy(
+  params: {
+    strategyId: MudilabStrategyId;
+    suiteId: string;
+    networkVariant: 'base' | 'perturbed';
+    query: string;
+    executionTarget: 'local_ollama' | 'cloud_model' | 'simulator';
+    model: string;
+    cloudProvider?: string | null;
+    ollamaHost?: string;
+    sensorBridgeHost?: string | null;
+    sensorBridgeConnected?: boolean;
+    taskMeta?: MudilabBenchmarkTask | null;
+  },
+  signal?: AbortSignal
+): Promise<MudilabRunTrace> {
+  if (params.executionTarget === 'local_ollama') {
+    return runLocalOllamaMudilabStrategy(
+      {
+        strategyId: params.strategyId,
+        suiteId: params.suiteId,
+        networkVariant: params.networkVariant,
+        query: params.query,
+        model: params.model,
+        ollamaHost: params.ollamaHost || 'http://localhost:11434',
+        sensorBridgeHost: params.sensorBridgeHost,
+        sensorBridgeConnected: params.sensorBridgeConnected,
+        taskMeta: params.taskMeta
+      },
+      signal
+    );
+  }
+
+  const resp = await fetch('/api/mudilab/run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+    signal
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
+  }
+  return (await resp.json()) as MudilabRunTrace;
+}
+
+export async function fetchEvaluatorAudit(): Promise<MudilabEvaluatorAuditResponse> {
+  const resp = await fetch('/api/mudilab/evaluator-audit');
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
+  }
+  return (await resp.json()) as MudilabEvaluatorAuditResponse;
+}
+
+export async function evaluateManualAnswer(params: {
+  taskMeta: MudilabBenchmarkTask;
+  candidateText: string;
+  mode: 'direct_no_tool' | 'tool_assisted';
+  toolInvoked?: boolean;
+}): Promise<MudilabVerdict> {
+  const resp = await fetch('/api/mudilab/evaluate-manual', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params)
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
+  }
+  return (await resp.json()) as MudilabVerdict;
+}
+
+export function wilsonCI95(successes: number, trials: number): [number, number] {
+  if (trials <= 0) return [0, 0];
+  const z = 1.959963984540054;
+  const p = successes / trials;
+  const denom = 1 + (z * z) / trials;
+  const center = (p + (z * z) / (2 * trials)) / denom;
+  const margin = (z * Math.sqrt((p * (1 - p) + (z * z) / (4 * trials)) / trials)) / denom;
+  return [Math.max(0, center - margin), Math.min(1, center + margin)];
+}
+
+function logGamma(z: number): number {
+  const g = 7;
+  const p = [
+    0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
+    -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6,
+    1.5056327351493116e-7
+  ];
+  if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - logGamma(1 - z);
+  let x = p[0];
+  const t = z - 1 + g + 0.5;
+  for (let i = 1; i < p.length; i++) x += p[i] / (z - 1 + i);
+  return 0.5 * Math.log(2 * Math.PI) + (z - 0.5) * Math.log(t) - t + Math.log(x);
+}
+
+function binomProb(k: number, n: number): number {
+  const logC = logGamma(n + 1) - logGamma(k + 1) - logGamma(n - k + 1);
+  return Math.exp(logC - n * Math.LN2);
+}
+
+export function computePairedMcNemar(runsA: MudilabRunTrace[], runsB: MudilabRunTrace[]): {
+  nPaired: number;
+  bothCorrect: number;
+  aOnly: number;
+  bOnly: number;
+  bothWrong: number;
+  exactPValue: number | null;
+} {
+  const mapA = new Map<string, boolean>();
+  for (const r of runsA) {
+    if (r.taskId && r.verdict) mapA.set(r.taskId, r.verdict.overallCorrect);
+  }
+  let bothCorrect = 0;
+  let aOnly = 0;
+  let bOnly = 0;
+  let bothWrong = 0;
+
+  for (const r of runsB) {
+    if (!r.taskId || !r.verdict || !mapA.has(r.taskId)) continue;
+    const ca = mapA.get(r.taskId)!;
+    const cb = r.verdict.overallCorrect;
+    if (ca && cb) bothCorrect++;
+    else if (ca && !cb) aOnly++;
+    else if (!ca && cb) bOnly++;
+    else bothWrong++;
+  }
+
+  const nPaired = bothCorrect + aOnly + bOnly + bothWrong;
+  const disc = aOnly + bOnly;
+  if (disc === 0) {
+    return { nPaired, bothCorrect, aOnly, bOnly, bothWrong, exactPValue: nPaired > 0 ? 1.0 : null };
+  }
+  const minK = Math.min(aOnly, bOnly);
+  let tail = 0;
+  for (let k = 0; k <= minK; k++) tail += binomProb(k, disc);
+  return {
+    nPaired,
+    bothCorrect,
+    aOnly,
+    bOnly,
+    bothWrong,
+    exactPValue: Math.min(1.0, 2 * tail)
+  };
+}
+
+export function makeRunGroupKey(r: Pick<MudilabRunTrace, 'executionTarget' | 'cloudProvider' | 'model' | 'strategyId'>): string {
+  return `${r.executionTarget}::${r.cloudProvider || 'local'}::${r.model}::${r.strategyId}`;
+}
+
+export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyAggregate[] {
+  const grouped = new Map<string, MudilabRunTrace[]>();
+  for (const r of runs) {
+    const k = makeRunGroupKey(r);
+    const arr = grouped.get(k) || [];
+    arr.push(r);
+    grouped.set(k, arr);
+  }
+
+  const branches: MudilabBranch[] = ['cond_prob', 'inter', 'coherence', 'counterfactual'];
+  const list: MudilabStrategyAggregate[] = [];
+
+  for (const [groupKey, arr] of grouped.entries()) {
+    const sample = arr[0];
+    const n = arr.length;
+    const scored = arr.filter((r) => r.verdict !== null);
+    const correct = scored.filter((r) => r.verdict?.overallCorrect).length;
+    const labelOk = scored.filter((r) => r.verdict?.labelOk).length;
+    const mapOk = scored.filter((r) => r.verdict?.mappingOk).length;
+    const toolOk = arr.filter((r) => r.toolCalls.some((tc) => tc.name === 'cau_inference' && tc.ok)).length;
+    const totalEnergyJ = arr.reduce((s, r) => s + r.energy.grossJ, 0);
+    const totalLatency = arr.reduce((s, r) => s + r.totalLatencyMs, 0);
+
+    const byBranch = {} as MudilabStrategyAggregate['byBranch'];
+    for (const b of branches) {
+      const br = arr.filter((r) => r.ramo === b);
+      const bc = br.filter((r) => r.verdict?.overallCorrect).length;
+      const be = br.reduce((s, r) => s + r.energy.grossJ, 0);
+      byBranch[b] = {
+        n: br.length,
+        correct: bc,
+        accuracy: br.length > 0 ? bc / br.length : 0,
+        ecpcJ: bc > 0 ? be / bc : null
+      };
+    }
+
+    const failures: Record<string, number> = {};
+    for (const r of scored) {
+      if (r.verdict && !r.verdict.overallCorrect) {
+        const cat = r.verdict.failureCategory || 'unknown';
+        failures[cat] = (failures[cat] || 0) + 1;
+      }
+    }
+
+    const tier: 'local_slm' | 'cloud' | 'simulator' =
+      sample.executionTarget === 'cloud_model'
+        ? 'cloud'
+        : sample.executionTarget === 'local_ollama'
+          ? 'local_slm'
+          : /gemini|gpt|claude|cloud/i.test(sample.model)
+            ? 'cloud'
+            : 'local_slm';
+
+    list.push({
+      groupKey,
+      model: sample.model,
+      executionTarget: sample.executionTarget,
+      cloudProvider: sample.cloudProvider,
+      tier,
+      energyDomain: sample.energy.domain,
+      strategyId: sample.strategyId,
+      track: sample.track,
+      toolCaller: sample.toolCaller,
+      n,
+      correct,
+      accuracy: scored.length > 0 ? correct / scored.length : 0,
+      ci95: wilsonCI95(correct, scored.length),
+      labelAccuracy: scored.length > 0 ? labelOk / scored.length : 0,
+      mappingAccuracy: scored.length > 0 ? mapOk / scored.length : 0,
+      toolInvokeRate: n > 0 ? toolOk / n : 0,
+      totalEnergyJ,
+      meanEnergyJ: n > 0 ? totalEnergyJ / n : 0,
+      ecpcJ: correct > 0 ? totalEnergyJ / correct : null,
+      meanLatencyMs: n > 0 ? totalLatency / n : 0,
+      isOnPareto: false,
+      deltaAccVsC0: null,
+      deltaEcpcPctVsC0: null,
+      byBranch,
+      failures
+    });
+  }
+
+  // Compute Δ Accuracy and Δ ECPC (%) vs C0_direct_llm (Senza MUDILab) per model
+  const c0ByModel = new Map<string, MudilabStrategyAggregate>();
+  for (const item of list) {
+    if (item.strategyId === 'C0_direct_llm') {
+      c0ByModel.set(`${item.executionTarget}::${item.cloudProvider || 'local'}::${item.model}`, item);
+    }
+  }
+  for (const item of list) {
+    const base = c0ByModel.get(`${item.executionTarget}::${item.cloudProvider || 'local'}::${item.model}`);
+    if (base && item.strategyId !== 'C0_direct_llm') {
+      item.deltaAccVsC0 = item.accuracy - base.accuracy;
+      if (item.ecpcJ !== null && base.ecpcJ !== null && base.ecpcJ > 0) {
+        item.deltaEcpcPctVsC0 = ((item.ecpcJ - base.ecpcJ) / base.ecpcJ) * 100;
+      }
+    }
+  }
+
+  // Non-dominated Pareto frontier: maximize accuracy, minimize ECPC
+  for (const cand of list) {
+    if (cand.ecpcJ === null) {
+      cand.isOnPareto = false;
+      continue;
+    }
+    const dominated = list.some(
+      (other) =>
+        other.groupKey !== cand.groupKey &&
+        other.ecpcJ !== null &&
+        other.accuracy >= cand.accuracy &&
+        other.ecpcJ <= cand.ecpcJ! &&
+        (other.accuracy > cand.accuracy || other.ecpcJ < cand.ecpcJ!)
+    );
+    cand.isOnPareto = !dominated;
+  }
+
+  return list.sort((a, b) => a.model.localeCompare(b.model) || a.strategyId.localeCompare(b.strategyId));
+}
+
+export function buildMudilabCsv(runs: MudilabRunTrace[]): string {
+  const headers = [
+    'run_id',
+    'timestamp_utc',
+    'suite_id',
+    'network_variant',
+    'task_id',
+    'ramo',
+    'strategy_id',
+    'track',
+    'tool_caller',
+    'execution_target',
+    'is_simulated',
+    'model',
+    'predicted_label',
+    'label_ok',
+    'mapping_ok',
+    'tool_ok',
+    'number_ok',
+    'overall_correct',
+    'failure_category',
+    'abs_error',
+    'energy_gross_j',
+    'energy_incremental_j',
+    'energy_domain',
+    'quality_badge',
+    'latency_ms',
+    'prompt_tokens',
+    'completion_tokens'
+  ];
+  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = runs.map((r) =>
+    [
+      r.runId,
+      r.timestampUtc,
+      r.suiteId,
+      r.networkVariant,
+      r.taskId ?? '',
+      r.ramo ?? '',
+      r.strategyId,
+      r.track,
+      r.toolCaller,
+      r.executionTarget,
+      r.isSimulated,
+      r.model,
+      r.predictedLabel,
+      r.verdict?.labelOk ?? '',
+      r.verdict?.mappingOk ?? '',
+      r.verdict?.toolOk ?? '',
+      r.verdict?.numberOk ?? '',
+      r.verdict?.overallCorrect ?? '',
+      r.verdict?.failureCategory ?? '',
+      r.verdict?.absError ?? '',
+      r.energy.grossJ,
+      r.energy.incrementalJ ?? '',
+      r.energy.domain,
+      r.energy.qualityBadge,
+      r.totalLatencyMs,
+      r.totalPromptTokens,
+      r.totalCompletionTokens
+    ]
+      .map(esc)
+      .join(',')
+  );
+  return [headers.join(','), ...rows].join('\n');
+}
+
+export function buildMudilabLatexTable(aggregates: MudilabStrategyAggregate[], suiteTitle: string, modelName: string): string {
+  const lines = [
+    '% Generato da CasualWatt · MUDILab SUT Workbench',
+    '\\begin{table}[htbp]',
+    '\\centering',
+    `\\caption{Confronto Senza MUDILab (C0) vs Track A (LLM Tools) vs Track B (Python) su ${suiteTitle} (${modelName}).}`,
+    '\\begin{tabular}{llcccccc}',
+    '\\hline',
+    'Modello & Strategia & Tier & Corrette / $n$ & Acc. [Wilson 95\\%] & $\\Delta$Acc vs C0 & ECPC (J/c) & $\\Delta$ECPC \\\\',
+    '\\hline',
+    ...aggregates.map((a) => {
+      const pct = (a.accuracy * 100).toFixed(1);
+      const lo = (a.ci95[0] * 100).toFixed(1);
+      const hi = (a.ci95[1] * 100).toFixed(1);
+      const ecpc = a.ecpcJ != null ? a.ecpcJ.toFixed(1) : '---';
+      const dAcc = a.deltaAccVsC0 != null ? `${a.deltaAccVsC0 >= 0 ? '+' : ''}${(a.deltaAccVsC0 * 100).toFixed(1)} pp` : '---';
+      const dEcpc = a.deltaEcpcPctVsC0 != null ? `${a.deltaEcpcPctVsC0 >= 0 ? '+' : ''}${a.deltaEcpcPctVsC0.toFixed(0)}\\%` : '---';
+      return `${a.model.replace(/_/g, '\\_')} & ${a.strategyId.replace(/_/g, '\\_')} & ${a.tier === 'cloud' ? 'Cloud' : 'SLM'} & ${a.correct}/${a.n} & ${pct}\\% [${lo}--${hi}] & ${dAcc} & ${ecpc} & ${dEcpc} \\\\`;
+    }),
+    '\\hline',
+    '\\end{tabular}',
+    '\\end{table}'
+  ];
+  return lines.join('\n');
+}
+
+export function triggerFileDownload(filename: string, content: string, mime = 'text/plain;charset=utf-8'): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}

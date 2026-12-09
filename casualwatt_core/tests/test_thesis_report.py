@@ -693,6 +693,57 @@ class ThesisReportTests(unittest.TestCase):
         envs = {e["environment_profile"] for e in report["environments"]}
         self.assertEqual(envs, {"windows_cpu_emi", "linux_live_cpu_rapl"})
 
+    def test_dual_ecpc_homogeneous_no_net_gross_mixing(self) -> None:
+        # 5 verifiable runs (4 with net = 80% coverage, 1 drifted with gross-only 900 J)
+        # Ensures thesis_report NEVER mixes the 900 J gross fallback into net ECPC!
+        runs = []
+        for idx in range(5):
+            is_drifted = idx == 0
+            is_correct = idx < 3  # 3 correct total, 2 correct inside net subset
+            runs.append(
+                {
+                    "environment_profile": "windows_cpu_emi",
+                    "target_id": "local:qwen3",
+                    "target_type": "local_ollama",
+                    "model_name": "qwen3",
+                    "baseline_protocol": "baseline-v2",
+                    "prompt_id": f"maef_cr_00{idx + 1}",
+                    "replicate": 1,
+                    "status": "ok",
+                    "quality_verdict": "uncertain" if is_drifted else "valid",
+                    "quality_raw_status": "NOISY_DRIFT" if is_drifted else "VALID",
+                    "baseline_stability": "drifted" if is_drifted else "stable",
+                    "auto_correct": is_correct,
+                    "latency_s": 4.0,
+                    "completion_tokens": 100,
+                    "energy_method": "windows-emi",
+                    "energy_domain": "cpu_package",
+                    "gross_energy_j": 900.0 if is_drifted else 100.0,
+                    "net_or_modelled_energy_j": None if is_drifted else 80.0,
+                }
+            )
+        camp = {
+            "schema_version": "casualwatt.thesis-benchmark/2.3",
+            "metadata": {
+                "environment_profile": "windows_cpu_emi",
+                "sensor_probe": {"primary_method": "windows-emi", "primary_domain": "cpu_package"},
+            },
+            "runs": runs,
+        }
+        report = build_multi_env_thesis_report([camp])
+        s = report["partitioned_summaries"][0]
+        self.assertIsNone(s["ecpc_net_strict_j"])
+        self.assertEqual(s["ecpc_net_availability_status"], "QUALIFIED_PARTIAL")
+        self.assertAlmostEqual(s["ecpc_net_coverage_ratio"], 0.8, places=4)
+        # Homogeneous net subset: 4 * 80 J / 2 correct in subset = 160.0 J (never contaminated by 900 J gross)
+        self.assertAlmostEqual(s["ecpc_net_available_j"], 160.0, places=3)
+        self.assertAlmostEqual(s["ecpc_verifiable_j"], 160.0, places=3)
+        # Gross ECPC over all 5 runs: (900 + 4*100) / 3 = 433.333 J
+        self.assertAlmostEqual(s["ecpc_gross_j"], 1300.0 / 3.0, places=3)
+        # Separate correct-only means
+        self.assertAlmostEqual(s["mean_energy_correct_only_net_j"], 80.0, places=3)
+        self.assertAlmostEqual(s["mean_energy_correct_only_gross_j"], (900.0 + 200.0) / 3.0, places=3)
+
 
 if __name__ == "__main__":
     unittest.main()

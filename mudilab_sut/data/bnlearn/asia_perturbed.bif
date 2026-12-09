@@ -1,0 +1,60 @@
+network unknown_perturbed_seed7 {
+}
+variable asia {
+  type discrete [ 2 ] { yes, no };
+}
+variable tub {
+  type discrete [ 2 ] { yes, no };
+}
+variable smoke {
+  type discrete [ 2 ] { yes, no };
+}
+variable lung {
+  type discrete [ 2 ] { yes, no };
+}
+variable bronc {
+  type discrete [ 2 ] { yes, no };
+}
+variable either {
+  type discrete [ 2 ] { yes, no };
+}
+variable xray {
+  type discrete [ 2 ] { yes, no };
+}
+variable dysp {
+  type discrete [ 2 ] { yes, no };
+}
+probability ( asia ) {
+  table 0.37347698, 0.62652302;
+}
+probability ( tub | asia ) {
+  (yes) 0.14056676, 0.85943324;
+  (no) 0.38276850, 0.61723150;
+}
+probability ( smoke ) {
+  table 0.80758938, 0.19241062;
+}
+probability ( lung | smoke ) {
+  (yes) 0.79715567, 0.20284433;
+  (no) 0.52581045, 0.47418955;
+}
+probability ( bronc | smoke ) {
+  (yes) 0.81839295, 0.18160705;
+  (no) 0.58214375, 0.41785625;
+}
+probability ( either | lung, tub ) {
+  (yes, yes) 0.89668108, 0.10331892;
+  (yes, no) 0.37286352, 0.62713648;
+  (no, yes) 0.00777573, 0.99222427;
+  (no, no) 0.10964383, 0.89035617;
+}
+probability ( xray | either ) {
+  (yes) 0.47513368, 0.52486632;
+  (no) 0.85268668, 0.14731332;
+}
+probability ( dysp | bronc, either ) {
+  (yes, yes) 0.75941684, 0.24058316;
+  (yes, no) 0.31201603, 0.68798397;
+  (no, yes) 0.17862324, 0.82137676;
+  (no, no) 0.64090404, 0.35909596;
+}

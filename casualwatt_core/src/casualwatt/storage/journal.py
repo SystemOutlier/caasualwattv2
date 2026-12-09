@@ -394,23 +394,19 @@ class CanonicalRunStore:
                 "reasons": list(analysis.reasons),
             }
             baseline_analysis_replayed = True
-            if baseline is not None and analysis.snapshot.stability != "stable":
-                raise ValueError("replayed baseline is unstable but stored result used it")
             if baseline is None and analysis.snapshot.stability == "stable":
                 raise ValueError("replayed baseline is stable but stored result omitted it")
             if baseline is not None and not math.isclose(
                 analysis.snapshot.power_w, baseline["power_w"], rel_tol=1e-12, abs_tol=1e-12
             ):
                 raise ValueError("replayed baseline estimate does not match stored snapshot")
-            baseline = (
-                {"power_w": analysis.snapshot.power_w, "stability": analysis.snapshot.stability}
-                if analysis.snapshot.stability == "stable"
-                else None
-            )
+            if baseline is not None:
+                baseline = {
+                    "power_w": analysis.snapshot.power_w,
+                    "stability": analysis.snapshot.stability,
+                }
         else:
-            baseline = (
-                baseline if baseline is not None and baseline.get("stability") == "stable" else None
-            )
+            baseline = baseline if baseline is not None and baseline.get("power_w") is not None else None
 
         baseline_j = baseline["power_w"] * duration_s if baseline is not None else None
         incremental_j = delta_j - baseline_j if baseline_j is not None else None

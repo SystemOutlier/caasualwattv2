@@ -5,7 +5,8 @@ export const TRANSLATIONS = {
     tagline: 'Quantify Joules, Watts, Carbon Footprint & ECPC across Local Ollama & Cloud LLMs',
     nav: {
       testBench: 'Live Test Bench',
-      campaign: 'Thesis Campaign',
+      mudilab: 'MUDILab SUT',
+      campaign: 'Campaigns & Reports',
       comparator: 'Pareto & Compare',
       hardware: 'Hardware Rigs',
       batch: 'Schemas & Suite',
@@ -58,7 +59,8 @@ export const TRANSLATIONS = {
     tagline: 'Misura Joule, Watt, Impronta di Carbonio ed ECPC per LLM Locali Ollama e Modelli Cloud',
     nav: {
       testBench: 'Banco di Prova',
-      campaign: 'Campagna Tesi',
+      mudilab: 'MUDILab SUT',
+      campaign: 'Campagne e Report',
       comparator: 'Pareto & Confronto',
       hardware: 'Profili Hardware',
       batch: 'Schemi & Suite',

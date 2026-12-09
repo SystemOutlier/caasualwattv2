@@ -1353,6 +1353,19 @@ def _run_casualwatt_local(
         "completion_tokens": tok_out,
         "gross_energy_j": gross_j,
         "net_energy_j": inc_j,
+        "net_energy_unstable": bool(
+            baseline_stability != "stable" or str(raw_status).upper() in {"INVALID", "UNAVAILABLE", "INCONCLUSIVE"}
+        ),
+        "instability_warning": (
+            f"INSTABILE: baseline={baseline_stability}, status={raw_status}"
+            + (f", drift={float(drift_pct):.1f}%" if drift_pct is not None else "")
+            + (f", cv={float(cv_max):.1f}%" if cv_max is not None else "")
+            if (
+                baseline_stability != "stable"
+                or str(raw_status).upper() in {"INVALID", "UNAVAILABLE", "INCONCLUSIVE"}
+            )
+            else None
+        ),
         "baseline_energy_j": float(result.baseline_energy.joules) if result.baseline_energy is not None else None,
         "ram_energy_j": None,
         "total_with_ram_j": None,
@@ -2050,14 +2063,73 @@ def _summarize_local(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         n_t_sum = sum(int(r["completion_tokens"]) for r in ok_rows if r.get("net_energy_j") is not None and (r.get("completion_tokens") or 0) > 0)
         ept_net = (n_e_sum / n_t_sum) if n_t_sum > 0 else None
 
-        # Homogeneous ECPC (fail-closed if any verifiable row lacks the energy metric)
+        # Homogeneous Dual-ECPC:
+        # 1) Strict 100% stable fail-closed (preserves MAEF v1.0.1 contract)
         ecpc_gross: float | None = None
         if verifiable and correct and all(r.get("gross_energy_j") is not None for r in verifiable):
             ecpc_gross = sum(float(r["gross_energy_j"]) for r in verifiable) / len(correct)
 
+        def _is_unstable_net_row(r: dict[str, Any]) -> bool:
+            if r.get("net_energy_unstable") is True:
+                return True
+            if str(r.get("baseline_stability") or "").strip().lower() in {"unstable", "drifted"}:
+                return True
+            if str(r.get("raw_status") or "").strip().upper() in {"INVALID", "UNAVAILABLE"}:
+                return True
+            return False
+
+        verif_net = [r for r in verifiable if r.get("net_energy_j") is not None]
+        corr_net = [r for r in verif_net if r.get("auto_correct") is True]
+        n_unstable_verif_net = sum(1 for r in verif_net if _is_unstable_net_row(r))
+        n_unstable_all_net = sum(1 for r in ok_rows if r.get("net_energy_j") is not None and _is_unstable_net_row(r))
+
         ecpc_net: float | None = None
-        if verifiable and correct and all(r.get("net_energy_j") is not None for r in verifiable):
+        if (
+            verifiable
+            and correct
+            and len(verif_net) == len(verifiable)
+            and n_unstable_verif_net == 0
+        ):
             ecpc_net = sum(float(r["net_energy_j"]) for r in verifiable) / len(correct)
+
+        # 2) Always-Visible Homogeneous Available/Unstable ECPC (ALWAYS shows numeric value when data & >=1 correct exist,
+        #    explicitly flagging instability whenever coverage < 100%, < 80%, or unstable baselines are included)
+        ecpc_net_cov_ratio: float | None = (len(verif_net) / len(verifiable)) if verifiable else None
+        ecpc_net_cov_pct: float | None = (100.0 * ecpc_net_cov_ratio) if ecpc_net_cov_ratio is not None else None
+        ecpc_net_avail: float | None = None
+        ecpc_net_avail_status: str
+        ecpc_instability_warning: str | None = None
+        if not verifiable or not verif_net:
+            ecpc_net_avail_status = "UNAVAILABLE"
+        elif not corr_net:
+            ecpc_net_avail_status = "NO_CORRECT_RESPONSES"
+        else:
+            ecpc_net_avail = sum(float(r["net_energy_j"]) for r in verif_net) / len(corr_net)
+            cov_pct_f = ecpc_net_cov_pct or 0.0
+            if n_unstable_verif_net > 0:
+                ecpc_net_avail_status = "UNSTABLE_BASELINE_INCLUDED"
+                ecpc_instability_warning = (
+                    f"INSTABILE: include {n_unstable_verif_net}/{len(verif_net)} run con baseline instabile/deriva"
+                    + (f" (copertura {cov_pct_f:.1f}%)" if len(verif_net) < len(verifiable) else "")
+                )
+            elif ecpc_net_cov_ratio is not None and ecpc_net_cov_ratio < 0.80:
+                ecpc_net_avail_status = "UNSTABLE_LOW_COVERAGE"
+                ecpc_instability_warning = (
+                    f"INSTABILE: copertura netta parziale {cov_pct_f:.1f}% (< 80%); valore mostrato a fini esplorativi"
+                )
+            elif len(verif_net) < len(verifiable):
+                ecpc_net_avail_status = "QUALIFIED_PARTIAL"
+                ecpc_instability_warning = (
+                    f"PARZIALE: copertura netta {cov_pct_f:.1f}% ({len(verif_net)}/{len(verifiable)} prove)"
+                )
+            else:
+                ecpc_net_avail_status = "COMPLETE"
+
+        # 3) Separate complementary metric: mean energy of correct responses only (never substituted for ECPC)
+        corr_gross_vals = [float(r["gross_energy_j"]) for r in correct if r.get("gross_energy_j") is not None]
+        corr_net_vals = [float(r["net_energy_j"]) for r in corr_net if r.get("net_energy_j") is not None]
+        mean_e_corr_gross = _mean(corr_gross_vals)
+        mean_e_corr_net = _mean(corr_net_vals)
 
         # ML.ENERGY Sec. 3.4: throughput per Watt (tok/s / avg_active_power_w)
         avg_w_gross = (sum(gross) / sum(lats)) if (gross and lats and len(gross) == len(lats) and sum(lats) > 0) else None
@@ -2104,6 +2176,14 @@ def _summarize_local(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "e_per_out_tok_net_j": ept_net,
                 "ecpc_gross_j": ecpc_gross,
                 "ecpc_net_j": ecpc_net,
+                "ecpc_net_available_j": ecpc_net_avail,
+                "ecpc_net_coverage_ratio": round(ecpc_net_cov_ratio, 4) if ecpc_net_cov_ratio is not None else None,
+                "ecpc_net_coverage_pct": round(ecpc_net_cov_pct, 2) if ecpc_net_cov_pct is not None else None,
+                "ecpc_net_availability_status": ecpc_net_avail_status,
+                "ecpc_instability_warning": ecpc_instability_warning,
+                "unstable_net_runs": n_unstable_all_net,
+                "mean_energy_correct_only_gross_j": mean_e_corr_gross,
+                "mean_energy_correct_only_net_j": mean_e_corr_net,
                 "edp_gross_mean_j_s": _mean(edps_gross),
                 "edp_mean_j_s": _mean(edps_net),
                 "throughput_per_watt_tok_s_w": tok_s_per_w,
@@ -2501,21 +2581,38 @@ def _write_markdown_report(*, path: Path, payload: dict[str, Any]) -> None:
         lines.append("## 3. Confronto Empirico Locale Windows 11 CPU (`cpu_package`)\n")
         lines.append(
             "| Modello | Strumento | Run OK | Acc % | Lat (s) | Tok/s | E_gross (J) | CV % | E_net/PID (J) | "
-            "Bound/Unc (J) | Base (W) | SNR | ECPC Net (J) | EDP (J·s) | RAM statica (J) | Valid/Unc/Unav | Zero Blind |"
+            "Bound/Unc (J) | Base (W) | SNR | ECPC Net Avail (J) | E_corr Net (J) | EDP (J·s) | RAM statica (J) | Valid/Unc/Unav | Zero Blind |"
         )
         lines.append(
             "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | "
-            ":---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |"
+            ":---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |"
         )
         for r in payload["local_summary"]:
             bound_val = r.get("uncertainty_mean_j") if r.get("uncertainty_mean_j") is not None else r.get("conservative_bound_mean_j")
+            ecpc_avail = r.get("ecpc_net_available_j")
+            avail_status = r.get("ecpc_net_availability_status")
+            cov_pct_val = r.get("ecpc_net_coverage_pct")
+            if ecpc_avail is not None:
+                if avail_status == "UNSTABLE_LOW_COVERAGE" and cov_pct_val is not None:
+                    ecpc_str = f"{ecpc_avail:.2f} [INSTABILE {cov_pct_val:.1f}%]"
+                elif avail_status == "UNSTABLE_BASELINE_INCLUDED":
+                    ecpc_str = f"{ecpc_avail:.2f} [INSTABILE baseline]"
+                elif avail_status == "QUALIFIED_PARTIAL" and cov_pct_val is not None:
+                    ecpc_str = f"{ecpc_avail:.2f} [{cov_pct_val:.1f}%]"
+                else:
+                    ecpc_str = f"{ecpc_avail:.2f}"
+            else:
+                ecpc_str = _fmt(r.get("ecpc_net_j"), 2)
+            net_str = _fmt(r.get("net_energy_mean_j"), 3)
+            if (r.get("unstable_net_runs") or 0) > 0 and net_str != "-":
+                net_str = f"{net_str} [INSTABILE]"
             lines.append(
                 f"| `{r['model_name']}` | `{r['tool']}` | `{r['n_runs']}/{r['n_total']}` | `{_fmt(r['accuracy_pct'], 1)}` | "
                 f"`{_fmt(r['latency_mean_s'], 2)}` | `{_fmt(r['throughput_mean_tok_s'], 1)}` | "
                 f"`{_fmt(r['gross_energy_mean_j'], 3)}` | `{_fmt(r['gross_energy_cv_pct'], 1)}` | "
-                f"`{_fmt(r['net_energy_mean_j'], 3)}` | `{_fmt(bound_val, 3)}` | "
+                f"`{net_str}` | `{_fmt(bound_val, 3)}` | "
                 f"`{_fmt(r['baseline_power_mean_w'], 2)}` | `{_fmt(r['snr_mean'], 1)}` | "
-                f"`{_fmt(r['ecpc_net_j'], 2)}` | `{_fmt(r['edp_mean_j_s'], 1)}` | "
+                f"`{ecpc_str}` | `{_fmt(r.get('mean_energy_correct_only_net_j'), 2)}` | `{_fmt(r['edp_mean_j_s'], 1)}` | "
                 f"`{_fmt(r['ram_energy_mean_j'], 3)}` | "
                 f"`{r['valid_count']}/{r['uncertain_count']}/{r['unavailable_count']}` | `{r['blind_zero_count']}` |"
             )

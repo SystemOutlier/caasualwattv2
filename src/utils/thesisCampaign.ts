@@ -340,7 +340,7 @@ export const ENVIRONMENT_META: Record<
       'hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest',
       'llama3.2:3b'
     ],
-    defaultOutputDir: 'thesis_results/windows11_emi',
+    defaultOutputDir: 'casualwatt_campaigns/windows11_emi',
     accentColor: '#10b981'
   },
   linux_live_cpu_rapl: {
@@ -1138,7 +1138,7 @@ export function generateWindowsPowerShellLauncher(cfg: ThesisCampaignConfig): st
     `  ${phaseFlag} ${thinkFlag} \``.trimEnd(),
     `  --output-dir "${cfg.outputDir}"`,
     '',
-    `Write-Host "=== Campagna completata! Carica il JSON in '${cfg.outputDir}' nello Studio Report Tesi ===" -ForegroundColor Green`
+    `Write-Host "=== Campagna completata! Carica il JSON in '${cfg.outputDir}' nella vista Campagne e Report ===" -ForegroundColor Green`
   ].join('\n');
 }
 
@@ -1312,7 +1312,7 @@ function escapeCsvCell(val: unknown): string {
 
 export function exportThesisLatexClient(report: MultiEnvThesisReport): string {
   const lines: string[] = [
-    '% Generato da CasualWatt — Studio Report Tesi Multi-Ambiente',
+    '% Generato da CasualWatt — Campagne e Report Multi-Ambiente',
     '% Richiede: \\usepackage{booktabs}',
     '% Nota metrologica: i contatori hardware interni (EMI/RAPL/NVML) sono privi di taratura ISO/GUM k=1;',
     '% la validita operativa (Stabile / Valido) verifica CV <= 10%, Deriva <= 15% ed E_inc >= 0.',

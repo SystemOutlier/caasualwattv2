@@ -506,6 +506,15 @@ class MaefEvaluationSummary:
     include_judge_energy_in_system_total: bool = False
     total_system_energy_with_judge_j: float | None = None
     system_energy_aggregation_reason: str | None = None
+    # Dual-ECPC (Strict 100% preserved above + Always-Visible Homogeneous Available/Unstable Subset) & Correct-Only Mean
+    ecpc_gross_available_j: float | None = None
+    ecpc_incremental_available_j: float | None = None
+    ecpc_incremental_coverage_ratio: float | None = None
+    ecpc_incremental_availability_status: str | None = None
+    ecpc_incremental_min_coverage_threshold: float = 0.80
+    ecpc_instability_warning: str | None = None
+    mean_energy_correct_only_gross_j: float | None = None
+    mean_energy_correct_only_incremental_j: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -551,6 +560,7 @@ def summarize_maef_evaluations(
     operational_failures: int = 0,
     aggregation_protocol: str = "unweighted_union_l4_precedence",
     include_judge_energy_in_system_total: bool = False,
+    min_partial_ecpc_coverage: float = 0.80,
 ) -> MaefEvaluationSummary:
     """MAEF v1.0.1 L5 summary with completely independent quality and energy partitions.
 
@@ -585,7 +595,9 @@ def summarize_maef_evaluations(
     n_energy_eligible = 0
     n_joint_verified_and_energy = 0
     eligible_gross_quantities = []
+    eligible_gross_rows: list[tuple[EvaluationRecord, MeasurementResult]] = []
     eligible_inc_quantities = []
+    eligible_inc_rows: list[tuple[EvaluationRecord, MeasurementResult]] = []
     verified_correct_rows: list[tuple[EvaluationRecord, MeasurementResult | None]] = []
 
     for row in rows:
@@ -603,12 +615,15 @@ def summarize_maef_evaluations(
         if energy_eligible and gross_q is not None:
             n_energy_eligible += 1
             eligible_gross_quantities.append(gross_q)
+            if measurement is not None:
+                eligible_gross_rows.append((row, measurement))
             if (
                 measurement is not None
                 and measurement.incremental_energy is not None
                 and math.isfinite(measurement.incremental_energy.joules)
             ):
                 eligible_inc_quantities.append(measurement.incremental_energy)
+                eligible_inc_rows.append((row, measurement))
 
         if row.execution_status is ExecutionStatus.OPERATIONAL_FAILURE:
             n_op_failures += 1
@@ -726,6 +741,17 @@ def summarize_maef_evaluations(
                 if len(unc_vals) == n_total:
                     total_inc_unc_j = round(math.sqrt(sum(u * u for u in unc_vals)), 4)
 
+    n_unstable_inc_rows = sum(
+        1
+        for _, m in eligible_inc_rows
+        if (m.baseline is not None and m.baseline.stability != "stable")
+        or (
+            m.quality is not None
+            and m.quality.raw_status is not None
+            and m.quality.raw_status.value in {"INVALID", "UNAVAILABLE"}
+        )
+    )
+
     ecpc_gross_j = (
         round(total_gross_j / n_corr_verified, 3)
         if completeness_ratio == 1.0 and total_gross_j is not None and n_corr_verified > 0
@@ -733,16 +759,101 @@ def summarize_maef_evaluations(
     )
     ecpc_inc_j = (
         round(total_inc_j / n_corr_verified, 3)
-        if completeness_ratio == 1.0 and total_inc_j is not None and n_corr_verified > 0
+        if completeness_ratio == 1.0
+        and total_inc_j is not None
+        and n_corr_verified > 0
+        and n_unstable_inc_rows == 0
         else None
     )
 
-    # Energy per output token restricted strictly to verified correct responses C_verified
+    # Always-visible Gross ECPC on homogeneous available gross subset
+    ecpc_gross_avail_j: float | None = None
+    if eligible_gross_rows and len(identities) == 1:
+        n_corr_in_gross_subset = 0
+        for r_gr, _ in eligible_gross_rows:
+            if r_gr.execution_status is ExecutionStatus.OPERATIONAL_FAILURE:
+                continue
+            l_gr, v_gr, _ = _resolve_active_record_evaluation(r_gr)
+            if (
+                l_gr in {EvaluationLayer.L2_DETERMINISTIC, EvaluationLayer.L4_HUMAN_ADJUDICATED}
+                and v_gr is EvaluationOutcome.CORRECT
+            ):
+                n_corr_in_gross_subset += 1
+        if n_corr_in_gross_subset > 0:
+            gross_sub_sum = sum(
+                m.gross_energy.joules
+                for _, m in eligible_gross_rows
+                if m.gross_energy is not None
+            )
+            ecpc_gross_avail_j = round(gross_sub_sum / n_corr_in_gross_subset, 3)
+
+    # Dual-ECPC Available/Unstable Subset: ALWAYS compute & expose numeric value when homogeneous data
+    # and >= 1 verified correct response exist, paired with explicit instability status and warning.
+    ecpc_inc_avail_j: float | None = None
+    ecpc_inc_cov_ratio: float | None = None
+    ecpc_inc_avail_status: str | None = None
+    ecpc_instability_warning: str | None = None
+    inc_identities = {
+        (m.incremental_energy.method, m.incremental_energy.domain)
+        for _, m in eligible_inc_rows
+        if m.incremental_energy is not None
+    }
+    if n_total == 0 or not eligible_inc_rows:
+        ecpc_inc_avail_status = "UNAVAILABLE"
+    elif len(inc_identities) > 1:
+        ecpc_inc_avail_status = "MIXED_DOMAIN"
+    else:
+        ecpc_inc_cov_ratio = round(len(eligible_inc_rows) / n_total, 4)
+        n_corr_in_inc_subset = 0
+        for r_inc, _ in eligible_inc_rows:
+            if r_inc.execution_status is ExecutionStatus.OPERATIONAL_FAILURE:
+                continue
+            l_inc, v_inc, _ = _resolve_active_record_evaluation(r_inc)
+            if (
+                l_inc in {EvaluationLayer.L2_DETERMINISTIC, EvaluationLayer.L4_HUMAN_ADJUDICATED}
+                and v_inc is EvaluationOutcome.CORRECT
+            ):
+                n_corr_in_inc_subset += 1
+        if n_corr_in_inc_subset == 0:
+            ecpc_inc_avail_status = "NO_CORRECT_RESPONSES"
+        else:
+            inc_sub_sum = sum(
+                m.incremental_energy.joules
+                for _, m in eligible_inc_rows
+                if m.incremental_energy is not None
+            )
+            ecpc_inc_avail_j = round(inc_sub_sum / n_corr_in_inc_subset, 3)
+            cov_pct = round(ecpc_inc_cov_ratio * 100.0, 1)
+            if n_unstable_inc_rows > 0:
+                ecpc_inc_avail_status = "UNSTABLE_BASELINE_INCLUDED"
+                ecpc_instability_warning = (
+                    f"INSTABILE: include {n_unstable_inc_rows}/{len(eligible_inc_rows)} prove con baseline instabile/deriva"
+                    + (f" (copertura {cov_pct}%)" if len(eligible_inc_rows) < n_total else "")
+                )
+            elif ecpc_inc_cov_ratio < float(min_partial_ecpc_coverage):
+                ecpc_inc_avail_status = "UNSTABLE_LOW_COVERAGE"
+                ecpc_instability_warning = (
+                    f"INSTABILE: copertura netta parziale {cov_pct}% (< {min_partial_ecpc_coverage * 100:.0f}%); "
+                    "valore mostrato a fini esplorativi"
+                )
+            elif len(eligible_inc_rows) < n_total:
+                ecpc_inc_avail_status = "QUALIFIED_PARTIAL"
+                ecpc_instability_warning = (
+                    f"PARZIALE: copertura netta {cov_pct}% ({len(eligible_inc_rows)}/{n_total} prove)"
+                )
+            else:
+                ecpc_inc_avail_status = "COMPLETE"
+
+    # Energy per output token & complementary mean energy restricted strictly to verified correct responses C_verified
     e_tok_out_corr: float | None = None
+    mean_e_corr_gross_j: float | None = None
+    mean_e_corr_inc_j: float | None = None
     if verified_correct_rows:
         corr_gross = []
+        corr_inc = []
         corr_tokens = 0
         corr_identities = set()
+        corr_inc_identities = set()
         all_corr_valid = True
         for row, meas in verified_correct_rows:
             gq = (
@@ -752,13 +863,25 @@ def summarize_maef_evaluations(
             )
             if gq is None or not math.isfinite(gq.joules) or gq.joules < 0.0:
                 all_corr_valid = False
-                break
-            corr_identities.add((gq.method, gq.domain))
-            corr_gross.append(gq.joules)
-            if row.output_tokens is not None and row.output_tokens > 0:
-                corr_tokens += row.output_tokens
+            else:
+                corr_identities.add((gq.method, gq.domain))
+                corr_gross.append(gq.joules)
+                if row.output_tokens is not None and row.output_tokens > 0:
+                    corr_tokens += row.output_tokens
+            iq = (
+                meas.incremental_energy
+                if meas is not None and meas.status is MeasurementStatus.COMPLETE
+                else None
+            )
+            if iq is not None and math.isfinite(iq.joules):
+                corr_inc_identities.add((iq.method, iq.domain))
+                corr_inc.append(iq.joules)
         if all_corr_valid and len(corr_identities) == 1 and corr_tokens > 0:
             e_tok_out_corr = round(sum(corr_gross) / corr_tokens, 4)
+        if corr_gross and len(corr_identities) == 1:
+            mean_e_corr_gross_j = round(sum(corr_gross) / len(corr_gross), 3)
+        if corr_inc and len(corr_inc_identities) == 1:
+            mean_e_corr_inc_j = round(sum(corr_inc) / len(corr_inc), 3)
 
     inc_signal = classify_incremental_energy_signal(
         total_gross_j,
@@ -900,6 +1023,14 @@ def summarize_maef_evaluations(
         include_judge_energy_in_system_total=bool(include_judge_energy_in_system_total),
         total_system_energy_with_judge_j=total_system_with_judge_j,
         system_energy_aggregation_reason=system_energy_reason,
+        ecpc_gross_available_j=ecpc_gross_avail_j,
+        ecpc_incremental_available_j=ecpc_inc_avail_j,
+        ecpc_incremental_coverage_ratio=ecpc_inc_cov_ratio,
+        ecpc_incremental_availability_status=ecpc_inc_avail_status,
+        ecpc_incremental_min_coverage_threshold=float(min_partial_ecpc_coverage),
+        ecpc_instability_warning=ecpc_instability_warning,
+        mean_energy_correct_only_gross_j=mean_e_corr_gross_j,
+        mean_energy_correct_only_incremental_j=mean_e_corr_inc_j,
     )
 
 

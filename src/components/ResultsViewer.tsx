@@ -23,7 +23,7 @@ import {
   MaefParetoEvaluationLayer
 } from '../types';
 import { OllamaService } from '../services/ollamaService';
-import { GoogleDriveExporter } from './GoogleDriveExporter';
+import { GoogleDriveExporter, DriveExportArtifact } from './GoogleDriveExporter';
 import { PhaseBreakdownPanel } from './PhaseBreakdownPanel';
 import { SensorCalibrationNotice } from './SensorCalibrationNotice';
 import {
@@ -658,9 +658,62 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     URL.revokeObjectURL(url);
   };
 
+  const driveArtifacts = useMemo<DriveExportArtifact[]>(() => {
+    if (!loadedPayload) return [];
+    const baseName = String(loadedPayload.fileId || 'casualwatt_report').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const reportTitle = String(loadedPayload.title || loadedPayload.modelName || 'CasualWatt Report');
+    const generatedAtUtc = String(
+      loadedPayload.savedAtUtc || loadedPayload.wallTimeUtc || new Date().toISOString()
+    );
+    const items: DriveExportArtifact[] = [
+      {
+        id: 'html',
+        label: lang === 'it' ? 'Report HTML' : 'HTML Report',
+        fileName: `${baseName}.html`,
+        mimeType: 'text/html;charset=utf-8',
+        description: `CasualWatt Standalone HTML Report: ${reportTitle}`,
+        getContent: () =>
+          buildStandaloneHtmlReport({
+            title: reportTitle,
+            generatedAtUtc,
+            runs,
+            candidates
+          })
+      },
+      {
+        id: 'json',
+        label: 'JSON',
+        fileName: `${baseName}.json`,
+        mimeType: 'application/json;charset=utf-8',
+        description: `CasualWatt Canonical JSON Payload: ${reportTitle}`,
+        getContent: () => JSON.stringify(loadedPayload, null, 2)
+      }
+    ];
+    if (runs.length > 0) {
+      items.push({
+        id: 'csv',
+        label: 'CSV',
+        fileName: `${baseName}.csv`,
+        mimeType: 'text/csv;charset=utf-8',
+        description: `CasualWatt Canonical Runs CSV: ${reportTitle}`,
+        getContent: () => exportCanonicalRunsToCsv(runs)
+      });
+    }
+    return items;
+  }, [loadedPayload, runs, candidates, lang]);
+
   return (
     <div className="space-y-6">
-      <GoogleDriveExporter lang={lang} />
+      <GoogleDriveExporter
+        lang={lang}
+        artifacts={driveArtifacts}
+        contextLabel={loadedPayload ? String(loadedPayload.fileId || 'Report') : undefined}
+        emptyMessage={
+          lang === 'it'
+            ? 'Seleziona un risultato dall’archivio qui sotto oppure carica un file JSON/JSONL per esportarlo nel tuo Google Drive.'
+            : 'Select a saved result below or upload a JSON/JSONL file to export it to your Google Drive.'
+        }
+      />
 
       {/* Header */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">

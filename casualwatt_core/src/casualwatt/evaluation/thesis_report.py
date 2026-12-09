@@ -916,19 +916,76 @@ def build_multi_env_thesis_report(campaigns: Sequence[Mapping[str, Any]]) -> dic
             if tok and tok > 0 and ev is not None:
                 e_per_tok.append(ev / tok)
 
-        verif_energy = [
-            ev
-            for r in verifiable
-            if (
-                ev := (
-                    _to_float(r.get("net_or_modelled_energy_j"))
-                    if _to_float(r.get("net_or_modelled_energy_j")) is not None
-                    else _to_float(r.get("gross_energy_j"))
-                )
-            )
-            is not None
+        # Homogeneous Dual-ECPC (never mix net and gross on the same batch; ALWAYS expose value with instability warning)
+        verif_net_rows = [
+            r for r in verifiable if _to_float(r.get("net_or_modelled_energy_j")) is not None
         ]
-        ecpc_j = (sum(verif_energy) / n_corr) if (verif_energy and n_corr > 0) else None
+        verif_gross_rows = [
+            r for r in verifiable if _to_float(r.get("gross_energy_j")) is not None
+        ]
+        n_corr_net = sum(1 for r in verif_net_rows if r.get("auto_correct") is True)
+        n_corr_gross = sum(1 for r in verif_gross_rows if r.get("auto_correct") is True)
+        net_cov_ratio = (len(verif_net_rows) / n_verif) if n_verif > 0 else None
+        n_unstable_net = sum(
+            1
+            for r in verif_net_rows
+            if str(r.get("baseline_stability") or "").strip().lower() in {"unstable", "drifted"}
+            or str(r.get("quality_raw_status") or "").strip().upper() in {"INVALID", "UNAVAILABLE"}
+        )
+
+        ecpc_net_strict_j = (
+            sum(float(_to_float(r.get("net_or_modelled_energy_j")) or 0.0) for r in verif_net_rows) / n_corr
+            if (n_verif > 0 and len(verif_net_rows) == n_verif and n_corr > 0 and n_unstable_net == 0)
+            else None
+        )
+        ecpc_net_available_j: float | None = None
+        ecpc_net_availability_status: str
+        ecpc_instability_warning: str | None = None
+        if n_verif == 0 or not verif_net_rows or net_cov_ratio is None:
+            ecpc_net_availability_status = "UNAVAILABLE"
+        elif n_corr_net == 0:
+            ecpc_net_availability_status = "NO_CORRECT_RESPONSES"
+        else:
+            ecpc_net_available_j = (
+                sum(float(_to_float(r.get("net_or_modelled_energy_j")) or 0.0) for r in verif_net_rows)
+                / n_corr_net
+            )
+            cov_pct = round(net_cov_ratio * 100.0, 1)
+            if n_unstable_net > 0:
+                ecpc_net_availability_status = "UNSTABLE_BASELINE_INCLUDED"
+                ecpc_instability_warning = (
+                    f"INSTABILE: include {n_unstable_net}/{len(verif_net_rows)} prove con baseline instabile/deriva"
+                    + (f" (copertura {cov_pct}%)" if len(verif_net_rows) < n_verif else "")
+                )
+            elif net_cov_ratio < 0.80:
+                ecpc_net_availability_status = "UNSTABLE_LOW_COVERAGE"
+                ecpc_instability_warning = (
+                    f"INSTABILE: copertura netta parziale {cov_pct}% (< 80%); valore mostrato a fini esplorativi"
+                )
+            elif len(verif_net_rows) < n_verif:
+                ecpc_net_availability_status = "QUALIFIED_PARTIAL"
+                ecpc_instability_warning = f"PARZIALE: copertura netta {cov_pct}% ({len(verif_net_rows)}/{n_verif} prove)"
+            else:
+                ecpc_net_availability_status = "COMPLETE"
+
+        ecpc_gross_j = (
+            sum(float(_to_float(r.get("gross_energy_j")) or 0.0) for r in verif_gross_rows) / n_corr_gross
+            if (verif_gross_rows and n_corr_gross > 0)
+            else None
+        )
+        # Backward-compatible primary ECPC: homogeneous available net when computed, else homogeneous gross
+        ecpc_j = ecpc_net_available_j if ecpc_net_available_j is not None else ecpc_gross_j
+
+        # Separate complementary metric: mean energy of correct responses only (never substituted for ECPC)
+        corr_gross_vals = [
+            v for r in correct_rows if (v := _to_float(r.get("gross_energy_j"))) is not None
+        ]
+        corr_net_vals = [
+            v for r in correct_rows if (v := _to_float(r.get("net_or_modelled_energy_j"))) is not None
+        ]
+        mean_e_corr_gross_j = _safe_mean(corr_gross_vals)
+        mean_e_corr_net_j = _safe_mean(corr_net_vals)
+
         valid_runs = sum(1 for r in ok_rows if _resolve_effective_verdict(r) == "VALID")
         valid_rate_pct = (100.0 * valid_runs / len(ok_rows)) if ok_rows else None
 
@@ -964,6 +1021,15 @@ def build_multi_env_thesis_report(campaigns: Sequence[Mapping[str, Any]]) -> dic
                 "uncertainty_mean_j": _safe_mean(unc_j),
                 "energy_per_token_mean_j": _safe_mean(e_per_tok),
                 "ecpc_verifiable_j": ecpc_j,
+                "ecpc_net_strict_j": ecpc_net_strict_j,
+                "ecpc_net_available_j": ecpc_net_available_j,
+                "ecpc_net_coverage_ratio": round(net_cov_ratio, 4) if net_cov_ratio is not None else None,
+                "ecpc_net_availability_status": ecpc_net_availability_status,
+                "ecpc_instability_warning": ecpc_instability_warning,
+                "unstable_net_runs": n_unstable_net,
+                "ecpc_gross_j": ecpc_gross_j,
+                "mean_energy_correct_only_gross_j": mean_e_corr_gross_j,
+                "mean_energy_correct_only_net_j": mean_e_corr_net_j,
                 "cold_load_energy_mean_j": _safe_mean(cold_vals),
                 "warm_up_energy_mean_j": _safe_mean(warm_vals),
                 "prefill_energy_mean_j": _safe_mean(prefill_vals),
@@ -1109,10 +1175,13 @@ def render_thesis_markdown(report: Mapping[str, Any]) -> str:
         net_str = _fmt(s.get("net_or_modelled_energy_mean_j"), 3)
         if s.get("uncertainty_mean_j") is not None:
             net_str = f"{net_str} ± {_fmt(s.get('uncertainty_mean_j'), 3)}"
+        ecpc_str = _fmt(s.get("ecpc_verifiable_j"), 3)
+        if s.get("ecpc_verifiable_j") is not None and s.get("ecpc_instability_warning"):
+            ecpc_str = f"{ecpc_str} [INSTABILE]"
         lines.append(
             f"| {s.get('environment_label')} | `{s.get('model_name')}` | `{s.get('baseline_protocol')}` | "
             f"{ci} | {_fmt(s.get('latency_mean_s'), 2)} | {_fmt(s.get('gross_energy_mean_j'), 3)} | "
-            f"{net_str} | {_fmt(s.get('energy_per_token_mean_j'), 4)} | {_fmt(s.get('ecpc_verifiable_j'), 3)} | "
+            f"{net_str} | {_fmt(s.get('energy_per_token_mean_j'), 4)} | {ecpc_str} | "
             f"{_fmt(s.get('valid_rate_pct'), 1)}% |"
         )
 
@@ -1225,11 +1294,14 @@ def render_thesis_latex(report: Mapping[str, Any]) -> str:
         net_val = _fmt(s.get("net_or_modelled_energy_mean_j"), 3)
         if s.get("uncertainty_mean_j") is not None:
             net_val = f"${net_val} \\pm {_fmt(s.get('uncertainty_mean_j'), 3)}$"
+        ecpc_tex = _fmt(s.get("ecpc_verifiable_j"), 3)
+        if s.get("ecpc_verifiable_j") is not None and s.get("ecpc_instability_warning"):
+            ecpc_tex = f"{ecpc_tex}$^\\dagger$"
         blocks.append(
             f"{_escape_latex(s.get('environment_label'))} & \\texttt{{{_escape_latex(s.get('model_name'))}}} & "
             f"\\texttt{{{_escape_latex(s.get('baseline_protocol'))}}} & {ci} & "
             f"{_fmt(s.get('latency_mean_s'), 2)} & {_fmt(s.get('gross_energy_mean_j'), 3)} & "
-            f"{net_val} & {_fmt(s.get('ecpc_verifiable_j'), 3)} & {_fmt(s.get('valid_rate_pct'), 1)} \\\\"
+            f"{net_val} & {ecpc_tex} & {_fmt(s.get('valid_rate_pct'), 1)} \\\\"
         )
     blocks.extend(["\\bottomrule", "\\end{tabular}%", "}", "\\end{table}", ""])
 
@@ -1308,6 +1380,9 @@ def render_thesis_html(report: Mapping[str, Any]) -> str:
             if s.get("accuracy_percent") is not None
             else "n/a"
         )
+        ecpc_html = esc(_fmt(s.get("ecpc_verifiable_j"), 3))
+        if s.get("ecpc_verifiable_j") is not None and s.get("ecpc_instability_warning"):
+            ecpc_html += f" <span style='color:#b45309;font-weight:600;font-size:0.72rem' title='{esc(s.get('ecpc_instability_warning'))}'>⚠ instabile</span>"
         summary_rows.append(
             "<tr>"
             f"<td>{esc(s.get('environment_label'))}</td>"
@@ -1318,7 +1393,7 @@ def render_thesis_html(report: Mapping[str, Any]) -> str:
             f"<td class='num'>{esc(_fmt(s.get('gross_energy_mean_j'), 3))}</td>"
             f"<td class='num'>{esc(_fmt(s.get('net_or_modelled_energy_mean_j'), 3))}</td>"
             f"<td class='num'>{esc(_fmt(s.get('energy_per_token_mean_j'), 4))}</td>"
-            f"<td class='num'>{esc(_fmt(s.get('ecpc_verifiable_j'), 3))}</td>"
+            f"<td class='num'>{ecpc_html}</td>"
             f"<td class='num'>{esc(_fmt(s.get('valid_rate_pct'), 1))}%</td>"
             "</tr>"
         )

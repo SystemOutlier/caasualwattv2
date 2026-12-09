@@ -12,6 +12,7 @@ import {
   evaluateSemanticJudgeResponse
 } from './src/utils/semanticJudge';
 import type { MaefSemanticJudgeRequest, MaefTaskClass } from './src/types';
+import { registerMudilabRoutes } from './src/server/mudilabService';
 
 const execFileAsync = promisify(execFile);
 
@@ -4050,12 +4051,57 @@ print(json.dumps({
     }
   });
 
-  app.get('/api/thesis-zip', (req: Request, res: Response) => {
-    const zipPath = path.resolve(process.cwd(), 'tesi_casualwatt', 'tesi_casualwatt_latex.zip');
-    if (fsSync.existsSync(zipPath)) {
-      res.download(zipPath, 'tesi_casualwatt_latex.zip');
-    } else {
-      res.status(404).json({ error: 'Thesis zip archive not found. Please ensure tesi_casualwatt_latex.zip exists.' });
+  registerMudilabRoutes(app, {
+    generateText: async ({ provider, model, prompt, maxOutputTokens, temperature }) => {
+      if (!isCloudProviderId(provider)) {
+        throw new Error(`Unsupported cloud provider: ${provider}`);
+      }
+      const spec = ALLOWLISTED_PROVIDERS[provider];
+      if (spec.capability === 'video_impacts') {
+        throw new Error(`Provider ${provider} does not support text completions.`);
+      }
+      const cfg = getProviderConfig(spec);
+      if (!cfg.configured || !cfg.apiKey) {
+        throw new Error(`Missing server API key (${spec.envVar}) for provider ${provider}.`);
+      }
+      const safeModel = resolveValidatedCloudModel(spec, model);
+      const out = await callCloudUpstream({
+        provider: spec.id as Exclude<CloudProviderId, 'bytedance' | 'kling_ai' | 'runway'>,
+        model: safeModel,
+        prompt,
+        maxOutputTokens: maxOutputTokens ?? 512,
+        temperature: temperature ?? 0,
+        apiKey: cfg.apiKey,
+        endpointUrl: cfg.endpointUrl
+      });
+      return {
+        text: out.text,
+        promptTokens: out.promptTokens,
+        completionTokens: out.completionTokens,
+        latencyMs: out.latencyMs,
+        resolvedModel: out.resolvedModel
+      };
+    },
+    estimateCloudEnergy: async ({ provider, model, promptTokens, completionTokens, durationS }) => {
+      try {
+        return await runPythonCloudEstimate({
+          provider,
+          model,
+          promptTokens,
+          completionTokens,
+          durationS,
+          gpuId: null,
+          batchSize: 1,
+          pue: null,
+          zone: 'WOR'
+        });
+      } catch {
+        return null;
+      }
+    },
+    getBridgeUrl: () => {
+      const { targetUrl } = resolveValidatedBridgeTarget();
+      return targetUrl || null;
     }
   });
 

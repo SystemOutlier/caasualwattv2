@@ -87,10 +87,10 @@ export const ExecutionModeAdvisory: React.FC<ExecutionModeAdvisoryProps> = ({
             {lang === 'it'
               ? context === 'bench'
                 ? 'In modalità Live il rendering del browser e il server Express contribuiscono al rumore di fondo dell’host locale; il campionamento hardware non viene mai attivato da refresh grafici ma solo dentro begin/finish della sessione, senza mai ridurre la durata del protocollo di baseline.'
-                : 'In modalità Live la dashboard confronta candidati e mostra la frontiera di Pareto in tempo reale. Per misure ufficiali da tesi senza aggiornamenti grafici continui e con tracciamento completo di processi, timestamp UTC e intervalli effettivi, esegui il launcher Benchmark headless.'
+                : 'In modalità Live la dashboard confronta candidati e mostra la frontiera di Pareto in tempo reale. Per misure riproducibili ad alta precisione senza aggiornamenti grafici continui e con tracciamento completo di processi, timestamp UTC e intervalli effettivi, esegui il launcher Benchmark headless.'
               : context === 'bench'
                 ? 'In Live mode browser rendering and the Express server contribute to local host background noise; hardware sampling only executes within session begin/finish boundaries and baseline protocol durations remain locked.'
-                : 'In Live mode the dashboard streams real-time Pareto comparisons. For thesis-grade measurements without continuous UI rendering overhead and full process/interval provenance, run the headless Benchmark launcher.'}
+                : 'In Live mode the dashboard streams real-time Pareto comparisons. For publication-grade reproducible measurements without continuous UI rendering overhead and full process/interval provenance, run the headless Benchmark launcher.'}
           </p>
           <div className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-[11px] text-teal-300 overflow-x-auto flex items-center gap-2">
             <Terminal className="w-3.5 h-3.5 text-teal-400 shrink-0" />

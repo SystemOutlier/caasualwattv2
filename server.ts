@@ -106,6 +106,7 @@ type CloudProviderId =
   | 'gemini'
   | 'groq'
   | 'openrouter'
+  | 'nvidia'
   | 'openai'
   | 'azure_openai'
   | 'anthropic'
@@ -156,10 +157,10 @@ const ALLOWLISTED_PROVIDERS: Record<CloudProviderId, ProviderSpec> = {
     capability: 'chat_completions',
     isEcoLogitsNative: false,
     allowCustomModels: true,
-    defaultModel: 'llama-3.3-70b-versatile',
+    defaultModel: 'llama-3.1-8b-instant',
     models: [
-      'llama-3.3-70b-versatile',
       'llama-3.1-8b-instant',
+      'llama-3.3-70b-versatile',
       'mixtral-8x7b-32768',
       'gemma2-9b-it',
       'qwen/qwen3-32b'
@@ -172,8 +173,9 @@ const ALLOWLISTED_PROVIDERS: Record<CloudProviderId, ProviderSpec> = {
     capability: 'chat_completions',
     isEcoLogitsNative: false,
     allowCustomModels: true,
-    defaultModel: 'meta-llama/llama-3.3-70b-instruct:free',
+    defaultModel: 'nvidia/nemotron-3.5-super-vl:free',
     models: [
+      'nvidia/nemotron-3.5-super-vl:free',
       'meta-llama/llama-3.3-70b-instruct:free',
       'meta-llama/llama-3.1-8b-instruct:free',
       'qwen/qwen-2.5-7b-instruct:free',
@@ -182,6 +184,20 @@ const ALLOWLISTED_PROVIDERS: Record<CloudProviderId, ProviderSpec> = {
       'openai/gpt-4o-mini',
       'anthropic/claude-3.5-sonnet',
       'google/gemini-2.0-flash-001'
+    ]
+  },
+  nvidia: {
+    id: 'nvidia',
+    label: 'NVIDIA NIM (integrate.api.nvidia.com)',
+    envVar: 'NVIDIA_API_KEY',
+    capability: 'chat_completions',
+    isEcoLogitsNative: false,
+    allowCustomModels: true,
+    defaultModel: 'thinkingmachines/inkling-2-small',
+    models: [
+      'thinkingmachines/inkling-2-small',
+      'mistralai/mistral-large-4-1t-a52b',
+      'nvidia/llama-3.3-nemotron-super-49b-v1'
     ]
   },
   openai: {
@@ -1935,12 +1951,13 @@ async function callCloudUpstream(params: {
     };
   }
 
-  const fixedEndpoints: Record<'openai' | 'mistral' | 'huggingface' | 'groq' | 'openrouter', string> = {
+  const fixedEndpoints: Record<'openai' | 'mistral' | 'huggingface' | 'groq' | 'openrouter' | 'nvidia', string> = {
     openai: 'https://api.openai.com/v1/chat/completions',
     mistral: 'https://api.mistral.ai/v1/chat/completions',
     huggingface: 'https://router.huggingface.co/v1/chat/completions',
     groq: 'https://api.groq.com/openai/v1/chat/completions',
-    openrouter: 'https://openrouter.ai/api/v1/chat/completions'
+    openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+    nvidia: 'https://integrate.api.nvidia.com/v1/chat/completions'
   };
 
   let targetEndpoint: string;
@@ -2326,12 +2343,13 @@ async function streamCloudUpstream(params: {
       'api-key': apiKey
     };
   } else {
-    const fixedEndpoints: Record<'openai' | 'mistral' | 'huggingface' | 'groq' | 'openrouter', string> = {
+    const fixedEndpoints: Record<'openai' | 'mistral' | 'huggingface' | 'groq' | 'openrouter' | 'nvidia', string> = {
       openai: 'https://api.openai.com/v1/chat/completions',
       mistral: 'https://api.mistral.ai/v1/chat/completions',
       huggingface: 'https://router.huggingface.co/v1/chat/completions',
       groq: 'https://api.groq.com/openai/v1/chat/completions',
-      openrouter: 'https://openrouter.ai/api/v1/chat/completions'
+      openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+      nvidia: 'https://integrate.api.nvidia.com/v1/chat/completions'
     };
     if (provider === 'litellm') {
       if (!endpointUrl) {

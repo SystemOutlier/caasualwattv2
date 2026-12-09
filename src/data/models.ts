@@ -3,16 +3,29 @@ import { STANDARD_BENCHMARK_SUITES } from './benchmarkLibrary';
 
 export const OLLAMA_MODELS: OllamaModelInfo[] = [
   {
-    id: 'llama3.2:1b',
-    name: 'Llama 3.2 1B',
-    tag: 'llama3.2:1b',
-    family: 'Llama',
-    parameterSizeB: 1.2,
-    parameterLabel: '1.2B',
+    id: 'hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest',
+    name: 'Qwen3 0.6B (HF GGUF Q6_K)',
+    tag: 'hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest',
+    family: 'Qwen',
+    parameterSizeB: 0.6,
+    parameterLabel: '0.6B (<1B · Q6_K)',
+    defaultQuantization: 'Q6_K',
+    memorySizeGB: 0.6,
+    contextLength: 40960,
+    description: 'HuggingFace GGUF Q6_K build of Qwen3-0.6B for ultra-low-energy sub-1B local testing.',
+    category: 'small'
+  },
+  {
+    id: 'qwen2.5:1.5b',
+    name: 'Qwen 2.5 1.5B',
+    tag: 'qwen2.5:1.5b',
+    family: 'Qwen',
+    parameterSizeB: 1.5,
+    parameterLabel: '1.5B',
     defaultQuantization: 'Q4_K_M',
-    memorySizeGB: 1.3,
-    contextLength: 131072,
-    description: 'Ultra-lightweight edge model, exceptionally fast and ultra low energy draw.',
+    memorySizeGB: 1.0,
+    contextLength: 32768,
+    description: 'Compact 1.5B Qwen 2.5 SLM with strong JSON adherence.',
     category: 'small'
   },
   {
@@ -26,6 +39,97 @@ export const OLLAMA_MODELS: OllamaModelInfo[] = [
     memorySizeGB: 2.0,
     contextLength: 131072,
     description: 'Optimal balance for laptops and lightweight devices, high speed reasoning.',
+    category: 'small'
+  },
+  {
+    id: 'llama3.2:3b-instruct-q4_K_M',
+    name: 'Llama 3.2 3B Instruct (Q4_K_M)',
+    tag: 'llama3.2:3b-instruct-q4_K_M',
+    family: 'Llama',
+    parameterSizeB: 3.2,
+    parameterLabel: '3.2B · Q4_K_M',
+    defaultQuantization: 'Q4_K_M',
+    memorySizeGB: 2.0,
+    contextLength: 131072,
+    description: 'Explicit Q4_K_M instruct tag of Llama 3.2 3B for reproducible quantization benchmarks.',
+    category: 'small'
+  },
+  {
+    id: 'phi3:mini',
+    name: 'Phi-3 Mini (3.8B)',
+    tag: 'phi3:mini',
+    family: 'Phi',
+    parameterSizeB: 3.8,
+    parameterLabel: '3.8B',
+    defaultQuantization: 'Q4_K_M',
+    memorySizeGB: 2.2,
+    contextLength: 128000,
+    description: 'Microsoft Phi-3 Mini 3.8B compact reasoning SLM.',
+    category: 'reasoning'
+  },
+  {
+    id: 'smollm2:360m',
+    name: 'SmolLM2 360M',
+    tag: 'smollm2:360m',
+    family: 'SmolLM',
+    parameterSizeB: 0.36,
+    parameterLabel: '0.36B (<1B)',
+    defaultQuantization: 'Q4_K_M',
+    memorySizeGB: 0.3,
+    contextLength: 8192,
+    description: 'Ultra-compact sub-1B edge SLM by HuggingFace for minimum energy draw.',
+    category: 'small'
+  },
+  {
+    id: 'qwen2.5:0.5b',
+    name: 'Qwen 2.5 0.5B',
+    tag: 'qwen2.5:0.5b',
+    family: 'Qwen',
+    parameterSizeB: 0.49,
+    parameterLabel: '0.5B (<1B)',
+    defaultQuantization: 'Q4_K_M',
+    memorySizeGB: 0.4,
+    contextLength: 32768,
+    description: 'Sub-1B multilingual Qwen 2.5 instruct model with JSON/tool-use training.',
+    category: 'small'
+  },
+  {
+    id: 'qwen3:0.6b',
+    name: 'Qwen 3 0.6B',
+    tag: 'qwen3:0.6b',
+    family: 'Qwen',
+    parameterSizeB: 0.6,
+    parameterLabel: '0.6B (<1B)',
+    defaultQuantization: 'Q4_K_M',
+    memorySizeGB: 0.5,
+    contextLength: 40960,
+    description: 'Next-gen sub-1B Qwen 3 edge model with structured reasoning support.',
+    category: 'small'
+  },
+  {
+    id: 'llama3.2:1b',
+    name: 'Llama 3.2 1B',
+    tag: 'llama3.2:1b',
+    family: 'Llama',
+    parameterSizeB: 1.2,
+    parameterLabel: '1.2B',
+    defaultQuantization: 'Q4_K_M',
+    memorySizeGB: 1.3,
+    contextLength: 131072,
+    description: 'Ultra-lightweight edge model, exceptionally fast and ultra low energy draw.',
+    category: 'small'
+  },
+  {
+    id: 'qwen2.5:3b',
+    name: 'Qwen 2.5 3B',
+    tag: 'qwen2.5:3b',
+    family: 'Qwen',
+    parameterSizeB: 3.1,
+    parameterLabel: '3.1B',
+    defaultQuantization: 'Q4_K_M',
+    memorySizeGB: 1.9,
+    contextLength: 32768,
+    description: 'Compact 3B Qwen 2.5 model with strong structured JSON extraction.',
     category: 'small'
   },
   {
@@ -336,7 +440,48 @@ export const CLOUD_MODELS: OllamaModelInfo[] = [
     description: 'Gemma 2 9B IT served on Groq via server proxy (GROQ_API_KEY).'
   }),
 
+  // NVIDIA NIM (integrate.api.nvidia.com)
+  buildCloudCatalogEntry({
+    provider: 'nvidia',
+    modelId: 'thinkingmachines/inkling-2-small',
+    name: 'NVIDIA NIM -> ThinkingMachines Inkling 2 Small',
+    family: 'NVIDIA NIM',
+    parameterSizeB: 8.0,
+    activeParametersB: 8.0,
+    parameterLabel: 'Small NIM Profile',
+    quantization: 'BF16/Cloud',
+    contextLength: 131072,
+    description: 'ThinkingMachines Inkling 2 Small served via NVIDIA NIM (NVIDIA_API_KEY).'
+  }),
+  buildCloudCatalogEntry({
+    provider: 'nvidia',
+    modelId: 'mistralai/mistral-large-4-1t-a52b',
+    name: 'NVIDIA NIM -> Mistral Large 4 (1T / 52B active MoE)',
+    family: 'NVIDIA NIM',
+    parameterSizeB: 1000.0,
+    activeParametersB: 52.0,
+    parameterLabel: '1T / 52B active (MoE)',
+    quantization: 'FP8/Cloud',
+    contextLength: 131072,
+    description: 'Mistral Large 4 MoE (1T total / 52B active) served via NVIDIA NIM (NVIDIA_API_KEY).',
+    architectureType: 'moe',
+    architectureKnown: true,
+    isParameterCountEstimated: false
+  }),
+
   // OpenRouter (Unified proxy + Tier 2 Roofline / LiteLLM EcoLogits)
+  buildCloudCatalogEntry({
+    provider: 'openrouter',
+    modelId: 'nvidia/nemotron-3.5-super-vl:free',
+    name: 'OpenRouter NVIDIA Nemotron 3.5 Super VL (Free)',
+    family: 'OpenRouter',
+    parameterSizeB: 49.0,
+    activeParametersB: 49.0,
+    parameterLabel: '49B Super VL (Free)',
+    quantization: 'BF16/Cloud',
+    contextLength: 131072,
+    description: 'NVIDIA Nemotron 3.5 Super VL free tier via OpenRouter (OPENROUTER_API_KEY).'
+  }),
   buildCloudCatalogEntry({
     provider: 'openrouter',
     modelId: 'meta-llama/llama-3.3-70b-instruct:free',

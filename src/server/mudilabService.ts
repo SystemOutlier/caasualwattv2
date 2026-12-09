@@ -385,8 +385,9 @@ function buildTypedTools() {
 }
 
 function parseToolEnvelopeFromCloudText(text: string): Array<{ name: string; arguments: Record<string, unknown> }> {
-  const match = text.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/i);
-  const raw = match ? match[1] : text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
+  const clean = text.replace(/<think>[\s\S]*?<\/think>/gi, ' ').replace(/<think>[\s\S]*$/gi, ' ').trim();
+  const match = clean.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/i);
+  const raw = match ? match[1] : clean.slice(clean.indexOf('{'), clean.lastIndexOf('}') + 1);
   if (!raw || !raw.startsWith('{')) return [];
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -950,7 +951,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               : `You are an expert in causal inference.\nUse \`read_graph\` to inspect the network and \`cau_inference\` to compute the exact causal result. You MUST invoke \`cau_inference\`.`;
           const cloudToolFormatHint =
             executionTarget === 'cloud_model'
-              ? '\nTo invoke a tool, reply ONLY with JSON: {"tool":"cau_inference","arguments":{"label":"...","input_vars":{"Var":"State"},"output_var":"Var","output_val":"State"}} or {"tool":"read_graph","arguments":{}}.'
+              ? '\nAllowed values for "label" are ONLY: "backward_reasoning", "intervention", "coherence", "counterfactual".\nUse actual network variable names as JSON keys in "input_vars" (NEVER literal "Var"/"State").\nTo invoke a tool, reply ONLY with JSON: {"tool":"cau_inference","arguments":{"label":"backward_reasoning|intervention|coherence|counterfactual","input_vars":{"<VariableName>":"<StateName>"},"output_var":"<TargetVariableName>","output_val":"<TargetStateName>"}} or {"tool":"read_graph","arguments":{}}.'
               : '';
 
           const messages: Array<Record<string, unknown>> = [
@@ -1034,7 +1035,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           // Track B: Python-orchestrated tool calling
           let rawPayloadText = '';
           if (strategyId === 'B3_py_single_pass') {
-            const p1 = `${CLASSIFIER_SYSTEM}\n\n${compactDesc}\n${DISAMBIGUATION_RULES}\n\nReturn ONLY JSON:\n{"label": "<one of 4 labels>", "input": {"Var": "State"}, "output": {"TargetVar": "TargetState"}}\nQuery: ${query}`;
+            const p1 = `${CLASSIFIER_SYSTEM}\n\n${compactDesc}\n${DISAMBIGUATION_RULES}\n\nIMPORTANT: In "input" and "output", use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\n"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\nReturn ONLY valid JSON: {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nQuery: ${query}`;
             const s1 = await runTextStep(p1, { jsonMode: true });
             totalPromptTokens += s1.promptTokens;
             totalCompletionTokens += s1.completionTokens;
@@ -1054,7 +1055,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               rawPayload: rawPayloadText
             });
             if (!inf.ok) {
-              const repPrompt = `Your JSON failed validation: ${Array.isArray(inf.errors) ? inf.errors.join('; ') : String(inf.error || '')}.\nUse ONLY exact variable/state names from:\n${compactDesc}\nQuery: ${query}\nReturn ONLY corrected JSON {"label": "...", "input": {...}, "output": {...}}.`;
+              const repPrompt = `Your JSON failed validation: ${Array.isArray(inf.errors) ? inf.errors.join('; ') : String(inf.error || '')}.\n"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\nUse ONLY exact variable names as JSON keys and exact state names as JSON values from:\n${compactDesc}\nQuery: ${query}\nReturn ONLY corrected JSON {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}.`;
               const sRep = await runTextStep(repPrompt, { jsonMode: true });
               totalPromptTokens += sRep.promptTokens;
               totalCompletionTokens += sRep.completionTokens;
@@ -1079,7 +1080,12 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             const sCls = await runTextStep(query, { system: CLASSIFIER_SYSTEM });
             totalPromptTokens += sCls.promptTokens;
             totalCompletionTokens += sCls.completionTokens;
-            predictedLabel = sCls.content.trim().toLowerCase().replace(/[^a-z_]/g, '');
+            predictedLabel = sCls.content
+              .replace(/<think>[\s\S]*?<\/think>/gi, ' ')
+              .replace(/<think>[\s\S]*$/gi, ' ')
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z_]/g, '');
             steps.push({
               name: 'classificator',
               latencyMs: sCls.latencyMs,
@@ -1088,7 +1094,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               outputPreview: predictedLabel
             });
 
-            const extPrompt = `Extract the query variables using ONLY this Bayesian Network vocabulary:\n${compactDesc}\n${DISAMBIGUATION_RULES}\nReturn ONLY valid JSON: {"input": {"Var": "State"}, "output": {"TargetVar": "TargetState"}}\nLabel: ${predictedLabel}\nQuery: ${query}`;
+            const extPrompt = `Extract the query variables using ONLY this Bayesian Network vocabulary:\n${compactDesc}\n${DISAMBIGUATION_RULES}\nIMPORTANT: Use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\nReturn ONLY valid JSON: {"input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nLabel: ${predictedLabel}\nQuery: ${query}`;
             const sExt = await runTextStep(extPrompt, { jsonMode: true });
             totalPromptTokens += sExt.promptTokens;
             totalCompletionTokens += sExt.completionTokens;

@@ -16,6 +16,7 @@ export type CloudProviderId =
   | 'gemini'
   | 'groq'
   | 'openrouter'
+  | 'nvidia'
   | 'openai'
   | 'azure_openai'
   | 'anthropic'

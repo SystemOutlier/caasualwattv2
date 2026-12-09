@@ -79,8 +79,17 @@ def _clean_token(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(text).strip().lower())
 
 
+def strip_thinking_blocks(text: str) -> str:
+    cleaned = re.sub(r"<think>.*?</think>", " ", str(text or ""), flags=re.S | re.I)
+    # Handle unclosed trailing/leading <think> if max_tokens truncated it
+    if "<think>" in cleaned.lower():
+        cleaned = re.sub(r"<think>[\s\S]*$", " ", cleaned, flags=re.I)
+    return cleaned.strip()
+
+
 def canonicalize_label(raw_label: str) -> str:
-    cleaned = re.sub(r"[\s`\"'*]+", " ", str(raw_label or "")).strip().lower()
+    no_think = strip_thinking_blocks(raw_label)
+    cleaned = re.sub(r"[\s`\"'*]+", " ", no_think).strip().lower()
     if cleaned in LABEL_CANONICAL_MAP:
         return LABEL_CANONICAL_MAP[cleaned]
     for token in ("counterfactual", "conterfactual", "backward_reasoning", "intervention", "coherence", "cond_prob", "inter", "influence"):
@@ -91,7 +100,7 @@ def canonicalize_label(raw_label: str) -> str:
 
 def extract_json_object(raw_text: str) -> dict[str, Any]:
     """Safely parse a JSON or Python-dict string from LLM output without using eval()."""
-    text = str(raw_text or "").strip()
+    text = strip_thinking_blocks(raw_text)
     # Strip markdown code fences
     fence = re.search(r"```(?:json|python)?\s*(\{.*?\})\s*```", text, flags=re.S | re.I)
     if fence:

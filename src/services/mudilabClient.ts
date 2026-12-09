@@ -115,6 +115,31 @@ function buildBrowserTypedTools(): Array<Record<string, unknown>> {
   ];
 }
 
+function stripThinkingBlocks(raw: string): string {
+  const withoutClosed = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, ' ');
+  return withoutClosed.replace(/<think>[\s\S]*$/gi, ' ').trim();
+}
+
+function parseBrowserToolEnvelope(rawText: string): Array<{ name: string; arguments: Record<string, unknown> }> {
+  const clean = stripThinkingBlocks(rawText);
+  const match = clean.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/i);
+  const slice = match ? match[1] : clean.slice(clean.indexOf('{'), clean.lastIndexOf('}') + 1);
+  if (!slice || !slice.startsWith('{')) return [];
+  try {
+    const parsed = JSON.parse(slice) as Record<string, unknown>;
+    if (parsed.tool === 'cau_inference' || parsed.name === 'cau_inference') {
+      const args = (parsed.arguments && typeof parsed.arguments === 'object' ? parsed.arguments : parsed) as Record<string, unknown>;
+      return [{ name: 'cau_inference', arguments: args }];
+    }
+    if (parsed.tool === 'read_graph' || parsed.name === 'read_graph') {
+      return [{ name: 'read_graph', arguments: {} }];
+    }
+  } catch {
+    return [];
+  }
+  return [];
+}
+
 async function callBrowserOllamaChat(params: {
   host: string;
   model: string;
@@ -132,23 +157,48 @@ async function callBrowserOllamaChat(params: {
 }> {
   const cleanHost = params.host.replace(/\/$/, '');
   const t0 = performance.now();
-  const payload: Record<string, unknown> = {
-    model: params.model,
-    messages: params.messages,
-    stream: false,
-    options: { temperature: 0 }
+  const buildPayload = (withTools: boolean): Record<string, unknown> => {
+    const p: Record<string, unknown> = {
+      model: params.model,
+      messages: withTools
+        ? params.messages
+        : [
+            ...params.messages,
+            {
+              role: 'system',
+              content:
+                'To invoke a tool, reply ONLY with valid JSON: {"tool":"cau_inference","arguments":{"label":"backward_reasoning|intervention|coherence|counterfactual","input_vars":{"<VariableName>":"<StateName>"},"output_var":"<TargetVariableName>","output_val":"<TargetStateName>"}} or {"tool":"read_graph","arguments":{}}.'
+            }
+          ],
+      stream: false,
+      options: { temperature: 0 }
+    };
+    if (withTools && params.tools && params.tools.length > 0) p.tools = params.tools;
+    if (params.jsonMode) p.format = 'json';
+    return p;
   };
-  if (params.tools && params.tools.length > 0) payload.tools = params.tools;
-  if (params.jsonMode) payload.format = 'json';
 
   let resp: Response;
+  let usedToolsFallback = false;
   try {
     resp = await fetch(`${cleanHost}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(buildPayload(Boolean(params.tools && params.tools.length > 0))),
       signal: params.signal
     });
+    if (resp.status === 400 && params.tools && params.tools.length > 0) {
+      const errTxt = await resp.clone().text().catch(() => '');
+      if (/does not support tools|tool/i.test(errTxt)) {
+        usedToolsFallback = true;
+        resp = await fetch(`${cleanHost}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildPayload(false)),
+          signal: params.signal
+        });
+      }
+    }
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err;
     throw new Error(
@@ -164,7 +214,7 @@ async function callBrowserOllamaChat(params: {
   const data = (await resp.json()) as Record<string, unknown>;
   const msg = (data.message || {}) as Record<string, unknown>;
   const rawTools = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
-  const toolCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
+  let toolCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
   for (const tc of rawTools) {
     if (!tc || typeof tc !== 'object') continue;
     const fn = ((tc as Record<string, unknown>).function || tc) as Record<string, unknown>;
@@ -182,13 +232,18 @@ async function callBrowserOllamaChat(params: {
     if (name) toolCalls.push({ name, arguments: args });
   }
 
+  const rawContent = String(msg.content || '');
+  if (toolCalls.length === 0 && (params.tools?.length || usedToolsFallback)) {
+    toolCalls = parseBrowserToolEnvelope(rawContent);
+  }
+
   const totalNs = Number(data.total_duration || 0);
   const evalNs = Number(data.eval_duration || 0) + Number(data.prompt_eval_duration || 0);
   const latencyMs = Math.round((performance.now() - t0) * 100) / 100;
   const evalDurationS = evalNs > 0 ? evalNs / 1e9 : totalNs > 0 ? totalNs / 1e9 : latencyMs / 1000;
 
   return {
-    content: String(msg.content || ''),
+    content: rawContent,
     toolCalls,
     promptTokens: Number(data.prompt_eval_count || 0),
     completionTokens: Number(data.eval_count || 0),
@@ -398,7 +453,7 @@ async function runLocalOllamaMudilabStrategy(
   } else {
     // Track B: Python-orchestrated tool calling via Ollama JSON extraction
     if (strategyId === 'B3_py_single_pass') {
-      const p1 = `${BROWSER_CLASSIFIER_SYSTEM}\n\n${compactDesc}\n${BROWSER_DISAMBIGUATION_RULES}\n\nReturn ONLY JSON:\n{"label": "<one of 4 labels>", "input": {"Var": "State"}, "output": {"TargetVar": "TargetState"}}\nQuery: ${query}`;
+      const p1 = `${BROWSER_CLASSIFIER_SYSTEM}\n\n${compactDesc}\n${BROWSER_DISAMBIGUATION_RULES}\n\nIMPORTANT: In "input" and "output", use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\n"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\nReturn ONLY valid JSON: {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nQuery: ${query}`;
       const s1 = await callBrowserOllamaChat({
         host: ollamaHost,
         model,
@@ -419,7 +474,7 @@ async function runLocalOllamaMudilabStrategy(
 
       let inf = await normalizeAndInferViaServer({ suiteId, networkVariant, rawPayload: s1.content });
       if (!inf.ok) {
-        const repPrompt = `Your JSON failed validation: ${Array.isArray(inf.errors) ? inf.errors.join('; ') : String(inf.error || '')}.\nUse ONLY exact variable/state names from:\n${compactDesc}\nQuery: ${query}\nReturn ONLY corrected JSON {"label": "...", "input": {...}, "output": {...}}.`;
+        const repPrompt = `Your JSON failed validation: ${Array.isArray(inf.errors) ? inf.errors.join('; ') : String(inf.error || '')}.\n"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\nUse ONLY exact variable names as JSON keys and exact state names as JSON values from:\n${compactDesc}\nQuery: ${query}\nReturn ONLY corrected JSON {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}.`;
         const sRep = await callBrowserOllamaChat({
           host: ollamaHost,
           model,
@@ -454,7 +509,7 @@ async function runLocalOllamaMudilabStrategy(
       totalPromptTokens += sCls.promptTokens;
       totalCompletionTokens += sCls.completionTokens;
       totalEvalS += sCls.evalDurationS;
-      predictedLabel = sCls.content.trim().toLowerCase().replace(/[^a-z_]/g, '');
+      predictedLabel = stripThinkingBlocks(sCls.content).toLowerCase().replace(/[^a-z_]/g, '');
       steps.push({
         name: 'classificator',
         latencyMs: sCls.latencyMs,
@@ -463,7 +518,7 @@ async function runLocalOllamaMudilabStrategy(
         outputPreview: predictedLabel
       });
 
-      const extPrompt = `Extract the query variables using ONLY this Bayesian Network vocabulary:\n${compactDesc}\n${BROWSER_DISAMBIGUATION_RULES}\nReturn ONLY valid JSON: {"input": {"Var": "State"}, "output": {"TargetVar": "TargetState"}}\nLabel: ${predictedLabel}\nQuery: ${query}`;
+      const extPrompt = `Extract the query variables using ONLY this Bayesian Network vocabulary:\n${compactDesc}\n${BROWSER_DISAMBIGUATION_RULES}\nIMPORTANT: Use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\nReturn ONLY valid JSON: {"input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nLabel: ${predictedLabel}\nQuery: ${query}`;
       const sExt = await callBrowserOllamaChat({
         host: ollamaHost,
         model,

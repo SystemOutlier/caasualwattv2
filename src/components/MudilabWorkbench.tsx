@@ -95,9 +95,28 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
 
   const [customLocalTags, setCustomLocalTags] = useState<string[]>([]);
   const [newLocalTagInput, setNewLocalTagInput] = useState<string>('');
+  const [customCloudModels, setCustomCloudModels] = useState<Array<{ provider: string; model: string }>>([]);
+  const [newCloudProvider, setNewCloudProvider] = useState<string>('openrouter');
+  const [newCloudModelInput, setNewCloudModelInput] = useState<string>('');
+  const [localListFilter, setLocalListFilter] = useState<string>('');
+  const [cloudListFilter, setCloudListFilter] = useState<string>('');
 
-  const configuredCloud = useMemo(
-    () => cloudProviders.filter((p) => p.configured && p.models && p.models.length > 0),
+  const PRIORITY_CLOUD_ORDER = ['openrouter', 'groq', 'nvidia', 'gemini'];
+  const configuredCloud = useMemo(() => {
+    const rank = (id: string) => {
+      const idx = PRIORITY_CLOUD_ORDER.indexOf(id);
+      return idx === -1 ? 99 : idx;
+    };
+    return cloudProviders
+      .filter((p) => p.configured && p.models && p.models.length > 0 && p.capability !== 'video_impacts')
+      .sort((a, b) => rank(a.id) - rank(b.id));
+  }, [cloudProviders]);
+
+  const unconfiguredPriorityCloud = useMemo(
+    () =>
+      cloudProviders.filter(
+        (p) => !p.configured && PRIORITY_CLOUD_ORDER.includes(p.id) && p.models && p.models.length > 0
+      ),
     [cloudProviders]
   );
 
@@ -143,20 +162,35 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
 
   const cloudModelTargets = useMemo<MudilabModelTarget[]>(() => {
     const out: MudilabModelTarget[] = [];
+    const seen = new Set<string>();
+    const addCloud = (providerId: string, modelId: string, isReady: boolean) => {
+      const key = `cloud_model::${providerId}::${modelId}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({
+        key,
+        label: isReady
+          ? `${modelId} · Cloud (${providerId})`
+          : `${modelId} · Cloud (${providerId} · chiave mancante)`,
+        tier: 'cloud',
+        executionTarget: 'cloud_model',
+        model: modelId,
+        cloudProvider: providerId
+      });
+    };
+
+    for (const cm of customCloudModels) {
+      const provObj = cloudProviders.find((p) => p.id === cm.provider);
+      addCloud(cm.provider, cm.model, Boolean(provObj?.configured));
+    }
     for (const p of configuredCloud) {
-      for (const m of p.models.slice(0, 5)) {
-        out.push({
-          key: `cloud_model::${p.id}::${m}`,
-          label: `${m} · Cloud (${p.id})`,
-          tier: 'cloud',
-          executionTarget: 'cloud_model',
-          model: m,
-          cloudProvider: p.id
-        });
-      }
+      for (const m of p.models) addCloud(p.id, m, true);
+    }
+    for (const p of unconfiguredPriorityCloud) {
+      for (const m of p.models) addCloud(p.id, m, false);
     }
     return out;
-  }, [configuredCloud]);
+  }, [configuredCloud, unconfiguredPriorityCloud, customCloudModels, cloudProviders]);
 
   const dryRunTargets = useMemo<MudilabModelTarget[]>(
     () => [
@@ -188,6 +222,15 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
     []
   );
 
+  const localDryRunTargets = useMemo(
+    () => dryRunTargets.filter((t) => t.tier === 'local_slm'),
+    [dryRunTargets]
+  );
+  const cloudDryRunTargets = useMemo(
+    () => dryRunTargets.filter((t) => t.tier === 'cloud'),
+    [dryRunTargets]
+  );
+
   const availableModelTargets = useMemo<MudilabModelTarget[]>(
     () => [...localOllamaTargets, ...cloudModelTargets, ...dryRunTargets],
     [localOllamaTargets, cloudModelTargets, dryRunTargets]
@@ -201,6 +244,20 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
     setModelAKey(newKey);
     setSelectedBatchModelKeys((prev) => (prev.includes(newKey) ? prev : [newKey, ...prev]));
     setNewLocalTagInput('');
+  };
+
+  const handleAddCustomCloudModel = () => {
+    const modelId = newCloudModelInput.trim();
+    if (!modelId) return;
+    setCustomCloudModels((prev) =>
+      prev.some((c) => c.provider === newCloudProvider && c.model === modelId)
+        ? prev
+        : [{ provider: newCloudProvider, model: modelId }, ...prev]
+    );
+    const newKey = `cloud_model::${newCloudProvider}::${modelId}`;
+    setModelBKey(newKey);
+    setSelectedBatchModelKeys((prev) => (prev.includes(newKey) ? prev : [newKey, ...prev]));
+    setNewCloudModelInput('');
   };
 
   // Model A & optional Model B for Live A/B Bench
@@ -1404,182 +1461,497 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
       {subView === 'batch_pareto' && overview && (
         <div className="space-y-4">
           <div className="bg-slate-900/75 border border-slate-800 rounded-xl p-4 space-y-4">
-            {/* Row 1: Multi-Model Selector (Local SLMs + Cloud Models + Dry-Run) */}
-            <div className="space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-mono uppercase text-slate-400">
-                    {isIt
-                      ? '1. Seleziona Modelli da Confrontare (SLM Locali vs SLM Locali · SLM vs Cloud)'
-                      : '1. Select Models to Compare (Local SLMs vs Local SLMs · SLM vs Cloud)'}
-                  </span>
-                  <span className="text-[11px] font-mono text-emerald-400 font-semibold">
-                    ({selectedBatchModelKeys.length} {isIt ? 'selezionati' : 'selected'})
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {onRefreshConnection && (
-                    <button
-                      type="button"
-                      onClick={onRefreshConnection}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 bg-slate-950 hover:border-cyan-400/60 text-[11px] font-mono text-slate-200 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3 h-3 text-cyan-400" />
-                      {isIt ? 'Rileva Ollama' : 'Detect Ollama'}
-                    </button>
-                  )}
-                  <input
-                    type="text"
-                    value={newLocalTagInput}
-                    onChange={(e) => setNewLocalTagInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddCustomLocalTag();
-                      }
-                    }}
-                    placeholder={isIt ? 'Tag Ollama locale...' : 'Local Ollama tag...'}
-                    className="w-40 bg-slate-950 border border-slate-700 rounded-md px-2 py-1 text-[11px] font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddCustomLocalTag}
-                    disabled={!newLocalTagInput.trim()}
-                    className="px-2 py-1 rounded-md border border-cyan-500/50 bg-cyan-950/40 hover:bg-cyan-900/50 text-[11px] font-mono font-semibold text-cyan-300 cursor-pointer disabled:opacity-40"
-                  >
-                    + SLM
-                  </button>
-                </div>
-              </div>
+            {/* Row 1: Two Side-by-Side Multi-Select Panels (Modelli Locali vs Modelli Cloud) */}
+            {(() => {
+              const allLocalTargets = [...localOllamaTargets, ...localDryRunTargets];
+              const allCloudTargets = [...cloudModelTargets, ...cloudDryRunTargets];
+              const localKeysSet = new Set(allLocalTargets.map((t) => t.key));
+              const cloudKeysSet = new Set(allCloudTargets.map((t) => t.key));
 
-              {/* Group 1: Local Ollama SLMs */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10px] font-mono uppercase">
-                  <span className="text-cyan-400 font-semibold">
-                    {isIt ? 'SLM Locali (Ollama)' : 'Local SLMs (Ollama)'}
-                  </span>
-                  <span className={serverConfig.isConnected ? 'text-emerald-400' : 'text-amber-400'}>
-                    {serverConfig.isConnected
-                      ? `Live · ${serverConfig.availableModels.length} installati`
-                      : `Offline su ${serverConfig.host}`}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {localOllamaTargets.map((mt) => {
-                    const checked = selectedBatchModelKeys.includes(mt.key);
-                    const isInstalled = serverConfig.isConnected && serverConfig.availableModels.includes(mt.model);
-                    return (
-                      <label
-                        key={mt.key}
-                        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${
-                          checked
-                            ? 'bg-cyan-950/35 border-cyan-500/60 text-slate-100'
-                            : 'bg-slate-950/70 border-slate-800 text-slate-400'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2 min-w-0">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => {
-                              if (e.target.checked) setSelectedBatchModelKeys((prev) => [...prev, mt.key]);
-                              else setSelectedBatchModelKeys((prev) => prev.filter((k) => k !== mt.key));
-                            }}
-                            className="accent-cyan-400"
-                          />
-                          <span className="font-mono truncate">{mt.model}</span>
-                        </span>
-                        <span
-                          className={`text-[10px] font-mono shrink-0 ${
-                            isInstalled ? 'text-emerald-400' : 'text-slate-500'
-                          }`}
-                        >
-                          {isInstalled ? 'Ollama Live' : 'SLM Locale'}
-                        </span>
-                      </label>
+              const selectedLocalCount = selectedBatchModelKeys.filter((k) => localKeysSet.has(k)).length;
+              const selectedCloudCount = selectedBatchModelKeys.filter((k) => cloudKeysSet.has(k)).length;
+
+              const qLocal = localListFilter.trim().toLowerCase();
+              const filteredLocalOllama = qLocal
+                ? localOllamaTargets.filter((t) => t.model.toLowerCase().includes(qLocal))
+                : localOllamaTargets;
+              const filteredLocalDry = qLocal
+                ? localDryRunTargets.filter((t) => t.model.toLowerCase().includes(qLocal))
+                : localDryRunTargets;
+
+              const qCloud = cloudListFilter.trim().toLowerCase();
+              const filteredCloudLive = qCloud
+                ? cloudModelTargets.filter(
+                    (t) =>
+                      t.model.toLowerCase().includes(qCloud) ||
+                      (t.cloudProvider || '').toLowerCase().includes(qCloud)
+                  )
+                : cloudModelTargets;
+              const filteredCloudDry = qCloud
+                ? cloudDryRunTargets.filter((t) => t.model.toLowerCase().includes(qCloud))
+                : cloudDryRunTargets;
+
+              const toggleModelKey = (key: string, checked: boolean) => {
+                setSelectedBatchModelKeys((prev) =>
+                  checked ? (prev.includes(key) ? prev : [...prev, key]) : prev.filter((k) => k !== key)
+                );
+              };
+
+              const selectLiveLocalModels = () => {
+                const liveKeys = localOllamaTargets
+                  .filter((t) => serverConfig.isConnected && serverConfig.availableModels.includes(t.model))
+                  .map((t) => t.key);
+                const toAdd = liveKeys.length > 0 ? liveKeys : localOllamaTargets.slice(0, 6).map((t) => t.key);
+                setSelectedBatchModelKeys((prev) => Array.from(new Set([...prev, ...toAdd])));
+              };
+
+              const clearLocalModels = () => {
+                setSelectedBatchModelKeys((prev) => prev.filter((k) => !localKeysSet.has(k)));
+              };
+
+              const selectAllCloudModels = () => {
+                const readyCloud = cloudModelTargets.filter((t) => !t.label.includes('chiave mancante'));
+                const toAdd =
+                  readyCloud.length > 0
+                    ? readyCloud.map((t) => t.key)
+                    : cloudDryRunTargets.map((t) => t.key);
+                setSelectedBatchModelKeys((prev) => Array.from(new Set([...prev, ...toAdd])));
+              };
+
+              const clearCloudModels = () => {
+                setSelectedBatchModelKeys((prev) => prev.filter((k) => !cloudKeysSet.has(k)));
+              };
+
+              const applyMultiScale16Preset = () => {
+                const preferredLocalTags = [
+                  'hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest',
+                  'qwen2.5:1.5b',
+                  'llama3.2:3b',
+                  'llama3.2:3b-instruct-q4_K_M',
+                  'phi3:mini',
+                  'qwen2.5:7b'
+                ];
+                const pickedLocals = preferredLocalTags
+                  .map((tag) => localOllamaTargets.find((t) => t.model === tag)?.key)
+                  .filter(Boolean) as string[];
+                const exactCloudSpecs: Array<{ provider: string; model: string }> = [
+                  { provider: 'openrouter', model: 'nvidia/nemotron-3.5-super-vl:free' },
+                  { provider: 'groq', model: 'llama-3.1-8b-instant' },
+                  { provider: 'nvidia', model: 'thinkingmachines/inkling-2-small' },
+                  { provider: 'nvidia', model: 'mistralai/mistral-large-4-1t-a52b' },
+                  { provider: 'gemini', model: 'gemini-2.5-flash' }
+                ];
+                const pickedCloudKeys: string[] = [];
+                for (const spec of exactCloudSpecs) {
+                  const found = cloudModelTargets.find(
+                    (t) =>
+                      t.cloudProvider === spec.provider &&
+                      t.model === spec.model &&
+                      !t.label.includes('chiave mancante')
+                  );
+                  if (found) pickedCloudKeys.push(found.key);
+                }
+                if (pickedCloudKeys.length === 0) {
+                  for (const pid of ['openrouter', 'groq', 'nvidia', 'gemini']) {
+                    const firstReady = cloudModelTargets.find(
+                      (t) => t.cloudProvider === pid && !t.label.includes('chiave mancante')
                     );
-                  })}
-                </div>
-              </div>
+                    if (firstReady) pickedCloudKeys.push(firstReady.key);
+                  }
+                }
+                const nextKeys = [...pickedLocals, ...pickedCloudKeys];
+                if (nextKeys.length > 0) setSelectedBatchModelKeys(nextKeys);
+                setBatchStrategies(['C0_direct_llm', 'A2_llm_tools_typed', 'B1_py_number_only', 'B3_py_single_pass']);
+                setBatchSubset('16');
+              };
 
-              {/* Group 2: Cloud Models */}
-              {cloudModelTargets.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-mono uppercase text-emerald-400 font-semibold">
-                    {isIt ? 'Modelli Cloud' : 'Cloud Models'}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                    {cloudModelTargets.map((mt) => {
-                      const checked = selectedBatchModelKeys.includes(mt.key);
-                      return (
-                        <label
-                          key={mt.key}
-                          className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${
-                            checked
-                              ? 'bg-emerald-950/30 border-emerald-500/50 text-slate-100'
-                              : 'bg-slate-950/70 border-slate-800 text-slate-400'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2 min-w-0">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) => {
-                                if (e.target.checked) setSelectedBatchModelKeys((prev) => [...prev, mt.key]);
-                                else setSelectedBatchModelKeys((prev) => prev.filter((k) => k !== mt.key));
-                              }}
-                              className="accent-emerald-500"
-                            />
-                            <span className="font-mono truncate">{mt.model}</span>
-                          </span>
-                          <span className="text-[10px] font-mono shrink-0 text-slate-400">
-                            Cloud · {mt.cloudProvider}
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Group 3: Offline Dry-Run Presets */}
-              <div className="space-y-1.5">
-                <div className="text-[10px] font-mono uppercase text-slate-400 font-semibold">
-                  {isIt ? 'Simulatore Dry-Run (Offline)' : 'Dry-Run Simulator (Offline)'}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {dryRunTargets.map((mt) => {
-                    const checked = selectedBatchModelKeys.includes(mt.key);
-                    return (
-                      <label
-                        key={mt.key}
-                        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${
-                          checked
-                            ? 'bg-amber-950/25 border-amber-500/50 text-slate-100'
-                            : 'bg-slate-950/70 border-slate-800 text-slate-400'
-                        }`}
+              return (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-mono uppercase text-slate-400">
+                        {isIt
+                          ? '1. Seleziona uno o più Modelli da Confrontare (Locali e/o Cloud)'
+                          : '1. Select One or More Models to Compare (Local and/or Cloud)'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={applyMultiScale16Preset}
+                        className="px-2 py-0.5 rounded border border-cyan-500/40 bg-cyan-950/30 hover:bg-cyan-900/40 text-[10px] font-mono text-cyan-300 cursor-pointer"
                       >
-                        <span className="flex items-center gap-2 min-w-0">
+                        {isIt
+                          ? 'Preset PC Locale (6 SLM) + Cloud (16 task)'
+                          : 'Local PC Preset (6 SLMs) + Cloud (16 tasks)'}
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums">
+                      <span className="text-cyan-400">
+                        {isIt ? 'Locali:' : 'Local:'} <strong>{selectedLocalCount}</strong>
+                      </span>
+                      <span className="text-emerald-400">
+                        Cloud: <strong>{selectedCloudCount}</strong>
+                      </span>
+                      <span className="text-slate-300">
+                        {isIt ? 'Totale:' : 'Total:'} <strong>{selectedBatchModelKeys.length}</strong>
+                      </span>
+                      {selectedBatchModelKeys.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBatchModelKeys([])}
+                          className="text-slate-400 hover:text-rose-300 underline cursor-pointer"
+                        >
+                          {isIt ? 'Svuota' : 'Clear'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {/* PART 1: MODELLI LOCALI (OLLAMA SLM) */}
+                    <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 flex flex-col gap-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                        <div>
+                          <div className="text-xs font-mono uppercase font-semibold text-cyan-400">
+                            {isIt ? 'Modelli Locali (SLM · Ollama)' : 'Local Models (SLM · Ollama)'}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                            <span className={serverConfig.isConnected ? 'text-emerald-400' : 'text-amber-400'}>
+                              {serverConfig.isConnected
+                                ? isIt
+                                  ? `Ollama Live · ${serverConfig.availableModels.length} installati`
+                                  : `Ollama Live · ${serverConfig.availableModels.length} installed`
+                                : isIt
+                                  ? `Ollama Offline (${serverConfig.host})`
+                                  : `Ollama Offline (${serverConfig.host})`}
+                            </span>
+                            {' · '}
+                            <span>
+                              {selectedLocalCount} {isIt ? 'selezionati' : 'selected'}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {onRefreshConnection && (
+                            <button
+                              type="button"
+                              onClick={onRefreshConnection}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 bg-slate-900 hover:border-cyan-400/60 text-[11px] font-mono text-slate-200 cursor-pointer"
+                            >
+                              <RefreshCw className="w-3 h-3 text-cyan-400" />
+                              {isIt ? 'Rileva' : 'Detect'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={selectLiveLocalModels}
+                            className="px-2 py-1 rounded border border-slate-700 bg-slate-900 hover:border-cyan-400/60 text-[11px] font-mono text-slate-200 cursor-pointer"
+                          >
+                            {serverConfig.isConnected && serverConfig.availableModels.length > 0
+                              ? isIt
+                                ? 'Seleziona Live'
+                                : 'Select Live'
+                              : isIt
+                                ? 'Seleziona 3'
+                                : 'Select 3'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={clearLocalModels}
+                            disabled={selectedLocalCount === 0}
+                            className="px-2 py-1 rounded border border-slate-800 bg-slate-900/70 hover:border-slate-600 text-[11px] font-mono text-slate-400 hover:text-slate-200 cursor-pointer disabled:opacity-40"
+                          >
+                            {isIt ? 'Nessuno' : 'None'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Filter + Add custom Ollama tag */}
+                      <div className="flex flex-col sm:flex-row gap-1.5">
+                        <input
+                          type="text"
+                          value={localListFilter}
+                          onChange={(e) => setLocalListFilter(e.target.value)}
+                          placeholder={isIt ? 'Filtra elenco modelli locali...' : 'Filter local models...'}
+                          className="flex-1 bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-[11px] font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+                        />
+                        <div className="flex items-center gap-1">
                           <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => {
-                              if (e.target.checked) setSelectedBatchModelKeys((prev) => [...prev, mt.key]);
-                              else setSelectedBatchModelKeys((prev) => prev.filter((k) => k !== mt.key));
+                            type="text"
+                            value={newLocalTagInput}
+                            onChange={(e) => setNewLocalTagInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddCustomLocalTag();
+                              }
                             }}
-                            className="accent-amber-400"
+                            placeholder={isIt ? 'Tag custom (es. gemma3:4b)' : 'Custom tag (e.g. gemma3:4b)'}
+                            className="w-40 bg-slate-900 border border-slate-700 rounded-md px-2 py-1.5 text-[11px] font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
                           />
-                          <span className="font-mono truncate">{mt.model}</span>
-                        </span>
-                        <span className="text-[10px] font-mono shrink-0 text-slate-500">
-                          {mt.tier === 'cloud' ? 'Cloud Dry-Run' : 'SLM Dry-Run'}
-                        </span>
-                      </label>
-                    );
-                  })}
+                          <button
+                            type="button"
+                            onClick={handleAddCustomLocalTag}
+                            disabled={!newLocalTagInput.trim()}
+                            className="px-2 py-1.5 rounded-md border border-cyan-500/50 bg-cyan-950/40 hover:bg-cyan-900/50 text-[11px] font-mono font-semibold text-cyan-300 cursor-pointer disabled:opacity-40 shrink-0"
+                          >
+                            + SLM
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Scrollable Local Model Checklist */}
+                      <div className="max-h-60 overflow-y-auto border border-slate-800 rounded-lg divide-y divide-slate-800/70 bg-slate-950">
+                        {filteredLocalOllama.map((mt) => {
+                          const checked = selectedBatchModelKeys.includes(mt.key);
+                          const isInstalled =
+                            serverConfig.isConnected && serverConfig.availableModels.includes(mt.model);
+                          const isCustom = customLocalTags.includes(mt.model);
+                          return (
+                            <label
+                              key={mt.key}
+                              className={`flex items-center justify-between gap-2 px-3 py-2 text-xs cursor-pointer transition-colors ${
+                                checked
+                                  ? 'bg-cyan-950/35 text-slate-100'
+                                  : 'text-slate-300 hover:bg-slate-900/80'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => toggleModelKey(mt.key, e.target.checked)}
+                                  className="accent-cyan-400 shrink-0"
+                                />
+                                <span className="font-mono truncate">{mt.model}</span>
+                              </span>
+                              <span
+                                className={`text-[10px] font-mono shrink-0 ${
+                                  isInstalled
+                                    ? 'text-emerald-400 font-semibold'
+                                    : isCustom
+                                      ? 'text-cyan-300'
+                                      : 'text-slate-500'
+                                }`}
+                              >
+                                {isInstalled ? 'Ollama Live' : isCustom ? 'Custom' : 'Preset Ollama'}
+                              </span>
+                            </label>
+                          );
+                        })}
+
+                        {filteredLocalDry.length > 0 && (
+                          <>
+                            <div className="px-3 py-1 bg-slate-900/80 text-[10px] font-mono uppercase text-slate-500">
+                              {isIt ? 'Simulatore SLM Dry-Run (Offline)' : 'SLM Dry-Run Simulator (Offline)'}
+                            </div>
+                            {filteredLocalDry.map((mt) => {
+                              const checked = selectedBatchModelKeys.includes(mt.key);
+                              return (
+                                <label
+                                  key={mt.key}
+                                  className={`flex items-center justify-between gap-2 px-3 py-2 text-xs cursor-pointer transition-colors ${
+                                    checked
+                                      ? 'bg-amber-950/25 text-slate-100'
+                                      : 'text-slate-400 hover:bg-slate-900/80'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2.5 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={(e) => toggleModelKey(mt.key, e.target.checked)}
+                                      className="accent-amber-400 shrink-0"
+                                    />
+                                    <span className="font-mono truncate">{mt.model}</span>
+                                  </span>
+                                  <span className="text-[10px] font-mono shrink-0 text-amber-400/80">
+                                    Dry-Run offline
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </>
+                        )}
+
+                        {filteredLocalOllama.length === 0 && filteredLocalDry.length === 0 && (
+                          <div className="px-3 py-6 text-center text-xs font-mono text-slate-500">
+                            {isIt ? 'Nessun modello locale trovato.' : 'No local models match filter.'}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* PART 2: MODELLI CLOUD */}
+                    <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 flex flex-col gap-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                        <div>
+                          <div className="text-xs font-mono uppercase font-semibold text-emerald-400">
+                            {isIt ? 'Modelli Cloud (API Server-Side)' : 'Cloud Models (Server-Side API)'}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                            <span className={cloudModelTargets.length > 0 ? 'text-emerald-400' : 'text-amber-400'}>
+                              {cloudModelTargets.length > 0
+                                ? isIt
+                                  ? `${configuredCloud.length} provider attivi · ${cloudModelTargets.length} modelli`
+                                  : `${configuredCloud.length} active providers · ${cloudModelTargets.length} models`
+                                : isIt
+                                  ? 'Nessuna API key Cloud attiva (solo Dry-Run)'
+                                  : 'No Cloud API key configured (Dry-Run only)'}
+                            </span>
+                            {' · '}
+                            <span>
+                              {selectedCloudCount} {isIt ? 'selezionati' : 'selected'}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={selectAllCloudModels}
+                            className="px-2 py-1 rounded border border-slate-700 bg-slate-900 hover:border-emerald-400/60 text-[11px] font-mono text-slate-200 cursor-pointer"
+                          >
+                            {isIt ? 'Seleziona Tutti' : 'Select All'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={clearCloudModels}
+                            disabled={selectedCloudCount === 0}
+                            className="px-2 py-1 rounded border border-slate-800 bg-slate-900/70 hover:border-slate-600 text-[11px] font-mono text-slate-400 hover:text-slate-200 cursor-pointer disabled:opacity-40"
+                          >
+                            {isIt ? 'Nessuno' : 'None'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Filter + Add custom OpenRouter/Groq/Gemini model */}
+                      <div className="flex flex-col sm:flex-row gap-1.5">
+                        <input
+                          type="text"
+                          value={cloudListFilter}
+                          onChange={(e) => setCloudListFilter(e.target.value)}
+                          placeholder={
+                            isIt
+                              ? 'Filtra cloud (openrouter, groq, gemini...)'
+                              : 'Filter cloud (openrouter, groq, gemini...)'
+                          }
+                          className="flex-1 bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-[11px] font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                        />
+                        <div className="flex items-center gap-1">
+                          <select
+                            value={newCloudProvider}
+                            onChange={(e) => setNewCloudProvider(e.target.value)}
+                            className="bg-slate-900 border border-slate-700 rounded-md px-1.5 py-1.5 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                          >
+                            <option value="openrouter">openrouter</option>
+                            <option value="groq">groq</option>
+                            <option value="nvidia">nvidia</option>
+                            <option value="gemini">gemini</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={newCloudModelInput}
+                            onChange={(e) => setNewCloudModelInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddCustomCloudModel();
+                              }
+                            }}
+                            placeholder={isIt ? 'ID modello cloud...' : 'Cloud model ID...'}
+                            className="w-32 bg-slate-900 border border-slate-700 rounded-md px-2 py-1.5 text-[11px] font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleAddCustomCloudModel}
+                            disabled={!newCloudModelInput.trim()}
+                            className="px-2 py-1.5 rounded-md border border-emerald-500/50 bg-emerald-950/40 hover:bg-emerald-900/50 text-[11px] font-mono font-semibold text-emerald-300 cursor-pointer disabled:opacity-40 shrink-0"
+                          >
+                            + Cloud
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Scrollable Cloud Model Checklist */}
+                      <div className="max-h-60 overflow-y-auto border border-slate-800 rounded-lg divide-y divide-slate-800/70 bg-slate-950">
+                        {filteredCloudLive.map((mt) => {
+                          const checked = selectedBatchModelKeys.includes(mt.key);
+                          const missingKey = mt.label.includes('chiave mancante');
+                          return (
+                            <label
+                              key={mt.key}
+                              className={`flex items-center justify-between gap-2 px-3 py-2 text-xs cursor-pointer transition-colors ${
+                                checked
+                                  ? 'bg-emerald-950/35 text-slate-100'
+                                  : missingKey
+                                    ? 'text-slate-500 hover:bg-slate-900/60'
+                                    : 'text-slate-300 hover:bg-slate-900/80'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => toggleModelKey(mt.key, e.target.checked)}
+                                  className="accent-emerald-500 shrink-0"
+                                />
+                                <span className="font-mono truncate">{mt.model}</span>
+                              </span>
+                              <span
+                                className={`text-[10px] font-mono shrink-0 ${
+                                  missingKey ? 'text-amber-400/80' : 'text-emerald-400'
+                                }`}
+                              >
+                                {missingKey ? `${mt.cloudProvider} · No Key` : mt.cloudProvider}
+                              </span>
+                            </label>
+                          );
+                        })}
+
+                        {filteredCloudDry.length > 0 && (
+                          <>
+                            <div className="px-3 py-1 bg-slate-900/80 text-[10px] font-mono uppercase text-slate-500">
+                              {isIt ? 'Simulatore Cloud Dry-Run (Offline)' : 'Cloud Dry-Run Simulator (Offline)'}
+                            </div>
+                            {filteredCloudDry.map((mt) => {
+                              const checked = selectedBatchModelKeys.includes(mt.key);
+                              return (
+                                <label
+                                  key={mt.key}
+                                  className={`flex items-center justify-between gap-2 px-3 py-2 text-xs cursor-pointer transition-colors ${
+                                    checked
+                                      ? 'bg-amber-950/25 text-slate-100'
+                                      : 'text-slate-400 hover:bg-slate-900/80'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2.5 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={(e) => toggleModelKey(mt.key, e.target.checked)}
+                                      className="accent-amber-400 shrink-0"
+                                    />
+                                    <span className="font-mono truncate">{mt.model}</span>
+                                  </span>
+                                  <span className="text-[10px] font-mono shrink-0 text-amber-400/80">
+                                    Dry-Run offline
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </>
+                        )}
+
+                        {filteredCloudLive.length === 0 && filteredCloudDry.length === 0 && (
+                          <div className="px-3 py-6 text-center text-xs font-mono text-slate-500">
+                            {isIt ? 'Nessun modello cloud trovato.' : 'No cloud models match filter.'}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Row 2: Strategy Matrix + Subset + Run */}
             <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 pt-3 border-t border-slate-800">

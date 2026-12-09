@@ -251,19 +251,24 @@ async function resolveWorkingPython(): Promise<PythonSpec> {
   } else {
     candidates.push(
       { cmd: 'python3', prefixArgs: [] },
-      { cmd: 'python', prefixArgs: [] }
+      { cmd: 'python', prefixArgs: [] },
+      { cmd: 'py', prefixArgs: [] }
     );
   }
 
   for (const c of candidates) {
     try {
       await new Promise<void>((resolve, reject) => {
-        const p = spawn(c.cmd, [...c.prefixArgs, '--version'], { stdio: 'ignore' });
-        p.on('error', reject);
-        p.on('close', (code) => {
-          if (code === 0) resolve();
-          else reject(new Error(`exit ${code}`));
-        });
+        try {
+          const p = spawn(c.cmd, [...c.prefixArgs, '--version'], { stdio: 'ignore' });
+          p.on('error', (err) => reject(err));
+          p.on('close', (code) => {
+            if (code === 0) resolve();
+            else reject(new Error(`exit ${code}`));
+          });
+        } catch (syncErr) {
+          reject(syncErr);
+        }
       });
       cachedWorkingPython = c;
       return c;

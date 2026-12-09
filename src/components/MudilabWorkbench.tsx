@@ -2095,8 +2095,8 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                   />
                   <span>
                     {isIt
-                      ? 'Disabilita <think> su Ollama (think: false · consigliato per Qwen3)'
-                      : 'Disable Ollama <think> blocks (think: false · fast Qwen3)'}
+                      ? 'Disabilita blocchi <think> sui modelli reasoning (think: false)'
+                      : 'Disable <think> reasoning blocks on Ollama (think: false)'}
                   </span>
                 </label>
 

@@ -285,11 +285,13 @@ def run_strategy(
         if strategy_id == "B3_py_single_pass":
             prompt = (
                 f"{CLASSIFIER_PROMPT}\n\n{catalog}\n{DISAMBIGUATION_HINT}\n\n"
-                "Return ONLY valid JSON with keys: "
-                '{"label": "<one of 4 labels>", "input": {"Var": "State"}, "output": {"TargetVar": "TargetState"}}.\n'
+                'IMPORTANT: In "input" and "output", use the ACTUAL network variable names as JSON keys and their exact state names as values '
+                '(NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\n'
+                '"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\n'
+                'Return ONLY valid JSON: {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\n'
                 f"Query: {query}"
             )
-            res = _ollama_chat(ollama_host, model, [{"role": "user", "content": prompt}], json_mode=True)
+            res = _ollama_chat(ollama_host, model, [{"role": "user", "content": prompt}], json_mode=True, num_predict=256)
             total_prompt_tokens += res["prompt_tokens"]
             total_completion_tokens += res["completion_tokens"]
             steps.append({
@@ -306,9 +308,10 @@ def run_strategy(
                     f"Your previous JSON failed validation: {'; '.join(norm.errors)}.\n"
                     f"Use ONLY legal variable and state names from:\n{catalog}\n"
                     f"Original query: {query}\n"
-                    'Return ONLY corrected JSON {"label": ..., "input": {...}, "output": {...}}.'
+                    'NEVER write literal keys like "Var" or "TargetVar". '
+                    'Return ONLY corrected JSON {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}.'
                 )
-                rep = _ollama_chat(ollama_host, model, [{"role": "user", "content": repair_prompt}], json_mode=True)
+                rep = _ollama_chat(ollama_host, model, [{"role": "user", "content": repair_prompt}], json_mode=True, num_predict=256)
                 total_prompt_tokens += rep["prompt_tokens"]
                 total_completion_tokens += rep["completion_tokens"]
                 steps.append({
@@ -326,6 +329,7 @@ def run_strategy(
                 ollama_host,
                 model,
                 [{"role": "system", "content": CLASSIFIER_PROMPT}, {"role": "user", "content": query}],
+                num_predict=48,
             )
             total_prompt_tokens += cls_res["prompt_tokens"]
             total_completion_tokens += cls_res["completion_tokens"]
@@ -341,10 +345,12 @@ def run_strategy(
             ext_prompt = (
                 f"Extract the query variables using ONLY this Bayesian Network vocabulary:\n{catalog}\n"
                 f"{DISAMBIGUATION_HINT}\n"
-                'Return ONLY JSON: {"input": {"Var": "State"}, "output": {"TargetVar": "TargetState"}}.\n'
+                'IMPORTANT: Use the ACTUAL network variable names as JSON keys and their exact state names as values '
+                '(NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\n'
+                'Return ONLY valid JSON: {"input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\n'
                 f"Task label: {predicted_label}\nQuery: {query}"
             )
-            ext_res = _ollama_chat(ollama_host, model, [{"role": "user", "content": ext_prompt}], json_mode=True)
+            ext_res = _ollama_chat(ollama_host, model, [{"role": "user", "content": ext_prompt}], json_mode=True, num_predict=256)
             total_prompt_tokens += ext_res["prompt_tokens"]
             total_completion_tokens += ext_res["completion_tokens"]
             steps.append({
@@ -389,6 +395,7 @@ def run_strategy(
                             "Provide a concise 2-sentence causal justification repeating the exact computed number."
                         ),
                     }],
+                    num_predict=256,
                 )
                 total_prompt_tokens += exp_res["prompt_tokens"]
                 total_completion_tokens += exp_res["completion_tokens"]

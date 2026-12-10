@@ -282,48 +282,115 @@ async function resolveWorkingPython(): Promise<PythonSpec> {
     : { cmd: 'python3', prefixArgs: [] };
 }
 
-async function runPythonBridge<T = Record<string, unknown>>(payload: Record<string, unknown>, timeoutMs = 25000): Promise<T> {
+interface PythonWorker {
+  proc: ReturnType<typeof spawn>;
+  busy: boolean;
+  buffer: string;
+  pending: {
+    resolve: (value: unknown) => void;
+    reject: (err: Error) => void;
+    timer: NodeJS.Timeout;
+  } | null;
+}
+
+let activeWorker: PythonWorker | null = null;
+let bridgeQueue: Promise<unknown> = Promise.resolve();
+const serverSuiteCache = new Map<string, Record<string, unknown>>();
+
+function destroyWorker(reason?: Error): void {
+  const w = activeWorker;
+  activeWorker = null;
+  if (!w) return;
+  if (w.pending) {
+    clearTimeout(w.pending.timer);
+    w.pending.reject(reason || new Error('Python worker closed'));
+    w.pending = null;
+  }
+  try {
+    w.proc.kill('SIGKILL');
+  } catch {
+    // ignore
+  }
+}
+
+async function ensurePythonWorker(): Promise<PythonWorker> {
+  if (activeWorker && !activeWorker.proc.killed && activeWorker.proc.exitCode === null) {
+    return activeWorker;
+  }
   const py = await resolveWorkingPython();
-  return new Promise((resolve, reject) => {
-    const child = spawn(py.cmd, [...py.prefixArgs, '-m', 'mudilab_sut.fixed_core.api_bridge'], {
-      cwd: process.cwd(),
-      env: { ...process.env, PYTHONPATH: process.cwd() },
-      stdio: ['pipe', 'pipe', 'pipe']
-    });
+  const proc = spawn(py.cmd, [...py.prefixArgs, '-u', '-m', 'mudilab_sut.fixed_core.api_bridge', '--worker'], {
+    cwd: process.cwd(),
+    env: { ...process.env, PYTHONPATH: process.cwd(), PYTHONIOENCODING: 'utf-8' },
+    stdio: ['pipe', 'pipe', 'pipe']
+  });
 
-    let stdout = '';
-    let stderr = '';
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      reject(new Error(`mudilab_sut bridge timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
+  const worker: PythonWorker = { proc, busy: false, buffer: '', pending: null };
+  activeWorker = worker;
 
-    child.stdout.on('data', (chunk) => {
-      stdout += chunk.toString('utf8');
-    });
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk.toString('utf8');
-    });
-    child.on('error', (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (code !== 0) {
-        reject(new Error(stderr.trim() || `mudilab_sut bridge exited with code ${code}`));
+  proc.stdout?.on('data', (chunk: Buffer) => {
+    worker.buffer += chunk.toString('utf8');
+    const nl = worker.buffer.indexOf('\n');
+    if (nl === -1) return;
+    const line = worker.buffer.slice(0, nl).trim();
+    worker.buffer = worker.buffer.slice(nl + 1);
+    const pending = worker.pending;
+    if (!pending) return;
+    worker.pending = null;
+    clearTimeout(pending.timer);
+    try {
+      pending.resolve(JSON.parse(line));
+    } catch (err) {
+      pending.reject(new Error(`Invalid JSON from mudilab_sut worker: ${line.slice(0, 300)} (${String(err)})`));
+    }
+  });
+
+  let errBuf = '';
+  proc.stderr?.on('data', (chunk: Buffer) => {
+    errBuf = (errBuf + chunk.toString('utf8')).slice(-1000);
+  });
+  proc.on('error', (err) => {
+    if (activeWorker === worker) destroyWorker(err);
+  });
+  proc.on('close', (code) => {
+    if (activeWorker === worker) {
+      destroyWorker(new Error(errBuf.trim() || `mudilab_sut worker exited with code ${code}`));
+    }
+  });
+
+  return worker;
+}
+
+async function runPythonBridge<T = Record<string, unknown>>(payload: Record<string, unknown>, timeoutMs = 25000): Promise<T> {
+  const exec = async (): Promise<T> => {
+    const worker = await ensurePythonWorker();
+    return new Promise<T>((resolve, reject) => {
+      if (!worker.proc.stdin) {
+        reject(new Error('Python worker stdin unavailable'));
         return;
       }
-      try {
-        resolve(JSON.parse(stdout) as T);
-      } catch (err) {
-        reject(new Error(`Invalid JSON from mudilab_sut bridge: ${stdout.slice(0, 300)} (${String(err)})`));
-      }
+      const timer = setTimeout(() => {
+        destroyWorker(new Error(`mudilab_sut worker timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+      worker.pending = {
+        resolve: resolve as (v: unknown) => void,
+        reject,
+        timer
+      };
+      worker.proc.stdin.write(JSON.stringify(payload) + '\n', 'utf8');
     });
+  };
 
-    child.stdin.write(JSON.stringify(payload));
-    child.stdin.end();
-  });
+  const next = bridgeQueue.then(exec, exec);
+  bridgeQueue = next.catch(() => undefined);
+  return next;
+}
+
+async function getCachedSuiteDetail(suiteId: string): Promise<Record<string, unknown>> {
+  const cached = serverSuiteCache.get(suiteId);
+  if (cached) return cached;
+  const detail = await runPythonBridge<Record<string, unknown>>({ action: 'suite_detail', suiteId });
+  serverSuiteCache.set(suiteId, detail);
+  return detail;
 }
 
 const CLASSIFIER_SYSTEM = `You are an expert in causal inference on Bayesian Networks.
@@ -364,14 +431,15 @@ async function callOllamaNativeChat(params: {
   const disableThink = params.noThink !== false;
   let tryNoThink = disableThink && serverThinkSupportCache.get(cacheKey) !== false;
   let tryTools = Boolean(params.tools && params.tools.length > 0);
-  const maxTokens = params.numPredict ?? 448;
+  const maxTokens = params.numPredict ?? 512;
 
   const makeBody = (withTools: boolean, withNoThink: boolean): Record<string, unknown> => {
     const b: Record<string, unknown> = {
       model: params.model,
       messages: params.messages,
       stream: false,
-      options: { temperature: params.temperature ?? 0, num_predict: maxTokens }
+      keep_alive: '10m',
+      options: { temperature: params.temperature ?? 0, num_predict: maxTokens, num_ctx: 4096 }
     };
     if (withNoThink) b.think = false;
     if (withTools && params.tools && params.tools.length > 0) b.tools = params.tools;
@@ -562,7 +630,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
   app.get('/api/mudilab/suite/:suiteId', async (req: Request, res: Response) => {
     try {
       const suiteId = String(req.params.suiteId || 'insurance_161');
-      const detail = await runPythonBridge<Record<string, unknown>>({ action: 'suite_detail', suiteId });
+      const detail = await getCachedSuiteDetail(suiteId);
       res.json(detail);
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to load suite' });
@@ -600,6 +668,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         },
         30000
       );
+      if (body.save) serverSuiteCache.clear();
       res.json(out);
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Certification failed' });
@@ -712,7 +781,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
     const bridgeUrl = cloudAdapter.getBridgeUrl?.() || null;
 
     try {
-      const suiteDetail = await runPythonBridge<Record<string, unknown>>({ action: 'suite_detail', suiteId });
+      const suiteDetail = await getCachedSuiteDetail(suiteId);
       const netSummary = (networkVariant === 'perturbed' ? suiteDetail.perturbedNetwork : suiteDetail.baseNetwork) as Record<string, unknown>;
       const compactDesc = String(netSummary.compactDescription || '');
 
@@ -1057,7 +1126,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
 
         if (strategyMeta.track === 'C0') {
           const directSystem = `You are a causal reasoning assistant answering WITHOUT any external computational tools.\nGiven the Bayesian Network structure below, answer the user's question directly and concisely:\n- For conditional probability or intervention queries, state the final decimal probability in [0, 1] (e.g., 0.2117).\n- For coherence queries, explicitly state whether the evidences are "strongly compatible" or "NOT strongly compatible" AND give the decimal probability.\n- For counterfactual queries, provide the exact probability interval [lower, upper] in [0, 1].\n\n${compactDesc}`;
-          const sDirect = await runTextStep(query, { system: directSystem, numPredict: 384 });
+          const sDirect = await runTextStep(query, { system: directSystem, numPredict: 512 });
           totalPromptTokens += sDirect.promptTokens;
           totalCompletionTokens += sDirect.completionTokens;
           finalAnswer = sDirect.content;
@@ -1176,7 +1245,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           let rawPayloadText = '';
           if (strategyId === 'B3_py_single_pass') {
             const p1 = `${CLASSIFIER_SYSTEM}\n\n${compactDesc}\n${DISAMBIGUATION_RULES}\n\nIMPORTANT: In "input" and "output", use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\n"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\nReturn ONLY valid JSON: {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nQuery: ${query}`;
-            const s1 = await runTextStep(p1, { jsonMode: true, numPredict: 256 });
+            const s1 = await runTextStep(p1, { jsonMode: true, numPredict: 384 });
             totalPromptTokens += s1.promptTokens;
             totalCompletionTokens += s1.completionTokens;
             rawPayloadText = s1.content;
@@ -1196,7 +1265,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             });
             if (!inf.ok) {
               const repPrompt = `Your JSON failed validation: ${Array.isArray(inf.errors) ? inf.errors.join('; ') : String(inf.error || '')}.\n"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\nUse ONLY exact variable names as JSON keys and exact state names as JSON values from:\n${compactDesc}\nQuery: ${query}\nReturn ONLY corrected JSON {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}.`;
-              const sRep = await runTextStep(repPrompt, { jsonMode: true, numPredict: 256 });
+              const sRep = await runTextStep(repPrompt, { jsonMode: true, numPredict: 384 });
               totalPromptTokens += sRep.promptTokens;
               totalCompletionTokens += sRep.completionTokens;
               steps.push({
@@ -1217,7 +1286,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             predictedLabel = String(inf.canonicalLabel || '');
           } else {
             // B1 / B2: 2-step Classify + Extract
-            const sCls = await runTextStep(query, { system: CLASSIFIER_SYSTEM, numPredict: 48 });
+            const sCls = await runTextStep(query, { system: CLASSIFIER_SYSTEM, numPredict: 96 });
             totalPromptTokens += sCls.promptTokens;
             totalCompletionTokens += sCls.completionTokens;
             predictedLabel = extractServerClassifierLabel(sCls.content);
@@ -1230,7 +1299,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             });
 
             const extPrompt = `Extract the query variables using ONLY this Bayesian Network vocabulary:\n${compactDesc}\n${DISAMBIGUATION_RULES}\nIMPORTANT: Use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\nReturn ONLY valid JSON: {"input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nLabel: ${predictedLabel}\nQuery: ${query}`;
-            const sExt = await runTextStep(extPrompt, { jsonMode: true, numPredict: 256 });
+            const sExt = await runTextStep(extPrompt, { jsonMode: true, numPredict: 384 });
             totalPromptTokens += sExt.promptTokens;
             totalCompletionTokens += sExt.completionTokens;
             steps.push({

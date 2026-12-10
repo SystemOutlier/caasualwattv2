@@ -20,13 +20,19 @@ export async function fetchMudilabOverview(): Promise<MudilabOverviewResponse> {
   return (await resp.json()) as MudilabOverviewResponse;
 }
 
+const browserSuiteCache = new Map<string, MudilabSuiteDetail>();
+
 export async function fetchMudilabSuite(suiteId: string): Promise<MudilabSuiteDetail> {
+  const cached = browserSuiteCache.get(suiteId);
+  if (cached) return cached;
   const resp = await fetch(`/api/mudilab/suite/${encodeURIComponent(suiteId)}`);
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({}));
     throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
   }
-  return (await resp.json()) as MudilabSuiteDetail;
+  const detail = (await resp.json()) as MudilabSuiteDetail;
+  browserSuiteCache.set(suiteId, detail);
+  return detail;
 }
 
 export async function probeMudilabOracle(params: {
@@ -64,6 +70,7 @@ export async function certifyExternalDataset(params: {
     const err = await resp.json().catch(() => ({}));
     throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
   }
+  if (params.save) browserSuiteCache.clear();
   return (await resp.json()) as MudilabCertifyResponse;
 }
 
@@ -194,7 +201,7 @@ async function callBrowserOllamaChat(params: {
   const disableThink = params.noThink !== false;
   const cacheKey = `${cleanHost}::${params.model}`;
   const canSendThinkFalse = disableThink && ollamaThinkSupportCache.get(cacheKey) !== false;
-  const maxTokens = params.numPredict ?? 448;
+  const maxTokens = params.numPredict ?? 512;
   const stepTimeoutMs = params.timeoutMs ?? 45000;
   const hasToolsRequested = Boolean(params.tools && params.tools.length > 0);
 
@@ -213,7 +220,8 @@ async function callBrowserOllamaChat(params: {
             ]
           : params.messages,
       stream: false,
-      options: { temperature: 0, num_predict: maxTokens }
+      keep_alive: '10m',
+      options: { temperature: 0, num_predict: maxTokens, num_ctx: 4096 }
     };
     if (withNoThink) p.think = false;
     if (withTools && params.tools && params.tools.length > 0) p.tools = params.tools;
@@ -393,7 +401,8 @@ async function runLocalOllamaMudilabStrategy(
       const bResp = await fetch(`${bridgeUrl}/session/begin`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workload_id: `mudilab:${strategyId}:${taskMeta?.taskId || 'custom'}` })
+        body: JSON.stringify({ workload_id: `mudilab:${strategyId}:${taskMeta?.taskId || 'custom'}` }),
+        signal: AbortSignal.timeout(2000)
       });
       if (bResp.ok) {
         const bData = (await bResp.json()) as Record<string, unknown>;
@@ -430,7 +439,7 @@ async function runLocalOllamaMudilabStrategy(
         { role: 'user', content: query }
       ],
       noThink,
-      numPredict: 384,
+      numPredict: 512,
       signal
     });
     totalPromptTokens += sDirect.promptTokens;
@@ -462,7 +471,7 @@ async function runLocalOllamaMudilabStrategy(
         messages,
         tools,
         noThink,
-        numPredict: 384,
+        numPredict: 512,
         signal
       });
       totalPromptTokens += stepRes.promptTokens;
@@ -561,7 +570,7 @@ async function runLocalOllamaMudilabStrategy(
         messages: [{ role: 'user', content: p1 }],
         jsonMode: true,
         noThink,
-        numPredict: 256,
+        numPredict: 384,
         signal
       });
       totalPromptTokens += s1.promptTokens;
@@ -584,7 +593,7 @@ async function runLocalOllamaMudilabStrategy(
           messages: [{ role: 'user', content: repPrompt }],
           jsonMode: true,
           noThink,
-          numPredict: 256,
+          numPredict: 384,
           signal
         });
         totalPromptTokens += sRep.promptTokens;
@@ -610,7 +619,7 @@ async function runLocalOllamaMudilabStrategy(
           { role: 'user', content: query }
         ],
         noThink,
-        numPredict: 48,
+        numPredict: 96,
         signal
       });
       totalPromptTokens += sCls.promptTokens;
@@ -632,7 +641,7 @@ async function runLocalOllamaMudilabStrategy(
         messages: [{ role: 'user', content: extPrompt }],
         jsonMode: true,
         noThink,
-        numPredict: 256,
+        numPredict: 384,
         signal
       });
       totalPromptTokens += sExt.promptTokens;
@@ -682,7 +691,7 @@ async function runLocalOllamaMudilabStrategy(
             }
           ],
           noThink,
-          numPredict: 256,
+          numPredict: 384,
           signal
         });
         totalPromptTokens += sExp.promptTokens;
@@ -717,7 +726,8 @@ async function runLocalOllamaMudilabStrategy(
       const fResp = await fetch(`${bridgeUrl}/session/${encodeURIComponent(bridgeSessionId)}/finish`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({})
+        body: JSON.stringify({}),
+        signal: AbortSignal.timeout(2000)
       });
       if (fResp.ok) {
         const fData = (await fResp.json()) as Record<string, unknown>;

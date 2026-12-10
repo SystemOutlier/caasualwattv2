@@ -342,7 +342,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
   const [noThinkOllama, setNoThinkOllama] = useState<boolean>(true);
   const [batchRuns, setBatchRuns] = useState<MudilabRunTrace[]>([]);
   const [batchRunning, setBatchRunning] = useState(false);
-  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; currentLabel: string }>({
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; currentLabel: string; lastMs?: number }>({
     done: 0,
     total: 0,
     currentLabel: ''
@@ -555,15 +555,17 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
     let done = 0;
 
     try {
+      await fetchMudilabSuite(selectedSuiteId).catch(() => undefined);
       for (const mt of modelsToRun) {
         for (const strat of batchStrategies) {
           for (const task of tasks) {
             if (controller.signal.aborted) break;
-            setBatchProgress({
+            setBatchProgress((prev) => ({
               done,
               total,
-              currentLabel: `${mt.model} · ${strat} · ${task.taskId} (${task.ramo})`
-            });
+              currentLabel: `${mt.model} · ${strat} · ${task.taskId} (${task.ramo})`,
+              lastMs: prev.lastMs
+            }));
             const variantToUse =
               task.networkVariant === 'base' || task.networkVariant === 'perturbed'
                 ? task.networkVariant
@@ -647,7 +649,12 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
             collected.push(trace);
             done++;
             setBatchRuns([...collected]);
-            setBatchProgress({ done, total, currentLabel: `${mt.model} · ${strat} · ${task.taskId}` });
+            setBatchProgress({
+              done,
+              total,
+              currentLabel: `${mt.model} · ${strat} · ${task.taskId}`,
+              lastMs: trace.totalLatencyMs
+            });
           }
           if (controller.signal.aborted) break;
         }
@@ -2131,6 +2138,9 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                   <span>{batchProgress.currentLabel || (isIt ? 'Completato' : 'Completed')}</span>
                   <span className="tabular-nums">
                     {batchProgress.done} / {batchProgress.total}
+                    {batchProgress.lastMs != null && batchProgress.done > 0
+                      ? ` · ultima ${(batchProgress.lastMs / 1000).toFixed(1)}s`
+                      : ''}
                   </span>
                 </div>
                 <div className="w-full h-1.5 bg-slate-950 rounded-sm overflow-hidden border border-slate-800">

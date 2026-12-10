@@ -85,7 +85,7 @@ def _ollama_chat(
     tools: list[dict[str, Any]] | None = None,
     json_mode: bool = False,
     no_think: bool = True,
-    num_predict: int = 448,
+    num_predict: int = 512,
     temperature: float = 0.0,
     timeout_s: float = 45.0,
 ) -> dict[str, Any]:
@@ -94,7 +94,8 @@ def _ollama_chat(
         "model": model,
         "messages": messages,
         "stream": False,
-        "options": {"temperature": temperature, "num_predict": int(num_predict)},
+        "keep_alive": "10m",
+        "options": {"temperature": temperature, "num_predict": int(num_predict), "num_ctx": 4096},
     }
     if no_think:
         payload["think"] = False
@@ -291,7 +292,7 @@ def run_strategy(
                 'Return ONLY valid JSON: {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\n'
                 f"Query: {query}"
             )
-            res = _ollama_chat(ollama_host, model, [{"role": "user", "content": prompt}], json_mode=True, num_predict=256)
+            res = _ollama_chat(ollama_host, model, [{"role": "user", "content": prompt}], json_mode=True, num_predict=384)
             total_prompt_tokens += res["prompt_tokens"]
             total_completion_tokens += res["completion_tokens"]
             steps.append({
@@ -311,7 +312,7 @@ def run_strategy(
                     'NEVER write literal keys like "Var" or "TargetVar". '
                     'Return ONLY corrected JSON {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}.'
                 )
-                rep = _ollama_chat(ollama_host, model, [{"role": "user", "content": repair_prompt}], json_mode=True, num_predict=256)
+                rep = _ollama_chat(ollama_host, model, [{"role": "user", "content": repair_prompt}], json_mode=True, num_predict=384)
                 total_prompt_tokens += rep["prompt_tokens"]
                 total_completion_tokens += rep["completion_tokens"]
                 steps.append({
@@ -329,7 +330,7 @@ def run_strategy(
                 ollama_host,
                 model,
                 [{"role": "system", "content": CLASSIFIER_PROMPT}, {"role": "user", "content": query}],
-                num_predict=48,
+                num_predict=96,
             )
             total_prompt_tokens += cls_res["prompt_tokens"]
             total_completion_tokens += cls_res["completion_tokens"]
@@ -350,7 +351,7 @@ def run_strategy(
                 'Return ONLY valid JSON: {"input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\n'
                 f"Task label: {predicted_label}\nQuery: {query}"
             )
-            ext_res = _ollama_chat(ollama_host, model, [{"role": "user", "content": ext_prompt}], json_mode=True, num_predict=256)
+            ext_res = _ollama_chat(ollama_host, model, [{"role": "user", "content": ext_prompt}], json_mode=True, num_predict=384)
             total_prompt_tokens += ext_res["prompt_tokens"]
             total_completion_tokens += ext_res["completion_tokens"]
             steps.append({
@@ -395,7 +396,7 @@ def run_strategy(
                             "Provide a concise 2-sentence causal justification repeating the exact computed number."
                         ),
                     }],
-                    num_predict=256,
+                    num_predict=384,
                 )
                 total_prompt_tokens += exp_res["prompt_tokens"]
                 total_completion_tokens += exp_res["completion_tokens"]

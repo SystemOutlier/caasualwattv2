@@ -491,25 +491,45 @@ def handle_evaluate(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def main() -> None:
-    req = json.loads(sys.stdin.read() or "{}")
+def _dispatch(req: dict[str, Any]) -> dict[str, Any]:
     action = req.get("action")
     if action == "catalog":
-        out = handle_catalog()
-    elif action == "suite_detail":
-        out = handle_suite_detail(str(req.get("suiteId") or "insurance_161"))
-    elif action == "probe":
-        out = handle_probe(req)
-    elif action == "certify":
-        out = handle_certify(req)
-    elif action == "normalize_and_infer":
-        out = handle_normalize_and_infer(req)
-    elif action == "evaluate":
-        out = handle_evaluate(req)
-    elif action == "audit_evaluator":
-        out = run_evaluator_golden_audit()
-    else:
-        out = {"ok": False, "error": f"Unknown action '{action}'"}
+        return handle_catalog()
+    if action == "suite_detail":
+        return handle_suite_detail(str(req.get("suiteId") or "insurance_161"))
+    if action == "probe":
+        return handle_probe(req)
+    if action == "certify":
+        return handle_certify(req)
+    if action == "normalize_and_infer":
+        return handle_normalize_and_infer(req)
+    if action == "evaluate":
+        return handle_evaluate(req)
+    if action == "audit_evaluator":
+        return run_evaluator_golden_audit()
+    return {"ok": False, "error": f"Unknown action '{action}'"}
+
+
+def main() -> None:
+    if "--worker" in sys.argv:
+        # Redirect any incidental stdout prints to stderr so line-delimited JSON stays clean
+        real_stdout = sys.stdout
+        sys.stdout = sys.stderr
+        for line in sys.stdin:
+            raw = line.strip()
+            if not raw:
+                continue
+            try:
+                req = json.loads(raw)
+                out = _dispatch(req)
+            except Exception as exc:
+                out = {"ok": False, "error": str(exc)}
+            real_stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+            real_stdout.flush()
+        return
+
+    req = json.loads(sys.stdin.read() or "{}")
+    out = _dispatch(req)
     print(json.dumps(out, ensure_ascii=False))
 
 

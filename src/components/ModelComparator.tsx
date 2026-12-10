@@ -453,7 +453,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       const ecpcIncrementalAvailableJ = liveCand?.maefSummary?.ecpcIncrementalAvailableJ ?? null;
       const ecpcInstabilityWarning = liveCand?.maefSummary?.ecpcInstabilityWarning ?? null;
       const energyPerOutputTokenCorrectResponsesJ: number | null = liveCand
-        ? (liveCand.energyPerOutputTokenCorrectResponsesJ ?? null)
+        ? (liveCand.energyPerOutputTokenCorrectResponsesJ ?? liveCand.maefSummary?.energyPerOutputTokenCorrectResponsesAvailableJ ?? null)
         : slot.estimatedAccuracy > 0 && joulesPerToken !== null
           ? Number(joulesPerToken.toFixed(4))
           : null;

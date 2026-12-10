@@ -746,6 +746,7 @@ export interface MaefBatchSummary {
   meanEnergyCorrectOnlyGrossJ: number | null;
   meanEnergyCorrectOnlyIncrementalJ: number | null;
   energyPerOutputTokenCorrectResponsesJ: number | null;
+  energyPerOutputTokenCorrectResponsesAvailableJ?: number | null;
   // Step 4: Strictly isolated Judge energy (opt-in system total never alters candidate ECPC)
   nJudgeEnergyMeasured: number;
   totalIsolatedJudgeEnergyJ: number | null;

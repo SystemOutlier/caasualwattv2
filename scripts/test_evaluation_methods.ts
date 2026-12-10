@@ -2230,9 +2230,13 @@ async function runTests() {
   );
 
   assert(
-    getQualityDisplayDescriptor('VALID', 'it').label.includes('Stabile / Valido') &&
-      getQualityDisplayDescriptor('INVALID', 'it').label.includes('Anomala'),
-    '20.6 getQualityDisplayDescriptor mappa VALID -> Stabile / Valido e INVALID -> Anomala'
+    getQualityDisplayDescriptor('VALID', 'it').label.includes('Measured / Valid') &&
+      getQualityDisplayDescriptor('QUALIFIED', 'it').label.includes('Estimated') &&
+      getQualityDisplayDescriptor('INCONCLUSIVE', 'it').label.includes('uncertain') &&
+      getQualityDisplayDescriptor('INVALID', 'it').label.includes('Measured / uncertain') &&
+      getQualityDisplayDescriptor('INVALID', 'it', { domain: 'cloud_server' }).label.includes('Estimated / uncertain') &&
+      getQualityDisplayDescriptor('UNAVAILABLE', 'it').label.includes('Non disponibile'),
+    '20.6 getQualityDisplayDescriptor mappa i nuovi nomi VALID, QUALIFIED, INCONCLUSIVE, INVALID e UNAVAILABLE'
   );
 
   assert(

@@ -1315,7 +1315,7 @@ export function exportThesisLatexClient(report: MultiEnvThesisReport): string {
     '% Generato da CasualWatt — Campagne e Report Multi-Ambiente',
     '% Richiede: \\usepackage{booktabs}',
     '% Nota metrologica: i contatori hardware interni (EMI/RAPL/NVML) sono privi di taratura ISO/GUM k=1;',
-    '% la validita operativa (Stabile / Valido) verifica CV <= 10%, Deriva <= 15% ed E_inc >= 0.',
+    '% la validita operativa (Measured / Valid) verifica CV <= 10%, Deriva <= 15% ed E_inc >= 0.',
     '',
     '\\begin{table}[htbp]',
     '\\centering',
@@ -1398,7 +1398,7 @@ export function exportThesisMarkdownClient(report: MultiEnvThesisReport): string
     `- **Generato (UTC)**: \`${report.generatedAtUtc}\``,
     `- **Ambienti caricati**: \`${report.environments.length}\` | **Repliche totali**: \`${report.totalRuns}\` | **Segmenti 5-fasi**: \`${report.totalPhaseSegments}\``,
     '',
-    '> **Nota metrologica sui sensori interni (EMI / RAPL / NVML):** i contatori di sistema non dispongono di certificazione ISO/GUM $k=1$; lo stato **Stabile / Valido** (`VALID`) attesta la stabilità operativa ($\\text{CV} \\le 10\\%$, $\\text{Deriva} \\le 15\\%$, $E_{\\text{inc}} \\ge 0$).',
+    '> **Nota metrologica sui sensori interni (EMI / RAPL / NVML):** i contatori di sistema non dispongono di certificazione ISO/GUM $k=1$; lo stato **Measured / Valid** (`VALID`) attesta la stabilità operativa ($\\text{CV} \\le 10\\%$, $\\text{Deriva} \\le 15\\%$, $E_{\\text{inc}} \\ge 0$).',
     '',
     '## 1. Riepilogo Energetico e Accuratezza (Partizionato per Dominio)',
     '',
@@ -1498,7 +1498,7 @@ export function exportThesisHtmlClient(report: MultiEnvThesisReport): string {
   <h1>CasualWatt — Report Sperimentale Multi-Ambiente</h1>
   <div class="meta">Generato (UTC): <code>${escapeHtml(report.generatedAtUtc)}</code> · Repliche: <strong>${report.totalRuns}</strong> · Segmenti 5-fasi: <strong>${report.totalPhaseSegments}</strong></div>
   <div style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:8px;padding:0.75rem 1rem;margin-bottom:1.25rem;font-size:0.82rem;color:#334155;">
-    <strong>Nota metrologica sui sensori interni (EMI / RAPL / NVML):</strong> i contatori hardware integrati non dispongono di certificazione di fabbrica ISO/GUM <code>k=1</code>. Lo stato <strong>Stabile / Valido</strong> attesta la stabilità operativa della sessione (<code>CV ≤ 10%</code>, <code>Deriva ≤ 15%</code>, <code>E_inc ≥ 0</code>).
+    <strong>Nota metrologica sui sensori interni (EMI / RAPL / NVML):</strong> i contatori hardware integrati non dispongono di certificazione di fabbrica ISO/GUM <code>k=1</code>. Lo stato <strong>Measured / Valid</strong> attesta la stabilità operativa della sessione (<code>CV ≤ 10%</code>, <code>Deriva ≤ 15%</code>, <code>E_inc ≥ 0</code>).
   </div>
   <h2>1. Riepilogo Energetico e Accuratezza (Partizionato per Dominio)</h2>
   <table>

@@ -49,6 +49,7 @@ import { OllamaService } from '../services/ollamaService';
 import { OLLAMA_MODELS } from '../data/models';
 import { MudilabParetoChart, SimpleMarkdownViewer } from './MudilabChartsAndDocs';
 import { MudilabEvaluatorAuditPanel } from './MudilabEvaluatorAuditPanel';
+import { getQualityDisplayDescriptor, normalizeRawQualityStatus } from '../utils/energyCalculator';
 
 interface MudilabWorkbenchProps {
   lang: Language;
@@ -760,19 +761,55 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
     const aggregates = aggregateStrategyRuns(runsToSave);
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const fileId = `mudilab_${selectedSuiteId}_${stamp}`;
-    const candidates = aggregates.map((a) => ({
-      id: a.groupKey,
-      label: `${a.model} · ${a.strategyId}`,
-      modelName: a.model,
-      executionTarget: a.executionTarget === 'cloud_model' ? 'cloud_model' : 'local_ollama',
-      accuracyPct: Number((a.accuracy * 100).toFixed(1)),
-      totalAttempts: a.n,
-      correctCount: a.correct,
-      meanGrossEnergyJ: Number(a.meanEnergyJ.toFixed(2)),
-      ecpcGrossJ: a.ecpcJ != null ? Number(a.ecpcJ.toFixed(2)) : null,
-      meanLatencyMs: Math.round(a.meanLatencyMs),
-      energyDomain: a.energyDomain
-    }));
+    const candidates = aggregates.map((a) => {
+      const groupRuns = runsToSave.filter(
+        (r) => `${r.executionTarget}::${r.cloudProvider || 'local'}::${r.model}::${r.strategyId}` === a.groupKey
+      );
+      const inferredMethod =
+        groupRuns.map((r) => r.energy?.method).find((m) => m && m !== 'unavailable') ||
+        (a.energyDomain === 'cloud_server' ? 'cloud_physics_c5' : a.energyDomain === 'unavailable' ? 'unavailable' : 'measured');
+      const ecpcRounded = a.ecpcJ != null ? Number(a.ecpcJ.toFixed(2)) : null;
+      const meanRounded = Number(a.meanEnergyJ.toFixed(2));
+      const correctGroupRuns = groupRuns.filter((r) => r.verdict?.overallCorrect === true);
+      const incValues = groupRuns
+        .map((r) => r.energy?.incrementalJ ?? null)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+      const ecpcIncrementalJ =
+        correctGroupRuns.length > 0 && incValues.length > 0
+          ? Number((incValues.reduce((x, y) => x + y, 0) / correctGroupRuns.length).toFixed(2))
+          : null;
+      const corrTokSum = correctGroupRuns.reduce((sum, r) => sum + (r.totalCompletionTokens ?? 0), 0);
+      const corrGrossSum = correctGroupRuns
+        .map((r) => r.energy?.grossJ ?? null)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0)
+        .reduce((x, y) => x + y, 0);
+      const energyPerOutputTokenCorrectResponsesJ =
+        correctGroupRuns.length > 0 && corrTokSum > 0 && corrGrossSum > 0
+          ? Number((corrGrossSum / corrTokSum).toFixed(4))
+          : null;
+      return {
+        id: a.groupKey,
+        label: `${a.model} · ${a.strategyId}`,
+        modelName: a.model,
+        executionTarget: a.executionTarget === 'cloud_model' ? 'cloud_model' : 'local_ollama',
+        accuracyPct: Number((a.accuracy * 100).toFixed(1)),
+        accuracyScored: Number(a.accuracy.toFixed(4)),
+        coverage: 1,
+        totalAttempts: a.n,
+        correctCount: a.correct,
+        meanGrossEnergyJ: meanRounded,
+        meanEnergyPerAttemptJ: meanRounded,
+        ecpcGrossJ: ecpcRounded,
+        ecpcIncrementalJ,
+        energyPerOutputTokenCorrectResponsesJ,
+        meanLatencyMs: Math.round(a.meanLatencyMs),
+        energyDomain: a.energyDomain,
+        domain: a.energyDomain,
+        energyMethod: inferredMethod,
+        ci95Accuracy: a.ci95,
+        isOnFrontier: a.isOnPareto
+      };
+    });
     const payload = {
       fileId,
       reportKind: 'mudilab_batch',
@@ -1002,7 +1039,17 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                   {trace.verdict?.absError != null ? trace.verdict.absError.toExponential(2) : '—'}
                 </div>
                 <div className="text-[10px] text-slate-500">
-                  {trace.isSimulated ? 'DRY-RUN' : trace.energy.qualityBadge}
+                  {trace.isSimulated
+                    ? 'DRY-RUN'
+                    : getQualityDisplayDescriptor(
+                        normalizeRawQualityStatus(trace.energy.rawStatus || trace.energy.qualityBadge),
+                        lang,
+                        {
+                          isSimulated: trace.isSimulated,
+                          domain: trace.energy.domain,
+                          method: trace.energy.method
+                        }
+                      ).label}
                 </div>
               </div>
             </div>

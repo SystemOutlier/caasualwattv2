@@ -94,8 +94,10 @@ function formatSignedJ(val: number | null, decimals = 3): string {
   return `${sign}${Math.abs(val).toFixed(decimals)}`;
 }
 
-function renderVerdictGlyph(rawStatus: string, lang: Language) {
-  const desc = getQualityDisplayDescriptor(normalizeRawQualityStatus(rawStatus), lang);
+function renderVerdictGlyph(rawStatus: string, lang: Language, provenance?: string | null) {
+  const desc = getQualityDisplayDescriptor(normalizeRawQualityStatus(rawStatus), lang, {
+    provenance: provenance ?? null
+  });
   return (
     <span className={`font-mono text-xs ${desc.textClass} whitespace-nowrap`}>
       {desc.label}
@@ -494,7 +496,7 @@ export const PhaseBreakdownPanel: React.FC<PhaseBreakdownPanelProps> = ({
                     {seg.quality.snr !== null ? `${seg.quality.snr.toFixed(1)}×` : '—'}
                   </td>
                   <td className="py-2.5 px-3">
-                    <div>{renderVerdictGlyph(seg.quality.rawStatus, lang)}</div>
+                    <div>{renderVerdictGlyph(seg.quality.rawStatus, lang, seg.provenance)}</div>
                     {(() => {
                       const visiblePhaseReasons = filterUiQualityReasons(seg.quality.reasons);
                       return visiblePhaseReasons.length > 0 ? (

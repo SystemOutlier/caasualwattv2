@@ -390,16 +390,37 @@ export interface QualityDisplayDescriptor {
   textClass: string;
 }
 
+export interface QualitySourceHint {
+  isEstimated?: boolean;
+  isSimulated?: boolean;
+  domain?: string | null;
+  method?: string | null;
+  provenance?: string | null;
+}
+
+const ESTIMATED_SOURCE_RE = /(cloud|physics|simulat|estimat|ecologits|roofline|fallback|heuristic|analytical|unavailable)/i;
+
+function isEstimatedEnergySource(hint?: QualitySourceHint): boolean {
+  if (!hint) return false;
+  if (hint.isEstimated || hint.isSimulated) return true;
+  if (hint.domain && ESTIMATED_SOURCE_RE.test(hint.domain)) return true;
+  if (hint.method && ESTIMATED_SOURCE_RE.test(hint.method)) return true;
+  if (hint.provenance && ESTIMATED_SOURCE_RE.test(hint.provenance)) return true;
+  return false;
+}
+
 export function getQualityDisplayDescriptor(
   rawStatus: RawQualityStatus,
-  lang: 'it' | 'en' = 'it'
+  lang: 'it' | 'en' = 'it',
+  sourceHint?: QualitySourceHint
 ): QualityDisplayDescriptor {
   const isIt = lang === 'it';
   const effectiveBadge = mapRawStatusToUiBadge(rawStatus);
+  const estimatedSource = isEstimatedEnergySource(sourceHint);
   switch (rawStatus) {
     case 'VALID':
       return {
-        label: isIt ? '● Stabile / Valido' : '● Stable / Valid',
+        label: '● Measured / Valid',
         rawStatus,
         effectiveBadge,
         pillClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
@@ -407,7 +428,7 @@ export function getQualityDisplayDescriptor(
       };
     case 'INVALID':
       return {
-        label: isIt ? '✖ Anomala' : '✖ Invalid',
+        label: estimatedSource ? '✖ Estimated / uncertain' : '✖ Measured / uncertain',
         rawStatus,
         effectiveBadge,
         pillClass: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
@@ -423,7 +444,7 @@ export function getQualityDisplayDescriptor(
       };
     case 'QUALIFIED':
       return {
-        label: isIt ? '▲ Stimato / Qualificato' : '▲ Qualified',
+        label: '▲ Estimated',
         rawStatus,
         effectiveBadge,
         pillClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
@@ -432,7 +453,7 @@ export function getQualityDisplayDescriptor(
     case 'INCONCLUSIVE':
     default:
       return {
-        label: isIt ? '▲ Incerto' : '▲ Inconclusive',
+        label: '▲ uncertain',
         rawStatus,
         effectiveBadge,
         pillClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
@@ -1692,7 +1713,16 @@ export function computeEcpcMetrics(params: {
   energyPerOutputTokenCorrectResponsesJ: number | null;
 } {
   const { totalJoules, incrementalJoules = null, isCorrect, completionTokens } = params;
-  if (isCorrect !== true || typeof totalJoules !== 'number' || !Number.isFinite(totalJoules) || totalJoules < 0) {
+  const hasExplicitInvalidGross =
+    totalJoules !== null &&
+    totalJoules !== undefined &&
+    (typeof totalJoules !== 'number' || !Number.isFinite(totalJoules) || totalJoules < 0);
+  const hasValidGross =
+    typeof totalJoules === 'number' && Number.isFinite(totalJoules) && totalJoules >= 0;
+  const hasFiniteInc =
+    typeof incrementalJoules === 'number' && Number.isFinite(incrementalJoules);
+
+  if (isCorrect !== true || hasExplicitInvalidGross || (!hasValidGross && !hasFiniteInc)) {
     return {
       ecpcJ: null,
       ecpcGrossJ: null,
@@ -1700,13 +1730,17 @@ export function computeEcpcMetrics(params: {
       energyPerOutputTokenCorrectResponsesJ: null
     };
   }
-  const ecpcGrossJ = Number(totalJoules.toFixed(3));
-  const ecpcIncrementalJ =
-    typeof incrementalJoules === 'number' && Number.isFinite(incrementalJoules)
-      ? Number(incrementalJoules.toFixed(3))
+  const ecpcGrossJ = hasValidGross ? Number((totalJoules as number).toFixed(3)) : null;
+  const ecpcIncrementalJ = hasFiniteInc ? Number((incrementalJoules as number).toFixed(3)) : null;
+  const tokenBasisJ = hasValidGross
+    ? (totalJoules as number)
+    : hasFiniteInc && (incrementalJoules as number) >= 0
+      ? (incrementalJoules as number)
       : null;
   const energyPerOutputTokenCorrectResponsesJ =
-    completionTokens > 0 ? Number((totalJoules / completionTokens).toFixed(4)) : null;
+    tokenBasisJ !== null && completionTokens > 0
+      ? Number((tokenBasisJ / completionTokens).toFixed(4))
+      : null;
   return {
     ecpcJ: ecpcGrossJ,
     ecpcGrossJ,
@@ -3600,6 +3634,33 @@ export function computeMaefBatchSummary(
   const energyPerOutputTokenCorrectResponsesJ =
     computeBatchEnergyPerCorrectOutputToken(verifiedCorrectRuns);
 
+  let energyPerOutputTokenCorrectResponsesAvailableJ: number | null = energyPerOutputTokenCorrectResponsesJ;
+  if (energyPerOutputTokenCorrectResponsesAvailableJ === null) {
+    if (grossPhysicalRuns.length > 0 && grossPhysIdentities.size === 1) {
+      const corrPhys = grossPhysicalRuns.filter(r => verifiedCorrectSet.has(r));
+      const corrTok = corrPhys.reduce(
+        (sum, r) => sum + (Number.isFinite(r.completionTokens) && r.completionTokens > 0 ? r.completionTokens : 0),
+        0
+      );
+      if (corrPhys.length > 0 && corrTok > 0) {
+        const corrGross = corrPhys.reduce((sum, r) => sum + (r.totalJoules as number), 0);
+        energyPerOutputTokenCorrectResponsesAvailableJ = Number((corrGross / corrTok).toFixed(4));
+      }
+    } else if (incPhysicalRuns.length > 0 && incPhysIdentities.size === 1) {
+      const corrInc = incPhysicalRuns.filter(
+        r => verifiedCorrectSet.has(r) && typeof r.incrementalJoules === 'number' && r.incrementalJoules >= 0
+      );
+      const corrTok = corrInc.reduce(
+        (sum, r) => sum + (Number.isFinite(r.completionTokens) && r.completionTokens > 0 ? r.completionTokens : 0),
+        0
+      );
+      if (corrInc.length > 0 && corrTok > 0) {
+        const corrNet = corrInc.reduce((sum, r) => sum + (r.incrementalJoules as number), 0);
+        energyPerOutputTokenCorrectResponsesAvailableJ = Number((corrNet / corrTok).toFixed(4));
+      }
+    }
+  }
+
   const incSignal = classifyIncrementalEnergySignal({
     grossEnergyJ: fullEnergyAgg.totalGrossJ,
     incrementalEnergyJ: fullEnergyAgg.totalIncrementalJ,
@@ -3760,6 +3821,7 @@ export function computeMaefBatchSummary(
     meanEnergyCorrectOnlyGrossJ,
     meanEnergyCorrectOnlyIncrementalJ,
     energyPerOutputTokenCorrectResponsesJ,
+    energyPerOutputTokenCorrectResponsesAvailableJ,
     nJudgeEnergyMeasured,
     totalIsolatedJudgeEnergyJ,
     meanIsolatedJudgeEnergyJ,
@@ -4182,15 +4244,42 @@ export function buildStandaloneHtmlReport(payload: {
 
   const candidateRows = candidates
     .map((c) => {
-      const acc = typeof c.accuracyScored === 'number' ? `${(c.accuracyScored * 100).toFixed(1)}%` : '—';
-      const ecpcGross = typeof c.ecpcGrossJ === 'number' ? `${c.ecpcGrossJ} J` : (typeof c.energyPerCorrectJ === 'number' ? `${c.energyPerCorrectJ} J` : 'UNDEFINED');
-      const ecpcInc = typeof c.ecpcIncrementalJ === 'number' ? `${c.ecpcIncrementalJ} J` : '—';
-      const perTok = typeof c.energyPerOutputTokenCorrectResponsesJ === 'number'
-        ? `${c.energyPerOutputTokenCorrectResponsesJ} J/tok`
-        : typeof c.epclJPerToken === 'number'
-          ? `${c.epclJPerToken} J/tok`
-          : 'UNDEFINED';
-      const domain = escapeHtml(c.domain || '');
+      const accVal =
+        typeof c.accuracyScored === 'number'
+          ? c.accuracyScored
+          : typeof c.accuracy === 'number'
+            ? (c.accuracy > 1 ? c.accuracy / 100 : c.accuracy)
+            : typeof c.accuracyPct === 'number'
+              ? c.accuracyPct / 100
+              : null;
+      const acc = accVal !== null ? `${(accVal * 100).toFixed(1)}%` : '—';
+      const ecpcGrossVal =
+        typeof c.ecpcGrossJ === 'number'
+          ? c.ecpcGrossJ
+          : typeof c.energyPerCorrectJ === 'number'
+            ? c.energyPerCorrectJ
+            : typeof c.ecpcGrossAvailableJ === 'number'
+              ? c.ecpcGrossAvailableJ
+              : null;
+      const ecpcGross = ecpcGrossVal !== null ? `${ecpcGrossVal} J` : 'UNDEFINED';
+      const ecpcIncVal =
+        typeof c.ecpcIncrementalJ === 'number'
+          ? c.ecpcIncrementalJ
+          : typeof c.ecpcIncrementalAvailableJ === 'number'
+            ? c.ecpcIncrementalAvailableJ
+            : null;
+      const ecpcInc = ecpcIncVal !== null ? `${ecpcIncVal} J` : '—';
+      const perTokVal =
+        typeof c.energyPerOutputTokenCorrectResponsesJ === 'number'
+          ? c.energyPerOutputTokenCorrectResponsesJ
+          : typeof c.epclJPerToken === 'number'
+            ? c.epclJPerToken
+            : typeof c.energyPerOutputTokenCorrectResponsesAvailableJ === 'number'
+              ? c.energyPerOutputTokenCorrectResponsesAvailableJ
+              : null;
+      const perTok = perTokVal !== null ? `${perTokVal} J/tok` : 'UNDEFINED';
+      const domain = escapeHtml(c.domain || c.energyDomain || '');
+      const isFrontier = Boolean(c.isOnFrontier || c.isOnPareto);
       return `<tr>
         <td>${escapeHtml(c.label || c.id)}</td>
         <td>${escapeHtml(c.executionTarget || 'local_ollama')}</td>
@@ -4199,7 +4288,7 @@ export function buildStandaloneHtmlReport(payload: {
         <td>${ecpcGross}</td>
         <td>${ecpcInc}</td>
         <td>${perTok}</td>
-        <td>${c.isOnFrontier ? '<span class="badge valid">FRONTIER</span>' : '—'}</td>
+        <td>${isFrontier ? '<span class="badge valid">FRONTIER</span>' : '—'}</td>
       </tr>`;
     })
     .join('\n');
@@ -4209,6 +4298,11 @@ export function buildStandaloneHtmlReport(payload: {
       const rawStatus = r.rawStatus || r.qualityStatus || 'QUALIFIED';
       const badge = r.qualityBadge || mapRawStatusToUiBadge(rawStatus);
       const badgeCls = badge === 'VALID' ? 'valid' : badge === 'UNCERTAIN' ? 'uncertain' : 'unavail';
+      const statusLabel = getQualityDisplayDescriptor(normalizeRawQualityStatus(rawStatus), 'en', {
+        isSimulated: r.isSimulated,
+        domain: r.grossEnergy?.domain,
+        method: r.grossEnergy?.method
+      }).label;
       const inc = r.incrementalJoules !== null && r.incrementalJoules !== undefined ? `${r.incrementalJoules} J` : '—';
       const derived = r.evaluation
         ? computeEcpcMetrics({
@@ -4248,11 +4342,11 @@ export function buildStandaloneHtmlReport(payload: {
         <td>${escapeHtml(r.modelName)}</td>
         <td>${escapeHtml(r.executionTarget || 'local_ollama')}</td>
         <td>${escapeHtml(r.grossEnergy?.domain || '')}</td>
-        <td><span class="badge ${badgeCls}">${escapeHtml(badge)}</span> <small>(${escapeHtml(rawStatus)})</small></td>
+        <td><span class="badge ${badgeCls}">${escapeHtml(statusLabel)}</span></td>
         <td>${correctness}</td>
         <td>${r.totalTokens}</td>
         <td>${grossDisplay}</td>
-        <td>${ecpc !== null && ecpc !== undefined ? `${ecpc} J` : 'UNDEFINED'}</td>
+        <td>${ecpc !== null && ecpc !== undefined ? `${ecpc} J` : ecpcInc !== null && ecpcInc !== undefined ? '— (Net/Cloud)' : 'UNDEFINED'}</td>
         <td>${ecpcInc !== null && ecpcInc !== undefined ? `${ecpcInc} J` : 'UNDEFINED'}</td>
         <td>${perTok !== null && perTok !== undefined ? `${perTok} J/tok` : 'UNDEFINED'}</td>
         <td>${inc}</td>
@@ -4273,6 +4367,11 @@ export function buildStandaloneHtmlReport(payload: {
                   : seg.quality.verdict === 'UNCERTAIN'
                     ? 'uncertain'
                     : 'unavail';
+              const phaseStatusLabel = getQualityDisplayDescriptor(
+                normalizeRawQualityStatus(seg.quality.rawStatus),
+                'en',
+                { provenance: seg.provenance }
+              ).label;
               return `<tr>
                 <td>${escapeHtml(r.runId || r.id)}</td>
                 <td>${escapeHtml(r.modelName)}</td>
@@ -4283,7 +4382,7 @@ export function buildStandaloneHtmlReport(payload: {
                 <td>${seg.grossEnergyJ !== null ? `${seg.grossEnergyJ.toFixed(3)} J` : '—'}</td>
                 <td>${seg.incrementalEnergyJ !== null ? `${seg.incrementalEnergyJ.toFixed(3)} J` : '—'}</td>
                 <td>${seg.joulesPerToken !== null ? `${seg.joulesPerToken.toFixed(4)} J/tok` : '—'}</td>
-                <td><span class="badge ${cls}">${escapeHtml(seg.quality.verdict)}</span> <small>(${escapeHtml(seg.quality.rawStatus)})</small></td>
+                <td><span class="badge ${cls}">${escapeHtml(phaseStatusLabel)}</span></td>
               </tr>`;
             })
           )

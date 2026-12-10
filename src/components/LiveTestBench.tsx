@@ -1901,7 +1901,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 {(() => {
                   const effectiveRaw = resolveEffectiveRunQualityStatus(lastResult);
-                  const desc = getQualityDisplayDescriptor(effectiveRaw, lang);
+                  const desc = getQualityDisplayDescriptor(effectiveRaw, lang, {
+                    domain: lastResult.grossEnergy?.domain,
+                    method: lastResult.grossEnergy?.method,
+                    isSimulated: lastResult.isSimulated
+                  });
                   return (
                     <>
                       <span className={`px-2.5 py-1 rounded-lg border font-extrabold text-xs whitespace-nowrap shrink-0 ${desc.pillClass}`}>
@@ -2112,16 +2116,28 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                       {lang === 'it' ? 'Euristica' : 'Heuristic'}
                     </span>
                   </div>
-                  <span className="text-lg font-black font-mono text-teal-300 mt-0.5 block">
-                    {lastResult.evaluation.energyPerOutputTokenCorrectResponsesJ !== null && lastResult.evaluation.energyPerOutputTokenCorrectResponsesJ !== undefined
-                      ? `${lastResult.evaluation.energyPerOutputTokenCorrectResponsesJ} J/tok`
-                      : 'UNDEFINED'}
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-mono">
-                    {lastResult.evaluation.correctnessVerdict === 'correct'
-                      ? `${lastResult.completionTokens} token generati`
-                      : 'Non applicabile senza verifica'}
-                  </span>
+                  {(() => {
+                    const displayJPerTok =
+                      lastResult.evaluation.energyPerOutputTokenCorrectResponsesJ ??
+                      (lastResult.evaluation.correctnessVerdict === 'correct' &&
+                      lastResult.totalJoules !== null &&
+                      Number.isFinite(lastResult.totalJoules) &&
+                      lastResult.completionTokens > 0
+                        ? Number((lastResult.totalJoules / lastResult.completionTokens).toFixed(4))
+                        : null);
+                    return (
+                      <>
+                        <span className="text-lg font-black font-mono text-teal-300 mt-0.5 block">
+                          {displayJPerTok !== null ? `${displayJPerTok} J/tok` : 'UNDEFINED'}
+                        </span>
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          {lastResult.evaluation.correctnessVerdict === 'correct'
+                            ? `${lastResult.completionTokens} token generati`
+                            : 'Non applicabile senza verifica'}
+                        </span>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div

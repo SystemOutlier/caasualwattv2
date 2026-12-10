@@ -51,7 +51,9 @@ import {
   ALGORITHM_VERSION,
   BASELINE_PROTOCOL_VERSION,
   VALIDATOR_VERSION,
-  DetailedEvaluationResult
+  DetailedEvaluationResult,
+  getQualityDisplayDescriptor,
+  normalizeRawQualityStatus
 } from '../utils/energyCalculator';
 import { parseImportedBenchmarkDocument, inferDomainGroup } from '../utils/schemaImporter';
 
@@ -636,10 +638,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           endToEndEnergyJ: maef.totalGrossEnergyJ,
           ecpcGrossJ: maef.ecpcGrossJ,
           ecpcIncrementalJ: maef.ecpcIncrementalJ,
+          ecpcGrossAvailableJ: maef.ecpcGrossAvailableJ,
+          ecpcIncrementalAvailableJ: maef.ecpcIncrementalAvailableJ,
+          ecpcInstabilityWarning: maef.ecpcInstabilityWarning,
           ecpcMeanPerCorrectJ: ecpcStats.mean,
           ecpcMedianPerCorrectJ: ecpcStats.median,
           ecpcStdDevJ: ecpcStats.stdDev,
           energyPerOutputTokenCorrectResponsesJ: maef.energyPerOutputTokenCorrectResponsesJ,
+          energyPerOutputTokenCorrectResponsesAvailableJ: maef.energyPerOutputTokenCorrectResponsesAvailableJ,
           runs: batchRuns
         };
         await OllamaService.persistResultFile(
@@ -693,7 +699,12 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       ),
     [correctItems]
   );
-  const energyPerOutputTokenCorrectResponsesJ: number | null = liveMaef.energyPerOutputTokenCorrectResponsesJ;
+  const energyPerOutputTokenCorrectResponsesJ: number | null =
+    liveMaef.energyPerOutputTokenCorrectResponsesJ ?? liveMaef.energyPerOutputTokenCorrectResponsesAvailableJ ?? null;
+  const isJPerTokUnstable =
+    liveMaef.energyPerOutputTokenCorrectResponsesJ === null &&
+    liveMaef.energyPerOutputTokenCorrectResponsesAvailableJ !== null &&
+    liveMaef.energyPerOutputTokenCorrectResponsesAvailableJ !== undefined;
 
   const overlapScores = evaluatedItems
     .map(it => it.result.evaluation?.lexicalOverlapScore)
@@ -1485,7 +1496,17 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                   <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center text-xs bg-slate-950 p-2.5 rounded-xl border border-slate-800 font-mono tabular-nums">
                     <div>
                       <span className="text-[10px] text-slate-400 block">Gate</span>
-                      <span className="font-bold text-slate-200">{item.result.qualityBadge}</span>
+                      {(() => {
+                        const rawGate = normalizeRawQualityStatus(
+                          item.result.rawStatus || item.result.qualityStatus || item.result.qualityBadge
+                        );
+                        const desc = getQualityDisplayDescriptor(rawGate, lang, {
+                          isSimulated: item.result.isSimulated,
+                          domain: item.result.grossEnergy?.domain,
+                          method: item.result.grossEnergy?.method
+                        });
+                        return <span className={`font-bold ${desc.textClass}`}>{desc.label}</span>;
+                      })()}
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 block">Energy</span>
@@ -1685,14 +1706,20 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
               );
             })()}
 
-            <div className="bg-slate-950/80 p-3.5 rounded-xl border border-teal-500/30">
-              <div className="flex items-center justify-between">
+            <div className={`bg-slate-950/80 p-3.5 rounded-xl border ${isJPerTokUnstable && energyPerOutputTokenCorrectResponsesJ !== null ? 'border-amber-500/40' : 'border-teal-500/30'}`}>
+              <div className="flex items-center justify-between gap-1">
                 <span className="text-teal-400 block text-[10px] uppercase font-bold">J/tok (Correct Resp.)</span>
-                <span className="text-[9px] px-1 rounded bg-teal-500/10 text-teal-400 font-mono">
-                  {lang === 'it' ? 'Euristica' : 'Heuristic'}
-                </span>
+                {isJPerTokUnstable && energyPerOutputTokenCorrectResponsesJ !== null ? (
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono font-bold">
+                    ⚠ {lang === 'it' ? 'INSTABILE' : 'UNSTABLE'}
+                  </span>
+                ) : (
+                  <span className="text-[9px] px-1 rounded bg-teal-500/10 text-teal-400 font-mono">
+                    {lang === 'it' ? 'Euristica' : 'Heuristic'}
+                  </span>
+                )}
               </div>
-              <span className="text-xl font-bold font-mono text-teal-300 mt-1 block">
+              <span className={`text-xl font-bold font-mono mt-1 block ${isJPerTokUnstable && energyPerOutputTokenCorrectResponsesJ !== null ? 'text-amber-300' : 'text-teal-300'}`}>
                 {energyPerOutputTokenCorrectResponsesJ !== null ? `${energyPerOutputTokenCorrectResponsesJ.toFixed(3)} J/t` : 'UNDEFINED'}
               </span>
               <span className="text-[10px] text-slate-400 font-mono">

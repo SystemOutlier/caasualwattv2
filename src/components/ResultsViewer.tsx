@@ -26,12 +26,15 @@ import { OllamaService } from '../services/ollamaService';
 import { GoogleDriveExporter, DriveExportArtifact } from './GoogleDriveExporter';
 import { PhaseBreakdownPanel } from './PhaseBreakdownPanel';
 import { SensorCalibrationNotice } from './SensorCalibrationNotice';
+import { MudilabParetoChart } from './MudilabChartsAndDocs';
+import type { MudilabStrategyAggregate } from '../types/mudilab';
 import {
   buildStandaloneHtmlReport,
   exportCanonicalRunsToCsv,
   filterUiQualityReasons,
   getQualityDisplayDescriptor,
   mapRawStatusToUiBadge,
+  normalizeRawQualityStatus,
   normalizeBridgePhaseBreakdown,
   resolveEffectiveRunQualityStatus,
   computeEcpcMetrics,
@@ -136,14 +139,19 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     const totTok = r.total_tokens ?? r.totalTokens ?? (compTok + promptTok);
     const respText = r.response_text ?? r.responseSnippet ?? r.response ?? r.finalAnswer ?? '';
     const promptTxt = r.promptText ?? r.prompt_id ?? r.prompt ?? r.query ?? '';
+    const energyRawStat =
+      typeof r.energy?.rawStatus === 'string' && r.energy.rawStatus.trim()
+        ? normalizeRawQualityStatus(r.energy.rawStatus)
+        : null;
     const mudilabQuality =
-      r.energy?.qualityBadge === 'VALID'
+      energyRawStat ??
+      (r.energy?.qualityBadge === 'VALID'
         ? 'VALID'
         : r.energy?.qualityBadge === 'UNCERTAIN'
           ? 'QUALIFIED'
           : r.energy?.qualityBadge === 'UNAVAILABLE'
             ? 'UNAVAILABLE'
-            : null;
+            : null);
     const rawStat = mudilabQuality ?? resolveEffectiveRunQualityStatus(r);
     const noteReasons =
       typeof r.energy_notes === 'string' && r.energy_notes.trim().length > 0
@@ -152,9 +160,12 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
             .map((s: string) => s.trim())
             .filter(Boolean)
         : [];
-    const filteredQualityReasons = filterUiQualityReasons(
-      Array.isArray(r.qualityMetrics?.reasons) ? r.qualityMetrics.reasons : noteReasons
-    );
+    const rawReasons = Array.isArray(r.qualityMetrics?.reasons)
+      ? r.qualityMetrics.reasons
+      : Array.isArray(r.energy?.reasons)
+        ? r.energy.reasons
+        : noteReasons;
+    const filteredQualityReasons = filterUiQualityReasons(rawReasons);
     const model =
       r.model_name ??
       r.modelName ??
@@ -163,6 +174,10 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     const lat = r.latency_s ?? (((r.latencyMs ?? r.totalLatencyMs ?? 0)) / 1000);
     const tps = lat > 0 ? totTok / lat : 0;
     const energyDomain = r.energy_domain ?? r.energy?.domain ?? 'cpu_package';
+    const energyMethod =
+      r.energy?.method ??
+      r.energy_method ??
+      (energyDomain.includes('physics') ? 'physics-model' : energyDomain === 'cloud_server' ? 'cloud_physics_c5' : 'emi-counter');
 
     const mudilabEvaluation =
       r.verdict && typeof r.verdict.overallCorrect === 'boolean'
@@ -180,6 +195,20 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
           }
         : null;
 
+    const driftVal =
+      typeof r.baseline_drift_pct === 'number'
+        ? r.baseline_drift_pct
+        : typeof r.energy?.driftPercent === 'number'
+          ? r.energy.driftPercent
+          : null;
+    const cvVal =
+      typeof r.baseline_pre_cv_pct === 'number'
+        ? r.baseline_pre_cv_pct
+        : typeof r.energy?.preCvPercent === 'number'
+          ? r.energy.preCvPercent
+          : null;
+    const snrVal = typeof r.energy?.snr === 'number' ? r.energy.snr : null;
+
     return {
       ...r,
       id: r.id || r.runId || `run_${Math.random().toString(36).substring(2, 9)}`,
@@ -193,7 +222,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
           ? {
               joules: gross,
               basis: 'gross_cpu_package',
-              method: r.energy_method || (energyDomain.includes('physics') ? 'physics-model' : 'emi-counter'),
+              method: energyMethod,
               domain: energyDomain
             }
           : undefined),
@@ -216,13 +245,11 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
             ...r.qualityMetrics,
             reasons: filteredQualityReasons
           }
-        : filteredQualityReasons.length > 0 ||
-            typeof r.baseline_drift_pct === 'number' ||
-            typeof r.baseline_pre_cv_pct === 'number'
+        : filteredQualityReasons.length > 0 || driftVal !== null || cvVal !== null || snrVal !== null
           ? {
-              snr: null,
-              driftPercent: typeof r.baseline_drift_pct === 'number' ? r.baseline_drift_pct : null,
-              cvPercent: typeof r.baseline_pre_cv_pct === 'number' ? r.baseline_pre_cv_pct : null,
+              snr: snrVal,
+              driftPercent: driftVal,
+              cvPercent: cvVal,
               reasons: filteredQualityReasons
             }
           : undefined,
@@ -249,6 +276,19 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     ? loadedPayload.candidates
     : [];
 
+  const mudilabAggregates: MudilabStrategyAggregate[] = useMemo(() => {
+    if (!loadedPayload) return [];
+    const rawList = Array.isArray(loadedPayload.aggregates)
+      ? loadedPayload.aggregates
+      : Array.isArray(loadedPayload.summary)
+        ? loadedPayload.summary
+        : [];
+    return rawList.filter(
+      (item: any): item is MudilabStrategyAggregate =>
+        Boolean(item && typeof item === 'object' && typeof item.strategyId === 'string' && typeof item.accuracy === 'number')
+    );
+  }, [loadedPayload]);
+
   interface CandidateExtraStats {
     attempts: number | null;
     correct: number | null;
@@ -261,59 +301,416 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
   const { paretoPartitions, candidateStatsMap } = useMemo(() => {
     const statsMap = new Map<string, CandidateExtraStats>();
 
+    const normalizeDomain = (raw: unknown, execTarget: ExecutionTarget): EnergyDomain => {
+      const s = typeof raw === 'string' ? raw.trim() : '';
+      if (
+        s === 'host_emi' ||
+        s === 'host_rapl' ||
+        s === 'gpu_nvml' ||
+        s === 'external_meter' ||
+        s === 'cloud_server' ||
+        s === 'network_nic' ||
+        s === 'simulated_physics' ||
+        s === 'unavailable' ||
+        s === 'cpu_package' ||
+        s === 'gpu_device'
+      ) {
+        return s as EnergyDomain;
+      }
+      if (s.includes('cloud')) return 'cloud_server';
+      if (s.includes('gpu')) return 'gpu_nvml';
+      if (s.includes('rapl')) return 'host_rapl';
+      if (s.includes('emi')) return 'host_emi';
+      return (execTarget === 'cloud_model' ? 'cloud_server' : 'cpu_package') as EnergyDomain;
+    };
+
+    const resolveRunEnergyMethod = (matchRuns: BenchmarkResult[], domain: EnergyDomain, fallback?: unknown): string => {
+      if (typeof fallback === 'string' && fallback.trim()) return fallback.trim();
+      const nonEmpty = matchRuns
+        .map((r) => r.grossEnergy?.method)
+        .find((m) => typeof m === 'string' && m.trim() && m !== 'unavailable');
+      if (nonEmpty) return nonEmpty;
+      if (domain === 'cloud_server') return 'cloud_physics_c5';
+      if (domain === 'unavailable') return 'unavailable';
+      return 'measured';
+    };
+
+    // Build lookup from summary/aggregates + runs so exported candidates without all canonical fields get enriched cleanly
+    const summaryLookup = new Map<string, Record<string, any>>();
+    const summaryArr = Array.isArray(loadedPayload?.aggregates)
+      ? loadedPayload.aggregates
+      : Array.isArray(loadedPayload?.summary)
+        ? loadedPayload.summary
+        : [];
+    for (const s of summaryArr) {
+      if (s && typeof s === 'object') {
+        const key = String(s.groupKey || s.id || s.target_id || `${s.model || s.model_name || ''}::${s.strategyId || ''}`);
+        if (key) summaryLookup.set(key, s);
+      }
+    }
+
+    const runsByLabel = new Map<string, BenchmarkResult[]>();
+    for (const r of runs) {
+      const lbl = r.modelName || r.modelTag || '';
+      if (!lbl) continue;
+      const list = runsByLabel.get(lbl) || [];
+      list.push(r);
+      runsByLabel.set(lbl, list);
+    }
+
     if (candidates.length > 0) {
       const normalized = candidates.map((c, idx) => {
         const id = String(c.id || `cand-${idx}`);
+        const label = String(c.label || c.modelName || c.id || `Candidate ${idx + 1}`);
+        const summaryMatch = summaryLookup.get(id) || summaryLookup.get(label);
+        const matchRuns = runsByLabel.get(label) || [];
+
+        const executionTarget: ExecutionTarget =
+          c.executionTarget === 'cloud_model' || summaryMatch?.executionTarget === 'cloud_model'
+            ? 'cloud_model'
+            : 'local_ollama';
+        const domain = normalizeDomain(
+          c.domain ?? c.energyDomain ?? c.energy_domain ?? summaryMatch?.energyDomain,
+          executionTarget
+        );
+
+        const rawAcc =
+          typeof c.accuracyScored === 'number'
+            ? c.accuracyScored
+            : typeof c.accuracy === 'number'
+              ? (c.accuracy > 1 ? c.accuracy / 100 : c.accuracy)
+              : typeof c.accuracyPct === 'number'
+                ? c.accuracyPct / 100
+                : typeof c.accuracy_percent === 'number'
+                  ? c.accuracy_percent / 100
+                  : typeof summaryMatch?.accuracy === 'number'
+                    ? (summaryMatch.accuracy > 1 ? summaryMatch.accuracy / 100 : summaryMatch.accuracy)
+                    : 0;
+        const accuracyScored = Math.max(0, Math.min(1, Number.isFinite(rawAcc) ? rawAcc : 0));
+
+        const meanGross =
+          typeof c.meanEnergyPerAttemptJ === 'number'
+            ? c.meanEnergyPerAttemptJ
+            : typeof c.meanGrossEnergyJ === 'number'
+              ? c.meanGrossEnergyJ
+              : typeof c.meanEnergyJ === 'number'
+                ? c.meanEnergyJ
+                : typeof summaryMatch?.meanEnergyJ === 'number'
+                  ? summaryMatch.meanEnergyJ
+                  : null;
+
         const ecpcGross =
           typeof c.ecpcGrossJ === 'number'
             ? c.ecpcGrossJ
             : typeof c.energyPerCorrectJ === 'number'
               ? c.energyPerCorrectJ
-              : null;
+              : typeof summaryMatch?.ecpcJ === 'number'
+                ? summaryMatch.ecpcJ
+                : null;
+
+        const runIncValues = matchRuns
+          .map((r) => r.incrementalJoules ?? null)
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+        const correctRunCount = matchRuns.filter(
+          (r) => r.evaluation?.correctnessVerdict === 'correct' || r.evaluation?.isCorrect === true
+        ).length;
+        const derivedEcpcInc =
+          correctRunCount > 0 && runIncValues.length > 0
+            ? Number((runIncValues.reduce((a, b) => a + b, 0) / correctRunCount).toFixed(2))
+            : null;
+        const ecpcIncrementalJ =
+          typeof c.ecpcIncrementalJ === 'number' ? c.ecpcIncrementalJ : derivedEcpcInc;
+
+        const correctRuns = matchRuns.filter(
+          (r) => r.evaluation?.correctnessVerdict === 'correct' || r.evaluation?.isCorrect === true
+        );
+        const correctTokensSum = correctRuns.reduce((acc, r) => acc + (r.completionTokens ?? 0), 0);
+        const correctGrossSum = correctRuns
+          .map((r) => r.totalJoules ?? r.grossEnergy?.joules ?? (typeof r.incrementalJoules === 'number' && r.incrementalJoules >= 0 ? r.incrementalJoules : null))
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0)
+          .reduce((a, b) => a + b, 0);
+        const derivedJPerTok =
+          correctRuns.length > 0 && correctTokensSum > 0 && correctGrossSum > 0
+            ? Number((correctGrossSum / correctTokensSum).toFixed(4))
+            : null;
         const jPerTok =
           typeof c.energyPerOutputTokenCorrectResponsesJ === 'number'
             ? c.energyPerOutputTokenCorrectResponsesJ
             : typeof c.epclJPerToken === 'number'
               ? c.epclJPerToken
+              : derivedJPerTok;
+
+        const tpsValues = matchRuns
+          .map((r) => r.tokensPerSecond)
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
+        const meanTps =
+          typeof c.meanTokensPerSec === 'number'
+            ? c.meanTokensPerSec
+            : tpsValues.length > 0
+              ? Number((tpsValues.reduce((a, b) => a + b, 0) / tpsValues.length).toFixed(1))
               : null;
+
+        const rawMeanLatMs =
+          typeof c.meanLatencyMs === 'number'
+            ? c.meanLatencyMs
+            : typeof summaryMatch?.meanLatencyMs === 'number'
+              ? summaryMatch.meanLatencyMs
+              : null;
+
+        const ci95: [number, number] =
+          Array.isArray(c.ci95Accuracy) && c.ci95Accuracy.length === 2
+            ? [Number(c.ci95Accuracy[0]), Number(c.ci95Accuracy[1])]
+            : Array.isArray(summaryMatch?.ci95) && summaryMatch.ci95.length === 2
+              ? [Number(summaryMatch.ci95[0]), Number(summaryMatch.ci95[1])]
+              : [0, 0];
+
         statsMap.set(id, {
-          attempts: typeof c.totalAttempts === 'number' ? c.totalAttempts : null,
-          correct: typeof c.correctCount === 'number' ? c.correctCount : null,
-          meanNetEnergyJ: typeof c.ecpcIncrementalJ === 'number' ? c.ecpcIncrementalJ : null,
+          attempts:
+            typeof c.totalAttempts === 'number'
+              ? c.totalAttempts
+              : typeof summaryMatch?.n === 'number'
+                ? summaryMatch.n
+                : matchRuns.length > 0
+                  ? matchRuns.length
+                  : null,
+          correct:
+            typeof c.correctCount === 'number'
+              ? c.correctCount
+              : typeof summaryMatch?.correct === 'number'
+                ? summaryMatch.correct
+                : matchRuns.length > 0
+                  ? correctRunCount
+                  : null,
+          meanNetEnergyJ: ecpcIncrementalJ,
           meanJPerTok: jPerTok,
-          meanTps: typeof c.meanTokensPerSec === 'number' ? c.meanTokensPerSec : null,
-          meanLatencyS: typeof c.meanLatencyMs === 'number' ? Number((c.meanLatencyMs / 1000).toFixed(2)) : null
+          meanTps,
+          meanLatencyS: rawMeanLatMs !== null ? Number((rawMeanLatMs / 1000).toFixed(2)) : null
         });
 
         return {
           id,
-          label: String(c.label || c.modelName || c.id || `Candidate ${idx + 1}`),
-          executionTarget: (c.executionTarget === 'cloud_model' ? 'cloud_model' : 'local_ollama') as ExecutionTarget,
-          datasetId: String(c.datasetId || loadedPayload?.suiteName || loadedPayload?.title || 'loaded-report'),
+          label,
+          executionTarget,
+          datasetId: String(c.datasetId || loadedPayload?.suiteName || loadedPayload?.suiteTitle || loadedPayload?.title || 'loaded-report'),
           datasetRevision: String(c.datasetRevision || '1.0.0'),
           split: String(c.split || 'suite'),
           scorerId: String(c.scorerId || 'deterministic-schema-suite'),
           scorerVersion: String(c.scorerVersion || '1.0.0'),
-          energyMethod: String(c.energyMethod || 'measured'),
+          energyMethod: resolveRunEnergyMethod(matchRuns, domain, c.energyMethod),
           evaluationLayer: (c.evaluationLayer || 'L2_deterministic') as MaefParetoEvaluationLayer,
           judgeCalibrationStatus: c.judgeCalibrationStatus ?? null,
-          accuracyScored: typeof c.accuracyScored === 'number' ? c.accuracyScored : 0,
+          accuracyScored,
           coverage: typeof c.coverage === 'number' ? c.coverage : 1,
-          energyPerCorrectJ:
-            paretoEnergyAxis === 'mean'
-              ? (typeof c.meanEnergyPerAttemptJ === 'number' ? c.meanEnergyPerAttemptJ : null)
-              : ecpcGross,
+          energyPerCorrectJ: paretoEnergyAxis === 'mean' ? meanGross : ecpcGross,
           ecpcGrossJ: ecpcGross,
-          ecpcIncrementalJ: typeof c.ecpcIncrementalJ === 'number' ? c.ecpcIncrementalJ : null,
+          ecpcIncrementalJ,
           energyPerOutputTokenCorrectResponsesJ: jPerTok,
-          meanEnergyPerAttemptJ: typeof c.meanEnergyPerAttemptJ === 'number' ? c.meanEnergyPerAttemptJ : null,
-          ci95Accuracy: Array.isArray(c.ci95Accuracy) && c.ci95Accuracy.length === 2
-            ? [Number(c.ci95Accuracy[0]), Number(c.ci95Accuracy[1])] as [number, number]
-            : [0, 0] as [number, number],
-          domain: (c.domain || 'cpu_package') as EnergyDomain
+          meanEnergyPerAttemptJ: meanGross,
+          ci95Accuracy: ci95,
+          domain
         };
       });
 
+      return {
+        paretoPartitions: computePartitionedParetoFrontiers(normalized),
+        candidateStatsMap: statsMap
+      };
+    }
+
+    // Support thesis_benchmark_*_report_*.json (`pareto_by_partition`)
+    if (loadedPayload && Array.isArray(loadedPayload.pareto_by_partition) && loadedPayload.pareto_by_partition.length > 0) {
+      const reportCandidates: any[] = [];
+      for (const part of loadedPayload.pareto_by_partition) {
+        if (!part || !Array.isArray(part.candidates)) continue;
+        const partDomain = normalizeDomain(part.energy_domain, 'local_ollama');
+        const partMethod = String(part.energy_method || 'measured');
+        const envLabel = String(part.environment_label || part.environment_profile || loadedPayload.title || 'thesis-report');
+        for (const c of part.candidates) {
+          const cid = String(`${part.partition_id || partDomain}::${c.target_id || c.model_name}`);
+          const acc = typeof c.accuracy_percent === 'number' ? Math.max(0, Math.min(1, c.accuracy_percent / 100)) : 0;
+          const ecpcVal = typeof c.ecpc_verifiable_j === 'number' ? c.ecpc_verifiable_j : null;
+          const meanNetVal = typeof c.net_or_modelled_energy_mean_j === 'number' ? c.net_or_modelled_energy_mean_j : null;
+          const execTarget: ExecutionTarget =
+            partDomain === 'cloud_server' || String(c.target_id || '').includes('cloud')
+              ? 'cloud_model'
+              : 'local_ollama';
+          const ci95: [number, number] =
+            typeof c.wilson_ci_low_pct === 'number' && typeof c.wilson_ci_high_pct === 'number'
+              ? [c.wilson_ci_low_pct / 100, c.wilson_ci_high_pct / 100]
+              : [0, 0];
+          statsMap.set(cid, {
+            attempts: null,
+            correct: null,
+            meanNetEnergyJ: meanNetVal,
+            meanJPerTok: null,
+            meanTps: null,
+            meanLatencyS: null
+          });
+          reportCandidates.push({
+            id: cid,
+            label: String(c.model_name || c.target_id || cid),
+            executionTarget: execTarget,
+            datasetId: envLabel,
+            datasetRevision: String(loadedPayload.schema_version || '1.0.0'),
+            split: String(part.baseline_protocol || 'suite'),
+            scorerId: 'deterministic-schema-suite',
+            scorerVersion: '1.0.0',
+            energyMethod: partMethod,
+            evaluationLayer: 'L2_deterministic' as MaefParetoEvaluationLayer,
+            judgeCalibrationStatus: null,
+            accuracyScored: acc,
+            coverage: 1,
+            energyPerCorrectJ: paretoEnergyAxis === 'mean' ? (meanNetVal ?? ecpcVal) : ecpcVal,
+            ecpcGrossJ: ecpcVal,
+            ecpcIncrementalJ: meanNetVal,
+            energyPerOutputTokenCorrectResponsesJ: null,
+            meanEnergyPerAttemptJ: meanNetVal,
+            ci95Accuracy: ci95,
+            domain: partDomain
+          });
+        }
+      }
+      if (reportCandidates.length > 0) {
+        return {
+          paretoPartitions: computePartitionedParetoFrontiers(reportCandidates),
+          candidateStatsMap: statsMap
+        };
+      }
+    }
+
+    // Support MUDILab bundle exports (`aggregates` + `runs`) or `thesis_benchmark` (`summary` + `runs`)
+    if (mudilabAggregates.length > 0) {
+      const normalized = mudilabAggregates.map((a) => {
+        const id = a.groupKey;
+        const label = `${a.model} · ${a.strategyId}`;
+        const matchRuns = runsByLabel.get(label) || [];
+        const executionTarget: ExecutionTarget = a.executionTarget === 'cloud_model' ? 'cloud_model' : 'local_ollama';
+        const domain = normalizeDomain(a.energyDomain, executionTarget);
+        const meanGross = typeof a.meanEnergyJ === 'number' ? a.meanEnergyJ : null;
+        const ecpcGross = typeof a.ecpcJ === 'number' ? a.ecpcJ : null;
+        const correctRuns = matchRuns.filter(
+          (r) => r.evaluation?.correctnessVerdict === 'correct' || r.evaluation?.isCorrect === true
+        );
+        const runIncValues = matchRuns
+          .map((r) => r.incrementalJoules ?? null)
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+        const ecpcInc =
+          correctRuns.length > 0 && runIncValues.length > 0
+            ? Number((runIncValues.reduce((x, y) => x + y, 0) / correctRuns.length).toFixed(2))
+            : null;
+        const corrTokensSum = correctRuns.reduce((acc, r) => acc + (r.completionTokens ?? 0), 0);
+        const corrGrossSum = correctRuns
+          .map((r) => r.totalJoules ?? r.grossEnergy?.joules ?? (typeof r.incrementalJoules === 'number' && r.incrementalJoules >= 0 ? r.incrementalJoules : null))
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0)
+          .reduce((x, y) => x + y, 0);
+        const epclTok =
+          correctRuns.length > 0 && corrTokensSum > 0 && corrGrossSum > 0
+            ? Number((corrGrossSum / corrTokensSum).toFixed(4))
+            : null;
+        const tpsValues = matchRuns
+          .map((r) => r.tokensPerSecond)
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
+        statsMap.set(id, {
+          attempts: a.n,
+          correct: a.correct,
+          meanNetEnergyJ: ecpcInc,
+          meanJPerTok: epclTok,
+          meanTps: tpsValues.length > 0 ? Number((tpsValues.reduce((x, y) => x + y, 0) / tpsValues.length).toFixed(1)) : null,
+          meanLatencyS: typeof a.meanLatencyMs === 'number' ? Number((a.meanLatencyMs / 1000).toFixed(2)) : null
+        });
+        return {
+          id,
+          label,
+          executionTarget,
+          datasetId: String(loadedPayload?.suiteTitle || loadedPayload?.suiteName || loadedPayload?.title || 'mudilab-report'),
+          datasetRevision: '1.0.0',
+          split: 'suite',
+          scorerId: 'mudilab-oracle',
+          scorerVersion: '2.1.1',
+          energyMethod: resolveRunEnergyMethod(matchRuns, domain),
+          evaluationLayer: 'L2_deterministic' as MaefParetoEvaluationLayer,
+          judgeCalibrationStatus: null,
+          accuracyScored: Math.max(0, Math.min(1, a.accuracy)),
+          coverage: 1,
+          energyPerCorrectJ: paretoEnergyAxis === 'mean' ? meanGross : ecpcGross,
+          ecpcGrossJ: ecpcGross,
+          ecpcIncrementalJ: ecpcInc,
+          energyPerOutputTokenCorrectResponsesJ: epclTok,
+          meanEnergyPerAttemptJ: meanGross,
+          ci95Accuracy: a.ci95 || ([0, 0] as [number, number]),
+          domain
+        };
+      });
+      return {
+        paretoPartitions: computePartitionedParetoFrontiers(normalized),
+        candidateStatsMap: statsMap
+      };
+    }
+
+    if (loadedPayload && Array.isArray(loadedPayload.summary) && loadedPayload.summary.length > 0 && loadedPayload.summary[0]?.target_id) {
+      const normalized = loadedPayload.summary.map((s: any, idx: number) => {
+        const id = String(s.target_id || `sum-${idx}`);
+        const executionTarget: ExecutionTarget =
+          s.target_type === 'cloud_model' || String(s.target_type || '').includes('cloud')
+            ? 'cloud_model'
+            : 'local_ollama';
+        const domain = normalizeDomain(
+          String(s.energy_basis || '').includes('cloud') ? 'cloud_server' : s.energy_domain,
+          executionTarget
+        );
+        const acc = typeof s.accuracy_percent === 'number' ? Math.max(0, Math.min(1, s.accuracy_percent / 100)) : 0;
+        const total = typeof s.total_runs === 'number' ? s.total_runs : null;
+        const verifiable = typeof s.verifiable_runs === 'number' ? s.verifiable_runs : total;
+        const coverage = total && total > 0 && verifiable !== null ? Math.min(1, verifiable / total) : 1;
+        const meanGross = typeof s.gross_energy_mean_j === 'number' ? s.gross_energy_mean_j : null;
+        const ecpcVal = typeof s.ecpc_verifiable_j === 'number' ? s.ecpc_verifiable_j : null;
+        const netMean = typeof s.net_or_modelled_energy_mean_j === 'number' ? s.net_or_modelled_energy_mean_j : null;
+        const matchedSummaryRuns = runs.filter(
+          (r) => (r as any).target_id === id || r.modelName === String(s.model_name || '')
+        );
+        const summaryCorrectRuns = matchedSummaryRuns.filter(
+          (r) => r.evaluation?.correctnessVerdict === 'correct' || r.evaluation?.isCorrect === true
+        );
+        const summaryCorrTok = summaryCorrectRuns.reduce((acc, r) => acc + (r.completionTokens ?? 0), 0);
+        const summaryCorrEnergy = summaryCorrectRuns
+          .map((r) => r.totalJoules ?? r.grossEnergy?.joules ?? (typeof r.incrementalJoules === 'number' && r.incrementalJoules >= 0 ? r.incrementalJoules : null))
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0)
+          .reduce((a, b) => a + b, 0);
+        const summaryJPerTok =
+          summaryCorrectRuns.length > 0 && summaryCorrTok > 0 && summaryCorrEnergy > 0
+            ? Number((summaryCorrEnergy / summaryCorrTok).toFixed(4))
+            : null;
+        statsMap.set(id, {
+          attempts: total,
+          correct: typeof s.correct_runs === 'number' ? s.correct_runs : null,
+          meanNetEnergyJ: netMean,
+          meanJPerTok: summaryJPerTok ?? (typeof s.energy_per_token_mean_j === 'number' ? Number(s.energy_per_token_mean_j.toFixed(4)) : null),
+          meanTps: null,
+          meanLatencyS: typeof s.latency_mean_s === 'number' ? Number(s.latency_mean_s.toFixed(2)) : null
+        });
+        return {
+          id,
+          label: String(s.model_name || s.target_id || `Model ${idx + 1}`),
+          executionTarget,
+          datasetId: String(loadedPayload?.metadata?.suite_name || loadedPayload?.title || 'thesis-benchmark'),
+          datasetRevision: String(loadedPayload?.schema_version || '1.0.0'),
+          split: String(s.baseline_protocol || 'suite'),
+          scorerId: 'thesis-benchmark-suite',
+          scorerVersion: '1.0.0',
+          energyMethod: String(s.energy_basis || (domain === 'cloud_server' ? 'cloud_modelled' : 'measured')),
+          evaluationLayer: 'L2_deterministic' as MaefParetoEvaluationLayer,
+          judgeCalibrationStatus: null,
+          accuracyScored: acc,
+          coverage,
+          energyPerCorrectJ: paretoEnergyAxis === 'mean' ? meanGross : ecpcVal,
+          ecpcGrossJ: ecpcVal,
+          ecpcIncrementalJ: netMean,
+          energyPerOutputTokenCorrectResponsesJ: summaryJPerTok,
+          meanEnergyPerAttemptJ: meanGross,
+          ci95Accuracy: [0, 0] as [number, number],
+          domain
+        };
+      });
       return {
         paretoPartitions: computePartitionedParetoFrontiers(normalized),
         candidateStatsMap: statsMap
@@ -347,10 +744,14 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
       const evaluationLayer: MaefParetoEvaluationLayer =
         rawLayer && rawLayer !== 'none' ? rawLayer : 'L2_deterministic';
       const scorerId = run.evaluation?.scorerId || 'schema-validator';
-      const key = `${label}__${executionTarget}__${domain}__${energyMethod}__${evaluationLayer}`;
+      const key = `${label}__${executionTarget}__${evaluationLayer}`;
       const existing = grouped.get(key);
       if (existing) {
         existing.runs.push(run);
+        if (existing.domain === 'unavailable' && domain !== 'unavailable') {
+          existing.domain = domain;
+          existing.energyMethod = energyMethod;
+        }
       } else {
         grouped.set(key, {
           label,
@@ -399,7 +800,9 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
             ? rx.latency_s
             : typeof rx.latencyMs === 'number'
               ? rx.latencyMs / 1000
-              : null;
+              : typeof rx.totalLatencyMs === 'number'
+                ? rx.totalLatencyMs / 1000
+                : null;
         })
         .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
 
@@ -420,7 +823,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
 
       const correctTokensSum = correctRuns.reduce((acc, r) => acc + (r.completionTokens ?? 0), 0);
       const correctGrossSum = correctRuns
-        .map(r => r.totalJoules ?? r.grossEnergy?.joules ?? null)
+        .map(r => r.totalJoules ?? r.grossEnergy?.joules ?? (typeof r.incrementalJoules === 'number' && r.incrementalJoules >= 0 ? r.incrementalJoules : null))
         .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0)
         .reduce((a, b) => a + b, 0);
 
@@ -480,11 +883,28 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
       paretoPartitions: computePartitionedParetoFrontiers(derivedCandidates),
       candidateStatsMap: statsMap
     };
-  }, [candidates, runs, loadedPayload, paretoEnergyAxis]);
+  }, [candidates, mudilabAggregates, runs, loadedPayload, paretoEnergyAxis]);
 
   const activePartition = useMemo(() => {
     if (paretoPartitions.length === 0) return null;
-    return paretoPartitions.find(p => p.partitionKey === selectedPartitionKey) || paretoPartitions[0];
+    const explicit = selectedPartitionKey
+      ? paretoPartitions.find(p => p.partitionKey === selectedPartitionKey)
+      : undefined;
+    if (explicit) return explicit;
+    // Pick the partition with measurable domain and the most plottable Pareto points by default
+    const scored = [...paretoPartitions].sort((a, b) => {
+      const aAvail = a.domain !== 'unavailable' ? 1 : 0;
+      const bAvail = b.domain !== 'unavailable' ? 1 : 0;
+      if (aAvail !== bAvail) return bAvail - aAvail;
+      const aPlot = a.candidates.filter(c => c.energyPerCorrectJ !== null && Number.isFinite(c.energyPerCorrectJ)).length;
+      const bPlot = b.candidates.filter(c => c.energyPerCorrectJ !== null && Number.isFinite(c.energyPerCorrectJ)).length;
+      if (aPlot !== bPlot) return bPlot - aPlot;
+      const aMean = a.candidates.filter(c => c.meanEnergyPerAttemptJ !== null && c.meanEnergyPerAttemptJ > 0).length;
+      const bMean = b.candidates.filter(c => c.meanEnergyPerAttemptJ !== null && c.meanEnergyPerAttemptJ > 0).length;
+      if (aMean !== bMean) return bMean - aMean;
+      return b.candidates.length - a.candidates.length;
+    });
+    return scored[0];
   }, [paretoPartitions, selectedPartitionKey]);
 
   const rankedCandidates = useMemo(() => {
@@ -519,16 +939,24 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
 
-    const plottable = part.candidates.filter(
-      c => c.energyPerCorrectJ !== null && Number.isFinite(c.energyPerCorrectJ)
-    );
-    const maxEnergy = Math.max(1, ...plottable.map(c => c.energyPerCorrectJ ?? 0));
+    const getEnergyValue = (c: ParetoPartitionGroup['candidates'][number]): number | null => {
+      if (paretoEnergyAxis === 'mean') {
+        const val = c.meanEnergyPerAttemptJ ?? c.energyPerCorrectJ;
+        return typeof val === 'number' && Number.isFinite(val) && val > 0 ? val : null;
+      }
+      return typeof c.energyPerCorrectJ === 'number' && Number.isFinite(c.energyPerCorrectJ)
+        ? c.energyPerCorrectJ
+        : null;
+    };
+
+    const plottable = part.candidates.filter(c => getEnergyValue(c) !== null);
+    const maxEnergy = Math.max(1, ...plottable.map(c => getEnergyValue(c) ?? 0));
     const xPadMax = maxEnergy * 1.15;
     const frontierPts = plottable
       .filter(c => c.isOnFrontier)
-      .sort((a, b) => (a.energyPerCorrectJ ?? 0) - (b.energyPerCorrectJ ?? 0))
+      .sort((a, b) => (getEnergyValue(a) ?? 0) - (getEnergyValue(b) ?? 0))
       .map(c => {
-        const x = padL + ((c.energyPerCorrectJ ?? 0) / xPadMax) * plotW;
+        const x = padL + ((getEnergyValue(c) ?? 0) / xPadMax) * plotW;
         const y = padT + (1 - c.accuracyScored) * plotH;
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       });
@@ -536,8 +964,13 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     const yTicks = expanded ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.5, 1];
     const xTickFractions = expanded ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.5, 1];
     const fontAxis = expanded ? 11 : 8;
-    const fontLabel = expanded ? 11 : 8;
+    const fontLabel = expanded ? 11 : 7.5;
     const fontTitle = expanded ? 12 : 8.5;
+
+    const compactLabel = (raw: string) => {
+      if (expanded || raw.length <= 26) return raw;
+      return `${raw.slice(0, 24)}…`;
+    };
 
     return (
       <svg viewBox={`0 0 ${W} ${H}`} className={`w-full overflow-visible ${expanded ? 'h-[360px] sm:h-[420px]' : 'h-56'}`}>
@@ -621,14 +1054,15 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
 
         {/* Points */}
         {plottable.map((c, ptIdx) => {
-          const x = padL + ((c.energyPerCorrectJ ?? 0) / xPadMax) * plotW;
+          const eVal = getEnergyValue(c) ?? 0;
+          const x = padL + (eVal / xPadMax) * plotW;
           const y = padT + (1 - c.accuracyScored) * plotH;
-          const nearRight = x > padL + plotW * 0.68;
+          const nearRight = x > padL + plotW * 0.62;
           const labelYOffset = ptIdx % 2 === 0 ? -(expanded ? 10 : 7) : (expanded ? 15 : 10);
           return (
             <g key={c.id}>
               <title>
-                {`${c.label}: ${(c.accuracyScored * 100).toFixed(1)}% | ${c.energyPerCorrectJ?.toFixed(2)} J${c.isOnFrontier ? ' (Pareto Frontier)' : ''}`}
+                {`${c.label}: ${(c.accuracyScored * 100).toFixed(1)}% | ${eVal.toFixed(2)} J${c.isOnFrontier ? ' (Pareto Frontier)' : ''}`}
               </title>
               <circle
                 cx={x}
@@ -646,7 +1080,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                 fontSize={fontLabel}
                 fontWeight="bold"
               >
-                {c.label} ({(c.accuracyScored * 100).toFixed(0)}%, {c.energyPerCorrectJ?.toFixed(1)}J)
+                {compactLabel(c.label)} ({(c.accuracyScored * 100).toFixed(0)}%, {eVal.toFixed(1)}J)
               </text>
             </g>
           );
@@ -655,13 +1089,22 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     );
   };
 
+  const exportableCandidates = useMemo<Array<Record<string, unknown>>>(() => {
+    if (paretoPartitions.length > 0) {
+      return paretoPartitions.flatMap((p) =>
+        p.candidates.map((c) => c as unknown as Record<string, unknown>)
+      );
+    }
+    return candidates;
+  }, [paretoPartitions, candidates]);
+
   const handleDownloadHtmlReport = () => {
     if (!loadedPayload) return;
     const html = buildStandaloneHtmlReport({
       title: String(loadedPayload.title || loadedPayload.modelName || 'CasualWatt Report'),
       generatedAtUtc: String(loadedPayload.savedAtUtc || loadedPayload.wallTimeUtc || new Date().toISOString()),
       runs,
-      candidates
+      candidates: exportableCandidates
     });
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -718,7 +1161,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
             title: reportTitle,
             generatedAtUtc,
             runs,
-            candidates
+            candidates: exportableCandidates
           })
       },
       {
@@ -741,7 +1184,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
       });
     }
     return items;
-  }, [loadedPayload, runs, candidates, lang]);
+  }, [loadedPayload, runs, exportableCandidates, lang]);
 
   return (
     <div className="space-y-6">
@@ -997,8 +1440,10 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                         </span>
                       </div>
 
-                      {activePartition.candidates.every(
-                        c => c.energyPerCorrectJ === null || !Number.isFinite(c.energyPerCorrectJ)
+                      {activePartition.candidates.every(c =>
+                        paretoEnergyAxis === 'mean'
+                          ? c.meanEnergyPerAttemptJ === null || !Number.isFinite(c.meanEnergyPerAttemptJ) || c.meanEnergyPerAttemptJ <= 0
+                          : c.energyPerCorrectJ === null || !Number.isFinite(c.energyPerCorrectJ)
                       ) && (
                         <p className="text-[10px] font-mono text-amber-300/90">
                           {lang === 'it'
@@ -1008,6 +1453,10 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                       )}
                     </div>
                   </div>
+
+                  {mudilabAggregates.length > 0 && (
+                    <MudilabParetoChart aggregates={mudilabAggregates} lang={lang} />
+                  )}
 
                   {/* Classifica con i Dati sotto il Grafico di Pareto */}
                   <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-2.5">
@@ -1132,7 +1581,11 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                   <div className="space-y-3">
                     {runs.map((r, i) => {
                       const rawStatus = resolveEffectiveRunQualityStatus(r);
-                      const statusDesc = getQualityDisplayDescriptor(rawStatus, lang);
+                      const statusDesc = getQualityDisplayDescriptor(rawStatus, lang, {
+                        domain: r.grossEnergy?.domain,
+                        method: r.grossEnergy?.method,
+                        isSimulated: r.isSimulated
+                      });
                       const visibleReasons = filterUiQualityReasons(r.qualityMetrics?.reasons);
                       const derived = r.evaluation
                         ? computeEcpcMetrics({
@@ -1272,7 +1725,11 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                             <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
                               <span className="text-slate-400 block text-[10px]">EPCL / EPCP</span>
                               <span className="text-emerald-300 font-bold block">
-                                EPCL: {ecpcVal !== null && ecpcVal !== undefined ? `${typeof ecpcVal === 'number' ? ecpcVal.toFixed(2) : ecpcVal} J` : 'UNDEF'}
+                                {ecpcVal !== null && ecpcVal !== undefined
+                                  ? `EPCL: ${typeof ecpcVal === 'number' ? ecpcVal.toFixed(2) : ecpcVal} J`
+                                  : ecpcIncVal !== null && ecpcIncVal !== undefined
+                                    ? `EPCL (Net): ${typeof ecpcIncVal === 'number' ? ecpcIncVal.toFixed(2) : ecpcIncVal} J`
+                                    : `EPCL: UNDEF${r.evaluation?.correctnessVerdict === 'incorrect' || r.evaluation?.isCorrect === false ? ' (errata)' : r.evaluation?.correctnessVerdict === 'unverified' || r.evaluation?.isCorrect === null ? ' (unverified)' : ''}`}
                               </span>
                               <span className="text-teal-300 text-[10px] block">
                                 EPCP: {perTokVal !== null && perTokVal !== undefined ? `${typeof perTokVal === 'number' ? perTokVal.toFixed(4) : perTokVal} J/tok` : 'UNDEF'}
@@ -1340,7 +1797,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                 </div>
               )}
 
-              {runs.length === 0 && candidates.length === 0 && (
+              {runs.length === 0 && candidates.length === 0 && paretoPartitions.length === 0 && (
                 <pre className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs font-mono text-teal-300 overflow-x-auto max-h-96">
                   {JSON.stringify(loadedPayload, null, 2)}
                 </pre>
@@ -1475,9 +1932,15 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                       <td className="px-3 py-2 font-sans font-bold text-white">{c.label}</td>
                       <td className="px-3 py-2 text-teal-300">{(c.accuracyScored * 100).toFixed(1)}%</td>
                       <td className="px-3 py-2 text-emerald-300 font-bold">
-                        {c.energyPerCorrectJ !== null && Number.isFinite(c.energyPerCorrectJ)
-                          ? `${c.energyPerCorrectJ.toFixed(2)} J`
-                          : 'UNAVAILABLE'}
+                        {(() => {
+                          const val =
+                            paretoEnergyAxis === 'mean'
+                              ? (c.meanEnergyPerAttemptJ ?? c.energyPerCorrectJ)
+                              : c.energyPerCorrectJ;
+                          return val !== null && Number.isFinite(val)
+                            ? `${val.toFixed(2)} J`
+                            : 'UNAVAILABLE';
+                        })()}
                       </td>
                       <td className="px-3 py-2 text-slate-300">{(c.coverage * 100).toFixed(0)}%</td>
                       <td className="px-3 py-2">

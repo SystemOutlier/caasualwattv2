@@ -1160,7 +1160,7 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 <ul className="space-y-2 text-xs text-slate-300 leading-relaxed">
                   <li>1. Seleziona runtime <span className="font-mono text-slate-100">T4 GPU</span> su Google Colab e monta Google Drive se vuoi salvare i file in <span className="font-mono text-slate-100">{config.outputDir}</span>.</li>
                   <li>2. CasualWatt rileva l’assenza di RAPL su Colab e attiva automaticamente <span className="font-mono text-slate-100">NvmlWindowedEnergySource</span> (contatore cumulativo mJ).</li>
-                  <li>3. Fasi brevi con <span className="font-mono text-slate-100">Δt &lt; 1.0 s</span> su NVML vengono marcate esplicitamente <span className="font-mono text-amber-400">QUALIFIED/INCONCLUSIVE</span> dal quality gate senza mai nascondere i dati.</li>
+                  <li>3. Fasi brevi con <span className="font-mono text-slate-100">Δt &lt; 1.0 s</span> su NVML vengono marcate esplicitamente <span className="font-mono text-amber-400">Estimated / uncertain</span> dal quality gate senza mai nascondere i dati.</li>
                 </ul>
               )}
 
@@ -2330,7 +2330,9 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                                     if (!segRaw) {
                                       return <span className="text-slate-400">—</span>;
                                     }
-                                    const desc = getQualityDisplayDescriptor(normalizeRawQualityStatus(segRaw), lang);
+                                    const desc = getQualityDisplayDescriptor(normalizeRawQualityStatus(segRaw), lang, {
+                                      provenance: seg.provenance ?? null
+                                    });
                                     return (
                                       <span className={`${desc.textClass} whitespace-nowrap`}>
                                         {desc.label}

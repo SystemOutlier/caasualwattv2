@@ -261,7 +261,11 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
               <tbody className="divide-y divide-slate-800/60 font-mono">
                 {history.map((run) => {
                   const rawStatus = resolveEffectiveRunQualityStatus(run);
-                  const statusDesc = getQualityDisplayDescriptor(rawStatus, lang);
+                  const statusDesc = getQualityDisplayDescriptor(rawStatus, lang, {
+                    domain: run.grossEnergy?.domain,
+                    method: run.grossEnergy?.method,
+                    isSimulated: run.isSimulated
+                  });
                   const incVal = run.incrementalJoules;
                   return (
                     <tr key={run.id} className="hover:bg-slate-800/40 transition-colors">

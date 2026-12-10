@@ -165,13 +165,22 @@ def parse_bif_text(text: str, source_path: str | None = None) -> BifNetwork:
     )
 
 
+_BIF_FILE_CACHE: dict[tuple[str, int, int], BifNetwork] = {}
+
+
 def load_bif_file(path: str | Path) -> BifNetwork:
-    p = Path(path)
+    p = Path(path).resolve()
+    st = p.stat()
+    cache_key = (str(p), st.st_mtime_ns, st.st_size)
+    cached = _BIF_FILE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
     raw = p.read_bytes()
     text = raw.decode("utf-8", errors="replace")
     net = parse_bif_text(text, source_path=str(p))
     # Preserve exact file byte hash
     net.sha256 = hashlib.sha256(raw).hexdigest()
+    _BIF_FILE_CACHE[cache_key] = net
     return net
 
 
@@ -620,10 +629,21 @@ class CausalEngine:
             if target_state not in post:
                 raise ValueError(f"Invalid target state '{target_state}' for '{target}'.")
             prob = float(post[target_state])
-            compatible = prob >= threshold
-            invalid_evidence = False
-        except ValueError as exc:
-            if "Zero probability evidence" in str(exc):
+            if math.isnan(prob):
+                prob = 0.0
+                compatible = False
+                invalid_evidence = True
+            else:
+                compatible = prob >= threshold
+                invalid_evidence = False
+        except Exception as exc:
+            msg = str(exc).lower()
+            if (
+                "zero probability evidence" in msg
+                or "impossible evidence" in msg
+                or "probability 0" in msg
+                or "inconsistent evidence" in msg
+            ):
                 prob = 0.0
                 compatible = False
                 invalid_evidence = True

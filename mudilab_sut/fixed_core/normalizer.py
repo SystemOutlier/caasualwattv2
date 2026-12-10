@@ -225,7 +225,7 @@ def normalize_translation(
             data = dict(inner_args)
             trace.adjustments.append("Unwrapped nested 'arguments' envelope")
 
-    label_in = raw_label if raw_label is not None else str(data.get("label", ""))
+    label_in = raw_label if (raw_label is not None and str(raw_label).strip() != "") else str(data.get("label", ""))
     trace.canonical_label = canonicalize_label(label_in)
     if (
         trace.canonical_label not in ("backward_reasoning", "intervention", "coherence", "counterfactual", "influence")

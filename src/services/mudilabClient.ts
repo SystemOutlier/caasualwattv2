@@ -369,6 +369,34 @@ async function evaluateViaServer(payload: Record<string, unknown>): Promise<Mudi
   return (await resp.json()) as MudilabVerdict;
 }
 
+function mapBridgeQualityBadge(fData: Record<string, unknown>): 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE' {
+  const verdict = String(fData.quality_verdict ?? '').trim().toLowerCase();
+  if (verdict === 'valid') return 'VALID';
+  if (verdict === 'unavailable') return 'UNAVAILABLE';
+  if (verdict === 'uncertain') return 'UNCERTAIN';
+  const raw = String(fData.raw_status ?? fData.quality_badge ?? '').trim().toUpperCase();
+  if (raw === 'VALID') return 'VALID';
+  if (raw === 'UNAVAILABLE' || raw === 'INVALID') return 'UNAVAILABLE';
+  if (raw) return 'UNCERTAIN';
+  return 'UNCERTAIN';
+}
+
+const MUDILAB_BRIDGE_BEGIN_OPTS = {
+  baseline_protocol: 'baseline_v2',
+  environment_mode: 'real_world',
+  execution_mode: 'live_interactive',
+  ui_active: true,
+  web_server_active: true,
+  capture_post: false,
+  baseline_blocks: 1,
+  baseline_max_blocks: 2,
+  min_samples: 3,
+  sample_interval_s: 0.15,
+  min_duration_s: 0.45,
+  max_duration_s: 1.2,
+  record_curve: false
+} as const;
+
 async function runLocalOllamaMudilabStrategy(
   params: {
     strategyId: MudilabStrategyId;
@@ -401,8 +429,11 @@ async function runLocalOllamaMudilabStrategy(
       const bResp = await fetch(`${bridgeUrl}/session/begin`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workload_id: `mudilab:${strategyId}:${taskMeta?.taskId || 'custom'}` }),
-        signal: AbortSignal.timeout(2000)
+        body: JSON.stringify({
+          ...MUDILAB_BRIDGE_BEGIN_OPTS,
+          profile_id: `mudilab:${strategyId}:${taskMeta?.taskId || 'custom'}`
+        }),
+        signal: AbortSignal.timeout(10000)
       });
       if (bResp.ok) {
         const bData = (await bResp.json()) as Record<string, unknown>;
@@ -428,6 +459,9 @@ async function runLocalOllamaMudilabStrategy(
   let totalPromptTokens = 0;
   let totalCompletionTokens = 0;
   let totalEvalS = 0;
+  let bridgeClosed = false;
+
+  try {
 
   if (track === 'C0') {
     const directSystem = `You are a causal reasoning assistant answering WITHOUT any external computational tools.\nGiven the Bayesian Network structure below, answer the user's question directly and concisely:\n- For conditional probability or intervention queries, state the final decimal probability in [0, 1] (e.g., 0.2117).\n- For coherence queries, explicitly state whether the evidences are "strongly compatible" or "NOT strongly compatible" AND give the decimal probability.\n- For counterfactual queries, provide the exact probability interval [lower, upper] in [0, 1].\n\n${compactDesc}`;
@@ -726,9 +760,16 @@ async function runLocalOllamaMudilabStrategy(
       const fResp = await fetch(`${bridgeUrl}/session/${encodeURIComponent(bridgeSessionId)}/finish`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-        signal: AbortSignal.timeout(2000)
+        body: JSON.stringify({
+          token_counts: {
+            prompt_tokens: totalPromptTokens,
+            completion_tokens: totalCompletionTokens
+          },
+          ollama_durations_s: totalEvalS > 0 ? { eval_duration_s: totalEvalS } : undefined
+        }),
+        signal: AbortSignal.timeout(10000)
       });
+      bridgeClosed = true;
       if (fResp.ok) {
         const fData = (await fResp.json()) as Record<string, unknown>;
         const gJ = Number(fData.gross_energy_j ?? fData.energy_j ?? 0);
@@ -737,10 +778,11 @@ async function runLocalOllamaMudilabStrategy(
           energyIncrementalJ =
             fData.incremental_energy_j != null ? Math.round(Number(fData.incremental_energy_j) * 1000) / 1000 : null;
           energyDomain = String(fData.domain || 'host_emi');
-          qualityBadge = String(fData.quality_badge || 'VALID') as 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE';
+          qualityBadge = mapBridgeQualityBadge(fData);
         }
       }
     } catch {
+      bridgeClosed = true;
       // fallback below
     }
   }
@@ -823,6 +865,16 @@ async function runLocalOllamaMudilabStrategy(
     },
     verdict
   };
+  } finally {
+    if (bridgeSessionId && bridgeUrl && !bridgeClosed) {
+      void fetch(`${bridgeUrl}/session/${encodeURIComponent(bridgeSessionId)}/finish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+        signal: AbortSignal.timeout(4000)
+      }).catch(() => undefined);
+    }
+  }
 }
 
 export async function runMudilabStrategy(

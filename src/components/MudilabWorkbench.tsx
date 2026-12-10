@@ -340,7 +340,16 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
   ]);
   const [batchSubset, setBatchSubset] = useState<string>('8');
   const [noThinkOllama, setNoThinkOllama] = useState<boolean>(true);
-  const [batchRuns, setBatchRuns] = useState<MudilabRunTrace[]>([]);
+  const [batchRuns, setBatchRuns] = useState<MudilabRunTrace[]>(() => {
+    try {
+      const raw = localStorage.getItem('casualwatt_mudilab_last_campaign');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as { runs?: MudilabRunTrace[] };
+      return Array.isArray(parsed?.runs) ? parsed.runs : [];
+    } catch {
+      return [];
+    }
+  });
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; currentLabel: string; lastMs?: number }>({
     done: 0,
@@ -648,7 +657,16 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
             }
             collected.push(trace);
             done++;
-            setBatchRuns([...collected]);
+            const snapshot = [...collected];
+            setBatchRuns(snapshot);
+            try {
+              localStorage.setItem(
+                'casualwatt_mudilab_last_campaign',
+                JSON.stringify({ suiteId: selectedSuiteId, savedAtUtc: new Date().toISOString(), runs: snapshot })
+              );
+            } catch {
+              // ignore storage quota
+            }
             setBatchProgress({
               done,
               total,
@@ -667,6 +685,9 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
     } finally {
       setBatchRunning(false);
       batchAbortRef.current = null;
+      if (collected.length > 0) {
+        void persistMudilabCampaign(collected, true);
+      }
     }
   };
 
@@ -726,30 +747,59 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
     return batchRuns;
   }, [batchRuns, runAuditFilter]);
 
-  const handleSaveBatchToResults = async () => {
-    if (batchRuns.length === 0) return;
-    const modelsLabel = Array.from(new Set(batchRuns.map((r) => r.model))).join(' + ');
+  const persistMudilabCampaign = async (runsToSave: MudilabRunTrace[], isAuto = false) => {
+    if (runsToSave.length === 0) return;
+    const modelsLabel = Array.from(new Set(runsToSave.map((r) => r.model))).join(' + ');
+    const suiteTitle = suiteDetail?.title || selectedSuiteId;
+    const aggregates = aggregateStrategyRuns(runsToSave);
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const fileId = `mudilab_${selectedSuiteId}_${stamp}`;
+    const candidates = aggregates.map((a) => ({
+      id: a.groupKey,
+      label: `${a.model} · ${a.strategyId}`,
+      modelName: a.model,
+      executionTarget: a.executionTarget === 'cloud_model' ? 'cloud_model' : 'local_ollama',
+      accuracyPct: Number((a.accuracy * 100).toFixed(1)),
+      totalAttempts: a.n,
+      correctCount: a.correct,
+      meanGrossEnergyJ: Number(a.meanEnergyJ.toFixed(2)),
+      ecpcGrossJ: a.ecpcJ != null ? Number(a.ecpcJ.toFixed(2)) : null,
+      meanLatencyMs: Math.round(a.meanLatencyMs),
+      energyDomain: a.energyDomain
+    }));
     const payload = {
+      fileId,
+      reportKind: 'mudilab_batch',
       type: 'mudilab_sut_campaign',
+      title: `MUDILab · ${suiteTitle} — ${modelsLabel} (${runsToSave.length} run)`,
+      modelName: modelsLabel,
       suiteId: selectedSuiteId,
-      suiteTitle: suiteDetail?.title || selectedSuiteId,
+      suiteTitle,
       model: modelsLabel,
       savedAtUtc: new Date().toISOString(),
-      summary: batchAggregates,
-      runs: batchRuns
+      summary: aggregates,
+      aggregates,
+      candidates,
+      runs: runsToSave
     };
     const saved = await OllamaService.persistResultFile(payload, serverConfig.sensorBridgeHost);
     if (saved.fileId) {
       setSaveMessage(
-        isIt ? `Salvato in Results Viewer (${saved.fileId})` : `Saved to Results Viewer (${saved.fileId})`
+        isIt
+          ? `${isAuto ? 'Auto-salvato' : 'Salvato'} in Results Viewer (${saved.fileId}) · cartella casualwatt_v2_runs/ui_results/`
+          : `${isAuto ? 'Auto-saved' : 'Saved'} to Results Viewer (${saved.fileId}) · casualwatt_v2_runs/ui_results/`
       );
-    } else {
+    } else if (!isAuto) {
       setSaveMessage(
         isIt
           ? 'Impossibile salvare su /api/results (usa Export JSON/CSV).'
           : 'Could not save to /api/results (use Export JSON/CSV).'
       );
     }
+  };
+
+  const handleSaveBatchToResults = async () => {
+    await persistMudilabCampaign(batchRuns, false);
   };
 
   // Oracle Probe handler
@@ -2308,7 +2358,20 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                   </div>
                 </div>
 
-                {saveMessage && <div className="text-xs font-mono text-emerald-400">{saveMessage}</div>}
+                {saveMessage && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-3 py-1.5">
+                    <span>{saveMessage}</span>
+                    {onOpenResultsViewer && (
+                      <button
+                        type="button"
+                        onClick={onOpenResultsViewer}
+                        className="underline text-emerald-300 hover:text-white cursor-pointer"
+                      >
+                        {isIt ? 'Apri Results Viewer' : 'Open Results Viewer'}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <div className="overflow-x-auto border border-slate-800 rounded-lg">
                   <table className="w-full text-left border-collapse text-xs font-mono tabular-nums">

@@ -776,9 +776,20 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
       return;
     }
 
-    const tStart = performance.now();
     let bridgeSessionId: string | null = null;
+    let bridgeClosed = false;
     const bridgeUrl = cloudAdapter.getBridgeUrl?.() || null;
+
+    const mapBridgeQualityBadge = (fData: Record<string, unknown>): 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE' => {
+      const verdict = String(fData.quality_verdict ?? '').trim().toLowerCase();
+      if (verdict === 'valid') return 'VALID';
+      if (verdict === 'unavailable') return 'UNAVAILABLE';
+      if (verdict === 'uncertain') return 'UNCERTAIN';
+      const raw = String(fData.raw_status ?? fData.quality_badge ?? '').trim().toUpperCase();
+      if (raw === 'VALID') return 'VALID';
+      if (raw === 'UNAVAILABLE' || raw === 'INVALID') return 'UNAVAILABLE';
+      return 'UNCERTAIN';
+    };
 
     try {
       const suiteDetail = await getCachedSuiteDetail(suiteId);
@@ -791,8 +802,23 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           const bResp = await fetch(`${bridgeUrl.replace(/\/$/, '')}/session/begin`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ workload_id: `mudilab:${strategyId}:${taskMeta?.taskId || 'custom'}` }),
-            signal: AbortSignal.timeout(2500)
+            body: JSON.stringify({
+              profile_id: `mudilab:${strategyId}:${taskMeta?.taskId || 'custom'}`,
+              baseline_protocol: 'baseline_v2',
+              environment_mode: 'real_world',
+              execution_mode: 'live_interactive',
+              ui_active: true,
+              web_server_active: true,
+              capture_post: false,
+              baseline_blocks: 1,
+              baseline_max_blocks: 2,
+              min_samples: 3,
+              sample_interval_s: 0.15,
+              min_duration_s: 0.45,
+              max_duration_s: 1.2,
+              record_curve: false
+            }),
+            signal: AbortSignal.timeout(10000)
           });
           if (bResp.ok) {
             const bData = (await bResp.json()) as Record<string, unknown>;
@@ -802,6 +828,8 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           bridgeSessionId = null;
         }
       }
+
+      const tStart = performance.now();
 
       const steps: Array<{
         name: string;
@@ -1371,9 +1399,15 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           const fResp = await fetch(`${bridgeUrl.replace(/\/$/, '')}/session/${encodeURIComponent(bridgeSessionId)}/finish`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({}),
-            signal: AbortSignal.timeout(3000)
+            body: JSON.stringify({
+              token_counts: {
+                prompt_tokens: totalPromptTokens,
+                completion_tokens: totalCompletionTokens
+              }
+            }),
+            signal: AbortSignal.timeout(10000)
           });
+          bridgeClosed = true;
           if (fResp.ok) {
             const fData = (await fResp.json()) as Record<string, unknown>;
             const gJ = Number(fData.gross_energy_j ?? fData.energy_j ?? 0);
@@ -1381,10 +1415,11 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               energyGrossJ = Math.round(gJ * 1000) / 1000;
               energyIncrementalJ = fData.incremental_energy_j != null ? Math.round(Number(fData.incremental_energy_j) * 1000) / 1000 : null;
               energyDomain = String(fData.domain || 'host_emi');
-              qualityBadge = String(fData.quality_badge || 'VALID') as 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE';
+              qualityBadge = mapBridgeQualityBadge(fData);
             }
           }
         } catch {
+          bridgeClosed = true;
           // fallback below
         }
       }
@@ -1402,7 +1437,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           if (jVal > 0) {
             energyGrossJ = Math.round(jVal * 1000) / 1000;
             energyDomain = 'cloud_server';
-            qualityBadge = 'VALID';
+            qualityBadge = 'UNCERTAIN';
           }
         } catch {
           // fallback below
@@ -1410,7 +1445,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
       }
 
       if (energyGrossJ <= 0) {
-        // Physics-calibrated token+latency fallback (consistent with ~310 J for 3-step 3B local run on 45W host)
+        // Physics-calibrated token+latency fallback (always UNCERTAIN since unmeasured by hardware counter)
         const baseW = executionTarget === 'cloud_model' ? 18 : 42;
         const simSec = executionTarget === 'simulator'
           ? steps.reduce((acc, s) => acc + s.latencyMs, 0) / 1000 + (totalPromptTokens * 0.0012 + totalCompletionTokens * 0.032)
@@ -1418,7 +1453,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         energyGrossJ = Math.round(simSec * baseW * 100) / 100;
         energyIncrementalJ = Math.round(simSec * (baseW - 14) * 100) / 100;
         energyDomain = executionTarget === 'cloud_model' ? 'cloud_server' : 'simulated_physics';
-        qualityBadge = executionTarget === 'simulator' ? 'UNCERTAIN' : 'VALID';
+        qualityBadge = 'UNCERTAIN';
       }
 
       // Deterministic unified oracle evaluation when taskMeta is provided
@@ -1494,6 +1529,15 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
       });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'MUDILab run failed' });
+    } finally {
+      if (bridgeSessionId && bridgeUrl && !bridgeClosed) {
+        void fetch(`${bridgeUrl.replace(/\/$/, '')}/session/${encodeURIComponent(bridgeSessionId)}/finish`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+          signal: AbortSignal.timeout(4000)
+        }).catch(() => undefined);
+      }
     }
   });
 }

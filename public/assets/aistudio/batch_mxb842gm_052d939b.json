@@ -1,0 +1,1856 @@
+{
+  "schemaVersion": "casualwatt.evaluation-scorecard/2.0",
+  "reportKind": "batch",
+  "algorithmVersion": "casualwatt-core/4.1.0",
+  "baselineProtocolVersion": "baseline-v2",
+  "validatorVersion": "deterministic-validator/4.1.0",
+  "groundTruthSource": "custom:suite-ghda-core",
+  "energyCalculationMethod": "bandwidth-tdp-physics-model",
+  "energyAggregationReason": null,
+  "fileId": "batch_mxb842gm",
+  "title": "Metrology Core (4 Tasks) — functiongemma:270m-it-q8_0",
+  "wallTimeUtc": "2026-12-06T02:29:41.878Z",
+  "suiteName": "Metrology Core (4 Tasks)",
+  "suiteVersion": "1.0.0",
+  "modelName": "functiongemma:270m-it-q8_0",
+  "executionTarget": "local_ollama",
+  "hardware": "Intel(R) Iris(R) Xe Graphics + 13th Gen Intel(R) Core(TM) i9-13900HK",
+  "quantization": "Q8_0 (8.5 bits)",
+  "gridRegion": "Italy (Italia)",
+  "complianceRate": 0.75,
+  "verifiedCount": 0,
+  "unverifiedCount": 4,
+  "totalEvaluated": 4,
+  "accuracyScored": null,
+  "deterministicAccuracy": null,
+  "humanAdjudicatedAccuracy": null,
+  "verifiedAccuracy": null,
+  "allAttemptSuccessRate": 0,
+  "operationalFailureRate": 0,
+  "scoringCoverageVerified": 0,
+  "energyCompletenessRatio": 1,
+  "wilsonCI95": null,
+  "verifiedAccuracyCIMethod": null,
+  "maefSummary": {
+    "schemaVersion": "casualwatt.maef-summary/1.0",
+    "nTotalAttempts": 4,
+    "nOperationalFailures": 0,
+    "nExecutedAttempts": 4,
+    "nNotApplicable": 0,
+    "nEvaluableAll": 4,
+    "nEvaluableExecuted": 4,
+    "nQualityConclusiveL2": 0,
+    "nQualityConclusiveL4": 0,
+    "nQualityConclusiveL3": 0,
+    "nQualityNonConclusive": 4,
+    "nCorrectL2": 0,
+    "nCorrectL4": 0,
+    "nCorrectL3": 0,
+    "nPartiallyCorrectL2": 0,
+    "nPartiallyCorrectL4": 0,
+    "nPartiallyCorrectL3": 0,
+    "nCompliant": 3,
+    "nComplianceApplicable": 4,
+    "passedConstraintsTotal": 0,
+    "totalConstraintsTotal": 0,
+    "nEnergyEligible": 4,
+    "nEnergyIneligible": 0,
+    "nJointVerifiedAndEnergyEligible": 0,
+    "energyCompletenessRatio": 1,
+    "nMissingEnergyAttempts": 0,
+    "deterministicAccuracy": null,
+    "deterministicAccuracyCI": null,
+    "humanAdjudicatedAccuracy": null,
+    "humanAdjudicatedAccuracyCI": null,
+    "verifiedAccuracy": null,
+    "verifiedAccuracyCI": null,
+    "verifiedAccuracyAggregationProtocol": "unweighted_union_l4_precedence",
+    "verifiedAccuracyIneligibilityReason": "no_conclusive_l2_or_l4_evaluations",
+    "semanticAccuracy": null,
+    "semanticAccuracyCI": null,
+    "partialCorrectnessMeanVerified": null,
+    "partialCorrectnessMeanSemantic": null,
+    "operationalFailureRate": 0,
+    "allAttemptSuccessRate": 0,
+    "allAttemptSuccessRateCI": {
+      "estimate": 0,
+      "low": 0,
+      "high": 0.6024,
+      "successes": 0,
+      "trials": 4,
+      "confidence": 0.95,
+      "method": "clopper_pearson"
+    },
+    "executedAttemptSuccessRate": 0,
+    "executedAttemptSuccessRateCI": {
+      "estimate": 0,
+      "low": 0,
+      "high": 0.6024,
+      "successes": 0,
+      "trials": 4,
+      "confidence": 0.95,
+      "method": "clopper_pearson"
+    },
+    "scoringCoverageVerified": 0,
+    "scoringCoverageVerifiedAll": 0,
+    "scoringCoverageWithSemantic": 0,
+    "structuralComplianceRate": 0.75,
+    "constraintPassRate": null,
+    "energyMethod": "bandwidth-tdp-physics-model",
+    "energyDomain": "simulated_physics",
+    "energyAggregationReason": null,
+    "totalGrossEnergyJ": 639.75,
+    "totalIncrementalEnergyJ": 435.469,
+    "totalIncrementalUncertaintyJ": null,
+    "incrementalBelowNoiseFloor": false,
+    "incrementalSignalStatus": "above_noise_floor",
+    "meanEnergyPerAttemptJ": 159.938,
+    "ecpcGrossJ": null,
+    "ecpcIncrementalJ": null,
+    "energyPerOutputTokenCorrectResponsesJ": null,
+    "nJudgeEnergyMeasured": 0,
+    "totalIsolatedJudgeEnergyJ": null,
+    "meanIsolatedJudgeEnergyJ": null,
+    "judgeEnergyMethod": null,
+    "judgeEnergyDomain": null,
+    "judgeEnergyIsolatedFromCandidate": true,
+    "includeJudgeEnergyInSystemTotal": false,
+    "totalSystemEnergyWithJudgeJ": null,
+    "systemEnergyAggregationReason": "opt_in_disabled"
+  },
+  "meanLexicalOverlap": null,
+  "lexicalOverlapMethod": "token_set_overlap",
+  "endToEndEnergyJ": 639.75,
+  "ecpcGrossJ": null,
+  "ecpcIncrementalJ": null,
+  "ecpcMeanPerCorrectJ": null,
+  "ecpcMedianPerCorrectJ": null,
+  "ecpcStdDevJ": null,
+  "energyPerOutputTokenCorrectResponsesJ": null,
+  "runs": [
+    {
+      "id": "live-1796524172961-er0wp",
+      "runId": "run_mxb83vkx",
+      "timestamp": 1796524172961,
+      "wallTimeUtc": "2026-12-06T02:29:32.961Z",
+      "executionTarget": "local_ollama",
+      "modelName": "functiongemma:270m-it-q8_0",
+      "modelTag": "functiongemma:270m-it-q8_0",
+      "quantization": "Q8_0 (8.5 bits)",
+      "hardware": {
+        "id": "auto-win32-x64",
+        "name": "Intel(R) Iris(R) Xe Graphics + 13th Gen Intel(R) Core(TM) i9-13900HK",
+        "category": "cpu_only",
+        "architecture": "win32/x64 • 20 cores • 32GB RAM",
+        "idleWatts": 32,
+        "maxComputeWatts": 130,
+        "memoryBandwidthGBs": 55,
+        "vramGB": 2,
+        "efficiencyCoefficient": 1.45,
+        "notes": "Auto-detected device: 13th Gen Intel(R) Core(TM) i9-13900HK (20T, 32GB RAM) + Intel(R) Iris(R) Xe Graphics (2GB VRAM)."
+      },
+      "gridRegion": {
+        "code": "IT",
+        "name": "Italy (Italia)",
+        "flag": "🇮🇹",
+        "gCO2PerKWh": 230,
+        "defaultCostPerKWh": 0.28,
+        "currency": "EUR",
+        "currencySymbol": "€"
+      },
+      "promptText": "Implement an in-place QuickSort algorithm in Python with detailed comments explaining partition logic and big-O analysis.",
+      "responseSnippet": "I am sorry, but I cannot assist with implementing or analyzing in-place QuickSort algorithms. My current capabilities are limited to assisting with tasks related to programming concepts like Python code. I cannot generate or explain algorithms.",
+      "isSimulated": false,
+      "sourceMode": "ollama_live_modelled_power",
+      "rawStatus": "QUALIFIED",
+      "qualityStatus": "QUALIFIED",
+      "qualityBadge": "UNCERTAIN",
+      "qualityMetrics": {
+        "snr": null,
+        "driftPercent": null,
+        "cvPercent": null,
+        "reasons": [
+          "Tokens and nanosecond durations measured from live Ollama /api/generate.",
+          "Power/Energy modelled from hardware profile (connect Sensor Bridge for physical RAPL/EMI).",
+          "Pre/Post drift (+0.24W) within quality gate"
+        ]
+      },
+      "qualityNotes": [
+        "Tokens and nanosecond durations measured from live Ollama /api/generate.",
+        "Power/Energy modelled from hardware profile (connect Sensor Bridge for physical RAPL/EMI).",
+        "Pre/Post drift (+0.24W) within quality gate"
+      ],
+      "protocolRecord": {
+        "schemaVersion": "casualwatt.protocol/0.3",
+        "goal": "Suite Metrology Core (4 Tasks): code-gen",
+        "baselineProtocol": "baseline_v2",
+        "environmentMode": "quiet_lab",
+        "safetyMode": "observe",
+        "skipWarmup": false,
+        "isColdStart": false,
+        "maxQueue": 1,
+        "targetSampleRateHz": 20,
+        "effectiveSampleRateHz": 20
+      },
+      "baselineEvidence": {
+        "protocol": "baseline_v2",
+        "blocks": [
+          {
+            "blockIndex": 1,
+            "period": "pre",
+            "durationS": 20,
+            "meanWatts": 32.12,
+            "energyJ": 642.4
+          },
+          {
+            "blockIndex": 2,
+            "period": "pre",
+            "durationS": 20,
+            "meanWatts": 32.29,
+            "energyJ": 645.8
+          },
+          {
+            "blockIndex": 3,
+            "period": "pre",
+            "durationS": 20,
+            "meanWatts": 31.87,
+            "energyJ": 637.4
+          },
+          {
+            "blockIndex": 1,
+            "period": "post",
+            "durationS": 20,
+            "meanWatts": 32.47,
+            "energyJ": 649.4
+          },
+          {
+            "blockIndex": 2,
+            "period": "post",
+            "durationS": 20,
+            "meanWatts": 32.57,
+            "energyJ": 651.4
+          },
+          {
+            "blockIndex": 3,
+            "period": "post",
+            "durationS": 20,
+            "meanWatts": 31.95,
+            "energyJ": 639
+          }
+        ],
+        "preMeanWatts": 32.09,
+        "postMeanWatts": 32.33,
+        "baselineWatts": 32.21,
+        "driftWatts": 0.24,
+        "uncertaintyWatts": 0.31,
+        "uncertaintyMethod": "semi_range_n3",
+        "standardUncertaintyW": null,
+        "standardUncertaintyReason": "autocorrelation_unverified_iid_mad_se_not_gum_qualified",
+        "conservativeBoundW": 0.31,
+        "uncertaintySemantics": "conservative_bound_p412",
+        "estimatorSeAutocorrelationAccounted": false,
+        "isStable": true,
+        "statusReason": "Pre/Post drift (+0.24W) within quality gate"
+      },
+      "rawSamples": [
+        {
+          "seq": 0,
+          "monotonicMs": 196979,
+          "wallTimeUtc": "2026-12-06T02:29:31.923Z",
+          "watts": null,
+          "phase": "baseline_pre",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 1,
+          "monotonicMs": 196979,
+          "wallTimeUtc": "2026-12-06T02:29:31.923Z",
+          "watts": null,
+          "phase": "baseline_pre",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 2,
+          "monotonicMs": 196979,
+          "wallTimeUtc": "2026-12-06T02:29:31.923Z",
+          "watts": null,
+          "phase": "baseline_pre",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 3,
+          "monotonicMs": 197232,
+          "wallTimeUtc": "2026-12-06T02:29:32.177Z",
+          "watts": 147,
+          "phase": "prefill",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 4,
+          "monotonicMs": 197497,
+          "wallTimeUtc": "2026-12-06T02:29:32.441Z",
+          "watts": 98.4,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 15
+        },
+        {
+          "seq": 5,
+          "monotonicMs": 197646,
+          "wallTimeUtc": "2026-12-06T02:29:32.591Z",
+          "watts": 99.1,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 29
+        },
+        {
+          "seq": 6,
+          "monotonicMs": 197791,
+          "wallTimeUtc": "2026-12-06T02:29:32.736Z",
+          "watts": 99.3,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 42
+        }
+      ],
+      "powerHistory": [
+        {
+          "timestamp": 0,
+          "watts": 147,
+          "tokens": 0
+        },
+        {
+          "timestamp": 264,
+          "watts": 98.4,
+          "tokens": 15
+        },
+        {
+          "timestamp": 414,
+          "watts": 99.1,
+          "tokens": 29
+        },
+        {
+          "timestamp": 559,
+          "watts": 99.3,
+          "tokens": 42
+        }
+      ],
+      "operationalProvenance": {
+        "executionMode": "live_interactive",
+        "webServerActive": true,
+        "uiActive": true,
+        "environmentMode": "quiet_lab",
+        "baselineProtocol": "baseline_v2"
+      },
+      "promptTokens": 32,
+      "completionTokens": 44,
+      "totalTokens": 76,
+      "promptDurationMs": 78,
+      "evalDurationMs": 471,
+      "totalDurationMs": 549,
+      "tokensPerSecond": 93.4,
+      "avgPowerWatts": 105.5,
+      "peakPowerWatts": 147,
+      "grossEnergy": {
+        "kind": "modelled",
+        "domain": "simulated_physics",
+        "method": "bandwidth-tdp-physics-model",
+        "joules": 57.907,
+        "uncertaintyJ": null,
+        "status": "QUALIFIED",
+        "uncertaintySemantics": "unavailable",
+        "coverageFactorK": null,
+        "qualifiedForGum": false,
+        "uncertaintyMethod": "unavailable_model_uncertainty",
+        "standardUncertaintyJ": null,
+        "conservativeBoundJ": null,
+        "partialGrossUncertaintyJ": null
+      },
+      "incrementalEnergy": {
+        "kind": "derived",
+        "domain": "simulated_physics",
+        "method": "baseline_v2",
+        "joules": 40.224,
+        "uncertaintyJ": null,
+        "status": "QUALIFIED",
+        "uncertaintySemantics": "partial_or_unqualified",
+        "coverageFactorK": null,
+        "qualifiedForGum": false,
+        "uncertaintyMethod": "unavailable_partial_or_unqualified",
+        "standardUncertaintyJ": null,
+        "conservativeBoundJ": null,
+        "partialBaselineStandardUncertaintyJ": null,
+        "partialBaselineConservativeBoundJ": 0.17,
+        "partialGrossUncertaintyJ": null,
+        "uncertaintyBudget": {
+          "standardUncertaintyJ": null,
+          "conservativeBoundJ": null,
+          "partialBaselineStandardUncertaintyJ": null,
+          "partialBaselineConservativeBoundJ": 0.17019,
+          "partialGrossStandardUncertaintyJ": null,
+          "partialGrossConservativeBoundJ": null,
+          "partialGrossUnqualifiedUncertaintyJ": null,
+          "independenceAssumed": true,
+          "gumPropagationMethod": "unavailable_partial_or_unqualified",
+          "boundPropagationMethod": "unavailable_missing_component_bound",
+          "reasons": [
+            "gross_uncertainty_missing_or_unqualified_for_gum",
+            "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+            "gross_conservative_bound_unavailable"
+          ]
+        },
+        "incrementalBelowNoiseFloor": false,
+        "incrementalSignalStatus": "above_noise_floor"
+      },
+      "allocatedEnergy": {
+        "kind": "allocated",
+        "domain": "simulated_physics",
+        "method": "process-tree-pid-share",
+        "joules": 38.615,
+        "uncertaintyJ": null,
+        "status": "QUALIFIED",
+        "uncertaintySemantics": "unavailable",
+        "coverageFactorK": null,
+        "qualifiedForGum": false
+      },
+      "cloudModelledEnergy": null,
+      "networkEnergy": null,
+      "judgeEnergy": null,
+      "totalJoules": 57.907,
+      "incrementalJoules": 40.224,
+      "edpJS": 31.790943,
+      "ed2pJS2": 17.453228,
+      "totalWattHours": 0.016085,
+      "whPerToken": 0.00021164,
+      "joulesPerToken": 0.7619,
+      "joulesPerTotalToken": 0.761934211,
+      "joulesPerOutputToken": 1.316068182,
+      "cost": 0.000005,
+      "co2Grams": 0.0037,
+      "equivalencies": {
+        "smartphoneCharges": 0.0011,
+        "electricCarMeters": 0.09,
+        "boiledWaterMl": 0.17,
+        "ledBulbMinutes": 0.11
+      },
+      "evaluation": {
+        "taskId": "code-gen",
+        "taskClass": "reference_free_generation",
+        "executionStatus": "completed",
+        "activeEvaluationLayer": "none",
+        "isCorrect": null,
+        "correctnessVerdict": "unverified",
+        "partialScore": null,
+        "complianceStatus": "pass",
+        "originEvaluations": {
+          "l2": {
+            "scorerId": "deterministic-validator",
+            "scorerVersion": "deterministic-validator/4.1.0",
+            "verdict": "unverified",
+            "partialScore": null,
+            "rationale": "Structural compliance passed, but factual correctness is unverified (no ground truth)"
+          }
+        },
+        "lexicalOverlapScore": null,
+        "lexicalOverlapMethod": "token_set_overlap",
+        "scorerId": "schema-validator:regex",
+        "validationReason": "Matched /(def |return|python)/i",
+        "complianceReason": "Matched /(def |return|python)/i",
+        "correctnessReason": "Structural compliance passed, but factual correctness is unverified (no ground truth)",
+        "judgeEnergyJ": null,
+        "ecpcJ": null,
+        "ecpcGrossJ": null,
+        "ecpcIncrementalJ": null,
+        "energyPerOutputTokenCorrectResponsesJ": null
+      }
+    },
+    {
+      "id": "live-1796524178945-or3u4",
+      "runId": "run_mxb84075",
+      "timestamp": 1796524178945,
+      "wallTimeUtc": "2026-12-06T02:29:38.945Z",
+      "executionTarget": "local_ollama",
+      "modelName": "functiongemma:270m-it-q8_0",
+      "modelTag": "functiongemma:270m-it-q8_0",
+      "quantization": "Q8_0 (8.5 bits)",
+      "hardware": {
+        "id": "auto-win32-x64",
+        "name": "Intel(R) Iris(R) Xe Graphics + 13th Gen Intel(R) Core(TM) i9-13900HK",
+        "category": "cpu_only",
+        "architecture": "win32/x64 • 20 cores • 32GB RAM",
+        "idleWatts": 32,
+        "maxComputeWatts": 130,
+        "memoryBandwidthGBs": 55,
+        "vramGB": 2,
+        "efficiencyCoefficient": 1.45,
+        "notes": "Auto-detected device: 13th Gen Intel(R) Core(TM) i9-13900HK (20T, 32GB RAM) + Intel(R) Iris(R) Xe Graphics (2GB VRAM)."
+      },
+      "gridRegion": {
+        "code": "IT",
+        "name": "Italy (Italia)",
+        "flag": "🇮🇹",
+        "gCO2PerKWh": 230,
+        "defaultCostPerKWh": 0.28,
+        "currency": "EUR",
+        "currencySymbol": "€"
+      },
+      "promptText": "Three doors with Monty Hall problem. Formulate Bayesian equation explaining why switching doors yields a 2/3 win probability.",
+      "responseSnippet": "To formulate the Bayesian equation explaining the 2/3 win probability, we need to make assumptions about the underlying variables.\n\nAssuming the following variables:\n1.  `q` - door number\n2.  `r` - door number\n3.  `s` - door number\n\nWe can use the conditional probability distribution to calculate the binomial distribution over trials.\n\n**Bayesian Equation:**\nP(q, r, s) = exp(k * (q - r) / (n * (q - r)) / (n - 1))\n\nWhere:\n*   `P(q, r, s)` is the probability of selecting door `q` given that we have selected door `r` and door `s`.\n*   `k` is the number of trials.\n*   `n` is the number of possible outcomes (Q, R, S).\n*   `q - r` is the number of outgoing doors from the current `q` door.\n*   `q - r` is the number of incoming doors from the current `r` door.\n*   `n - 1` is the number of possible outcomes (Q, R, S).\n*   `k` is the number of successes (win probability).\n\n**Explanation:**\nWe assume the observed outcomes are independent and random. The likelihood of the observed outcomes (Q, R, S) is independent of the choices made by the other players `r` and `s`. This means that, for example, if `r` and `s` are chosen at random, the probability of `q` being chosen is high. If `r` and `s` are chosen independently, the probability is low.\n\nIn this specific scenario, the observed outcomes are random, so the observed probabilities (Q, R, S) are independent. Therefore, the observed likelihood of the outcomes (Q, R, S) being the correct outcomes is independent of the choices made by the other players `r` and `s`. This means the Bayesian equation can be formulated accurately.",
+      "isSimulated": false,
+      "sourceMode": "ollama_live_modelled_power",
+      "rawStatus": "QUALIFIED",
+      "qualityStatus": "QUALIFIED",
+      "qualityBadge": "UNCERTAIN",
+      "qualityMetrics": {
+        "snr": null,
+        "driftPercent": null,
+        "cvPercent": null,
+        "reasons": [
+          "Tokens and nanosecond durations measured from live Ollama /api/generate.",
+          "Power/Energy modelled from hardware profile (connect Sensor Bridge for physical RAPL/EMI).",
+          "Pre/Post drift (+0.22W) within quality gate"
+        ]
+      },
+      "qualityNotes": [
+        "Tokens and nanosecond durations measured from live Ollama /api/generate.",
+        "Power/Energy modelled from hardware profile (connect Sensor Bridge for physical RAPL/EMI).",
+        "Pre/Post drift (+0.22W) within quality gate"
+      ],
+      "protocolRecord": {
+        "schemaVersion": "casualwatt.protocol/0.3",
+        "goal": "Suite Metrology Core (4 Tasks): math-reasoning",
+        "baselineProtocol": "baseline_v2",
+        "environmentMode": "quiet_lab",
+        "safetyMode": "observe",
+        "skipWarmup": false,
+        "isColdStart": false,
+        "maxQueue": 1,
+        "targetSampleRateHz": 20,
+        "effectiveSampleRateHz": 20
+      },
+      "baselineEvidence": {
+        "protocol": "baseline_v2",
+        "blocks": [
+          {
+            "blockIndex": 1,
+            "period": "pre",
+            "durationS": 20,
+            "meanWatts": 31.68,
+            "energyJ": 633.6
+          },
+          {
+            "blockIndex": 2,
+            "period": "pre",
+            "durationS": 20,
+            "meanWatts": 31.73,
+            "energyJ": 634.6
+          },
+          {
+            "blockIndex": 3,
+            "period": "pre",
+            "durationS": 20,
+            "meanWatts": 32.34,
+            "energyJ": 646.8
+          },
+          {
+            "blockIndex": 1,
+            "period": "post",
+            "durationS": 20,
+            "meanWatts": 32.16,
+            "energyJ": 643.2
+          },
+          {
+            "blockIndex": 2,
+            "period": "post",
+            "durationS": 20,
+            "meanWatts": 32.02,
+            "energyJ": 640.4
+          },
+          {
+            "blockIndex": 3,
+            "period": "post",
+            "durationS": 20,
+            "meanWatts": 32.22,
+            "energyJ": 644.4
+          }
+        ],
+        "preMeanWatts": 31.92,
+        "postMeanWatts": 32.13,
+        "baselineWatts": 32.02,
+        "driftWatts": 0.22,
+        "uncertaintyWatts": 0.33,
+        "uncertaintyMethod": "semi_range_n3",
+        "standardUncertaintyW": null,
+        "standardUncertaintyReason": "autocorrelation_unverified_iid_mad_se_not_gum_qualified",
+        "conservativeBoundW": 0.33,
+        "uncertaintySemantics": "conservative_bound_p412",
+        "estimatorSeAutocorrelationAccounted": false,
+        "isStable": true,
+        "statusReason": "Pre/Post drift (+0.22W) within quality gate"
+      },
+      "rawSamples": [
+        {
+          "seq": 0,
+          "monotonicMs": 198575,
+          "wallTimeUtc": "2026-12-06T02:29:33.520Z",
+          "watts": null,
+          "phase": "baseline_pre",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 1,
+          "monotonicMs": 198575,
+          "wallTimeUtc": "2026-12-06T02:29:33.520Z",
+          "watts": null,
+          "phase": "baseline_pre",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 2,
+          "monotonicMs": 198575,
+          "wallTimeUtc": "2026-12-06T02:29:33.520Z",
+          "watts": null,
+          "phase": "baseline_pre",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 3,
+          "monotonicMs": 198834,
+          "wallTimeUtc": "2026-12-06T02:29:33.779Z",
+          "watts": 147,
+          "phase": "prefill",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 4,
+          "monotonicMs": 199079,
+          "wallTimeUtc": "2026-12-06T02:29:34.024Z",
+          "watts": 99.2,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 15
+        },
+        {
+          "seq": 5,
+          "monotonicMs": 199228,
+          "wallTimeUtc": "2026-12-06T02:29:34.172Z",
+          "watts": 98.6,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 29
+        },
+        {
+          "seq": 6,
+          "monotonicMs": 199379,
+          "wallTimeUtc": "2026-12-06T02:29:34.324Z",
+          "watts": 99.4,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 43
+        },
+        {
+          "seq": 7,
+          "monotonicMs": 199533,
+          "wallTimeUtc": "2026-12-06T02:29:34.477Z",
+          "watts": 98.5,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 57
+        },
+        {
+          "seq": 8,
+          "monotonicMs": 199682,
+          "wallTimeUtc": "2026-12-06T02:29:34.627Z",
+          "watts": 98.2,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 71
+        },
+        {
+          "seq": 9,
+          "monotonicMs": 199827,
+          "wallTimeUtc": "2026-12-06T02:29:34.771Z",
+          "watts": 98.8,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 83
+        },
+        {
+          "seq": 10,
+          "monotonicMs": 199977,
+          "wallTimeUtc": "2026-12-06T02:29:34.922Z",
+          "watts": 98.4,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 95
+        },
+        {
+          "seq": 11,
+          "monotonicMs": 200123,
+          "wallTimeUtc": "2026-12-06T02:29:35.067Z",
+          "watts": 99.8,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 109
+        },
+        {
+          "seq": 12,
+          "monotonicMs": 200277,
+          "wallTimeUtc": "2026-12-06T02:29:35.221Z",
+          "watts": 97.5,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 123
+        },
+        {
+          "seq": 13,
+          "monotonicMs": 200427,
+          "wallTimeUtc": "2026-12-06T02:29:35.372Z",
+          "watts": 98.8,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 137
+        },
+        {
+          "seq": 14,
+          "monotonicMs": 200578,
+          "wallTimeUtc": "2026-12-06T02:29:35.523Z",
+          "watts": 99.9,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 151
+        },
+        {
+          "seq": 15,
+          "monotonicMs": 200733,
+          "wallTimeUtc": "2026-12-06T02:29:35.678Z",
+          "watts": 97.8,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 165
+        },
+        {
+          "seq": 16,
+          "monotonicMs": 200880,
+          "wallTimeUtc": "2026-12-06T02:29:35.825Z",
+          "watts": 97.5,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 178
+        },
+        {
+          "seq": 17,
+          "monotonicMs": 201023,
+          "wallTimeUtc": "2026-12-06T02:29:35.968Z",
+          "watts": 97.8,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 191
+        },
+        {
+          "seq": 18,
+          "monotonicMs": 201178,
+          "wallTimeUtc": "2026-12-06T02:29:36.122Z",
+          "watts": 99.1,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 205
+        },
+        {
+          "seq": 19,
+          "monotonicMs": 201323,
+          "wallTimeUtc": "2026-12-06T02:29:36.268Z",
+          "watts": 98,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 218
+        },
+        {
+          "seq": 20,
+          "monotonicMs": 201481,
+          "wallTimeUtc": "2026-12-06T02:29:36.426Z",
+          "watts": 100.1,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 232
+        },
+        {
+          "seq": 21,
+          "monotonicMs": 201626,
+          "wallTimeUtc": "2026-12-06T02:29:36.571Z",
+          "watts": 99.8,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 244
+        },
+        {
+          "seq": 22,
+          "monotonicMs": 201775,
+          "wallTimeUtc": "2026-12-06T02:29:36.720Z",
+          "watts": 99.7,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 258
+        },
+        {
+          "seq": 23,
+          "monotonicMs": 201924,
+          "wallTimeUtc": "2026-12-06T02:29:36.868Z",
+          "watts": 97.4,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 270
+        },
+        {
+          "seq": 24,
+          "monotonicMs": 202073,
+          "wallTimeUtc": "2026-12-06T02:29:37.018Z",
+          "watts": 99.1,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 283
+        },
+        {
+          "seq": 25,
+          "monotonicMs": 202224,
+          "wallTimeUtc": "2026-12-06T02:29:37.168Z",
+          "watts": 98.4,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 295
+        },
+        {
+          "seq": 26,
+          "monotonicMs": 202374,
+          "wallTimeUtc": "2026-12-06T02:29:37.319Z",
+          "watts": 97.6,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 308
+        },
+        {
+          "seq": 27,
+          "monotonicMs": 202529,
+          "wallTimeUtc": "2026-12-06T02:29:37.473Z",
+          "watts": 98.7,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 322
+        },
+        {
+          "seq": 28,
+          "monotonicMs": 202676,
+          "wallTimeUtc": "2026-12-06T02:29:37.621Z",
+          "watts": 99.3,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 335
+        },
+        {
+          "seq": 29,
+          "monotonicMs": 202826,
+          "wallTimeUtc": "2026-12-06T02:29:37.771Z",
+          "watts": 98.9,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 348
+        },
+        {
+          "seq": 30,
+          "monotonicMs": 202974,
+          "wallTimeUtc": "2026-12-06T02:29:37.919Z",
+          "watts": 98.5,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 361
+        },
+        {
+          "seq": 31,
+          "monotonicMs": 203130,
+          "wallTimeUtc": "2026-12-06T02:29:38.075Z",
+          "watts": 98.3,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 375
+        },
+        {
+          "seq": 32,
+          "monotonicMs": 203280,
+          "wallTimeUtc": "2026-12-06T02:29:38.225Z",
+          "watts": 97.5,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 388
+        },
+        {
+          "seq": 33,
+          "monotonicMs": 203427,
+          "wallTimeUtc": "2026-12-06T02:29:38.372Z",
+          "watts": 98.7,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 401
+        },
+        {
+          "seq": 34,
+          "monotonicMs": 203579,
+          "wallTimeUtc": "2026-12-06T02:29:38.523Z",
+          "watts": 97.2,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 414
+        },
+        {
+          "seq": 35,
+          "monotonicMs": 203724,
+          "wallTimeUtc": "2026-12-06T02:29:38.668Z",
+          "watts": 97.7,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 427
+        }
+      ],
+      "powerHistory": [
+        {
+          "timestamp": 0,
+          "watts": 147,
+          "tokens": 0
+        },
+        {
+          "timestamp": 245,
+          "watts": 99.2,
+          "tokens": 15
+        },
+        {
+          "timestamp": 393,
+          "watts": 98.6,
+          "tokens": 29
+        },
+        {
+          "timestamp": 545,
+          "watts": 99.4,
+          "tokens": 43
+        },
+        {
+          "timestamp": 698,
+          "watts": 98.5,
+          "tokens": 57
+        },
+        {
+          "timestamp": 848,
+          "watts": 98.2,
+          "tokens": 71
+        },
+        {
+          "timestamp": 992,
+          "watts": 98.8,
+          "tokens": 83
+        },
+        {
+          "timestamp": 1143,
+          "watts": 98.4,
+          "tokens": 95
+        },
+        {
+          "timestamp": 1288,
+          "watts": 99.8,
+          "tokens": 109
+        },
+        {
+          "timestamp": 1442,
+          "watts": 97.5,
+          "tokens": 123
+        },
+        {
+          "timestamp": 1593,
+          "watts": 98.8,
+          "tokens": 137
+        },
+        {
+          "timestamp": 1744,
+          "watts": 99.9,
+          "tokens": 151
+        },
+        {
+          "timestamp": 1899,
+          "watts": 97.8,
+          "tokens": 165
+        },
+        {
+          "timestamp": 2046,
+          "watts": 97.5,
+          "tokens": 178
+        },
+        {
+          "timestamp": 2189,
+          "watts": 97.8,
+          "tokens": 191
+        },
+        {
+          "timestamp": 2343,
+          "watts": 99.1,
+          "tokens": 205
+        },
+        {
+          "timestamp": 2489,
+          "watts": 98,
+          "tokens": 218
+        },
+        {
+          "timestamp": 2647,
+          "watts": 100.1,
+          "tokens": 232
+        },
+        {
+          "timestamp": 2792,
+          "watts": 99.8,
+          "tokens": 244
+        },
+        {
+          "timestamp": 2941,
+          "watts": 99.7,
+          "tokens": 258
+        },
+        {
+          "timestamp": 3089,
+          "watts": 97.4,
+          "tokens": 270
+        },
+        {
+          "timestamp": 3239,
+          "watts": 99.1,
+          "tokens": 283
+        },
+        {
+          "timestamp": 3389,
+          "watts": 98.4,
+          "tokens": 295
+        },
+        {
+          "timestamp": 3540,
+          "watts": 97.6,
+          "tokens": 308
+        },
+        {
+          "timestamp": 3694,
+          "watts": 98.7,
+          "tokens": 322
+        },
+        {
+          "timestamp": 3842,
+          "watts": 99.3,
+          "tokens": 335
+        },
+        {
+          "timestamp": 3992,
+          "watts": 98.9,
+          "tokens": 348
+        },
+        {
+          "timestamp": 4140,
+          "watts": 98.5,
+          "tokens": 361
+        },
+        {
+          "timestamp": 4296,
+          "watts": 98.3,
+          "tokens": 375
+        },
+        {
+          "timestamp": 4446,
+          "watts": 97.5,
+          "tokens": 388
+        },
+        {
+          "timestamp": 4593,
+          "watts": 98.7,
+          "tokens": 401
+        },
+        {
+          "timestamp": 4744,
+          "watts": 97.2,
+          "tokens": 414
+        },
+        {
+          "timestamp": 4889,
+          "watts": 97.7,
+          "tokens": 427
+        }
+      ],
+      "operationalProvenance": {
+        "executionMode": "live_interactive",
+        "webServerActive": true,
+        "uiActive": true,
+        "environmentMode": "quiet_lab",
+        "baselineProtocol": "baseline_v2"
+      },
+      "promptTokens": 34,
+      "completionTokens": 433,
+      "totalTokens": 467,
+      "promptDurationMs": 54,
+      "evalDurationMs": 4877,
+      "totalDurationMs": 4931,
+      "tokensPerSecond": 88.8,
+      "avgPowerWatts": 99.1,
+      "peakPowerWatts": 147,
+      "grossEnergy": {
+        "kind": "modelled",
+        "domain": "simulated_physics",
+        "method": "bandwidth-tdp-physics-model",
+        "joules": 488.81,
+        "uncertaintyJ": null,
+        "status": "QUALIFIED",
+        "uncertaintySemantics": "unavailable",
+        "coverageFactorK": null,
+        "qualifiedForGum": false,
+        "uncertaintyMethod": "unavailable_model_uncertainty",
+        "standardUncertaintyJ": null,
+        "conservativeBoundJ": null,
+        "partialGrossUncertaintyJ": null
+      },
+      "incrementalEnergy": {
+        "kind": "derived",
+        "domain": "simulated_physics",
+        "method": "baseline_v2",
+        "joules": 330.919,
+        "uncertaintyJ": null,
+        "status": "QUALIFIED",
+        "uncertaintySemantics": "partial_or_unqualified",
+        "coverageFactorK": null,
+        "qualifiedForGum": false,
+        "uncertaintyMethod": "unavailable_partial_or_unqualified",
+        "standardUncertaintyJ": null,
+        "conservativeBoundJ": null,
+        "partialBaselineStandardUncertaintyJ": null,
+        "partialBaselineConservativeBoundJ": 1.627,
+        "partialGrossUncertaintyJ": null,
+        "uncertaintyBudget": {
+          "standardUncertaintyJ": null,
+          "conservativeBoundJ": null,
+          "partialBaselineStandardUncertaintyJ": null,
+          "partialBaselineConservativeBoundJ": 1.6272300000000002,
+          "partialGrossStandardUncertaintyJ": null,
+          "partialGrossConservativeBoundJ": null,
+          "partialGrossUnqualifiedUncertaintyJ": null,
+          "independenceAssumed": true,
+          "gumPropagationMethod": "unavailable_partial_or_unqualified",
+          "boundPropagationMethod": "unavailable_missing_component_bound",
+          "reasons": [
+            "gross_uncertainty_missing_or_unqualified_for_gum",
+            "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+            "gross_conservative_bound_unavailable"
+          ]
+        },
+        "incrementalBelowNoiseFloor": false,
+        "incrementalSignalStatus": "above_noise_floor"
+      },
+      "allocatedEnergy": {
+        "kind": "allocated",
+        "domain": "simulated_physics",
+        "method": "process-tree-pid-share",
+        "joules": 317.682,
+        "uncertaintyJ": null,
+        "status": "QUALIFIED",
+        "uncertaintySemantics": "unavailable",
+        "coverageFactorK": null,
+        "qualifiedForGum": false
+      },
+      "cloudModelledEnergy": null,
+      "networkEnergy": null,
+      "judgeEnergy": null,
+      "totalJoules": 488.81,
+      "incrementalJoules": 330.919,
+      "edpJS": 2410.32211,
+      "ed2pJS2": 11885.298324,
+      "totalWattHours": 0.135781,
+      "whPerToken": 0.00029075,
+      "joulesPerToken": 1.0467,
+      "joulesPerTotalToken": 1.046702355,
+      "joulesPerOutputToken": 1.128891455,
+      "cost": 0.000038,
+      "co2Grams": 0.0312,
+      "equivalencies": {
+        "smartphoneCharges": 0.0091,
+        "electricCarMeters": 0.75,
+        "boiledWaterMl": 1.46,
+        "ledBulbMinutes": 0.91
+      },
+      "evaluation": {
+        "taskId": "math-reasoning",
+        "taskClass": "reference_free_generation",
+        "executionStatus": "completed",
+        "activeEvaluationLayer": "none",
+        "isCorrect": null,
+        "correctnessVerdict": "unverified",
+        "partialScore": null,
+        "complianceStatus": "pass",
+        "originEvaluations": {
+          "l2": {
+            "scorerId": "deterministic-validator",
+            "scorerVersion": "deterministic-validator/4.1.0",
+            "verdict": "unverified",
+            "partialScore": null,
+            "rationale": "Structural compliance passed, but factual correctness is unverified (no ground truth)"
+          }
+        },
+        "lexicalOverlapScore": null,
+        "lexicalOverlapMethod": "token_set_overlap",
+        "scorerId": "schema-validator:regex",
+        "validationReason": "Matched /(2/3|probab|Bayes|switch)/i",
+        "complianceReason": "Matched /(2/3|probab|Bayes|switch)/i",
+        "correctnessReason": "Structural compliance passed, but factual correctness is unverified (no ground truth)",
+        "judgeEnergyJ": null,
+        "ecpcJ": null,
+        "ecpcGrossJ": null,
+        "ecpcIncrementalJ": null,
+        "energyPerOutputTokenCorrectResponsesJ": null
+      }
+    },
+    {
+      "id": "live-1796524180629-5u7ba",
+      "runId": "run_mxb841hx",
+      "timestamp": 1796524180629,
+      "wallTimeUtc": "2026-12-06T02:29:40.629Z",
+      "executionTarget": "local_ollama",
+      "modelName": "functiongemma:270m-it-q8_0",
+      "modelTag": "functiongemma:270m-it-q8_0",
+      "quantization": "Q8_0 (8.5 bits)",
+      "hardware": {
+        "id": "auto-win32-x64",
+        "name": "Intel(R) Iris(R) Xe Graphics + 13th Gen Intel(R) Core(TM) i9-13900HK",
+        "category": "cpu_only",
+        "architecture": "win32/x64 • 20 cores • 32GB RAM",
+        "idleWatts": 32,
+        "maxComputeWatts": 130,
+        "memoryBandwidthGBs": 55,
+        "vramGB": 2,
+        "efficiencyCoefficient": 1.45,
+        "notes": "Auto-detected device: 13th Gen Intel(R) Core(TM) i9-13900HK (20T, 32GB RAM) + Intel(R) Iris(R) Xe Graphics (2GB VRAM)."
+      },
+      "gridRegion": {
+        "code": "IT",
+        "name": "Italy (Italia)",
+        "flag": "🇮🇹",
+        "gCO2PerKWh": 230,
+        "defaultCostPerKWh": 0.28,
+        "currency": "EUR",
+        "currencySymbol": "€"
+      },
+      "promptText": "Summarize the concept of carbon footprint in AI data centers into three actionable principles for software engineers.",
+      "responseSnippet": "I am sorry, but I cannot assist with brainstorming or generating summaries of complex business concepts like carbon footprint in AI data centers. My current capabilities are focused on assisting with tasks related to AI data engineering and model management. I cannot provide strategic advice or business analysis.",
+      "isSimulated": false,
+      "sourceMode": "ollama_live_modelled_power",
+      "rawStatus": "QUALIFIED",
+      "qualityStatus": "QUALIFIED",
+      "qualityBadge": "UNCERTAIN",
+      "qualityMetrics": {
+        "snr": null,
+        "driftPercent": null,
+        "cvPercent": null,
+        "reasons": [
+          "Tokens and nanosecond durations measured from live Ollama /api/generate.",
+          "Power/Energy modelled from hardware profile (connect Sensor Bridge for physical RAPL/EMI).",
+          "Pre/Post drift (+0.27W) within quality gate"
+        ]
+      },
+      "qualityNotes": [
+        "Tokens and nanosecond durations measured from live Ollama /api/generate.",
+        "Power/Energy modelled from hardware profile (connect Sensor Bridge for physical RAPL/EMI).",
+        "Pre/Post drift (+0.27W) within quality gate"
+      ],
+      "protocolRecord": {
+        "schemaVersion": "casualwatt.protocol/0.3",
+        "goal": "Suite Metrology Core (4 Tasks): summarization",
+        "baselineProtocol": "baseline_v2",
+        "environmentMode": "quiet_lab",
+        "safetyMode": "observe",
+        "skipWarmup": false,
+        "isColdStart": false,
+        "maxQueue": 1,
+        "targetSampleRateHz": 20,
+        "effectiveSampleRateHz": 20
+      },
+      "baselineEvidence": {
+        "protocol": "baseline_v2",
+        "blocks": [
+          {
+            "blockIndex": 1,
+            "period": "pre",
+            "durationS": 20,
+            "meanWatts": 32,
+            "energyJ": 640
+          },
+          {
+            "blockIndex": 2,
+            "period": "pre",
+            "durationS": 20,
+            "meanWatts": 32.34,
+            "energyJ": 646.8
+          },
+          {
+            "blockIndex": 3,
+            "period": "pre",
+            "durationS": 20,
+            "meanWatts": 31.71,
+            "energyJ": 634.2
+          },
+          {
+            "blockIndex": 1,
+            "period": "post",
+            "durationS": 20,
+            "meanWatts": 32.37,
+            "energyJ": 647.4
+          },
+          {
+            "blockIndex": 2,
+            "period": "post",
+            "durationS": 20,
+            "meanWatts": 31.9,
+            "energyJ": 638
+          },
+          {
+            "blockIndex": 3,
+            "period": "post",
+            "durationS": 20,
+            "meanWatts": 32.6,
+            "energyJ": 652
+          }
+        ],
+        "preMeanWatts": 32.02,
+        "postMeanWatts": 32.29,
+        "baselineWatts": 32.15,
+        "driftWatts": 0.27,
+        "uncertaintyWatts": 0.35,
+        "uncertaintyMethod": "semi_range_n3",
+        "standardUncertaintyW": null,
+        "standardUncertaintyReason": "autocorrelation_unverified_iid_mad_se_not_gum_qualified",
+        "conservativeBoundW": 0.35,
+        "uncertaintySemantics": "conservative_bound_p412",
+        "estimatorSeAutocorrelationAccounted": false,
+        "isStable": true,
+        "statusReason": "Pre/Post drift (+0.27W) within quality gate"
+      },
+      "rawSamples": [
+        {
+          "seq": 0,
+          "monotonicMs": 204563,
+          "wallTimeUtc": "2026-12-06T02:29:39.508Z",
+          "watts": null,
+          "phase": "baseline_pre",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 1,
+          "monotonicMs": 204563,
+          "wallTimeUtc": "2026-12-06T02:29:39.508Z",
+          "watts": null,
+          "phase": "baseline_pre",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 2,
+          "monotonicMs": 204563,
+          "wallTimeUtc": "2026-12-06T02:29:39.508Z",
+          "watts": null,
+          "phase": "baseline_pre",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 3,
+          "monotonicMs": 204818,
+          "wallTimeUtc": "2026-12-06T02:29:39.762Z",
+          "watts": 147,
+          "phase": "prefill",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 4,
+          "monotonicMs": 205051,
+          "wallTimeUtc": "2026-12-06T02:29:39.996Z",
+          "watts": 100.1,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 15
+        },
+        {
+          "seq": 5,
+          "monotonicMs": 205200,
+          "wallTimeUtc": "2026-12-06T02:29:40.145Z",
+          "watts": 97.2,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 28
+        },
+        {
+          "seq": 6,
+          "monotonicMs": 205351,
+          "wallTimeUtc": "2026-12-06T02:29:40.296Z",
+          "watts": 98,
+          "phase": "decoding",
+          "domain": "simulated_physics",
+          "tokensSoFar": 42
+        }
+      ],
+      "powerHistory": [
+        {
+          "timestamp": 0,
+          "watts": 147,
+          "tokens": 0
+        },
+        {
+          "timestamp": 234,
+          "watts": 100.1,
+          "tokens": 15
+        },
+        {
+          "timestamp": 382,
+          "watts": 97.2,
+          "tokens": 28
+        },
+        {
+          "timestamp": 534,
+          "watts": 98,
+          "tokens": 42
+        }
+      ],
+      "operationalProvenance": {
+        "executionMode": "live_interactive",
+        "webServerActive": true,
+        "uiActive": true,
+        "environmentMode": "quiet_lab",
+        "baselineProtocol": "baseline_v2"
+      },
+      "promptTokens": 29,
+      "completionTokens": 53,
+      "totalTokens": 82,
+      "promptDurationMs": 47,
+      "evalDurationMs": 584,
+      "totalDurationMs": 631,
+      "tokensPerSecond": 90.8,
+      "avgPowerWatts": 102.2,
+      "peakPowerWatts": 147,
+      "grossEnergy": {
+        "kind": "modelled",
+        "domain": "simulated_physics",
+        "method": "bandwidth-tdp-physics-model",
+        "joules": 64.491,
+        "uncertaintyJ": null,
+        "status": "QUALIFIED",
+        "uncertaintySemantics": "unavailable",
+        "coverageFactorK": null,
+        "qualifiedForGum": false,
+        "uncertaintyMethod": "unavailable_model_uncertainty",
+        "standardUncertaintyJ": null,
+        "conservativeBoundJ": null,
+        "partialGrossUncertaintyJ": null
+      },
+      "incrementalEnergy": {
+        "kind": "derived",
+        "domain": "simulated_physics",
+        "method": "baseline_v2",
+        "joules": 44.204,
+        "uncertaintyJ": null,
+        "status": "QUALIFIED",
+        "uncertaintySemantics": "partial_or_unqualified",
+        "coverageFactorK": null,
+        "qualifiedForGum": false,
+        "uncertaintyMethod": "unavailable_partial_or_unqualified",
+        "standardUncertaintyJ": null,
+        "conservativeBoundJ": null,
+        "partialBaselineStandardUncertaintyJ": null,
+        "partialBaselineConservativeBoundJ": 0.221,
+        "partialGrossUncertaintyJ": null,
+        "uncertaintyBudget": {
+          "standardUncertaintyJ": null,
+          "conservativeBoundJ": null,
+          "partialBaselineStandardUncertaintyJ": null,
+          "partialBaselineConservativeBoundJ": 0.22085,
+          "partialGrossStandardUncertaintyJ": null,
+          "partialGrossConservativeBoundJ": null,
+          "partialGrossUnqualifiedUncertaintyJ": null,
+          "independenceAssumed": true,
+          "gumPropagationMethod": "unavailable_partial_or_unqualified",
+          "boundPropagationMethod": "unavailable_missing_component_bound",
+          "reasons": [
+            "gross_uncertainty_missing_or_unqualified_for_gum",
+            "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+            "gross_conservative_bound_unavailable"
+          ]
+        },
+        "incrementalBelowNoiseFloor": false,
+        "incrementalSignalStatus": "above_noise_floor"
+      },
+      "allocatedEnergy": {
+        "kind": "allocated",
+        "domain": "simulated_physics",
+        "method": "process-tree-pid-share",
+        "joules": 42.436,
+        "uncertaintyJ": null,
+        "status": "QUALIFIED",
+        "uncertaintySemantics": "unavailable",
+        "coverageFactorK": null,
+        "qualifiedForGum": false
+      },
+      "cloudModelledEnergy": null,
+      "networkEnergy": null,
+      "judgeEnergy": null,
+      "totalJoules": 64.491,
+      "incrementalJoules": 44.204,
+      "edpJS": 40.693821,
+      "ed2pJS2": 25.677801,
+      "totalWattHours": 0.017914,
+      "whPerToken": 0.00021846,
+      "joulesPerToken": 0.7865,
+      "joulesPerTotalToken": 0.78647561,
+      "joulesPerOutputToken": 1.216811321,
+      "cost": 0.000005,
+      "co2Grams": 0.0041,
+      "equivalencies": {
+        "smartphoneCharges": 0.0012,
+        "electricCarMeters": 0.1,
+        "boiledWaterMl": 0.19,
+        "ledBulbMinutes": 0.12
+      },
+      "evaluation": {
+        "taskId": "summarization",
+        "taskClass": "reference_free_generation",
+        "executionStatus": "completed",
+        "activeEvaluationLayer": "none",
+        "isCorrect": null,
+        "correctnessVerdict": "unverified",
+        "partialScore": null,
+        "complianceStatus": "pass",
+        "originEvaluations": {
+          "l2": {
+            "scorerId": "deterministic-validator",
+            "scorerVersion": "deterministic-validator/4.1.0",
+            "verdict": "unverified",
+            "partialScore": null,
+            "rationale": "Structural compliance passed, but factual correctness is unverified (no ground truth)"
+          }
+        },
+        "lexicalOverlapScore": null,
+        "lexicalOverlapMethod": "token_set_overlap",
+        "scorerId": "schema-validator:non_empty",
+        "validationReason": "Length 314 >= 60",
+        "complianceReason": "Length 314 >= 60",
+        "correctnessReason": "Structural compliance passed, but factual correctness is unverified (no ground truth)",
+        "judgeEnergyJ": null,
+        "ecpcJ": null,
+        "ecpcGrossJ": null,
+        "ecpcIncrementalJ": null,
+        "energyPerOutputTokenCorrectResponsesJ": null
+      }
+    },
+    {
+      "id": "live-1796524181878-k4of4",
+      "runId": "run_mxb842gm",
+      "timestamp": 1796524181878,
+      "wallTimeUtc": "2026-12-06T02:29:41.878Z",
+      "executionTarget": "local_ollama",
+      "modelName": "functiongemma:270m-it-q8_0",
+      "modelTag": "functiongemma:270m-it-q8_0",
+      "quantization": "Q8_0 (8.5 bits)",
+      "hardware": {
+        "id": "auto-win32-x64",
+        "name": "Intel(R) Iris(R) Xe Graphics + 13th Gen Intel(R) Core(TM) i9-13900HK",
+        "category": "cpu_only",
+        "architecture": "win32/x64 • 20 cores • 32GB RAM",
+        "idleWatts": 32,
+        "maxComputeWatts": 130,
+        "memoryBandwidthGBs": 55,
+        "vramGB": 2,
+        "efficiencyCoefficient": 1.45,
+        "notes": "Auto-detected device: 13th Gen Intel(R) Core(TM) i9-13900HK (20T, 32GB RAM) + Intel(R) Iris(R) Xe Graphics (2GB VRAM)."
+      },
+      "gridRegion": {
+        "code": "IT",
+        "name": "Italy (Italia)",
+        "flag": "🇮🇹",
+        "gCO2PerKWh": 230,
+        "defaultCostPerKWh": 0.28,
+        "currency": "EUR",
+        "currencySymbol": "€"
+      },
+      "promptText": "Respond ONLY with valid JSON containing keys: cpu, gpu, tdp_watts, memory_bandwidth_gbs for an edge AI node.",
+      "responseSnippet": "",
+      "isSimulated": false,
+      "sourceMode": "ollama_live_modelled_power",
+      "rawStatus": "QUALIFIED",
+      "qualityStatus": "QUALIFIED",
+      "qualityBadge": "UNCERTAIN",
+      "qualityMetrics": {
+        "snr": null,
+        "driftPercent": null,
+        "cvPercent": null,
+        "reasons": [
+          "Tokens and nanosecond durations measured from live Ollama /api/generate.",
+          "Power/Energy modelled from hardware profile (connect Sensor Bridge for physical RAPL/EMI).",
+          "Pre/Post drift (+0.69W) within quality gate"
+        ]
+      },
+      "qualityNotes": [
+        "Tokens and nanosecond durations measured from live Ollama /api/generate.",
+        "Power/Energy modelled from hardware profile (connect Sensor Bridge for physical RAPL/EMI).",
+        "Pre/Post drift (+0.69W) within quality gate"
+      ],
+      "protocolRecord": {
+        "schemaVersion": "casualwatt.protocol/0.3",
+        "goal": "Suite Metrology Core (4 Tasks): json-extraction",
+        "baselineProtocol": "baseline_v2",
+        "environmentMode": "quiet_lab",
+        "safetyMode": "observe",
+        "skipWarmup": false,
+        "isColdStart": false,
+        "maxQueue": 1,
+        "targetSampleRateHz": 20,
+        "effectiveSampleRateHz": 20
+      },
+      "baselineEvidence": {
+        "protocol": "baseline_v2",
+        "blocks": [
+          {
+            "blockIndex": 1,
+            "period": "pre",
+            "durationS": 20,
+            "meanWatts": 31.99,
+            "energyJ": 639.8
+          },
+          {
+            "blockIndex": 2,
+            "period": "pre",
+            "durationS": 20,
+            "meanWatts": 31.76,
+            "energyJ": 635.2
+          },
+          {
+            "blockIndex": 3,
+            "period": "pre",
+            "durationS": 20,
+            "meanWatts": 31.99,
+            "energyJ": 639.8
+          },
+          {
+            "blockIndex": 1,
+            "period": "post",
+            "durationS": 20,
+            "meanWatts": 32.6,
+            "energyJ": 652
+          },
+          {
+            "blockIndex": 2,
+            "period": "post",
+            "durationS": 20,
+            "meanWatts": 32.53,
+            "energyJ": 650.6
+          },
+          {
+            "blockIndex": 3,
+            "period": "post",
+            "durationS": 20,
+            "meanWatts": 32.68,
+            "energyJ": 653.6
+          }
+        ],
+        "preMeanWatts": 31.91,
+        "postMeanWatts": 32.6,
+        "baselineWatts": 32.26,
+        "driftWatts": 0.69,
+        "uncertaintyWatts": 0.345,
+        "uncertaintyMethod": "semi_range_n3",
+        "standardUncertaintyW": null,
+        "standardUncertaintyReason": "autocorrelation_unverified_iid_mad_se_not_gum_qualified",
+        "conservativeBoundW": 0.345,
+        "uncertaintySemantics": "conservative_bound_p412",
+        "estimatorSeAutocorrelationAccounted": false,
+        "isStable": true,
+        "statusReason": "Pre/Post drift (+0.69W) within quality gate"
+      },
+      "rawSamples": [
+        {
+          "seq": 0,
+          "monotonicMs": 206173,
+          "wallTimeUtc": "2026-12-06T02:29:41.118Z",
+          "watts": null,
+          "phase": "baseline_pre",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 1,
+          "monotonicMs": 206173,
+          "wallTimeUtc": "2026-12-06T02:29:41.118Z",
+          "watts": null,
+          "phase": "baseline_pre",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 2,
+          "monotonicMs": 206173,
+          "wallTimeUtc": "2026-12-06T02:29:41.118Z",
+          "watts": null,
+          "phase": "baseline_pre",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        },
+        {
+          "seq": 3,
+          "monotonicMs": 206436,
+          "wallTimeUtc": "2026-12-06T02:29:41.381Z",
+          "watts": 147,
+          "phase": "prefill",
+          "domain": "simulated_physics",
+          "tokensSoFar": 0
+        }
+      ],
+      "powerHistory": [
+        {
+          "timestamp": 0,
+          "watts": 147,
+          "tokens": 0
+        }
+      ],
+      "operationalProvenance": {
+        "executionMode": "live_interactive",
+        "webServerActive": true,
+        "uiActive": true,
+        "environmentMode": "quiet_lab",
+        "baselineProtocol": "baseline_v2"
+      },
+      "promptTokens": 39,
+      "completionTokens": 20,
+      "totalTokens": 59,
+      "promptDurationMs": 58,
+      "evalDurationMs": 203,
+      "totalDurationMs": 261,
+      "tokensPerSecond": 98.5,
+      "avgPowerWatts": 109.4,
+      "peakPowerWatts": 147,
+      "grossEnergy": {
+        "kind": "modelled",
+        "domain": "simulated_physics",
+        "method": "bandwidth-tdp-physics-model",
+        "joules": 28.542,
+        "uncertaintyJ": null,
+        "status": "QUALIFIED",
+        "uncertaintySemantics": "unavailable",
+        "coverageFactorK": null,
+        "qualifiedForGum": false,
+        "uncertaintyMethod": "unavailable_model_uncertainty",
+        "standardUncertaintyJ": null,
+        "conservativeBoundJ": null,
+        "partialGrossUncertaintyJ": null
+      },
+      "incrementalEnergy": {
+        "kind": "derived",
+        "domain": "simulated_physics",
+        "method": "baseline_v2",
+        "joules": 20.122,
+        "uncertaintyJ": null,
+        "status": "QUALIFIED",
+        "uncertaintySemantics": "partial_or_unqualified",
+        "coverageFactorK": null,
+        "qualifiedForGum": false,
+        "uncertaintyMethod": "unavailable_partial_or_unqualified",
+        "standardUncertaintyJ": null,
+        "conservativeBoundJ": null,
+        "partialBaselineStandardUncertaintyJ": null,
+        "partialBaselineConservativeBoundJ": 0.09,
+        "partialGrossUncertaintyJ": null,
+        "uncertaintyBudget": {
+          "standardUncertaintyJ": null,
+          "conservativeBoundJ": null,
+          "partialBaselineStandardUncertaintyJ": null,
+          "partialBaselineConservativeBoundJ": 0.090045,
+          "partialGrossStandardUncertaintyJ": null,
+          "partialGrossConservativeBoundJ": null,
+          "partialGrossUnqualifiedUncertaintyJ": null,
+          "independenceAssumed": true,
+          "gumPropagationMethod": "unavailable_partial_or_unqualified",
+          "boundPropagationMethod": "unavailable_missing_component_bound",
+          "reasons": [
+            "gross_uncertainty_missing_or_unqualified_for_gum",
+            "baseline_standard_uncertainty_missing_or_unqualified_for_gum",
+            "gross_conservative_bound_unavailable"
+          ]
+        },
+        "incrementalBelowNoiseFloor": false,
+        "incrementalSignalStatus": "above_noise_floor"
+      },
+      "allocatedEnergy": {
+        "kind": "allocated",
+        "domain": "simulated_physics",
+        "method": "process-tree-pid-share",
+        "joules": 19.317,
+        "uncertaintyJ": null,
+        "status": "QUALIFIED",
+        "uncertaintySemantics": "unavailable",
+        "coverageFactorK": null,
+        "qualifiedForGum": false
+      },
+      "cloudModelledEnergy": null,
+      "networkEnergy": null,
+      "judgeEnergy": null,
+      "totalJoules": 28.542,
+      "incrementalJoules": 20.122,
+      "edpJS": 7.449462,
+      "ed2pJS2": 1.94431,
+      "totalWattHours": 0.007928,
+      "whPerToken": 0.00013437,
+      "joulesPerToken": 0.4838,
+      "joulesPerTotalToken": 0.483762712,
+      "joulesPerOutputToken": 1.4271,
+      "cost": 0.000002,
+      "co2Grams": 0.0018,
+      "equivalencies": {
+        "smartphoneCharges": 0.0005,
+        "electricCarMeters": 0.04,
+        "boiledWaterMl": 0.09,
+        "ledBulbMinutes": 0.05
+      },
+      "evaluation": {
+        "taskId": "json-extraction",
+        "taskClass": "reference_free_generation",
+        "executionStatus": "completed",
+        "activeEvaluationLayer": "none",
+        "isCorrect": null,
+        "correctnessVerdict": "unverified",
+        "partialScore": null,
+        "complianceStatus": "fail",
+        "originEvaluations": {
+          "l2": {
+            "scorerId": "deterministic-validator",
+            "scorerVersion": "deterministic-validator/4.1.0",
+            "verdict": "unverified",
+            "partialScore": null,
+            "rationale": "Empty response cannot be verified (no ground truth)"
+          }
+        },
+        "lexicalOverlapScore": null,
+        "scorerId": "schema-validator:json_keys",
+        "validationReason": "Empty response output",
+        "complianceReason": "Empty response output",
+        "correctnessReason": "Empty response cannot be verified (no ground truth)",
+        "judgeEnergyJ": null,
+        "ecpcJ": null,
+        "ecpcGrossJ": null,
+        "ecpcIncrementalJ": null,
+        "energyPerOutputTokenCorrectResponsesJ": null
+      }
+    }
+  ],
+  "savedAtUtc": "2026-12-06T02:29:41.883Z"
+}

@@ -26,6 +26,12 @@ from mudilab_sut.fixed_core.normalizer import canonicalize_label, normalize_tran
 from mudilab_sut.fixed_core.tools_fixed import DEFAULT_BIF_PATH, cau_inference, read_graph
 
 STRATEGIES: dict[str, dict[str, Any]] = {
+    "C0_direct_llm": {
+        "track": "C0",
+        "tool_caller": "none",
+        "title": "C0 · Senza MUDILab (LLM Diretto Zero-Tool)",
+        "description": "Baseline diretta senza invocazione di tool causali: il modello risponde direttamente con la sola descrizione compatta della rete.",
+    },
     "A1_llm_tools_fixed": {
         "track": "A",
         "tool_caller": "llm",
@@ -172,6 +178,7 @@ def run_strategy(
     ollama_host: str = "http://localhost:11434",
     bif_path: str | Path = DEFAULT_BIF_PATH,
     task_meta: dict[str, Any] | None = None,
+    no_think: bool = True,
 ) -> dict[str, Any]:
     if strategy_id not in STRATEGIES:
         raise ValueError(f"Unknown strategy '{strategy_id}'. Valid: {list(STRATEGIES)}")
@@ -193,7 +200,33 @@ def run_strategy(
     pre_tool_failure = ""
     adjustments: list[str] = []
 
-    if meta["track"] == "A":
+    if meta["track"] == "C0":
+        direct_sys = (
+            "You are a causal reasoning assistant answering WITHOUT any external computational tools.\n"
+            "Given the Bayesian Network structure below, answer the user's question directly and concisely:\n"
+            "- For conditional probability or intervention queries, state the final decimal probability in [0, 1] (e.g., 0.2117).\n"
+            "- For coherence queries, explicitly state whether the evidences are 'strongly compatible' or 'NOT strongly compatible' AND give the decimal probability.\n"
+            "- For counterfactual queries, provide the exact probability interval [lower, upper] in [0, 1].\n\n"
+            f"{net.describe_compact()}"
+        )
+        res = _ollama_chat(
+            ollama_host,
+            model,
+            [{"role": "system", "content": direct_sys}, {"role": "user", "content": query}],
+            no_think=no_think,
+            num_predict=512,
+        )
+        total_prompt_tokens += res["prompt_tokens"]
+        total_completion_tokens += res["completion_tokens"]
+        final_answer = res["content"]
+        steps.append({
+            "name": "direct_zero_tool_llm",
+            "latency_ms": res["latency_ms"],
+            "prompt_tokens": res["prompt_tokens"],
+            "completion_tokens": res["completion_tokens"],
+            "output_preview": (res["content"] or "")[:300],
+        })
+    elif meta["track"] == "A":
         # Track A: Model decides and invokes tools natively via Ollama /api/chat
         tools = _typed_tools_schema(net)
         sys_prompt = (
@@ -212,7 +245,7 @@ def run_strategy(
         ]
 
         for turn in range(3):
-            res = _ollama_chat(ollama_host, model, messages, tools=tools)
+            res = _ollama_chat(ollama_host, model, messages, tools=tools, no_think=no_think)
             total_prompt_tokens += res["prompt_tokens"]
             total_completion_tokens += res["completion_tokens"]
             steps.append({
@@ -247,7 +280,8 @@ def run_strategy(
                     in_v = raw_args.get("input_vars") or raw_args.get("input") or {}
                     out_obj = raw_args.get("output") if isinstance(raw_args.get("output"), dict) else {}
                     out_v = raw_args.get("output_var") or (next(iter(out_obj.keys())) if out_obj else None)
-                    out_s = raw_args.get("output_val") or (next(iter(out_obj.values())) if out_obj else None)
+                    raw_out_s = raw_args.get("output_val")
+                    out_s = raw_out_s if raw_out_s is not None else (next(iter(out_obj.values())) if out_obj else None)
                     out = cau_inference(
                         lbl,
                         input_vars=in_v,
@@ -292,7 +326,7 @@ def run_strategy(
                 'Return ONLY valid JSON: {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\n'
                 f"Query: {query}"
             )
-            res = _ollama_chat(ollama_host, model, [{"role": "user", "content": prompt}], json_mode=True, num_predict=384)
+            res = _ollama_chat(ollama_host, model, [{"role": "user", "content": prompt}], json_mode=True, no_think=no_think, num_predict=384)
             total_prompt_tokens += res["prompt_tokens"]
             total_completion_tokens += res["completion_tokens"]
             steps.append({
@@ -312,7 +346,7 @@ def run_strategy(
                     'NEVER write literal keys like "Var" or "TargetVar". '
                     'Return ONLY corrected JSON {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}.'
                 )
-                rep = _ollama_chat(ollama_host, model, [{"role": "user", "content": repair_prompt}], json_mode=True, num_predict=384)
+                rep = _ollama_chat(ollama_host, model, [{"role": "user", "content": repair_prompt}], json_mode=True, no_think=no_think, num_predict=384)
                 total_prompt_tokens += rep["prompt_tokens"]
                 total_completion_tokens += rep["completion_tokens"]
                 steps.append({
@@ -330,6 +364,7 @@ def run_strategy(
                 ollama_host,
                 model,
                 [{"role": "system", "content": CLASSIFIER_PROMPT}, {"role": "user", "content": query}],
+                no_think=no_think,
                 num_predict=96,
             )
             total_prompt_tokens += cls_res["prompt_tokens"]
@@ -351,7 +386,7 @@ def run_strategy(
                 'Return ONLY valid JSON: {"input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\n'
                 f"Task label: {predicted_label}\nQuery: {query}"
             )
-            ext_res = _ollama_chat(ollama_host, model, [{"role": "user", "content": ext_prompt}], json_mode=True, num_predict=384)
+            ext_res = _ollama_chat(ollama_host, model, [{"role": "user", "content": ext_prompt}], json_mode=True, no_think=no_think, num_predict=384)
             total_prompt_tokens += ext_res["prompt_tokens"]
             total_completion_tokens += ext_res["completion_tokens"]
             steps.append({
@@ -362,6 +397,8 @@ def run_strategy(
                 "output_preview": ext_res["content"][:300],
             })
             norm = normalize_translation(ext_res["content"], net, raw_label=predicted_label)
+            if norm.canonical_label:
+                predicted_label = norm.canonical_label
 
         adjustments.extend(norm.adjustments)
         if norm.ok:
@@ -396,6 +433,7 @@ def run_strategy(
                             "Provide a concise 2-sentence causal justification repeating the exact computed number."
                         ),
                     }],
+                    no_think=no_think,
                     num_predict=384,
                 )
                 total_prompt_tokens += exp_res["prompt_tokens"]
@@ -415,6 +453,7 @@ def run_strategy(
     elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
     verdict_dict = None
     if task_meta:
+        is_direct = meta["track"] == "C0"
         v = evaluate_prediction(
             ramo=task_meta["ramo"],
             expected_label=task_meta["etichetta_attesa"],
@@ -437,6 +476,8 @@ def run_strategy(
             tool_invoked=any(tc["name"] == "cau_inference" for tc in tool_calls_log),
             tool_error=(tool_result or {}).get("error"),
             pre_tool_failure_category=pre_tool_failure,
+            require_tool=not is_direct,
+            require_label=not is_direct,
         )
         verdict_dict = v.__dict__
 
@@ -470,6 +511,7 @@ def main() -> None:
     parser.add_argument("--query", required=True)
     parser.add_argument("--host", default="http://localhost:11434")
     parser.add_argument("--bif", default=str(DEFAULT_BIF_PATH))
+    parser.add_argument("--allow-think", action="store_true", help="Allow <think> reasoning blocks on reasoning models.")
     args = parser.parse_args()
     out = run_strategy(
         strategy_id=args.strategy,
@@ -477,6 +519,7 @@ def main() -> None:
         model=args.model,
         ollama_host=args.host,
         bif_path=args.bif,
+        no_think=not args.allow_think,
     )
     print(json.dumps(out, indent=2, ensure_ascii=False))
 

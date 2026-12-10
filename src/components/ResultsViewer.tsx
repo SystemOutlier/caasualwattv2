@@ -129,14 +129,22 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     : [];
 
   const runs: BenchmarkResult[] = rawRuns.map((r: any) => {
-    const gross = r.gross_energy_j ?? r.totalJoules ?? r.grossEnergy?.joules ?? null;
-    const inc = r.net_or_modelled_energy_j ?? r.incrementalJoules ?? null;
-    const compTok = r.completion_tokens ?? r.completionTokens ?? r.tokens ?? 0;
-    const promptTok = r.prompt_tokens ?? r.promptTokens ?? 0;
+    const gross = r.gross_energy_j ?? r.totalJoules ?? r.grossEnergy?.joules ?? r.energy?.grossJ ?? null;
+    const inc = r.net_or_modelled_energy_j ?? r.incrementalJoules ?? r.energy?.incrementalJ ?? null;
+    const compTok = r.completion_tokens ?? r.completionTokens ?? r.totalCompletionTokens ?? r.tokens ?? 0;
+    const promptTok = r.prompt_tokens ?? r.promptTokens ?? r.totalPromptTokens ?? 0;
     const totTok = r.total_tokens ?? r.totalTokens ?? (compTok + promptTok);
-    const respText = r.response_text ?? r.responseSnippet ?? r.response ?? '';
-    const promptTxt = r.promptText ?? r.prompt_id ?? r.prompt ?? '';
-    const rawStat = resolveEffectiveRunQualityStatus(r);
+    const respText = r.response_text ?? r.responseSnippet ?? r.response ?? r.finalAnswer ?? '';
+    const promptTxt = r.promptText ?? r.prompt_id ?? r.prompt ?? r.query ?? '';
+    const mudilabQuality =
+      r.energy?.qualityBadge === 'VALID'
+        ? 'VALID'
+        : r.energy?.qualityBadge === 'UNCERTAIN'
+          ? 'QUALIFIED'
+          : r.energy?.qualityBadge === 'UNAVAILABLE'
+            ? 'UNAVAILABLE'
+            : null;
+    const rawStat = mudilabQuality ?? resolveEffectiveRunQualityStatus(r);
     const noteReasons =
       typeof r.energy_notes === 'string' && r.energy_notes.trim().length > 0
         ? r.energy_notes
@@ -147,18 +155,48 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
     const filteredQualityReasons = filterUiQualityReasons(
       Array.isArray(r.qualityMetrics?.reasons) ? r.qualityMetrics.reasons : noteReasons
     );
-    const model = r.model_name ?? r.modelName ?? r.modelTag ?? 'unknown-model';
-    const lat = r.latency_s ?? ((r.latencyMs ?? 0) / 1000);
+    const model =
+      r.model_name ??
+      r.modelName ??
+      r.modelTag ??
+      (r.model ? `${r.model}${r.strategyId ? ` · ${r.strategyId}` : ''}` : 'unknown-model');
+    const lat = r.latency_s ?? (((r.latencyMs ?? r.totalLatencyMs ?? 0)) / 1000);
     const tps = lat > 0 ? totTok / lat : 0;
+    const energyDomain = r.energy_domain ?? r.energy?.domain ?? 'cpu_package';
+
+    const mudilabEvaluation =
+      r.verdict && typeof r.verdict.overallCorrect === 'boolean'
+        ? {
+            isCorrect: Boolean(r.verdict.overallCorrect),
+            correctnessVerdict: (r.verdict.overallCorrect ? 'correct' : 'incorrect') as 'correct' | 'incorrect',
+            complianceStatus: 'pass' as const,
+            note: [
+              r.taskId ? `[${r.taskId}]` : null,
+              r.verdict.failureCategory && r.verdict.failureCategory !== 'none' ? r.verdict.failureCategory : null,
+              r.verdict.expectedSummary ? `expected ${r.verdict.expectedSummary}` : null
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          }
+        : null;
 
     return {
       ...r,
       id: r.id || r.runId || `run_${Math.random().toString(36).substring(2, 9)}`,
       modelName: model,
       modelTag: model,
-      sourceMode: r.sourceMode || r.target_type || 'local_ollama',
+      sourceMode: r.sourceMode || r.target_type || r.executionTarget || 'local_ollama',
       totalJoules: gross,
-      grossEnergy: r.grossEnergy || (gross !== null ? { joules: gross, basis: 'gross_cpu_package', method: r.energy_method || 'emi-counter', domain: r.energy_domain || 'cpu_package' } : undefined),
+      grossEnergy:
+        r.grossEnergy ||
+        (gross !== null
+          ? {
+              joules: gross,
+              basis: 'gross_cpu_package',
+              method: r.energy_method || (energyDomain.includes('physics') ? 'physics-model' : 'emi-counter'),
+              domain: energyDomain
+            }
+          : undefined),
       incrementalJoules: inc,
       completionTokens: compTok,
       promptTokens: promptTok,
@@ -188,19 +226,22 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
               reasons: filteredQualityReasons
             }
           : undefined,
-      evaluation: r.evaluation || (typeof r.auto_correct === 'boolean'
-        ? {
-            isCorrect: r.auto_correct,
-            correctnessVerdict: r.auto_correct ? 'correct' : 'incorrect',
-            complianceStatus: 'pass',
-            note: r.correctness_note
-          }
-        : {
-            isCorrect: null,
-            correctnessVerdict: 'unverified',
-            complianceStatus: 'not_evaluated',
-            note: r.correctness_note
-          })
+      evaluation:
+        r.evaluation ||
+        mudilabEvaluation ||
+        (typeof r.auto_correct === 'boolean'
+          ? {
+              isCorrect: r.auto_correct,
+              correctnessVerdict: r.auto_correct ? 'correct' : 'incorrect',
+              complianceStatus: 'pass',
+              note: r.correctness_note
+            }
+          : {
+              isCorrect: null,
+              correctnessVerdict: 'unverified',
+              complianceStatus: 'not_evaluated',
+              note: r.correctness_note
+            })
     };
   });
 

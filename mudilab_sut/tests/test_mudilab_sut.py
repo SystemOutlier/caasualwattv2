@@ -168,6 +168,108 @@ class MudilabSutRegressionTests(unittest.TestCase):
         self.assertEqual(tr2.output_var, "Age")
         self.assertEqual(tr2.output_val, "Senior")
 
+    def test_evaluator_strips_think_and_ignores_unit_range_markers(self) -> None:
+        # 1. Reasoning <think> mentions wrong number and negated coherence, final answer is correct
+        v1 = evaluate_prediction(
+            ramo="coherence",
+            expected_label="coherence",
+            expected_input={"Age": "Senior"},
+            expected_target_var="Accident",
+            expected_target_state="None",
+            expected_probability=0.72,
+            expected_decision="compatible",
+            predicted_text="<think>Wait, maybe NOT compatible, around 0.15?</think> The evidences are strongly compatible with probability 0.72.",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertTrue(v1.overall_correct, f"Expected think-stripped coherence verdict to pass: {v1}")
+        self.assertEqual(v1.extracted_decision, "compatible")
+        self.assertAlmostEqual(v1.extracted_probability or 0.0, 0.72, places=4)
+
+        # 2. Trailing '[0, 1]' range prose or numbered step '1.' must not overwrite real decimal probability
+        v2 = evaluate_prediction(
+            ramo="cond_prob",
+            expected_label="backward_reasoning",
+            expected_input={"DrivQuality": "Normal"},
+            expected_target_var="Age",
+            expected_target_state="Senior",
+            expected_probability=0.2117,
+            predicted_text="1. The probability is 0.2117 (valid probability in [0, 1]).",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertTrue(v2.overall_correct, f"Expected decimal 0.2117 to beat bare [0, 1]: {v2}")
+        self.assertAlmostEqual(v2.extracted_probability or 0.0, 0.2117, places=4)
+
+        # 3. Generic '[0, 1]' before actual counterfactual interval '[0.1400, 0.4200]'
+        v3 = evaluate_prediction(
+            ramo="counterfactual",
+            expected_label="counterfactual",
+            expected_input={"Age": "Senior"},
+            expected_target_var="Accident",
+            expected_target_state="Severe",
+            expected_lower=0.14,
+            expected_upper=0.42,
+            predicted_text="A counterfactual probability lies in [0, 1]. For this query, the bounds are [0.1400, 0.4200].",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertTrue(v3.overall_correct, f"Expected specific counterfactual interval to beat [0, 1]: {v3}")
+        self.assertAlmostEqual(v3.extracted_lower or 0.0, 0.14, places=4)
+        self.assertAlmostEqual(v3.extracted_upper or 0.0, 0.42, places=4)
+
+    def test_second_audit_python_core_regressions(self) -> None:
+        # 1. Wrong mapping with coinciding probability MUST NOT pass as overall_correct
+        v_fp = evaluate_prediction(
+            ramo="cond_prob",
+            expected_label="backward_reasoning",
+            expected_input={"DrivQuality": "Normal"},
+            expected_target_var="Age",
+            expected_target_state="Senior",
+            expected_probability=0.20,
+            predicted_label="backward_reasoning",
+            predicted_input={"Airbag": "True"},  # WRONG variable!
+            predicted_target_var="Age",
+            predicted_target_state="Senior",
+            predicted_probability=0.20,  # Coinciding number!
+            tool_invoked=True,
+            require_tool=True,
+        )
+        self.assertFalse(v_fp.mapping_ok)
+        self.assertFalse(v_fp.overall_correct, "Wrong mapping with coinciding probability must NOT be overall_correct")
+        self.assertEqual(v_fp.failure_category, "grounding_wrong_mapping")
+
+        # 2. Boolean False output_val in cau_inference must normalize to 'False' instead of being dropped
+        res_bool = cau_inference(
+            label="backward_reasoning",
+            input_vars={"Age": "Senior"},
+            output_var="Airbag",
+            output_val=False,  # type: ignore[arg-type]
+        )
+        self.assertTrue(res_bool["ok"], f"Boolean False output_val should succeed: {res_bool}")
+        self.assertEqual(res_bool["normalized_output"], {"Airbag": "False"})
+
+        # 3. Empty raw_label string falls back to label inside JSON payload
+        net = load_bif_file(DEFAULT_BIF_PATH)
+        tr = normalize_translation(
+            '{"label":"intervention","input":{"Age":"Senior"},"output":{"Airbag":false}}',
+            net,
+            raw_label="",
+        )
+        self.assertTrue(tr.ok, f"Expected empty raw_label to fall back to JSON label: {tr.errors}")
+        self.assertEqual(tr.canonical_label, "intervention")
+        self.assertEqual(tr.output_val, "False")
+
+        # 4. Contradictory zero-probability evidence in backward_reasoning returns structured ok=False (no crash)
+        res_zero = cau_inference(
+            label="backward_reasoning",
+            input_vars={"Accident": "None", "ThisCarDam": "Severe"},
+            output_var="Age",
+            output_val="Senior",
+        )
+        self.assertFalse(res_zero["ok"])
+        self.assertEqual(res_zero["failure_category"], "tool_runtime_error")
+
 
 if __name__ == "__main__":
     unittest.main()

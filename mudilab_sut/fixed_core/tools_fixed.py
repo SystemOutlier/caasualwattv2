@@ -48,22 +48,29 @@ def cau_inference(
     - Typed Track A/B arguments: `label`, `input_vars`, `output_var`, `output_val`
     - Legacy dict/JSON `features={"input": {...}, "output": {var: val}}` (parsed safely without `eval`)
     """
-    engine = CausalEngine(network, prefer_pyagrum=prefer_pyagrum) if network is not None else get_engine(bif_path, prefer_pyagrum=prefer_pyagrum)
+    if network is not None:
+        net_key = f"sha::{network.sha256}::{prefer_pyagrum}"
+        if net_key not in _ENGINE_CACHE:
+            _ENGINE_CACHE[net_key] = CausalEngine(network, prefer_pyagrum=prefer_pyagrum)
+        engine = _ENGINE_CACHE[net_key]
+    else:
+        engine = get_engine(bif_path, prefer_pyagrum=prefer_pyagrum)
     net = engine.network
 
     if features is not None:
         norm = normalize_translation(features, net, raw_label=label)
     else:
+        has_out_val = output_val is not None and str(output_val).strip() != ""
         payload = {
             "input": input_vars if isinstance(input_vars, dict) else {},
-            "output": {output_var: output_val} if output_var and output_val else {},
+            "output": {output_var: output_val} if (output_var and has_out_val) else {},
         }
         if isinstance(input_vars, str):
             norm = normalize_translation(input_vars, net, raw_label=label)
         else:
             norm = normalize_translation(payload, net, raw_label=label)
 
-    canonical_lbl = canonicalize_label(label)
+    canonical_lbl = canonicalize_label(label) or norm.canonical_label
     if not norm.ok:
         return {
             "ok": False,
@@ -78,88 +85,100 @@ def cau_inference(
     out_v = norm.output_var
     out_s = norm.output_val
 
-    if canonical_lbl == "backward_reasoning":
-        post = engine.posterior(out_v, in_map)
-        prob = post[out_s]
-        answer = f"The probability of {out_v} is {out_s} given the provided conditions is {prob:.4f}"
-        return {
-            "ok": True,
-            "label": canonical_lbl,
-            "probability": prob,
-            "posterior": post,
-            "answer": answer,
-            "normalized_input": in_map,
-            "normalized_output": {out_v: out_s},
-            "adjustments": norm.adjustments,
-            "backend": engine.backend_name,
-            "network_sha256": net.sha256,
-        }
+    try:
+        if canonical_lbl == "backward_reasoning":
+            post = engine.posterior(out_v, in_map)
+            prob = post[out_s]
+            answer = f"The probability of {out_v} is {out_s} given the provided conditions is {prob:.4f}"
+            return {
+                "ok": True,
+                "label": canonical_lbl,
+                "probability": prob,
+                "posterior": post,
+                "answer": answer,
+                "normalized_input": in_map,
+                "normalized_output": {out_v: out_s},
+                "adjustments": norm.adjustments,
+                "backend": engine.backend_name,
+                "network_sha256": net.sha256,
+            }
 
-    if canonical_lbl == "intervention":
-        post = engine.intervention(out_v, in_map)
-        prob = post[out_s]
-        answer = f"The probability of {out_v} equal to {out_s} given the current intervention is {prob:.4f}"
-        return {
-            "ok": True,
-            "label": canonical_lbl,
-            "probability": prob,
-            "posterior": post,
-            "answer": answer,
-            "normalized_input": in_map,
-            "normalized_output": {out_v: out_s},
-            "adjustments": norm.adjustments,
-            "backend": engine.backend_name,
-            "network_sha256": net.sha256,
-        }
+        if canonical_lbl == "intervention":
+            post = engine.intervention(out_v, in_map)
+            prob = post[out_s]
+            answer = f"The probability of {out_v} equal to {out_s} given the current intervention is {prob:.4f}"
+            return {
+                "ok": True,
+                "label": canonical_lbl,
+                "probability": prob,
+                "posterior": post,
+                "answer": answer,
+                "normalized_input": in_map,
+                "normalized_output": {out_v: out_s},
+                "adjustments": norm.adjustments,
+                "backend": engine.backend_name,
+                "network_sha256": net.sha256,
+            }
 
-    if canonical_lbl == "coherence":
-        res = engine.coherence(out_v, out_s, in_map)
-        prob = res["probability"]
-        if res["compatible"]:
-            answer = f"Evidences are compatible with a single {out_v} of {out_s} with a probability of {prob:.4f}"
-        else:
-            answer = f"Evidences are NOT strongly compatible with a single {out_v} of {out_s} with a probability of {prob:.4f}"
-        return {
-            "ok": True,
-            "label": canonical_lbl,
-            "probability": prob,
-            "compatible": res["compatible"],
-            "decision": res["decision"],
-            "answer": answer,
-            "normalized_input": in_map,
-            "normalized_output": {out_v: out_s},
-            "adjustments": norm.adjustments,
-            "backend": engine.backend_name,
-            "network_sha256": net.sha256,
-        }
+        if canonical_lbl == "coherence":
+            res = engine.coherence(out_v, out_s, in_map)
+            prob = res["probability"]
+            if res["compatible"]:
+                answer = f"Evidences are compatible with a single {out_v} of {out_s} with a probability of {prob:.4f}"
+            else:
+                answer = f"Evidences are NOT strongly compatible with a single {out_v} of {out_s} with a probability of {prob:.4f}"
+            return {
+                "ok": True,
+                "label": canonical_lbl,
+                "probability": prob,
+                "compatible": res["compatible"],
+                "decision": res["decision"],
+                "answer": answer,
+                "normalized_input": in_map,
+                "normalized_output": {out_v: out_s},
+                "adjustments": norm.adjustments,
+                "backend": engine.backend_name,
+                "network_sha256": net.sha256,
+            }
 
-    if canonical_lbl == "counterfactual":
-        cause_var, cause_state = next(iter(in_map.items()))
-        bounds = engine.counterfactual_bounds(out_v, out_s, cause_var, cause_state)
-        lo, hi = bounds["lower"], bounds["upper"]
-        answer = f"The answer is between {lo:.4f} and {hi:.4f}"
-        return {
-            "ok": True,
-            "label": canonical_lbl,
-            "lower": lo,
-            "upper": hi,
-            "bounds": bounds,
-            "answer": answer,
-            "normalized_input": in_map,
-            "normalized_output": {out_v: out_s},
-            "adjustments": norm.adjustments,
-            "backend": engine.backend_name,
-            "network_sha256": net.sha256,
-        }
+        if canonical_lbl == "counterfactual":
+            cause_var, cause_state = next(iter(in_map.items()))
+            bounds = engine.counterfactual_bounds(out_v, out_s, cause_var, cause_state)
+            lo, hi = bounds["lower"], bounds["upper"]
+            answer = f"The answer is between {lo:.4f} and {hi:.4f}"
+            return {
+                "ok": True,
+                "label": canonical_lbl,
+                "lower": lo,
+                "upper": hi,
+                "bounds": bounds,
+                "answer": answer,
+                "normalized_input": in_map,
+                "normalized_output": {out_v: out_s},
+                "adjustments": norm.adjustments,
+                "backend": engine.backend_name,
+                "network_sha256": net.sha256,
+            }
 
-    if canonical_lbl == "influence":
-        arcs = [f"({u} -> {v})" for u, v in net.arcs if u in in_map or v == out_v]
-        answer = f"Causal arcs involving the queried variables: {', '.join(arcs) if arcs else 'none'}"
+        if canonical_lbl == "influence":
+            arcs = [f"({u} -> {v})" for u, v in net.arcs if u in in_map or v == out_v]
+            answer = f"Causal arcs involving the queried variables: {', '.join(arcs) if arcs else 'none'}"
+            return {
+                "ok": True,
+                "label": canonical_lbl,
+                "arcs": arcs,
+                "answer": answer,
+                "normalized_input": in_map,
+                "normalized_output": {out_v: out_s},
+                "adjustments": norm.adjustments,
+                "backend": engine.backend_name,
+                "network_sha256": net.sha256,
+            }
+    except Exception as exc:
         return {
-            "ok": True,
-            "label": canonical_lbl,
-            "arcs": arcs,
-            "answer": answer,
+            "ok": False,
+            "error": str(exc),
+            "failure_category": "tool_runtime_error",
             "normalized_input": in_map,
             "normalized_output": {out_v: out_s},
             "adjustments": norm.adjustments,

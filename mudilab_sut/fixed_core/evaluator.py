@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 import re
 from typing import Any
 
-from .normalizer import canonicalize_label
+from .normalizer import canonicalize_label, strip_thinking_blocks
 
 
 DEFAULT_TOL = 0.0005
@@ -48,7 +48,7 @@ def normalize_coherence_decision(text: str | bool | None) -> str | None:
         return "compatible" if text else "non_compatibile"
     if text is None:
         return None
-    s = str(text).strip().lower()
+    s = strip_thinking_blocks(str(text)).strip().lower()
     if s in ("non_compatibile", "not_compatible", "incompatible", "false", "no"):
         return "non_compatibile"
     if s in ("compatible", "compatibile", "true", "yes"):
@@ -69,24 +69,28 @@ def normalize_coherence_decision(text: str | bool | None) -> str | None:
 
 def extract_probabilities_from_text(text: str) -> list[float]:
     """Extract normalized probability values in [0, 1] from text, supporting both decimals (0.2117)
-    and percentages (21.17% -> 0.2117). Preserves appearance order.
+    and percentages (21.17% -> 0.2117). Strips <think> blocks first and prefers explicit decimals/
+    percentages over bare 0/1 integer list markers or '[0, 1]' range prose when both appear.
     """
-    src = str(text or "")
-    out: list[float] = []
-    # Match either percentage (e.g. 21.17%, 100%) or probability decimal/integer in [0, 1]
+    src = strip_thinking_blocks(str(text or ""))
+    explicit: list[float] = []
+    bare_int: list[float] = []
     pattern = re.compile(
-        r"(?<![A-Za-z0-9_])(?:(?P<pct>\d{1,3}(?:\.\d+)?)\s*%|(?P<dec>0?\.\d+|1\.0+|[01])(?![A-Za-z0-9_%]|\.\d))"
+        r"(?<![A-Za-z0-9_])(?:(?P<pct>\d{1,3}(?:\.\d+)?)\s*%|(?P<dec>0?\.\d+|1\.0+)(?![A-Za-z0-9_%]|\.\d)|(?P<bare>[01])(?![A-Za-z0-9_%]|\.\d))"
     )
     for m in pattern.finditer(src):
         if m.group("pct") is not None:
             val = float(m.group("pct")) / 100.0
             if 0.0 <= val <= 1.0:
-                out.append(val)
+                explicit.append(val)
         elif m.group("dec") is not None:
             val = float(m.group("dec"))
             if 0.0 <= val <= 1.0:
-                out.append(val)
-    return out
+                explicit.append(val)
+        elif m.group("bare") is not None:
+            val = float(m.group("bare"))
+            bare_int.append(val)
+    return explicit if explicit else bare_int
 
 
 # Backward-compatible alias
@@ -96,14 +100,16 @@ def extract_numbers(text: str) -> list[float]:
 
 def extract_interval_from_text(text: str) -> tuple[float, float] | None:
     """Extract a counterfactual [lower, upper] interval from prose or bracketed output."""
-    src = str(text or "")
-    # Explicit bracket or "between X and Y" / "from X to Y"
-    m = re.search(
-        r"(?:\[|\b(?:between|tra|from|da)\s+)(?P<a>\d{1,3}(?:\.\d+)?%?|0?\.\d+)\s*(?:,|;|to|and|e|a|-|–)\s*(?P<b>\d{1,3}(?:\.\d+)?%?|0?\.\d+)\s*\]?",
-        src,
-        flags=re.IGNORECASE,
+    src = strip_thinking_blocks(str(text or ""))
+    # Collect all explicit bracket or "between X and Y" / "from X to Y" intervals and prefer the last specific one
+    matches = list(
+        re.finditer(
+            r"(?:\[|\b(?:between|tra|from|da)\s+)(?P<a>\d{1,3}(?:\.\d+)?%?|0?\.\d+)\s*(?:,|;|to|and|e|a|-|–)\s*(?P<b>\d{1,3}(?:\.\d+)?%?|0?\.\d+)\s*\]?",
+            src,
+            flags=re.IGNORECASE,
+        )
     )
-    if m:
+    if matches:
         def _parse_one(tok: str) -> float | None:
             if tok.endswith("%"):
                 v = float(tok[:-1]) / 100.0
@@ -111,10 +117,23 @@ def extract_interval_from_text(text: str) -> tuple[float, float] | None:
                 v = float(tok)
             return v if 0.0 <= v <= 1.0 else None
 
-        va = _parse_one(m.group("a"))
-        vb = _parse_one(m.group("b"))
-        if va is not None and vb is not None:
-            return (min(va, vb), max(va, vb))
+        parsed_pairs: list[tuple[float, float, bool]] = []
+        for m in matches:
+            va = _parse_one(m.group("a"))
+            vb = _parse_one(m.group("b"))
+            if va is not None and vb is not None:
+                lo, hi = min(va, vb), max(va, vb)
+                # Flag generic unit-interval mention "[0, 1]" without decimals so real bounds win over it
+                is_bare_unit = (
+                    m.group("a").strip() == "0"
+                    and m.group("b").strip() == "1"
+                )
+                parsed_pairs.append((lo, hi, is_bare_unit))
+        specific = [(lo, hi) for lo, hi, is_unit in parsed_pairs if not is_unit]
+        if specific:
+            return specific[-1]
+        if parsed_pairs:
+            return (parsed_pairs[-1][0], parsed_pairs[-1][1])
 
     nums = extract_probabilities_from_text(src)
     if len(nums) >= 2:
@@ -257,7 +276,7 @@ def evaluate_prediction(
                 notes.append(f"coherence decision mismatch: expected={exp_dec}, got={extracted_dec}")
 
     if require_tool:
-        overall_correct = bool(label_ok and tool_ok and number_ok and (decision_ok is not False))
+        overall_correct = bool(label_ok and mapping_ok and tool_ok and number_ok and (decision_ok is not False))
     else:
         # Direct zero-tool baseline is judged strictly on the correctness of its final answer
         overall_correct = bool(number_ok and (decision_ok is not False))

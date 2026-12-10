@@ -2184,8 +2184,8 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                   />
                   <span>
                     {isIt
-                      ? 'Disabilita blocchi <think> sui modelli reasoning (think: false)'
-                      : 'Disable <think> reasoning blocks on Ollama (think: false)'}
+                      ? 'Disabilita blocchi <think> sui modelli reasoning (think: false; se deselezionato usa budget esteso 1024–2048 tok / timeout 150s)'
+                      : 'Disable <think> reasoning blocks on Ollama (think: false; unchecked uses expanded 1024–2048 tok budget / 150s timeout)'}
                   </span>
                 </label>
 

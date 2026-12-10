@@ -2676,6 +2676,38 @@ async function runTests() {
     '22.5 (Audit P1-3) buildMudilabCsv esporta tutte le colonne di provenienza causale, energetica, tri-stato, eval_counts e mapping_adjustments'
   );
 
+  // 22.6: aggregateStrategyRuns does not inherit 'unavailable' energyDomain from a leading timed-out error run when later runs measured real energy
+  const timedOutC0 = makeBaseTrace({
+    runId: 'c0_timeout_1',
+    taskId: 'CP1',
+    strategyId: 'C0_direct_llm',
+    track: 'C0',
+    toolCaller: 'none',
+    totalLatencyMs: 0,
+    energy: { grossJ: 0, incrementalJ: null, domain: 'unavailable', qualityBadge: 'UNAVAILABLE' }
+  });
+  const measuredC0 = makeBaseTrace({
+    runId: 'c0_measured_2',
+    taskId: 'CF01',
+    strategyId: 'C0_direct_llm',
+    track: 'C0',
+    toolCaller: 'none',
+    totalLatencyMs: 11367,
+    energy: {
+      grossJ: 343.485,
+      incrementalJ: 120.0,
+      domain: 'cpu_package',
+      qualityBadge: 'UNAVAILABLE',
+      rawStatus: 'INVALID',
+      method: 'emi-counter'
+    }
+  });
+  const aggMixedC0 = aggregateStrategyRuns([timedOutC0, measuredC0]);
+  assert(
+    aggMixedC0.length === 1 && aggMixedC0[0].energyDomain === 'cpu_package' && aggMixedC0[0].totalEnergyJ === 343.485,
+    '22.6 aggregateStrategyRuns seleziona il dominio energetico reale (cpu_package) anche se il primo run del gruppo è andato in timeout (unavailable)'
+  );
+
   console.log('\n====================================================');
   console.log('🎉 TUTTI I TEST UNITARI DEI METODI SONO STATI SUPERATI!');
   console.log('====================================================\n');

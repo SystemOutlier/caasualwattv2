@@ -443,8 +443,15 @@ async function callOllamaNativeChat(params: {
   let tryNoThink = disableThink && serverThinkSupportCache.get(cacheKey) !== false;
   let tryTools = Boolean(params.tools && params.tools.length > 0);
   let usedToolsFallback = false;
-  const maxTokens = params.numPredict ?? 512;
-  const stepTimeoutMs = params.timeoutMs ?? 45_000;
+  const baseTokens = params.numPredict ?? 512;
+  const maxTokens = disableThink
+    ? baseTokens
+    : baseTokens <= 128
+      ? 1024
+      : baseTokens <= 384
+        ? 1536
+        : Math.max(baseTokens, 2048);
+  const stepTimeoutMs = params.timeoutMs ?? (disableThink ? 90_000 : 150_000);
 
   const makeBody = (withTools: boolean, withNoThink: boolean): Record<string, unknown> => {
     const b: Record<string, unknown> = {
@@ -814,6 +821,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
     const model = String(body.model || 'llama3.2:3b');
     const cloudProvider = body.cloudProvider ? String(body.cloudProvider) : '';
     const ollamaHost = String(body.ollamaHost || 'http://localhost:11434');
+    const noThink = body.noThink !== false;
     const taskMeta = (body.taskMeta && typeof body.taskMeta === 'object' ? body.taskMeta : null) as Record<string, unknown> | null;
 
     if (!query) {
@@ -1224,6 +1232,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               messages: msgs,
               tools: opts?.tools,
               jsonMode: opts?.jsonMode,
+              noThink,
               numPredict: opts?.numPredict,
               temperature: 0
             });
@@ -1253,7 +1262,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         };
 
         if (strategyMeta.track === 'C0') {
-          const directSystem = `You are a causal reasoning assistant answering WITHOUT any external computational tools.\nGiven the Bayesian Network structure below, answer the user's question directly and concisely:\n- For conditional probability or intervention queries, state the final decimal probability in [0, 1] (e.g., 0.2117).\n- For coherence queries, explicitly state whether the evidences are "strongly compatible" or "NOT strongly compatible" AND give the decimal probability.\n- For counterfactual queries, provide the exact probability interval [lower, upper] in [0, 1].\n\n${compactDesc}`;
+          const directSystem = `You are a causal reasoning assistant answering WITHOUT any external computational tools.\nGiven the Bayesian Network structure below, answer directly in at most 3 short sentences:\n- For conditional probability or intervention queries, state the final decimal probability in [0, 1] (e.g., 0.2117).\n- For coherence queries, explicitly state whether the evidences are "strongly compatible" or "NOT strongly compatible" AND give the decimal probability.\n- For counterfactual queries, provide the exact probability interval [lower, upper] in [0, 1].\n\n${compactDesc}`;
           const sDirect = await runTextStep(query, { system: directSystem, numPredict: 512 });
           totalPromptTokens += sDirect.promptTokens;
           totalCompletionTokens += sDirect.completionTokens;

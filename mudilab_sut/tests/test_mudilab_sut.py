@@ -137,9 +137,9 @@ class MudilabSutRegressionTests(unittest.TestCase):
             _, cert = certify_bif_file(p)
             self.assertEqual(cert.status, "CERTIFIED", f"Cert failed for {p}: {cert.issues}")
 
-    def test_evaluator_20_case_golden_audit(self) -> None:
+    def test_evaluator_21_case_golden_audit(self) -> None:
         audit = run_evaluator_golden_audit()
-        self.assertEqual(audit["total"], 20)
+        self.assertEqual(audit["total"], 21)
         self.assertEqual(audit["oracleVersion"], ORACLE_VERSION)
         self.assertTrue(audit["allPassed"], f"Failed audit cases: {[c for c in audit['cases'] if not c['passed']]}")
 
@@ -475,6 +475,42 @@ class MudilabSutRegressionTests(unittest.TestCase):
         )
         self.assertFalse(v_conf_iv.overall_correct)
         self.assertEqual(v_conf_iv.failure_category, "direct_invalid_interval")
+
+    def test_diagnostic_error_and_line_metadata_not_extracted_as_probability(self) -> None:
+        v_err = evaluate_prediction(
+            ramo="coherence",
+            expected_label="coherence",
+            expected_input={"VehicleYear": "Older", "ThisCarCost": "Thousand"},
+            expected_target_var="MedCost",
+            expected_target_state="Thousand",
+            expected_probability=0.987954,
+            expected_decision="compatible",
+            predicted_label="",
+            predicted_text="Pre-tool validation failed: Unable to parse structured dictionary from output: invalid syntax (<unknown>, line 0)",
+            tool_invoked=False,
+            pre_tool_failure_category="grounding_parse_error",
+            require_tool=True,
+            require_label=True,
+        )
+        self.assertFalse(v_err.overall_correct)
+        self.assertEqual(v_err.failure_category, "grounding_parse_error")
+        self.assertIsNone(v_err.extracted_probability)
+        self.assertIsNone(v_err.extracted_decision)
+
+        v_line = evaluate_prediction(
+            ramo="cond_prob",
+            expected_label="backward_reasoning",
+            expected_input={"DrivQuality": "Normal"},
+            expected_target_var="Age",
+            expected_target_state="Senior",
+            expected_probability=0.0,
+            predicted_text="Parse error at line 0, column 1: no probability estimate available.",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertFalse(v_line.overall_correct)
+        self.assertEqual(v_line.failure_category, "direct_no_number")
+        self.assertIsNone(v_line.extracted_probability)
 
 
 if __name__ == "__main__":

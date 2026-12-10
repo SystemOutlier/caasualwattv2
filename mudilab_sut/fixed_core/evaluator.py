@@ -19,7 +19,7 @@ from typing import Any
 from .normalizer import canonicalize_label, strip_thinking_blocks
 
 
-ORACLE_VERSION = "mudilab-oracle/2.1.0"
+ORACLE_VERSION = "mudilab-oracle/2.1.1"
 DEFAULT_TOL = 0.0005
 DIRECT_TOL = 0.005  # 0.5 percentage points tolerance for direct prose/percentage answers without tools
 
@@ -84,7 +84,8 @@ _NON_PROB_CONTEXT_RE = re.compile(
     r"\b(?:confidence(?:\s+(?:estimate|level|interval|score|bound|rating))?|"
     r"certaint(?:y|ies)|threshold|soglia|tolerance|tolleranza|margin\s+of\s+error|"
     r"significance|alpha|p-value|z-score|ci|"
-    r"version|ver\.?|step|section|table|figure|fig\.?|eq\.?|equation)\b[^.!?;\n]{0,40}$",
+    r"version|ver\.?|step|section|table|figure|fig\.?|eq\.?|equation|"
+    r"line|col|column|char|position|index|offset|code|status|http|port|errno|exit)\b[^.!?;\n]{0,40}$",
     flags=re.IGNORECASE,
 )
 
@@ -394,6 +395,10 @@ def evaluate_prediction(
     tolerance_used = eff_base_tol
     invalid_interval_reason: str | None = None
     invalid_probability_reason: str | None = None
+    is_diagnostic_error_text = bool(
+        pre_tool_failure_category
+        or re.match(r"^\s*(?:Pre-tool validation failed|Runtime error)\s*:", str(predicted_text or ""), flags=re.IGNORECASE)
+    )
 
     if ramo == "counterfactual":
         if extracted_lo is not None and extracted_hi is not None:
@@ -407,7 +412,7 @@ def evaluate_prediction(
                 notes.append(invalid_interval_reason)
                 extracted_lo = None
                 extracted_hi = None
-        else:
+        elif not is_diagnostic_error_text:
             parsed_iv = _analyze_interval_in_text(predicted_text)
             if parsed_iv["status"] == "ok" and parsed_iv["interval"] is not None:
                 extracted_lo, extracted_hi = parsed_iv["interval"]
@@ -450,7 +455,7 @@ def evaluate_prediction(
                 invalid_probability_reason = f"invalid probability outside [0, 1]: {extracted_prob:.6f}"
                 notes.append(invalid_probability_reason)
                 extracted_prob = None
-        else:
+        elif not is_diagnostic_error_text:
             prob_analysis = _analyze_probabilities_in_text(predicted_text)
             if prob_analysis["contradictory_invalid"]:
                 invalid_vals = prob_analysis["invalid_negative"] + prob_analysis["invalid_out_of_range"]
@@ -493,7 +498,9 @@ def evaluate_prediction(
 
         if ramo == "coherence":
             exp_dec = normalize_coherence_decision(expected_decision)
-            extracted_dec = normalize_coherence_decision(predicted_decision) or normalize_coherence_decision(predicted_text)
+            extracted_dec = normalize_coherence_decision(predicted_decision) or (
+                None if is_diagnostic_error_text else normalize_coherence_decision(predicted_text)
+            )
             if extracted_dec is None and extracted_prob is not None:
                 extracted_dec = "compatible" if extracted_prob >= 0.60 else "non_compatibile"
             decision_ok = bool(exp_dec is not None and extracted_dec == exp_dec)
@@ -944,6 +951,27 @@ def run_evaluator_golden_audit() -> dict[str, Any]:
                 predicted_text="The counterfactual bounds are [0.20, 0.80], or alternatively [0.80, 0.20].",
                 require_tool=False,
                 require_label=False,
+            ),
+        },
+        {
+            "id": "EV-21",
+            "title": "Pre-tool syntax error ('line 0') does not extract 0.0 or fabricate coherence decision",
+            "expectedCorrect": False,
+            "expectedCategory": "grounding_parse_error",
+            "kwargs": dict(
+                ramo="coherence",
+                expected_label="coherence",
+                expected_input={"VehicleYear": "Older", "ThisCarCost": "Thousand"},
+                expected_target_var="MedCost",
+                expected_target_state="Thousand",
+                expected_probability=0.987954,
+                expected_decision="compatible",
+                predicted_label="coherence",
+                predicted_text="Pre-tool validation failed: Unable to parse structured dictionary from output: invalid syntax (<unknown>, line 0)",
+                tool_invoked=False,
+                pre_tool_failure_category="grounding_parse_error",
+                require_tool=True,
+                require_label=True,
             ),
         },
     ]

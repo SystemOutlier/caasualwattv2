@@ -93,15 +93,21 @@ def _ollama_chat(
     no_think: bool = True,
     num_predict: int = 512,
     temperature: float = 0.0,
-    timeout_s: float = 45.0,
+    timeout_s: float | None = None,
 ) -> dict[str, Any]:
     url = f"{host.rstrip('/')}/api/chat"
+    eff_predict = (
+        int(num_predict)
+        if no_think
+        else (1024 if num_predict <= 128 else (1536 if num_predict <= 384 else max(int(num_predict), 2048)))
+    )
+    eff_timeout = float(timeout_s) if timeout_s is not None else (90.0 if no_think else 150.0)
     payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
         "stream": False,
         "keep_alive": "10m",
-        "options": {"temperature": temperature, "num_predict": int(num_predict), "num_ctx": 4096},
+        "options": {"temperature": temperature, "num_predict": eff_predict, "num_ctx": 4096},
     }
     if no_think:
         payload["think"] = False
@@ -113,13 +119,13 @@ def _ollama_chat(
     req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
     t0 = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with urllib.request.urlopen(req, timeout=eff_timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         if exc.code == 400 and "think" in payload:
             payload.pop("think", None)
             req2 = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req2, timeout=timeout_s) as resp:
+            with urllib.request.urlopen(req2, timeout=eff_timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         else:
             raise

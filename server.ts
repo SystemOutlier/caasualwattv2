@@ -1972,13 +1972,45 @@ async function callCloudUpstream(params: {
     targetEndpoint = fixedEndpoints[provider];
   }
 
-  const bodyObj = {
-    model,
-    max_tokens: maxOutputTokens,
-    temperature,
-    messages: [{ role: 'user', content: prompt }]
+  const extractUpstreamErrorDetail = (raw: string): string => {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    let detail = '';
+    try {
+      const parsedErr = JSON.parse(trimmed) as {
+        error?: { message?: string; code?: string; type?: string } | string;
+        message?: string;
+        detail?: string;
+      };
+      if (typeof parsedErr.error === 'string') {
+        detail = parsedErr.error;
+      } else if (parsedErr.error && typeof parsedErr.error === 'object') {
+        const msg = parsedErr.error.message || '';
+        const code = parsedErr.error.code || parsedErr.error.type || '';
+        detail = code && msg && !msg.includes(code) ? `[${code}] ${msg}` : msg || code;
+      } else {
+        detail = parsedErr.message || parsedErr.detail || '';
+      }
+    } catch {
+      detail = trimmed;
+    }
+    return detail
+      .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 220);
   };
-  const bodyJson = JSON.stringify(bodyObj);
+
+  let effectiveModel = model;
+  const makeBodyJson = (modelName: string) =>
+    JSON.stringify({
+      model: modelName,
+      max_tokens: maxOutputTokens,
+      temperature,
+      messages: [{ role: 'user', content: prompt }]
+    });
+
+  let bodyJson = makeBodyJson(effectiveModel);
   const reqHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${apiKey}`,
@@ -1986,17 +2018,40 @@ async function callCloudUpstream(params: {
       ? { 'HTTP-Referer': 'https://casualwatt.local', 'X-Title': 'CasualWatt' }
       : {})
   };
-  const res = await fetch(targetEndpoint, {
+  let res = await fetch(targetEndpoint, {
     method: 'POST',
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(60_000),
     headers: reqHeaders,
     body: bodyJson
   });
+  let rawText = await res.text();
+
+  // HuggingFace Inference Providers router occasionally requires an explicit routing suffix (e.g. :fastest)
+  if (!res.ok && res.status === 400 && provider === 'huggingface' && !effectiveModel.includes(':')) {
+    const retryModel = `${effectiveModel}:fastest`;
+    const retryBodyJson = makeBodyJson(retryModel);
+    const retryRes = await fetch(targetEndpoint, {
+      method: 'POST',
+      signal: AbortSignal.timeout(60_000),
+      headers: reqHeaders,
+      body: retryBodyJson
+    });
+    const retryRawText = await retryRes.text();
+    if (retryRes.ok) {
+      res = retryRes;
+      rawText = retryRawText;
+      bodyJson = retryBodyJson;
+      effectiveModel = retryModel;
+    }
+  }
+
   const networkHeadersWaitMs = Math.max(1, Math.round(performance.now() - startedAt));
-  const rawText = await res.text();
   const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
   if (!res.ok) {
-    throw new Error(`${provider} upstream HTTP ${res.status}`);
+    const detail = extractUpstreamErrorDetail(rawText);
+    throw new Error(
+      detail ? `${provider} upstream HTTP ${res.status}: ${detail}` : `${provider} upstream HTTP ${res.status}`
+    );
   }
   const parsed = JSON.parse(rawText) as {
     choices?: Array<{ message?: { content?: string } }>;
@@ -2021,7 +2076,7 @@ async function callCloudUpstream(params: {
     latencyMs,
     requestBytes: requestPayloadBytes,
     responseBytes: responsePayloadBytes,
-    resolvedModel: model,
+    resolvedModel: effectiveModel,
     timing: {
       ttftE2eMs: null,
       networkHeadersWaitMs,
@@ -2370,9 +2425,10 @@ async function streamCloudUpstream(params: {
     };
   }
 
-  const buildOpenAiCompatBody = (withStreamOpts: boolean): string =>
+  let streamModel = model;
+  const buildOpenAiCompatBody = (withStreamOpts: boolean, modelName = streamModel): string =>
     JSON.stringify({
-      ...(provider === 'azure_openai' ? {} : { model }),
+      ...(provider === 'azure_openai' ? {} : { model: modelName }),
       max_tokens: maxOutputTokens,
       temperature,
       stream: true,
@@ -2383,7 +2439,7 @@ async function streamCloudUpstream(params: {
   let bodyJson = buildOpenAiCompatBody(includeStreamOptions);
   let res = await fetch(targetEndpoint, {
     method: 'POST',
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(60_000),
     headers: reqHeaders,
     body: bodyJson
   });
@@ -2392,15 +2448,51 @@ async function streamCloudUpstream(params: {
     bodyJson = buildOpenAiCompatBody(false);
     res = await fetch(targetEndpoint, {
       method: 'POST',
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(60_000),
       headers: reqHeaders,
       body: bodyJson
     });
   }
+  if (!res.ok && res.status === 400 && provider === 'huggingface' && !streamModel.includes(':')) {
+    const retryModel = `${streamModel}:fastest`;
+    const retryBodyJson = buildOpenAiCompatBody(includeStreamOptions, retryModel);
+    const retryRes = await fetch(targetEndpoint, {
+      method: 'POST',
+      signal: AbortSignal.timeout(60_000),
+      headers: reqHeaders,
+      body: retryBodyJson
+    });
+    if (retryRes.ok) {
+      res = retryRes;
+      bodyJson = retryBodyJson;
+      streamModel = retryModel;
+      resolvedModel = retryModel;
+    }
+  }
 
   const networkHeadersWaitMs = Math.max(1, Math.round(performance.now() - startedAt));
   if (!res.ok) {
-    throw new Error(`${provider} upstream HTTP ${res.status}`);
+    const rawErr = await res.text().catch(() => '');
+    let detail = rawErr.trim();
+    try {
+      const parsedErr = JSON.parse(rawErr) as { error?: { message?: string; code?: string } | string; message?: string };
+      if (typeof parsedErr.error === 'string') detail = parsedErr.error;
+      else if (parsedErr.error && typeof parsedErr.error === 'object') {
+        detail = [parsedErr.error.code, parsedErr.error.message].filter(Boolean).join(': ');
+      } else if (parsedErr.message) {
+        detail = parsedErr.message;
+      }
+    } catch {
+      // plain text fallback
+    }
+    const cleanDetail = detail
+      .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 220);
+    throw new Error(
+      cleanDetail ? `${provider} upstream HTTP ${res.status}: ${cleanDetail}` : `${provider} upstream HTTP ${res.status}`
+    );
   }
   onMeta?.({ resolvedModel, networkHeadersWaitMs });
 

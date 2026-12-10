@@ -192,6 +192,7 @@ async function callBrowserOllamaChat(params: {
   signal?: AbortSignal;
 }): Promise<{
   content: string;
+  thinkingTruncatedNote?: string | null;
   toolCalls: Array<{
     name: string;
     arguments: Record<string, unknown>;
@@ -213,8 +214,17 @@ async function callBrowserOllamaChat(params: {
   const disableThink = params.noThink !== false;
   const cacheKey = `${cleanHost}::${params.model}`;
   const canSendThinkFalse = disableThink && ollamaThinkSupportCache.get(cacheKey) !== false;
-  const maxTokens = params.numPredict ?? 512;
-  const stepTimeoutMs = params.timeoutMs ?? 45000;
+  const baseTokens = params.numPredict ?? 512;
+  // When thinking mode is active (noThink === false), allocate headroom so reasoning models
+  // (e.g. Qwen3, DeepSeek-R1) finish <think> AND still have budget to emit the final answer/JSON.
+  const maxTokens = disableThink
+    ? baseTokens
+    : baseTokens <= 128
+      ? 1024
+      : baseTokens <= 384
+        ? 1536
+        : Math.max(baseTokens, 2048);
+  const stepTimeoutMs = params.timeoutMs ?? (disableThink ? 90000 : 150000);
   const hasToolsRequested = Boolean(params.tools && params.tools.length > 0);
 
   const buildPayload = (withTools: boolean, withNoThink: boolean): Record<string, unknown> => {
@@ -343,6 +353,7 @@ async function callBrowserOllamaChat(params: {
   }
 
   const rawContent = String(msg.content || '');
+  const rawThinking = typeof msg.thinking === 'string' ? msg.thinking : '';
   let invocationMode: MudilabToolInvocationMode = toolCalls.length > 0 ? 'native_tool_call' : 'none';
   if (toolCalls.length === 0 && (params.tools?.length || usedToolsFallback)) {
     const emulated = parseBrowserToolEnvelope(rawContent);
@@ -359,9 +370,15 @@ async function callBrowserOllamaChat(params: {
   const evalNs = Number(data.eval_duration || 0) + Number(data.prompt_eval_duration || 0);
   const latencyMs = Math.round((performance.now() - t0) * 100) / 100;
   const evalDurationS = evalNs > 0 ? evalNs / 1e9 : totalNs > 0 ? totalNs / 1e9 : latencyMs / 1000;
+  const doneReason = typeof data.done_reason === 'string' ? data.done_reason : null;
+  const thinkingTruncatedNote =
+    !rawContent.trim() && toolCalls.length === 0 && doneReason === 'length' && rawThinking.trim().length > 0
+      ? `[thinking truncated at num_predict=${maxTokens} before emitting final output]`
+      : null;
 
   return {
     content: rawContent,
+    thinkingTruncatedNote,
     toolCalls,
     rawToolCalls: rawTools,
     invocationMode,
@@ -369,7 +386,7 @@ async function callBrowserOllamaChat(params: {
     promptTokens: Number(data.prompt_eval_count || 0),
     completionTokens: Number(data.eval_count || 0),
     evalCount: typeof data.eval_count === 'number' ? data.eval_count : null,
-    doneReason: typeof data.done_reason === 'string' ? data.done_reason : null,
+    doneReason,
     latencyMs,
     evalDurationS
   };
@@ -620,7 +637,7 @@ async function runLocalOllamaMudilabStrategy(
   try {
 
   if (track === 'C0') {
-    const directSystem = `You are a causal reasoning assistant answering WITHOUT any external computational tools.\nGiven the Bayesian Network structure below, answer the user's question directly and concisely:\n- For conditional probability or intervention queries, state the final decimal probability in [0, 1] (e.g., 0.2117).\n- For coherence queries, explicitly state whether the evidences are "strongly compatible" or "NOT strongly compatible" AND give the decimal probability.\n- For counterfactual queries, provide the exact probability interval [lower, upper] in [0, 1].\n\n${compactDesc}`;
+    const directSystem = `You are a causal reasoning assistant answering WITHOUT any external computational tools.\nGiven the Bayesian Network structure below, answer directly in at most 3 short sentences:\n- For conditional probability or intervention queries, state the final decimal probability in [0, 1] (e.g., 0.2117).\n- For coherence queries, explicitly state whether the evidences are "strongly compatible" or "NOT strongly compatible" AND give the decimal probability.\n- For counterfactual queries, provide the exact probability interval [lower, upper] in [0, 1].\n\n${compactDesc}`;
     const sDirect = await callBrowserOllamaChat({
       host: ollamaHost,
       model,
@@ -644,7 +661,7 @@ async function runLocalOllamaMudilabStrategy(
       evalCount: sDirect.evalCount,
       doneReason: sDirect.doneReason,
       toolInvocationMode: 'none',
-      outputPreview: sDirect.content.slice(0, 260)
+      outputPreview: (sDirect.content || sDirect.thinkingTruncatedNote || '').slice(0, 260)
     });
   } else if (track === 'A') {
     const tools = buildBrowserTypedTools();
@@ -800,7 +817,7 @@ async function runLocalOllamaMudilabStrategy(
         evalCount: s1.evalCount,
         doneReason: s1.doneReason,
         toolInvocationMode: 'python_orchestrated_call',
-        outputPreview: s1.content.slice(0, 260)
+        outputPreview: (s1.content || s1.thinkingTruncatedNote || '').slice(0, 260)
       });
 
       let inf = await normalizeAndInferViaServer({ suiteId, networkVariant, rawPayload: s1.content });
@@ -826,7 +843,7 @@ async function runLocalOllamaMudilabStrategy(
           evalCount: sRep.evalCount,
           doneReason: sRep.doneReason,
           toolInvocationMode: 'python_orchestrated_call',
-          outputPreview: sRep.content.slice(0, 260)
+          outputPreview: (sRep.content || sRep.thinkingTruncatedNote || '').slice(0, 260)
         });
         inf = await normalizeAndInferViaServer({ suiteId, networkVariant, rawPayload: sRep.content });
       }
@@ -856,7 +873,7 @@ async function runLocalOllamaMudilabStrategy(
         evalCount: sCls.evalCount,
         doneReason: sCls.doneReason,
         toolInvocationMode: 'python_orchestrated_call',
-        outputPreview: predictedLabel
+        outputPreview: (predictedLabel || sCls.thinkingTruncatedNote || '').slice(0, 260)
       });
 
       const extPrompt = `Extract the query variables using ONLY this Bayesian Network vocabulary:\n${compactDesc}\n${BROWSER_DISAMBIGUATION_RULES}\nIMPORTANT: Use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\nReturn ONLY valid JSON: {"input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nLabel: ${predictedLabel}\nQuery: ${query}`;
@@ -880,7 +897,7 @@ async function runLocalOllamaMudilabStrategy(
         evalCount: sExt.evalCount,
         doneReason: sExt.doneReason,
         toolInvocationMode: 'python_orchestrated_call',
-        outputPreview: sExt.content.slice(0, 260)
+        outputPreview: (sExt.content || sExt.thinkingTruncatedNote || '').slice(0, 260)
       });
 
       toolResult = await normalizeAndInferViaServer({
@@ -1357,6 +1374,11 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
 
     const toolAttemptRate = n > 0 ? toolAttempted / n : 0;
     const toolSuccessRate = n > 0 ? toolSucceeded / n : 0;
+    const resolvedEnergyDomain =
+      validEnergyRuns[0]?.energy.domain ||
+      arr.find((r) => r.energy.domain && r.energy.domain !== 'unavailable' && r.energy.grossJ > 0)?.energy.domain ||
+      arr.find((r) => r.energy.domain && r.energy.domain !== 'unavailable')?.energy.domain ||
+      sample.energy.domain;
 
     list.push({
       groupKey,
@@ -1364,7 +1386,7 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
       executionTarget: sample.executionTarget,
       cloudProvider: sample.cloudProvider,
       tier,
-      energyDomain: sample.energy.domain,
+      energyDomain: resolvedEnergyDomain,
       strategyId: sample.strategyId,
       track: sample.track,
       toolCaller: sample.toolCaller,

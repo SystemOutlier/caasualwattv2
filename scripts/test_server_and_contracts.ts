@@ -71,9 +71,21 @@ function assert(condition: unknown, message: string): void {
   console.log(`✅ PASSED: ${message}`);
 }
 
-async function waitForServer(url: string, timeoutMs = 15000): Promise<void> {
+async function waitForServer(
+  url: string,
+  timeoutMs = 30000,
+  getExitInfo?: () => { exited: boolean; code: number | null; signal: string | null; logs: string }
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (getExitInfo) {
+      const info = getExitInfo();
+      if (info.exited) {
+        throw new Error(
+          `Test server exited prematurely (code=${info.code}, signal=${info.signal}) before ${url}/api/health became ready.\nLogs:\n${info.logs}`
+        );
+      }
+    }
     try {
       const res = await fetch(`${url}/api/health`);
       if (res.ok) return;
@@ -82,7 +94,8 @@ async function waitForServer(url: string, timeoutMs = 15000): Promise<void> {
     }
     await new Promise(r => setTimeout(r, 250));
   }
-  throw new Error(`Timed out waiting for server at ${url}`);
+  const extra = getExitInfo ? `\nCaptured server logs:\n${getExitInfo().logs}` : '';
+  throw new Error(`Timed out waiting for server at ${url}${extra}`);
 }
 
 async function resolvePythonInvocation(): Promise<{ cmd: string; prefixArgs: string[] }> {
@@ -740,17 +753,41 @@ async function run() {
   // 2. Express Server Integration Tests (spawn on ephemeral port)
   const testPort = 3200 + Math.floor(Math.random() * 700);
   const baseUrl = `http://127.0.0.1:${testPort}`;
-  const tsxBin = path.resolve(
-    process.cwd(),
-    'node_modules',
-    '.bin',
-    process.platform === 'win32' ? 'tsx.cmd' : 'tsx'
-  );
-  const serverProc = spawn(tsxBin, ['server.ts'], {
-    env: { ...process.env, PORT: String(testPort), NODE_ENV: 'test' },
+  const isBunRuntime = Boolean((process.versions as Record<string, string | undefined>).bun);
+  const spawnCmd = isBunRuntime
+    ? process.execPath
+    : path.resolve(process.cwd(), 'node_modules', '.bin', process.platform === 'win32' ? 'tsx.cmd' : 'tsx');
+  const serverProc = spawn(spawnCmd, ['server.ts'], {
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(testPort),
+      NODE_ENV: 'test',
+      CASUALWATT_SKIP_VITE: 'true',
+      CASUALWATT_AUTO_START_BRIDGE: 'false',
+      CASUALWATT_AUTO_START_OLLAMA: 'false'
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
-    shell: process.platform === 'win32'
+    shell: !isBunRuntime && process.platform === 'win32',
+    windowsHide: true
+  });
+
+  const serverLogChunks: string[] = [];
+  let serverExited = false;
+  let serverExitCode: number | null = null;
+  let serverExitSignal: string | null = null;
+  const appendLog = (prefix: string, chunk: Buffer) => {
+    const text = `${prefix}${chunk.toString('utf-8')}`;
+    serverLogChunks.push(text);
+    if (serverLogChunks.length > 60) serverLogChunks.shift();
+  };
+  serverProc.stdout?.on('data', (chunk: Buffer) => appendLog('[stdout] ', chunk));
+  serverProc.stderr?.on('data', (chunk: Buffer) => appendLog('[stderr] ', chunk));
+  serverProc.on('exit', (code, signal) => {
+    serverExited = true;
+    serverExitCode = code;
+    serverExitSignal = signal;
   });
 
   const testFileId = `ci_contract_${Date.now().toString(36)}`;
@@ -758,7 +795,12 @@ async function run() {
   const resultsDir = path.resolve(process.cwd(), 'casualwatt_v2_runs', 'ui_results');
 
   try {
-    await waitForServer(baseUrl);
+    await waitForServer(baseUrl, 30000, () => ({
+      exited: serverExited,
+      code: serverExitCode,
+      signal: serverExitSignal,
+      logs: serverLogChunks.join('')
+    }));
 
     const healthRes = await fetch(`${baseUrl}/api/health`);
     assert(healthRes.ok, '2.1 GET /api/health returns 200 OK');

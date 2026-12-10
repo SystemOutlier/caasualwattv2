@@ -4123,7 +4123,10 @@ print(json.dumps({
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  const skipVite = ['true', '1'].includes((process.env.CASUALWATT_SKIP_VITE ?? '').trim().toLowerCase());
+  if (skipVite) {
+    // Headless API-only mode (used by CI contract tests for fast, deterministic cross-platform boot)
+  } else if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },

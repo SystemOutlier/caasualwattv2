@@ -6,6 +6,7 @@ DAG/CPT certification, exact causal inference, canonical normalization, and orac
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -26,7 +27,11 @@ from mudilab_sut.fixed_core.bif_engine import (
     perturb_bif_network,
     serialize_bif,
 )
-from mudilab_sut.fixed_core.evaluator import evaluate_prediction, run_evaluator_golden_audit
+from mudilab_sut.fixed_core.evaluator import (
+    ORACLE_VERSION,
+    evaluate_prediction,
+    run_evaluator_golden_audit,
+)
 from mudilab_sut.fixed_core.normalizer import canonicalize_label, normalize_translation
 from mudilab_sut.fixed_core.tools_fixed import cau_inference
 
@@ -39,11 +44,17 @@ def _ensure_builtin_suites() -> None:
         build_and_save_bnlearn_suites()
 
 
-def _network_summary(net_path: Path) -> dict[str, Any]:
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _network_summary(net_path: Path, display_name: str | None = None) -> dict[str, Any]:
     net = load_bif_file(net_path)
     cert = certify_bif_network(net)
+    canonical_name = display_name if (net.name.lower() == "unknown" and display_name) else net.name
     return {
-        "name": net.name,
+        "name": canonical_name,
+        "bifHeaderName": net.name,
         "path": str(net_path),
         "sha256": net.sha256,
         "nodeCount": len(net.node_order),
@@ -146,6 +157,7 @@ def handle_catalog() -> dict[str, Any]:
 
     ins_base = DATA_ROOT / "insurance" / "insurance_grafo.bif"
     ins_pert = DATA_ROOT / "insurance" / "insurance_grafo_perturbato.bif"
+    ins_csv = DATA_ROOT / "insurance" / "benchmark_161.csv"
     ins_tasks = _load_insurance_tasks()
     suites.append({
         "suiteId": "insurance_161",
@@ -154,8 +166,9 @@ def handle_catalog() -> dict[str, Any]:
         "source": "Mudilab_originale + benchmark deterministico certificato",
         "totalTasks": len(ins_tasks),
         "certified": True,
-        "baseNetwork": _network_summary(ins_base),
-        "perturbedNetwork": _network_summary(ins_pert),
+        "benchmarkSha256": _file_sha256(ins_csv),
+        "baseNetwork": _network_summary(ins_base, display_name="Insurance"),
+        "perturbedNetwork": _network_summary(ins_pert, display_name="Insurance_Perturbed"),
         "branchCounts": {
             r: sum(1 for t in ins_tasks if t["ramo"] == r)
             for r in ("cond_prob", "inter", "coherence", "counterfactual")
@@ -167,7 +180,8 @@ def handle_catalog() -> dict[str, Any]:
         ("sachs_bnlearn", "Sachs · bnlearn Standard (24 Query)", "Segnalazione Proteica · Sachs et al.", "sachs"),
     ]:
         bn_dir = DATA_ROOT / "bnlearn"
-        tasks = _load_json_suite_tasks(bn_dir / f"{fname}_benchmark.json")
+        bench_path = bn_dir / f"{fname}_benchmark.json"
+        tasks = _load_json_suite_tasks(bench_path)
         suites.append({
             "suiteId": sid,
             "title": title,
@@ -175,8 +189,9 @@ def handle_catalog() -> dict[str, Any]:
             "source": "bnlearn Bayesian Network Repository (BIF ufficiale + Dirichlet(1) perturbata)",
             "totalTasks": len(tasks),
             "certified": True,
-            "baseNetwork": _network_summary(bn_dir / f"{fname}.bif"),
-            "perturbedNetwork": _network_summary(bn_dir / f"{fname}_perturbed.bif"),
+            "benchmarkSha256": _file_sha256(bench_path),
+            "baseNetwork": _network_summary(bn_dir / f"{fname}.bif", display_name=fname.capitalize()),
+            "perturbedNetwork": _network_summary(bn_dir / f"{fname}_perturbed.bif", display_name=f"{fname.capitalize()}_Perturbed"),
             "branchCounts": {
                 r: sum(1 for t in tasks if t["ramo"] == r)
                 for r in ("cond_prob", "inter", "coherence", "counterfactual")
@@ -197,8 +212,9 @@ def handle_catalog() -> dict[str, Any]:
                         "source": raw.get("source", "Upload utente certificato"),
                         "totalTasks": len(tasks),
                         "certified": bool(raw.get("certified", True)),
-                        "baseNetwork": _network_summary(cdir / "base.bif"),
-                        "perturbedNetwork": _network_summary(cdir / "perturbed.bif"),
+                        "benchmarkSha256": _file_sha256(sjson),
+                        "baseNetwork": _network_summary(cdir / "base.bif", display_name=cdir.name),
+                        "perturbedNetwork": _network_summary(cdir / "perturbed.bif", display_name=f"{cdir.name}_Perturbed"),
                         "branchCounts": {
                             r: sum(1 for t in tasks if t["ramo"] == r)
                             for r in ("cond_prob", "inter", "coherence", "counterfactual")
@@ -210,6 +226,7 @@ def handle_catalog() -> dict[str, Any]:
     return {
         "engineBackend": "pyagrum" if HAS_PYAGRUM else "exact_ve",
         "hasPyAgrum": HAS_PYAGRUM,
+        "oracleVersion": ORACLE_VERSION,
         "suites": suites,
     }
 
@@ -218,18 +235,28 @@ def handle_suite_detail(suite_id: str) -> dict[str, Any]:
     _ensure_builtin_suites()
     base_p, pert_p, title = _resolve_suite_paths(suite_id)
     if suite_id == "insurance_161":
+        bench_p = DATA_ROOT / "insurance" / "benchmark_161.csv"
         tasks = _load_insurance_tasks()
+        disp = "Insurance"
     elif suite_id == "asia_bnlearn":
-        tasks = _load_json_suite_tasks(DATA_ROOT / "bnlearn" / "asia_benchmark.json")
+        bench_p = DATA_ROOT / "bnlearn" / "asia_benchmark.json"
+        tasks = _load_json_suite_tasks(bench_p)
+        disp = "Asia"
     elif suite_id == "sachs_bnlearn":
-        tasks = _load_json_suite_tasks(DATA_ROOT / "bnlearn" / "sachs_benchmark.json")
+        bench_p = DATA_ROOT / "bnlearn" / "sachs_benchmark.json"
+        tasks = _load_json_suite_tasks(bench_p)
+        disp = "Sachs"
     else:
-        tasks = _load_json_suite_tasks(base_p.parent / "suite.json")
+        bench_p = base_p.parent / "suite.json"
+        tasks = _load_json_suite_tasks(bench_p)
+        disp = suite_id
     return {
         "suiteId": suite_id,
         "title": title,
-        "baseNetwork": _network_summary(base_p),
-        "perturbedNetwork": _network_summary(pert_p),
+        "oracleVersion": ORACLE_VERSION,
+        "benchmarkSha256": _file_sha256(bench_p),
+        "baseNetwork": _network_summary(base_p, display_name=disp),
+        "perturbedNetwork": _network_summary(pert_p, display_name=f"{disp}_Perturbed"),
         "tasks": tasks,
     }
 
@@ -290,7 +317,8 @@ def handle_certify(payload: dict[str, Any]) -> dict[str, Any]:
     csv_issues: list[str] = []
     eng = CausalEngine(net, prefer_pyagrum=False)
 
-    if isinstance(csv_text, str) and csv_text.strip():
+    csv_supplied = isinstance(csv_text, str) and bool(csv_text.strip())
+    if csv_supplied:
         reader = csv.DictReader(csv_text.splitlines())
         for idx, row in enumerate(reader, 1):
             try:
@@ -301,23 +329,39 @@ def handle_certify(payload: dict[str, Any]) -> dict[str, Any]:
                 int_raw = row.get("intervention_json") or "{}"
                 ev = json.loads(ev_raw) if ev_raw.strip() else {}
                 interv = json.loads(int_raw) if int_raw.strip() else {}
-                inp = interv if ramo in ("inter", "counterfactual") and interv else ev
 
                 if ramo == "cond_prob":
-                    prob = eng.posterior(tvar, inp)[tstate]
+                    if not ev:
+                        raise ValueError("cond_prob branch requires non-empty evidence_json")
+                    prob = eng.posterior(tvar, ev)[tstate]
                     exp_p, exp_lo, exp_hi, exp_dec = round(prob, 10), None, None, None
                     exp_lbl = "backward_reasoning"
                 elif ramo == "inter":
-                    prob = eng.intervention(tvar, inp)[tstate]
+                    if not interv:
+                        raise ValueError(
+                            "inter branch requires non-empty intervention_json; refusing to reinterpret evidence_json as do()"
+                        )
+                    prob = eng.intervention(tvar, interv)[tstate]
                     exp_p, exp_lo, exp_hi, exp_dec = round(prob, 10), None, None, None
                     exp_lbl = "intervention"
                 elif ramo == "coherence":
-                    c = eng.coherence(tvar, tstate, inp)
+                    if not ev:
+                        raise ValueError("coherence branch requires non-empty evidence_json")
+                    c = eng.coherence(tvar, tstate, ev)
                     exp_p, exp_lo, exp_hi, exp_dec = round(c["probability"], 10), None, None, c["decision"]
                     exp_lbl = "coherence"
                 elif ramo == "counterfactual":
-                    ck, cv = next(iter(inp.items()))
-                    b = eng.counterfactual_bounds(tvar, tstate, ck, cv)
+                    if not interv:
+                        raise ValueError(
+                            "counterfactual branch requires non-empty intervention_json specifying the counterfactual cause"
+                        )
+                    ck, cv = next(iter(interv.items()))
+                    if ck in ev and tvar in ev:
+                        b = eng.conditional_counterfactual_bounds(
+                            tvar, tstate, ck, cv, ev[ck], ev[tvar]
+                        )
+                    else:
+                        b = eng.pns_bounds(tvar, tstate, ck, cv)
                     exp_p, exp_lo, exp_hi, exp_dec = None, round(b["lower"], 10), round(b["upper"], 10), None
                     exp_lbl = "counterfactual"
                 else:
@@ -357,7 +401,7 @@ def handle_certify(payload: dict[str, Any]) -> dict[str, Any]:
     pert_net = perturb_bif_network(net, seed=13)
     pert_text = serialize_bif(pert_net)
 
-    if not custom_tasks:
+    if not custom_tasks and not csv_supplied:
         # Auto-generate certified non-degenerate queries directly from the uploaded BIF
         tmp_dir = CUSTOM_DIR / f"_tmp_{safe_id}"
         tmp_dir.mkdir(parents=True, exist_ok=True)
@@ -389,7 +433,7 @@ def handle_certify(payload: dict[str, Any]) -> dict[str, Any]:
                 for p in tmp_dir.iterdir():
                     p.unlink(missing_ok=True)
                 tmp_dir.rmdir()
-    elif save_suite:
+    elif save_suite and custom_tasks:
         target_dir = CUSTOM_DIR / safe_id
         target_dir.mkdir(parents=True, exist_ok=True)
         (target_dir / "base.bif").write_text(bif_text, encoding="utf-8")
@@ -403,7 +447,7 @@ def handle_certify(payload: dict[str, Any]) -> dict[str, Any]:
         }
         (target_dir / "suite.json").write_text(json.dumps(suite_doc, indent=2), encoding="utf-8")
 
-    result["saved"] = save_suite
+    result["saved"] = bool(save_suite and custom_tasks)
     result["suiteId"] = safe_id
     result["generatedTasksCount"] = len(custom_tasks)
     result["csvIssues"] = csv_issues
@@ -477,6 +521,11 @@ def handle_evaluate(payload: dict[str, Any]) -> dict[str, Any]:
         "toolOk": v.tool_ok,
         "numberOk": v.number_ok,
         "decisionOk": v.decision_ok,
+        "labelStatus": v.label_status,
+        "mappingStatus": v.mapping_status,
+        "toolStatus": v.tool_status,
+        "numberStatus": v.number_status,
+        "decisionStatus": v.decision_status,
         "overallCorrect": v.overall_correct,
         "failureCategory": v.failure_category,
         "absError": v.abs_error,
@@ -488,6 +537,7 @@ def handle_evaluate(payload: dict[str, Any]) -> dict[str, Any]:
         "extractedDecision": v.extracted_decision,
         "expectedSummary": v.expected_summary,
         "toleranceUsed": v.tolerance_used,
+        "oracleVersion": v.oracle_version,
     }
 
 

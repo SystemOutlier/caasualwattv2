@@ -635,12 +635,18 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                 totalPromptTokens: 0,
                 totalCompletionTokens: 0,
                 energy: { grossJ: 0, incrementalJ: null, domain: 'unavailable', qualityBadge: 'UNAVAILABLE' },
+                toolInvocationMode: 'none',
                 verdict: {
-                  labelOk: false,
-                  mappingOk: false,
-                  toolOk: false,
+                  labelOk: track === 'C0' ? null : false,
+                  mappingOk: track === 'C0' ? null : false,
+                  toolOk: track === 'C0' ? null : false,
+                  labelStatus: track === 'C0' ? 'NOT_APPLICABLE' : 'FAIL',
+                  mappingStatus: track === 'C0' ? 'NOT_APPLICABLE' : 'FAIL',
+                  toolStatus: track === 'C0' ? 'NOT_APPLICABLE' : 'FAIL',
                   numberOk: false,
+                  numberStatus: 'FAIL',
                   decisionOk: null,
+                  decisionStatus: 'NOT_APPLICABLE',
                   overallCorrect: false,
                   failureCategory: 'tool_runtime_error',
                   absError: null,
@@ -1007,10 +1013,12 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-slate-400">
                   <span className="uppercase text-[10px] text-emerald-400 font-semibold">
                     {isIt ? 'Audit Valutatore CasualWatt' : 'CasualWatt Evaluator Audit'}
+                    {trace.verdict.oracleVersion ? ` · ${trace.verdict.oracleVersion}` : ''}
                   </span>
                   <span>
                     mode={trace.verdict.evaluationMode || 'tool_assisted'} · tol=
                     {trace.verdict.toleranceUsed ?? 0.0005}
+                    {trace.toolInvocationMode ? ` · tool_mode=${trace.toolInvocationMode}` : ''}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 tabular-nums">
@@ -1025,21 +1033,45 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-[10px] text-slate-400 pt-1 border-t border-slate-800/70">
-                  <span className={trace.verdict.labelOk ? 'text-emerald-400' : 'text-rose-400'}>
-                    label={trace.verdict.labelOk ? 'OK' : 'FAIL'}
+                  <span
+                    className={
+                      trace.verdict.labelOk === null
+                        ? 'text-slate-500'
+                        : trace.verdict.labelOk
+                          ? 'text-emerald-400'
+                          : 'text-rose-400'
+                    }
+                  >
+                    label={trace.verdict.labelOk === null ? 'N/A' : trace.verdict.labelOk ? 'PASS' : 'FAIL'}
                   </span>
-                  <span className={trace.verdict.mappingOk ? 'text-emerald-400' : 'text-rose-400'}>
-                    mapping={trace.verdict.mappingOk ? 'OK' : 'FAIL'}
+                  <span
+                    className={
+                      trace.verdict.mappingOk === null
+                        ? 'text-slate-500'
+                        : trace.verdict.mappingOk
+                          ? 'text-emerald-400'
+                          : 'text-rose-400'
+                    }
+                  >
+                    mapping={trace.verdict.mappingOk === null ? 'N/A' : trace.verdict.mappingOk ? 'PASS' : 'FAIL'}
                   </span>
-                  <span className={trace.verdict.toolOk ? 'text-emerald-400' : 'text-rose-400'}>
-                    tool={trace.verdict.toolOk ? 'OK' : 'FAIL'}
+                  <span
+                    className={
+                      trace.verdict.toolOk === null
+                        ? 'text-slate-500'
+                        : trace.verdict.toolOk
+                          ? 'text-emerald-400'
+                          : 'text-rose-400'
+                    }
+                  >
+                    tool={trace.verdict.toolOk === null ? 'N/A' : trace.verdict.toolOk ? 'PASS' : 'FAIL'}
                   </span>
                   <span className={trace.verdict.numberOk ? 'text-emerald-400' : 'text-rose-400'}>
-                    number={trace.verdict.numberOk ? 'OK' : 'FAIL'}
+                    number={trace.verdict.numberOk ? 'PASS' : 'FAIL'}
                   </span>
                   {trace.verdict.decisionOk !== null && (
                     <span className={trace.verdict.decisionOk ? 'text-emerald-400' : 'text-rose-400'}>
-                      decision={trace.verdict.decisionOk ? 'OK' : 'FAIL'}
+                      decision={trace.verdict.decisionOk ? 'PASS' : 'FAIL'}
                     </span>
                   )}
                 </div>
@@ -2382,6 +2414,8 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                         <th className="px-3 py-2">Strategia</th>
                         <th className="px-3 py-2">OK / n</th>
                         <th className="px-3 py-2">Accuracy [95% CI]</th>
+                        <th className="px-3 py-2">Label / Map</th>
+                        <th className="px-3 py-2">Tool Att./OK</th>
                         <th className="px-3 py-2">Δ Acc vs C0</th>
                         <th className="px-3 py-2">Mean J</th>
                         <th className="px-3 py-2">ECPC (J/c)</th>
@@ -2417,6 +2451,18 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                             <span className="text-slate-500">
                               [{(a.ci95[0] * 100).toFixed(1)}–{(a.ci95[1] * 100).toFixed(1)}]
                             </span>
+                          </td>
+                          <td className="px-3 py-2 text-slate-300 whitespace-nowrap">
+                            {a.labelAccuracy != null ? `${(a.labelAccuracy * 100).toFixed(0)}%` : 'N/A'} /{' '}
+                            {a.mappingAccuracy != null ? `${(a.mappingAccuracy * 100).toFixed(0)}%` : 'N/A'}
+                          </td>
+                          <td className="px-3 py-2 text-slate-300 whitespace-nowrap">
+                            {(a.toolAttemptRate * 100).toFixed(0)}% / {(a.toolSuccessRate * 100).toFixed(0)}%
+                            {a.jsonEmulatedToolInvokeRate > 0 && (
+                              <span className="ml-1 text-[10px] text-amber-400" title="JSON-emulated fallback used">
+                                (emul {(a.jsonEmulatedToolInvokeRate * 100).toFixed(0)}%)
+                              </span>
+                            )}
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             {a.deltaAccVsC0 != null ? (
@@ -2631,9 +2677,12 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                                     <div className="text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
                                       <span>mode={r.verdict.evaluationMode}</span>
                                       <span>tol={r.verdict.toleranceUsed}</span>
+                                      {r.toolInvocationMode && <span>inv={r.toolInvocationMode}</span>}
                                       <span>
-                                        checks: lbl={r.verdict.labelOk ? '1' : '0'} map={r.verdict.mappingOk ? '1' : '0'}{' '}
-                                        tool={r.verdict.toolOk ? '1' : '0'} num={r.verdict.numberOk ? '1' : '0'}
+                                        checks: lbl={r.verdict.labelOk === null ? 'N/A' : r.verdict.labelOk ? '1' : '0'}{' '}
+                                        map={r.verdict.mappingOk === null ? 'N/A' : r.verdict.mappingOk ? '1' : '0'}{' '}
+                                        tool={r.verdict.toolOk === null ? 'N/A' : r.verdict.toolOk ? '1' : '0'}{' '}
+                                        num={r.verdict.numberOk ? '1' : '0'}
                                         {r.verdict.decisionOk !== null ? ` dec=${r.verdict.decisionOk ? '1' : '0'}` : ''}
                                       </span>
                                       {r.verdict.notes.length > 0 && (

@@ -375,6 +375,7 @@ export const MudilabEvaluatorAuditPanel: React.FC<MudilabEvaluatorAuditPanelProp
               </span>
               <span className="text-slate-400">
                 mode={manualVerdict.evaluationMode} · tol={manualVerdict.toleranceUsed}
+                {manualVerdict.oracleVersion ? ` · ${manualVerdict.oracleVersion}` : ''}
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] tabular-nums">
@@ -402,7 +403,9 @@ export const MudilabEvaluatorAuditPanel: React.FC<MudilabEvaluatorAuditPanelProp
               <div>
                 <span className="text-slate-500">Checks:</span>{' '}
                 <span className="text-slate-200">
-                  lbl={manualVerdict.labelOk ? '1' : '0'} · tool={manualVerdict.toolOk ? '1' : '0'} · num=
+                  lbl={manualVerdict.labelOk === null ? 'N/A' : manualVerdict.labelOk ? '1' : '0'} · map=
+                  {manualVerdict.mappingOk === null ? 'N/A' : manualVerdict.mappingOk ? '1' : '0'} · tool=
+                  {manualVerdict.toolOk === null ? 'N/A' : manualVerdict.toolOk ? '1' : '0'} · num=
                   {manualVerdict.numberOk ? '1' : '0'}
                   {manualVerdict.decisionOk !== null ? ` · dec=${manualVerdict.decisionOk ? '1' : '0'}` : ''}
                 </span>

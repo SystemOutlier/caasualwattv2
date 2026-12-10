@@ -405,12 +405,22 @@ const DISAMBIGUATION_RULES = `Disambiguation rules:
 - Distinguish closely related variables carefully (e.g. for Insurance: "damage to this car" -> ThisCarDam, "accident severity / no accident" -> Accident; "driving quality" -> DrivQuality, "driving skill" -> DrivingSkill; "repair cost for this car" -> ThisCarCost, "other car cost" -> OtherCarCost, "injury liability cost" -> ILiCost, "medical cost" -> MedCost, "total property cost" -> PropCost).
 - Use ONLY exact variable names and exact state names listed in the network catalog.`;
 
+type ToolInvocationMode = 'none' | 'native_tool_call' | 'json_emulated_tool_call' | 'python_orchestrated_call';
+
 interface ChatStepResult {
   content: string;
-  toolCalls: Array<{ name: string; arguments: Record<string, unknown> }>;
+  toolCalls: Array<{
+    name: string;
+    arguments: Record<string, unknown>;
+    invocationMode: ToolInvocationMode;
+    rawToolCall?: unknown;
+  }>;
   rawToolCalls: unknown[];
+  invocationMode: ToolInvocationMode;
   promptTokens: number;
   completionTokens: number;
+  evalCount: number | null;
+  doneReason: string | null;
   latencyMs: number;
 }
 
@@ -425,13 +435,16 @@ async function callOllamaNativeChat(params: {
   noThink?: boolean;
   numPredict?: number;
   temperature?: number;
+  timeoutMs?: number;
 }): Promise<ChatStepResult> {
   const url = `${params.host.replace(/\/$/, '')}/api/chat`;
   const cacheKey = `${url}::${params.model}`;
   const disableThink = params.noThink !== false;
   let tryNoThink = disableThink && serverThinkSupportCache.get(cacheKey) !== false;
   let tryTools = Boolean(params.tools && params.tools.length > 0);
+  let usedToolsFallback = false;
   const maxTokens = params.numPredict ?? 512;
+  const stepTimeoutMs = params.timeoutMs ?? 45_000;
 
   const makeBody = (withTools: boolean, withNoThink: boolean): Record<string, unknown> => {
     const b: Record<string, unknown> = {
@@ -448,42 +461,61 @@ async function callOllamaNativeChat(params: {
   };
 
   const t0 = performance.now();
-  let resp = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(makeBody(tryTools, tryNoThink)),
-    signal: AbortSignal.timeout(45_000)
-  });
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, stepTimeoutMs);
 
-  for (let retry = 0; retry < 2 && resp.status === 400; retry++) {
-    const errTxt = await resp.clone().text().catch(() => '');
-    let changed = false;
-    if (tryNoThink && /think|unknown field|invalid option/i.test(errTxt)) {
-      serverThinkSupportCache.set(cacheKey, false);
-      tryNoThink = false;
-      changed = true;
-    } else if (tryTools && /does not support tools|tool/i.test(errTxt)) {
-      tryTools = false;
-      changed = true;
-    }
-    if (!changed) break;
-    resp = await fetch(url, {
+  let data: Record<string, unknown>;
+  try {
+    let resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(makeBody(tryTools, tryNoThink)),
-      signal: AbortSignal.timeout(45_000)
+      signal: controller.signal
     });
+
+    for (let retry = 0; retry < 2 && resp.status === 400; retry++) {
+      const errTxt = await resp.clone().text().catch(() => '');
+      let changed = false;
+      if (tryNoThink && /think|unknown field|invalid option/i.test(errTxt)) {
+        serverThinkSupportCache.set(cacheKey, false);
+        tryNoThink = false;
+        changed = true;
+      } else if (tryTools && /does not support tools|tool/i.test(errTxt)) {
+        usedToolsFallback = true;
+        tryTools = false;
+        changed = true;
+      }
+      if (!changed) break;
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(makeBody(tryTools, tryNoThink)),
+        signal: controller.signal
+      });
+    }
+
+    if (!resp.ok) {
+      const errTxt = await resp.text().catch(() => '');
+      throw new Error(`Ollama /api/chat failed (${resp.status}): ${errTxt.slice(0, 260)}`);
+    }
+    data = (await resp.json()) as Record<string, unknown>;
+  } catch (err) {
+    if (timedOut) {
+      throw new Error(`Ollama /api/chat timed out after ${Math.round(stepTimeoutMs / 1000)}s on ${params.model}`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
 
-  if (!resp.ok) {
-    const errTxt = await resp.text().catch(() => '');
-    throw new Error(`Ollama /api/chat failed (${resp.status}): ${errTxt.slice(0, 260)}`);
-  }
-  const data = (await resp.json()) as Record<string, unknown>;
   const latencyMs = Math.round((performance.now() - t0) * 100) / 100;
   const msg = (data.message && typeof data.message === 'object' ? data.message : {}) as Record<string, unknown>;
   const rawTcs = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
-  const toolCalls = rawTcs.map((tc) => {
+  let toolCalls: ChatStepResult['toolCalls'] = rawTcs.map((tc) => {
     const fn = (tc && typeof tc === 'object' && 'function' in tc ? (tc as Record<string, unknown>).function : {}) as Record<string, unknown>;
     let args: Record<string, unknown> = {};
     if (typeof fn.arguments === 'string') {
@@ -495,15 +527,28 @@ async function callOllamaNativeChat(params: {
     } else if (fn.arguments && typeof fn.arguments === 'object') {
       args = fn.arguments as Record<string, unknown>;
     }
-    return { name: String(fn.name || ''), arguments: args };
+    return { name: String(fn.name || ''), arguments: args, invocationMode: 'native_tool_call' as const, rawToolCall: tc };
   });
 
+  const content = String(msg.content || '');
+  let invocationMode: ToolInvocationMode = toolCalls.length > 0 ? 'native_tool_call' : 'none';
+  if (toolCalls.length === 0 && (params.tools?.length || usedToolsFallback)) {
+    const emulated = parseToolEnvelopeFromCloudText(content);
+    if (emulated.length > 0) {
+      toolCalls = emulated.map((e) => ({ ...e, invocationMode: 'json_emulated_tool_call' as const }));
+      invocationMode = 'json_emulated_tool_call';
+    }
+  }
+
   return {
-    content: String(msg.content || ''),
+    content,
     toolCalls,
     rawToolCalls: rawTcs,
+    invocationMode,
     promptTokens: Number(data.prompt_eval_count || 0),
     completionTokens: Number(data.eval_count || 0),
+    evalCount: typeof data.eval_count === 'number' ? data.eval_count : null,
+    doneReason: typeof data.done_reason === 'string' ? data.done_reason : null,
     latencyMs
   };
 }
@@ -780,14 +825,32 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
     let bridgeClosed = false;
     const bridgeUrl = cloudAdapter.getBridgeUrl?.() || null;
 
-    const mapBridgeQualityBadge = (fData: Record<string, unknown>): 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE' => {
-      const verdict = String(fData.quality_verdict ?? '').trim().toLowerCase();
-      if (verdict === 'valid') return 'VALID';
-      if (verdict === 'unavailable') return 'UNAVAILABLE';
-      if (verdict === 'uncertain') return 'UNCERTAIN';
+    const NON_MEASURED_DOMAIN_RE = /simulated|physics|estimated|cloud|unavailable|modelled|heuristic/i;
+    const mapBridgeQualityBadge = (
+      fData: Record<string, unknown> | null,
+      domain: string
+    ): 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE' => {
+      const cleanDomain = String(domain || '').trim().toLowerCase();
+      if (!cleanDomain || cleanDomain === 'unavailable') return 'UNAVAILABLE';
+      if (NON_MEASURED_DOMAIN_RE.test(cleanDomain)) return 'UNCERTAIN';
+      if (!fData) return 'UNCERTAIN';
       const raw = String(fData.raw_status ?? fData.quality_badge ?? '').trim().toUpperCase();
-      if (raw === 'VALID') return 'VALID';
-      if (raw === 'UNAVAILABLE' || raw === 'INVALID') return 'UNAVAILABLE';
+      const verdict = String(fData.quality_verdict ?? '').trim().toLowerCase();
+      if (raw === 'UNAVAILABLE' || raw === 'INVALID' || verdict === 'unavailable' || verdict === 'invalid') {
+        return 'UNAVAILABLE';
+      }
+      if (raw === 'INCONCLUSIVE' || raw === 'QUALIFIED' || verdict === 'uncertain' || verdict === 'inconclusive') {
+        return 'UNCERTAIN';
+      }
+      const hasHwProv = Boolean(
+        fData.method ||
+          fData.energy_calculation_method ||
+          fData.counter_id ||
+          fData.sensor_id ||
+          (fData.provenance && typeof fData.provenance === 'object') ||
+          (fData.measurement && typeof fData.measurement === 'object')
+      );
+      if ((verdict === 'valid' || raw === 'VALID') && hasHwProv) return 'VALID';
       return 'UNCERTAIN';
     };
 
@@ -837,6 +900,9 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         promptTokens: number;
         completionTokens: number;
         outputPreview: string;
+        doneReason?: string | null;
+        evalCount?: number | null;
+        toolInvocationMode?: ToolInvocationMode;
       }> = [];
       const toolCalls: Array<{
         caller: 'llm' | 'python';
@@ -844,7 +910,10 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         args: Record<string, unknown>;
         ok: boolean;
         error?: string;
+        invocationMode?: ToolInvocationMode;
+        rawToolCall?: unknown;
       }> = [];
+      const rawToolCallsAll: unknown[] = [];
       const adjustments: string[] = [];
 
       let predictedLabel = '';
@@ -984,7 +1053,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               rawPayload: { input: expInput, output: { [expTargetVar]: 'InvalidNaturalState' } }
             });
             toolResult = out;
-            toolCalls.push({ caller: 'llm', name: 'cau_inference', args: badArgs, ok: false, error: String(out.errors || out.error || 'Invalid state') });
+            toolCalls.push({ caller: 'llm', name: 'cau_inference', args: badArgs, ok: false, error: String(out.errors || out.error || 'Invalid state'), invocationMode: 'native_tool_call' });
             predictedLabel = expLabel;
             predictedInput = expInput;
             predictedTargetVar = expTargetVar;
@@ -992,8 +1061,8 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             finalAnswer = String(out.errors || out.error || 'Invalid tool arguments');
           } else {
             if (strategyId === 'A1_llm_tools_fixed') {
-              toolCalls.push({ caller: 'llm', name: 'read_graph', args: {}, ok: true });
-              steps.push({ name: 'llm_tool_turn_1 (read_graph)', latencyMs: 390, promptTokens: 280, completionTokens: 24, outputPreview: 'read_graph()' });
+              toolCalls.push({ caller: 'llm', name: 'read_graph', args: {}, ok: true, invocationMode: 'native_tool_call' });
+              steps.push({ name: 'llm_tool_turn_1 (read_graph)', latencyMs: 390, promptTokens: 280, completionTokens: 24, outputPreview: 'read_graph()', toolInvocationMode: 'native_tool_call' });
               totalPromptTokens += 280;
               totalCompletionTokens += 24;
             }
@@ -1009,7 +1078,8 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               caller: 'llm',
               name: 'cau_inference',
               args: { label: expLabel, input_vars: expInput, output_var: expTargetVar, output_val: expTargetState },
-              ok: Boolean(out.ok)
+              ok: Boolean(out.ok),
+              invocationMode: 'native_tool_call'
             });
             steps.push({
               name: 'llm_tool_turn_2 (cau_inference)',
@@ -1068,7 +1138,8 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               caller: 'python',
               name: 'cau_inference',
               args: { label: expLabel, input_vars: expInput, output_var: badTargetVar, output_val: wrongState },
-              ok: Boolean(out.ok)
+              ok: Boolean(out.ok),
+              invocationMode: 'python_orchestrated_call'
             });
             predictedLabel = expLabel;
             predictedInput = expInput;
@@ -1088,7 +1159,8 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               caller: 'python',
               name: 'cau_inference',
               args: { label: expLabel, input_vars: expInput, output_var: expTargetVar, output_val: expTargetState },
-              ok: Boolean(out.ok)
+              ok: Boolean(out.ok),
+              invocationMode: 'python_orchestrated_call'
             });
             predictedLabel = expLabel;
             predictedInput = expInput;
@@ -1142,12 +1214,16 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             maxOutputTokens: opts?.numPredict ?? 512,
             temperature: 0
           });
+          const emulated = opts?.tools ? parseToolEnvelopeFromCloudText(out.text) : [];
           return {
             content: out.text,
-            toolCalls: opts?.tools ? parseToolEnvelopeFromCloudText(out.text) : [],
+            toolCalls: emulated.map((e) => ({ ...e, invocationMode: 'json_emulated_tool_call' as const })),
             rawToolCalls: [],
+            invocationMode: emulated.length > 0 ? 'json_emulated_tool_call' : 'none',
             promptTokens: out.promptTokens,
             completionTokens: out.completionTokens,
+            evalCount: out.completionTokens,
+            doneReason: 'stop',
             latencyMs: out.latencyMs
           };
         };
@@ -1163,6 +1239,9 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             latencyMs: sDirect.latencyMs,
             promptTokens: sDirect.promptTokens,
             completionTokens: sDirect.completionTokens,
+            evalCount: sDirect.evalCount,
+            doneReason: sDirect.doneReason,
+            toolInvocationMode: 'none',
             outputPreview: sDirect.content.slice(0, 260)
           });
         } else if (strategyMeta.track === 'A') {
@@ -1188,11 +1267,17 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             );
             totalPromptTokens += stepRes.promptTokens;
             totalCompletionTokens += stepRes.completionTokens;
+            if (stepRes.rawToolCalls.length > 0) {
+              rawToolCallsAll.push(...stepRes.rawToolCalls);
+            }
             steps.push({
               name: `llm_tool_turn_${turn + 1}`,
               latencyMs: stepRes.latencyMs,
               promptTokens: stepRes.promptTokens,
               completionTokens: stepRes.completionTokens,
+              evalCount: stepRes.evalCount,
+              doneReason: stepRes.doneReason,
+              toolInvocationMode: stepRes.invocationMode,
               outputPreview: stepRes.toolCalls.length > 0
                 ? stepRes.toolCalls.map((t) => `${t.name}(${JSON.stringify(t.arguments)})`).join('; ').slice(0, 260)
                 : stepRes.content.slice(0, 260)
@@ -1213,7 +1298,14 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             messages.push(assistantMsg);
             for (const tc of stepRes.toolCalls) {
               if (tc.name === 'read_graph') {
-                toolCalls.push({ caller: 'llm', name: 'read_graph', args: {}, ok: true });
+                toolCalls.push({
+                  caller: 'llm',
+                  invocationMode: tc.invocationMode,
+                  rawToolCall: tc.rawToolCall,
+                  name: 'read_graph',
+                  args: {},
+                  ok: true
+                });
                 messages.push({ role: 'tool', content: compactDesc });
               } else if (tc.name === 'cau_inference') {
                 const rawLbl = String(tc.arguments.label || '');
@@ -1249,6 +1341,8 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                 if (Array.isArray(inf.adjustments)) adjustments.push(...inf.adjustments.map(String));
                 toolCalls.push({
                   caller: 'llm',
+                  invocationMode: tc.invocationMode,
+                  rawToolCall: tc.rawToolCall,
                   name: 'cau_inference',
                   args: tc.arguments,
                   ok: Boolean(inf.ok),
@@ -1262,7 +1356,15 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                   preToolFailure = String(inf.failureCategory || '');
                 }
               } else {
-                toolCalls.push({ caller: 'llm', name: tc.name, args: tc.arguments, ok: false, error: 'Unknown tool' });
+                toolCalls.push({
+                  caller: 'llm',
+                  invocationMode: tc.invocationMode,
+                  rawToolCall: tc.rawToolCall,
+                  name: tc.name,
+                  args: tc.arguments,
+                  ok: false,
+                  error: 'Unknown tool'
+                });
                 messages.push({ role: 'tool', content: `Error: unknown tool ${tc.name}` });
               }
             }
@@ -1358,6 +1460,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             predictedTargetState = os;
             toolCalls.push({
               caller: 'python',
+              invocationMode: 'python_orchestrated_call',
               name: 'cau_inference',
               args: { label: predictedLabel, input_vars: predictedInput, output_var: ov, output_val: os },
               ok: true
@@ -1375,6 +1478,9 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                 latencyMs: sExp.latencyMs,
                 promptTokens: sExp.promptTokens,
                 completionTokens: sExp.completionTokens,
+                evalCount: sExp.evalCount,
+                doneReason: sExp.doneReason,
+                toolInvocationMode: 'python_orchestrated_call',
                 outputPreview: sExp.content.slice(0, 260)
               });
               finalAnswer = `${finalAnswer}\n\n${sExp.content}`;
@@ -1389,10 +1495,8 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
       const totalLatencyMs = Math.round((performance.now() - tStart) * 100) / 100;
 
       // Finish Sensor Bridge measurement or compute EcoLogits / physics energy estimate
-      let energyGrossJ = 0;
-      let energyIncrementalJ: number | null = null;
-      let energyDomain = 'simulated_physics';
-      let qualityBadge: 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE' = 'UNCERTAIN';
+      const asFiniteNum = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+      let energyPayload: Record<string, unknown> | null = null;
 
       if (bridgeSessionId && bridgeUrl) {
         try {
@@ -1412,10 +1516,31 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             const fData = (await fResp.json()) as Record<string, unknown>;
             const gJ = Number(fData.gross_energy_j ?? fData.energy_j ?? 0);
             if (gJ > 0) {
-              energyGrossJ = Math.round(gJ * 1000) / 1000;
-              energyIncrementalJ = fData.incremental_energy_j != null ? Math.round(Number(fData.incremental_energy_j) * 1000) / 1000 : null;
-              energyDomain = String(fData.domain || 'host_emi');
-              qualityBadge = mapBridgeQualityBadge(fData);
+              const dom = String(fData.domain || 'host_emi');
+              const baseline = (fData.baseline && typeof fData.baseline === 'object' ? fData.baseline : null) as Record<string, unknown> | null;
+              const prov = (fData.provenance && typeof fData.provenance === 'object' ? fData.provenance : null) as Record<string, unknown> | null;
+              energyPayload = {
+                grossJ: Math.round(gJ * 1000) / 1000,
+                incrementalJ: fData.incremental_energy_j != null ? Math.round(Number(fData.incremental_energy_j) * 1000) / 1000 : null,
+                domain: dom,
+                qualityBadge: mapBridgeQualityBadge(fData, dom),
+                sessionId: bridgeSessionId,
+                method: typeof fData.method === 'string' ? fData.method : typeof fData.energy_calculation_method === 'string' ? fData.energy_calculation_method : null,
+                counterId: typeof fData.counter_id === 'string' ? fData.counter_id : typeof fData.sensor_id === 'string' ? fData.sensor_id : null,
+                rawStatus: typeof fData.raw_status === 'string' ? fData.raw_status : null,
+                qualityVerdict: typeof fData.quality_verdict === 'string' ? fData.quality_verdict : null,
+                reasons: Array.isArray(fData.reasons) ? fData.reasons.map(String) : undefined,
+                baselinePowerW: asFiniteNum(fData.baseline_power_w ?? baseline?.power_w),
+                baselineUncertaintyW: asFiniteNum(fData.baseline_uncertainty_w ?? baseline?.uncertainty_w),
+                preMedianW: asFiniteNum(fData.pre_median_w ?? baseline?.pre_median_w),
+                postMedianW: asFiniteNum(fData.post_median_w ?? baseline?.post_median_w),
+                preCvPercent: asFiniteNum(fData.pre_cv_percent ?? baseline?.pre_cv_percent),
+                postCvPercent: asFiniteNum(fData.post_cv_percent ?? baseline?.post_cv_percent),
+                driftPercent: asFiniteNum(fData.drift_percent ?? baseline?.drift_percent),
+                snr: asFiniteNum(fData.snr),
+                uncertaintyBudget: (fData.uncertainty_budget && typeof fData.uncertainty_budget === 'object' ? fData.uncertainty_budget : null),
+                provenance: prov
+              };
             }
           }
         } catch {
@@ -1424,7 +1549,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         }
       }
 
-      if (energyGrossJ <= 0 && executionTarget === 'cloud_model' && cloudAdapter.estimateCloudEnergy) {
+      if (!energyPayload && executionTarget === 'cloud_model' && cloudAdapter.estimateCloudEnergy) {
         try {
           const est = await cloudAdapter.estimateCloudEnergy({
             provider: cloudProvider,
@@ -1435,25 +1560,40 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           });
           const jVal = Number(est?.total_energy_j ?? est?.energy_j ?? 0);
           if (jVal > 0) {
-            energyGrossJ = Math.round(jVal * 1000) / 1000;
-            energyDomain = 'cloud_server';
-            qualityBadge = 'UNCERTAIN';
+            energyPayload = {
+              grossJ: Math.round(jVal * 1000) / 1000,
+              incrementalJ: null,
+              domain: 'cloud_server',
+              qualityBadge: mapBridgeQualityBadge(est, 'cloud_server'),
+              method: typeof est?.tier === 'string' ? est.tier : 'cloud_analytical_estimate',
+              counterId: null,
+              rawStatus: typeof est?.status === 'string' ? est.status : 'QUALIFIED',
+              qualityVerdict: 'uncertain'
+            };
           }
         } catch {
           // fallback below
         }
       }
 
-      if (energyGrossJ <= 0) {
+      if (!energyPayload) {
         // Physics-calibrated token+latency fallback (always UNCERTAIN since unmeasured by hardware counter)
         const baseW = executionTarget === 'cloud_model' ? 18 : 42;
         const simSec = executionTarget === 'simulator'
           ? steps.reduce((acc, s) => acc + s.latencyMs, 0) / 1000 + (totalPromptTokens * 0.0012 + totalCompletionTokens * 0.032)
           : Math.max(0.15, totalLatencyMs / 1000);
-        energyGrossJ = Math.round(simSec * baseW * 100) / 100;
-        energyIncrementalJ = Math.round(simSec * (baseW - 14) * 100) / 100;
-        energyDomain = executionTarget === 'cloud_model' ? 'cloud_server' : 'simulated_physics';
-        qualityBadge = 'UNCERTAIN';
+        const dom = executionTarget === 'cloud_model' ? 'cloud_server' : 'simulated_physics';
+        energyPayload = {
+          grossJ: Math.round(simSec * baseW * 100) / 100,
+          incrementalJ: Math.round(simSec * (baseW - 14) * 100) / 100,
+          domain: dom,
+          qualityBadge: mapBridgeQualityBadge(null, dom),
+          sessionId: bridgeSessionId,
+          method: 'physics_power_time_fallback',
+          counterId: null,
+          rawStatus: 'ESTIMATED',
+          qualityVerdict: 'uncertain'
+        };
       }
 
       // Deterministic unified oracle evaluation when taskMeta is provided
@@ -1491,12 +1631,23 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         });
       }
 
+      const cauCalls = toolCalls.filter((tc) => tc.name === 'cau_inference');
+      const toolInvocationMode: ToolInvocationMode =
+        strategyMeta.track === 'C0' || cauCalls.length === 0
+          ? 'none'
+          : cauCalls[cauCalls.length - 1].invocationMode ||
+            (strategyMeta.track === 'B' ? 'python_orchestrated_call' : 'native_tool_call');
+
       res.json({
         runId: `mudi_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         timestampUtc: new Date().toISOString(),
         strategyId,
         track: strategyMeta.track,
         toolCaller: strategyMeta.toolCaller,
+        toolInvocationMode,
+        rawToolCalls: rawToolCallsAll,
+        oracleVersion: verdict?.oracleVersion ?? suiteDetail.oracleVersion,
+        benchmarkSha256: suiteDetail.benchmarkSha256,
         suiteId,
         networkVariant,
         networkName: netSummary.name,
@@ -1519,12 +1670,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         totalLatencyMs,
         totalPromptTokens,
         totalCompletionTokens,
-        energy: {
-          grossJ: energyGrossJ,
-          incrementalJ: energyIncrementalJ,
-          domain: energyDomain,
-          qualityBadge
-        },
+        energy: energyPayload,
         verdict
       });
     } catch (err) {

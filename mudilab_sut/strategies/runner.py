@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 
 from mudilab_sut.fixed_core.bif_engine import BifNetwork, load_bif_file
-from mudilab_sut.fixed_core.evaluator import evaluate_prediction
+from mudilab_sut.fixed_core.evaluator import ORACLE_VERSION, evaluate_prediction
 from mudilab_sut.fixed_core.normalizer import canonicalize_label, normalize_translation
 from mudilab_sut.fixed_core.tools_fixed import DEFAULT_BIF_PATH, cau_inference, read_graph
 
@@ -130,6 +130,8 @@ def _ollama_chat(
         "tool_calls": msg.get("tool_calls", []) or [],
         "prompt_tokens": int(data.get("prompt_eval_count") or 0),
         "completion_tokens": int(data.get("eval_count") or 0),
+        "eval_count": data.get("eval_count"),
+        "done_reason": data.get("done_reason"),
         "latency_ms": round(dt_ms, 2),
     }
 
@@ -199,6 +201,7 @@ def run_strategy(
     final_answer = ""
     pre_tool_failure = ""
     adjustments: list[str] = []
+    raw_tool_calls_all: list[Any] = []
 
     if meta["track"] == "C0":
         direct_sys = (
@@ -224,6 +227,9 @@ def run_strategy(
             "latency_ms": res["latency_ms"],
             "prompt_tokens": res["prompt_tokens"],
             "completion_tokens": res["completion_tokens"],
+            "eval_count": res.get("eval_count"),
+            "done_reason": res.get("done_reason"),
+            "tool_invocation_mode": "none",
             "output_preview": (res["content"] or "")[:300],
         })
     elif meta["track"] == "A":
@@ -248,11 +254,16 @@ def run_strategy(
             res = _ollama_chat(ollama_host, model, messages, tools=tools, no_think=no_think)
             total_prompt_tokens += res["prompt_tokens"]
             total_completion_tokens += res["completion_tokens"]
+            raw_tool_calls_all.extend(res["tool_calls"])
+            step_mode = "native_tool_call" if res["tool_calls"] else "none"
             steps.append({
                 "name": f"llm_tool_turn_{turn + 1}",
                 "latency_ms": res["latency_ms"],
                 "prompt_tokens": res["prompt_tokens"],
                 "completion_tokens": res["completion_tokens"],
+                "eval_count": res.get("eval_count"),
+                "done_reason": res.get("done_reason"),
+                "tool_invocation_mode": step_mode,
                 "output_preview": (res["content"] or "")[:300],
                 "tool_calls_count": len(res["tool_calls"]),
             })
@@ -273,7 +284,14 @@ def run_strategy(
 
                 if fname == "read_graph":
                     gtxt = read_graph(bif_path)
-                    tool_calls_log.append({"caller": "llm", "name": "read_graph", "args": {}, "ok": True})
+                    tool_calls_log.append({
+                        "caller": "llm",
+                        "invocation_mode": "native_tool_call",
+                        "name": "read_graph",
+                        "args": {},
+                        "raw_tool_call": tc,
+                        "ok": True,
+                    })
                     messages.append({"role": "tool", "content": gtxt})
                 elif fname == "cau_inference":
                     lbl = str(raw_args.get("label", ""))
@@ -300,8 +318,10 @@ def run_strategy(
                     tool_result = out
                     tool_calls_log.append({
                         "caller": "llm",
+                        "invocation_mode": "native_tool_call",
                         "name": "cau_inference",
                         "args": raw_args,
+                        "raw_tool_call": tc,
                         "ok": bool(out.get("ok")),
                         "error": out.get("error"),
                     })
@@ -309,7 +329,15 @@ def run_strategy(
                     if out.get("ok"):
                         final_answer = out.get("answer", "")
                 else:
-                    tool_calls_log.append({"caller": "llm", "name": fname, "args": raw_args, "ok": False, "error": "Unknown tool"})
+                    tool_calls_log.append({
+                        "caller": "llm",
+                        "invocation_mode": "native_tool_call",
+                        "name": fname,
+                        "args": raw_args,
+                        "raw_tool_call": tc,
+                        "ok": False,
+                        "error": "Unknown tool",
+                    })
                     messages.append({"role": "tool", "content": f"Error: unknown tool '{fname}'"})
 
             if tool_result and tool_result.get("ok"):
@@ -415,6 +443,7 @@ def run_strategy(
             tool_result = out
             tool_calls_log.append({
                 "caller": "python",
+                "invocation_mode": "python_orchestrated_call",
                 "name": "cau_inference",
                 "args": {"label": predicted_label, "input_vars": predicted_input, "output_var": predicted_target_var, "output_val": predicted_target_state},
                 "ok": bool(out.get("ok")),
@@ -481,10 +510,19 @@ def run_strategy(
         )
         verdict_dict = v.__dict__
 
+    cau_calls = [tc for tc in tool_calls_log if tc.get("name") == "cau_inference"]
+    if meta["track"] == "C0" or not cau_calls:
+        tool_invocation_mode = "none"
+    else:
+        tool_invocation_mode = str(cau_calls[-1].get("invocation_mode") or "none")
+
     return {
         "strategy_id": strategy_id,
         "track": meta["track"],
         "tool_caller": meta["tool_caller"],
+        "tool_invocation_mode": tool_invocation_mode,
+        "raw_tool_calls": raw_tool_calls_all,
+        "oracle_version": ORACLE_VERSION,
         "model": model,
         "query": query,
         "network_name": net.name,

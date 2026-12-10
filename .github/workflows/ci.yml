@@ -17,7 +17,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Run Python unit tests
-        run: PYTHONPATH=casualwatt_core/src python3 -m unittest discover -s casualwatt_core/tests -v
+        run: |
+          PYTHONPATH=casualwatt_core/src python3 -m unittest discover -s casualwatt_core/tests -v
+          PYTHONPATH=. python3 -m unittest discover -s mudilab_sut/tests -v
       - name: CLI probe, baseline, Bayesian BIF, and export checks
         run: |
           PYTHONPATH=casualwatt_core/src python3 -m casualwatt.cli probe
@@ -61,12 +63,14 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Run Python metrology & EMI contract tests on Windows
+      - name: Run Python metrology, MUDILab & EMI contract tests on Windows
         shell: pwsh
         run: |
           $env:PYTHONPATH = "casualwatt_core/src"
           python -m unittest discover -s casualwatt_core/tests -v
           python -m casualwatt.cli probe
+          $env:PYTHONPATH = "."
+          python -m unittest discover -s mudilab_sut/tests -v
       - name: Install JS/TS dependencies on Windows
         run: bun install --frozen-lockfile
       - name: Run evaluation methods & server contract tests on Windows

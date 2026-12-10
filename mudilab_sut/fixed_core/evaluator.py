@@ -19,15 +19,16 @@ from typing import Any
 from .normalizer import canonicalize_label, strip_thinking_blocks
 
 
+ORACLE_VERSION = "mudilab-oracle/2.0.0"
 DEFAULT_TOL = 0.0005
 DIRECT_TOL = 0.005  # 0.5 percentage points tolerance for direct prose/percentage answers without tools
 
 
 @dataclass
 class EvaluationVerdict:
-    label_ok: bool
-    mapping_ok: bool
-    tool_ok: bool
+    label_ok: bool | None
+    mapping_ok: bool | None
+    tool_ok: bool | None
     number_ok: bool
     decision_ok: bool | None
     overall_correct: bool
@@ -41,6 +42,18 @@ class EvaluationVerdict:
     extracted_decision: str | None = None
     expected_summary: str = ""
     tolerance_used: float = DEFAULT_TOL
+    label_status: str = "PASS"
+    mapping_status: str = "PASS"
+    tool_status: str = "PASS"
+    number_status: str = "FAIL"
+    decision_status: str = "NOT_APPLICABLE"
+    oracle_version: str = ORACLE_VERSION
+
+
+def _bool_to_tri_state(val: bool | None) -> str:
+    if val is None:
+        return "NOT_APPLICABLE"
+    return "PASS" if val else "FAIL"
 
 
 def normalize_coherence_decision(text: str | bool | None) -> str | None:
@@ -67,30 +80,116 @@ def normalize_coherence_decision(text: str | bool | None) -> str | None:
     return None
 
 
-def extract_probabilities_from_text(text: str) -> list[float]:
-    """Extract normalized probability values in [0, 1] from text, supporting both decimals (0.2117)
-    and percentages (21.17% -> 0.2117). Strips <think> blocks first and prefers explicit decimals/
-    percentages over bare 0/1 integer list markers or '[0, 1]' range prose when both appear.
+_NON_PROB_CONTEXT_RE = re.compile(
+    r"\b(?:confidence(?:\s+(?:estimate|level|interval|score|bound|rating))?|"
+    r"certaint(?:y|ies)|threshold|soglia|tolerance|tolleranza|margin\s+of\s+error|"
+    r"significance|alpha|p-value|z-score|ci)\b[^.!?;\n]{0,40}$",
+    flags=re.IGNORECASE,
+)
+
+_UNIT_RANGE_PROSE_RE = re.compile(
+    r"(?:\b(?:in|within|range|interval|between|tra|nel(?:l')?\s*intervallo)\s+)?"
+    r"(?:\[\s*0\s*[,;]\s*1\s*\]|\(\s*0\s*[,;]\s*1\s*\)|"
+    r"\b(?:between|tra)\s+0\s+(?:and|e)\s+1\b)",
+    flags=re.IGNORECASE,
+)
+
+_SIGNED_NUM_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_])"
+    r"(?P<sign>[+\-\u2212])?"
+    r"(?:"
+    r"(?P<pct>\d{1,3}(?:\.\d+)?)\s*%"
+    r"|(?P<dec>\d+\.\d+|\.\d+)(?![A-Za-z0-9_%]|\.\d)"
+    r"|(?P<bare>[01])(?![A-Za-z0-9_%]|\.\d)"
+    r")"
+)
+
+
+def _analyze_probabilities_in_text(text: str) -> dict[str, Any]:
+    """Structured extraction of candidate probabilities in [0, 1] with negative/invalid detection
+    and filtering of non-probability meta-metrics (e.g., confidence estimates, thresholds) and
+    bare domain notation like '[0, 1]'.
     """
     src = strip_thinking_blocks(str(text or ""))
-    explicit: list[float] = []
-    bare_int: list[float] = []
-    pattern = re.compile(
-        r"(?<![A-Za-z0-9_])(?:(?P<pct>\d{1,3}(?:\.\d+)?)\s*%|(?P<dec>0?\.\d+|1\.0+)(?![A-Za-z0-9_%]|\.\d)|(?P<bare>[01])(?![A-Za-z0-9_%]|\.\d))"
-    )
-    for m in pattern.finditer(src):
+    # Remove domain-range boilerplate like "in [0, 1]" or "between 0 and 1" so 0/1 aren't extracted as point answers
+    cleaned = _UNIT_RANGE_PROSE_RE.sub(" ", src)
+
+    explicit_valid: list[float] = []
+    bare_valid: list[float] = []
+    invalid_negative: list[float] = []
+    invalid_out_of_range: list[float] = []
+    ignored_meta_numbers: list[float] = []
+
+    for m in _SIGNED_NUM_TOKEN_RE.finditer(cleaned):
+        raw_sign = m.group("sign") or ""
+        # Ensure '-' immediately following an alphanumeric word without whitespace (e.g. "task-0.5" or "step-1")
+        # isn't misread as a negative sign unless separated or after '=' / '(' / whitespace / start.
+        is_negative = False
+        if raw_sign in ("-", "\u2212"):
+            start = m.start()
+            prev_ch = cleaned[start - 1] if start > 0 else " "
+            if prev_ch not in ("A", "Z") and not prev_ch.isalnum():
+                is_negative = True
+        sign_mult = -1.0 if is_negative else 1.0
+
+        # Check immediate preceding clause context for non-probability meta-metrics (confidence, threshold, etc.)
+        prefix_start = max(0, m.start() - 60)
+        prefix = cleaned[prefix_start : m.start()]
+        # Restrict prefix to current sentence/clause
+        for sep in (".", "!", "?", ";", "\n"):
+            idx = prefix.rfind(sep)
+            if idx != -1:
+                prefix = prefix[idx + 1 :]
+        is_meta_metric = bool(_NON_PROB_CONTEXT_RE.search(prefix))
+
         if m.group("pct") is not None:
-            val = float(m.group("pct")) / 100.0
-            if 0.0 <= val <= 1.0:
-                explicit.append(val)
+            val = sign_mult * (float(m.group("pct")) / 100.0)
+            if is_meta_metric:
+                ignored_meta_numbers.append(val)
+                continue
+            if val < 0.0:
+                invalid_negative.append(val)
+            elif val > 1.0:
+                invalid_out_of_range.append(val)
+            else:
+                explicit_valid.append(val)
         elif m.group("dec") is not None:
-            val = float(m.group("dec"))
-            if 0.0 <= val <= 1.0:
-                explicit.append(val)
+            val = sign_mult * float(m.group("dec"))
+            if is_meta_metric:
+                ignored_meta_numbers.append(val)
+                continue
+            if val < 0.0:
+                invalid_negative.append(val)
+            elif val > 1.0:
+                invalid_out_of_range.append(val)
+            else:
+                explicit_valid.append(val)
         elif m.group("bare") is not None:
-            val = float(m.group("bare"))
-            bare_int.append(val)
-    return explicit if explicit else bare_int
+            val = sign_mult * float(m.group("bare"))
+            if is_meta_metric:
+                ignored_meta_numbers.append(val)
+                continue
+            if val < 0.0:
+                invalid_negative.append(val)
+            else:
+                bare_valid.append(val)
+
+    valid = explicit_valid if explicit_valid else bare_valid
+    return {
+        "valid": valid,
+        "invalid_negative": invalid_negative,
+        "invalid_out_of_range": invalid_out_of_range,
+        "ignored_meta_numbers": ignored_meta_numbers,
+    }
+
+
+def extract_probabilities_from_text(text: str) -> list[float]:
+    """Extract normalized probability values in [0, 1] from text, supporting both decimals (0.2117)
+    and percentages (21.17% -> 0.2117). Strips <think> blocks, rejects negative numbers instead of
+    stripping the minus sign, ignores generic '[0, 1]' domain prose, and filters non-probability
+    meta-metrics (such as 'confidence estimate is 0.95').
+    """
+    return _analyze_probabilities_in_text(text)["valid"]
 
 
 # Backward-compatible alias
@@ -98,50 +197,98 @@ def extract_numbers(text: str) -> list[float]:
     return extract_probabilities_from_text(text)
 
 
-def extract_interval_from_text(text: str) -> tuple[float, float] | None:
-    """Extract a counterfactual [lower, upper] interval from prose or bracketed output."""
+_EXPLICIT_INTERVAL_RE = re.compile(
+    r"(?:"
+    r"\[\s*(?P<ba>[+\-\u2212]?(?:\d{1,3}(?:\.\d+)?%?|\.\d+))\s*[,;]\s*(?P<bb>[+\-\u2212]?(?:\d{1,3}(?:\.\d+)?%?|\.\d+))\s*\]"
+    r"|\b(?:between|tra|from|da)\s+(?P<va>[+\-\u2212]?(?:\d{1,3}(?:\.\d+)?%?|\.\d+))\s+(?:to|and|e|a)\s+(?P<vb>[+\-\u2212]?(?:\d{1,3}(?:\.\d+)?%?|\.\d+))"
+    r"|\blower(?:\s+bound)?\s*[:=]\s*(?P<la>[+\-\u2212]?(?:\d{1,3}(?:\.\d+)?%?|\.\d+))[^.\n]{0,40}?\bupper(?:\s+bound)?\s*[:=]\s*(?P<lb>[+\-\u2212]?(?:\d{1,3}(?:\.\d+)?%?|\.\d+))"
+    r")",
+    flags=re.IGNORECASE,
+)
+
+
+def _parse_signed_prob_token(tok: str) -> float | None:
+    s = tok.strip().replace("\u2212", "-")
+    try:
+        if s.endswith("%"):
+            return float(s[:-1]) / 100.0
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _analyze_interval_in_text(text: str) -> dict[str, Any]:
+    """Extract an explicit counterfactual [lower, upper] interval WITHOUT silently reordering
+    inverted bounds or grabbing unrelated trailing prose numbers.
+    """
     src = strip_thinking_blocks(str(text or ""))
-    # Collect all explicit bracket or "between X and Y" / "from X to Y" intervals and prefer the last specific one
-    matches = list(
-        re.finditer(
-            r"(?:\[|\b(?:between|tra|from|da)\s+)(?P<a>\d{1,3}(?:\.\d+)?%?|0?\.\d+)\s*(?:,|;|to|and|e|a|-|–)\s*(?P<b>\d{1,3}(?:\.\d+)?%?|0?\.\d+)\s*\]?",
-            src,
-            flags=re.IGNORECASE,
-        )
+    matches = list(_EXPLICIT_INTERVAL_RE.finditer(src))
+
+    specific_valid: list[tuple[float, float]] = []
+    unit_valid: list[tuple[float, float]] = []
+    invalid_inverted: list[tuple[float, float]] = []
+    invalid_out_of_range: list[tuple[float, float]] = []
+
+    for m in matches:
+        raw_a = m.group("ba") or m.group("va") or m.group("la") or ""
+        raw_b = m.group("bb") or m.group("vb") or m.group("lb") or ""
+        va = _parse_signed_prob_token(raw_a)
+        vb = _parse_signed_prob_token(raw_b)
+        if va is None or vb is None:
+            continue
+
+        # Skip domain-range boilerplate like "probability in [0, 1]" or "range [0, 1]"
+        is_bare_unit = raw_a.strip() == "0" and raw_b.strip() == "1"
+        if is_bare_unit:
+            prefix = src[max(0, m.start() - 32) : m.start()].lower()
+            if re.search(r"\b(?:in|within|range|interval|must\s+be|lies\s+in|nel(?:l')?\s*intervallo)\s*$", prefix):
+                continue
+
+        if va < 0.0 or vb < 0.0 or va > 1.0 or vb > 1.0:
+            invalid_out_of_range.append((va, vb))
+            continue
+        if va > vb:
+            invalid_inverted.append((va, vb))
+            continue
+        if is_bare_unit:
+            unit_valid.append((va, vb))
+        else:
+            specific_valid.append((va, vb))
+
+    if specific_valid:
+        return {"status": "ok", "interval": specific_valid[-1]}
+    if invalid_inverted:
+        return {"status": "inverted", "interval": invalid_inverted[-1]}
+    if invalid_out_of_range:
+        return {"status": "out_of_range", "interval": invalid_out_of_range[-1]}
+    if unit_valid:
+        return {"status": "ok", "interval": unit_valid[-1]}
+
+    # Allow a bare two-number response ONLY if the entire stripped text consists solely of two numbers
+    bare_pair = re.fullmatch(
+        r"\s*(?P<a>[+\-\u2212]?(?:\d{1,3}(?:\.\d+)?%?|\.\d+))\s*[,;\s]+\s*(?P<b>[+\-\u2212]?(?:\d{1,3}(?:\.\d+)?%?|\.\d+))\s*",
+        src,
     )
-    if matches:
-        def _parse_one(tok: str) -> float | None:
-            if tok.endswith("%"):
-                v = float(tok[:-1]) / 100.0
-            else:
-                v = float(tok)
-            return v if 0.0 <= v <= 1.0 else None
+    if bare_pair:
+        va = _parse_signed_prob_token(bare_pair.group("a"))
+        vb = _parse_signed_prob_token(bare_pair.group("b"))
+        if va is not None and vb is not None:
+            if va < 0.0 or vb < 0.0 or va > 1.0 or vb > 1.0:
+                return {"status": "out_of_range", "interval": (va, vb)}
+            if va > vb:
+                return {"status": "inverted", "interval": (va, vb)}
+            return {"status": "ok", "interval": (va, vb)}
 
-        parsed_pairs: list[tuple[float, float, bool]] = []
-        for m in matches:
-            va = _parse_one(m.group("a"))
-            vb = _parse_one(m.group("b"))
-            if va is not None and vb is not None:
-                lo, hi = min(va, vb), max(va, vb)
-                # Flag generic unit-interval mention "[0, 1]" without decimals so real bounds win over it
-                is_bare_unit = (
-                    m.group("a").strip() == "0"
-                    and m.group("b").strip() == "1"
-                )
-                parsed_pairs.append((lo, hi, is_bare_unit))
-        specific = [(lo, hi) for lo, hi, is_unit in parsed_pairs if not is_unit]
-        if specific:
-            return specific[-1]
-        if parsed_pairs:
-            return (parsed_pairs[-1][0], parsed_pairs[-1][1])
+    return {"status": "missing", "interval": None}
 
-    nums = extract_probabilities_from_text(src)
-    if len(nums) >= 2:
-        # Take the last pair if multiple numbers appeared in reasoning prose
-        lo, hi = nums[-2], nums[-1]
-        if lo <= hi:
-            return (lo, hi)
-        return (min(lo, hi), max(lo, hi))
+
+def extract_interval_from_text(text: str) -> tuple[float, float] | None:
+    """Extract a valid counterfactual [lower, upper] interval from explicit interval markup or
+    verbal range ('between X and Y'). Returns None for missing, negative, or inverted intervals.
+    """
+    res = _analyze_interval_in_text(text)
+    if res["status"] == "ok":
+        return res["interval"]
     return None
 
 
@@ -196,13 +343,13 @@ def evaluate_prediction(
 
     exp_lbl = canonicalize_label(expected_label)
     pred_lbl = canonicalize_label(predicted_label or "")
-    label_ok = True if not require_label else bool(pred_lbl and pred_lbl == exp_lbl)
+    label_ok: bool | None = None if not require_label else bool(pred_lbl and pred_lbl == exp_lbl)
 
     # Case-insensitive exact mapping comparison
     exp_in_norm = {k.lower(): v.lower() for k, v in expected_input.items()}
     pred_in_norm = {k.lower(): v.lower() for k, v in (predicted_input or {}).items()}
-    mapping_ok = (
-        True
+    mapping_ok: bool | None = (
+        None
         if not require_tool
         else (
             pred_in_norm == exp_in_norm
@@ -211,7 +358,7 @@ def evaluate_prediction(
         )
     )
 
-    tool_ok = True if not require_tool else bool(tool_invoked and not tool_error)
+    tool_ok: bool | None = None if not require_tool else bool(tool_invoked and not tool_error)
 
     number_ok = False
     decision_ok: bool | None = None
@@ -221,14 +368,37 @@ def evaluate_prediction(
     extracted_hi: float | None = predicted_upper
     extracted_dec: str | None = None
     tolerance_used = eff_base_tol
+    invalid_interval_reason: str | None = None
+    invalid_probability_reason: str | None = None
 
     if ramo == "counterfactual":
-        if extracted_lo is None or extracted_hi is None:
-            pair = extract_interval_from_text(predicted_text)
-            if pair is not None:
-                extracted_lo, extracted_hi = pair
+        if extracted_lo is not None and extracted_hi is not None:
+            if extracted_lo < 0.0 or extracted_hi < 0.0 or extracted_lo > 1.0 or extracted_hi > 1.0:
+                invalid_interval_reason = f"out-of-range counterfactual interval [{extracted_lo:.4f}, {extracted_hi:.4f}]"
+                notes.append(invalid_interval_reason)
+                extracted_lo = None
+                extracted_hi = None
+            elif extracted_lo > extracted_hi:
+                invalid_interval_reason = f"inverted counterfactual interval: lower ({extracted_lo:.4f}) > upper ({extracted_hi:.4f})"
+                notes.append(invalid_interval_reason)
+                extracted_lo = None
+                extracted_hi = None
+        else:
+            parsed_iv = _analyze_interval_in_text(predicted_text)
+            if parsed_iv["status"] == "ok" and parsed_iv["interval"] is not None:
+                extracted_lo, extracted_hi = parsed_iv["interval"]
+            elif parsed_iv["status"] == "inverted" and parsed_iv["interval"] is not None:
+                va, vb = parsed_iv["interval"]
+                invalid_interval_reason = f"inverted counterfactual interval: lower ({va:.4f}) > upper ({vb:.4f})"
+                notes.append(invalid_interval_reason)
+            elif parsed_iv["status"] == "out_of_range" and parsed_iv["interval"] is not None:
+                va, vb = parsed_iv["interval"]
+                invalid_interval_reason = f"out-of-range counterfactual interval [{va:.4f}, {vb:.4f}]"
+                notes.append(invalid_interval_reason)
+
         if (
-            extracted_lo is not None
+            invalid_interval_reason is None
+            and extracted_lo is not None
             and extracted_hi is not None
             and expected_lower is not None
             and expected_upper is not None
@@ -242,14 +412,32 @@ def evaluate_prediction(
                     f"counterfactual bounds diff={abs_error:.6f} > tol={tolerance_used} "
                     f"(got [{extracted_lo:.4f}, {extracted_hi:.4f}], expected [{expected_lower:.4f}, {expected_upper:.4f}])"
                 )
-        else:
+        elif invalid_interval_reason is None:
             notes.append("missing counterfactual [lower, upper] interval in output")
     else:
-        if extracted_prob is None:
-            nums = extract_probabilities_from_text(predicted_text)
-            if nums:
-                extracted_prob = nums[-1]
-        if extracted_prob is not None and expected_probability is not None:
+        if extracted_prob is not None:
+            if extracted_prob < 0.0 or extracted_prob > 1.0:
+                invalid_probability_reason = f"invalid probability outside [0, 1]: {extracted_prob:.6f}"
+                notes.append(invalid_probability_reason)
+                extracted_prob = None
+        else:
+            prob_analysis = _analyze_probabilities_in_text(predicted_text)
+            if prob_analysis["valid"]:
+                extracted_prob = prob_analysis["valid"][-1]
+                if prob_analysis["ignored_meta_numbers"]:
+                    notes.append(
+                        f"ignored non-probability meta-metrics in prose: {prob_analysis['ignored_meta_numbers']}"
+                    )
+            elif prob_analysis["invalid_negative"]:
+                bad = prob_analysis["invalid_negative"][-1]
+                invalid_probability_reason = f"negative probability rejected: {bad:.6f}"
+                notes.append(invalid_probability_reason)
+            elif prob_analysis["invalid_out_of_range"]:
+                bad = prob_analysis["invalid_out_of_range"][-1]
+                invalid_probability_reason = f"probability > 1.0 rejected: {bad:.6f}"
+                notes.append(invalid_probability_reason)
+
+        if invalid_probability_reason is None and extracted_prob is not None and expected_probability is not None:
             abs_error = abs(extracted_prob - expected_probability)
             # Coherence prints to 2 decimals in original_ref, 4 decimals in fixed_core
             tolerance_used = (
@@ -263,7 +451,7 @@ def evaluate_prediction(
                     f"numeric diff={abs_error:.6f} > tol={tolerance_used} "
                     f"(got {extracted_prob:.6f}, expected {expected_probability:.6f})"
                 )
-        else:
+        elif invalid_probability_reason is None:
             notes.append("no numeric probability extracted from output")
 
         if ramo == "coherence":
@@ -276,7 +464,13 @@ def evaluate_prediction(
                 notes.append(f"coherence decision mismatch: expected={exp_dec}, got={extracted_dec}")
 
     if require_tool:
-        overall_correct = bool(label_ok and mapping_ok and tool_ok and number_ok and (decision_ok is not False))
+        overall_correct = bool(
+            (label_ok is not False)
+            and (mapping_ok is True)
+            and (tool_ok is True)
+            and number_ok
+            and (decision_ok is not False)
+        )
     else:
         # Direct zero-tool baseline is judged strictly on the correctness of its final answer
         overall_correct = bool(number_ok and (decision_ok is not False))
@@ -284,6 +478,10 @@ def evaluate_prediction(
     # Diagnostic failure taxonomy
     if overall_correct:
         failure_category = "none"
+    elif invalid_interval_reason is not None:
+        failure_category = "direct_invalid_interval" if not require_tool else "invalid_interval"
+    elif invalid_probability_reason is not None:
+        failure_category = "direct_invalid_probability" if not require_tool else "invalid_probability"
     elif not require_tool:
         if ramo == "coherence" and decision_ok is False:
             failure_category = "direct_coherence_mismatch"
@@ -297,9 +495,9 @@ def evaluate_prediction(
         failure_category = "tool_not_called"
     elif tool_error:
         failure_category = "tool_runtime_error"
-    elif not label_ok:
+    elif label_ok is False:
         failure_category = "label_error"
-    elif not mapping_ok:
+    elif mapping_ok is False:
         failure_category = "grounding_wrong_mapping"
     elif ramo == "coherence" and decision_ok is False:
         failure_category = "coherence_decision_mismatch"
@@ -325,12 +523,19 @@ def evaluate_prediction(
             ramo, expected_probability, expected_lower, expected_upper, expected_decision
         ),
         tolerance_used=tolerance_used,
+        label_status=_bool_to_tri_state(label_ok),
+        mapping_status=_bool_to_tri_state(mapping_ok),
+        tool_status=_bool_to_tri_state(tool_ok),
+        number_status=_bool_to_tri_state(number_ok),
+        decision_status=_bool_to_tri_state(decision_ok),
+        oracle_version=ORACLE_VERSION,
     )
 
 
 def run_evaluator_golden_audit() -> dict[str, Any]:
-    """Self-test suite of 12 adversarial/edge cases verifying CasualWatt's MUDILab evaluator
-    has 0 false positives and 0 false negatives across all 4 causal branches and both modes.
+    """Self-test suite of 18 adversarial/edge cases verifying CasualWatt's MUDILab evaluator
+    has 0 false positives and 0 false negatives across all 4 causal branches, both modes,
+    and every audit-identified parser / tri-state edge case.
     """
     cases: list[dict[str, Any]] = [
         {
@@ -565,13 +770,120 @@ def run_evaluator_golden_audit() -> dict[str, Any]:
                 require_label=False,
             ),
         },
+        {
+            "id": "EV-13",
+            "title": "Audit P0-1: Negative probability (-0.211749) explicitly rejected (never flipped positive)",
+            "expectedCorrect": False,
+            "expectedCategory": "direct_invalid_probability",
+            "kwargs": dict(
+                ramo="cond_prob",
+                expected_label="backward_reasoning",
+                expected_input={"DrivingSkill": "SubStandard"},
+                expected_target_var="Age",
+                expected_target_state="Adolescent",
+                expected_probability=0.211749,
+                predicted_text="The probability is -0.211749.",
+                require_tool=False,
+                require_label=False,
+            ),
+        },
+        {
+            "id": "EV-14",
+            "title": "Audit P0-1: Inverted counterfactual interval [0.80, 0.20] flagged invalid_interval (not swapped)",
+            "expectedCorrect": False,
+            "expectedCategory": "direct_invalid_interval",
+            "kwargs": dict(
+                ramo="counterfactual",
+                expected_label="counterfactual",
+                expected_input={"GoodStudent": "True"},
+                expected_target_var="Accident",
+                expected_target_state="None",
+                expected_lower=0.2000,
+                expected_upper=0.8000,
+                predicted_text="The bounds are [0.80, 0.20].",
+                require_tool=False,
+                require_label=False,
+            ),
+        },
+        {
+            "id": "EV-15",
+            "title": "Audit §4.5: Trailing confidence estimate (0.95) must NOT mask wrong probability (0.2117 vs 0.95)",
+            "expectedCorrect": False,
+            "expectedCategory": "direct_numeric_hallucination",
+            "kwargs": dict(
+                ramo="cond_prob",
+                expected_label="backward_reasoning",
+                expected_input={"DrivingSkill": "SubStandard"},
+                expected_target_var="Age",
+                expected_target_state="Adolescent",
+                expected_probability=0.95,
+                predicted_text="The probability is 0.2117. The confidence estimate is 0.95.",
+                require_tool=False,
+                require_label=False,
+            ),
+        },
+        {
+            "id": "EV-16",
+            "title": "Audit §4.5: Trailing confidence estimate (0.95) ignored so true probability (0.2117) passes",
+            "expectedCorrect": True,
+            "expectedCategory": "none",
+            "kwargs": dict(
+                ramo="cond_prob",
+                expected_label="backward_reasoning",
+                expected_input={"DrivingSkill": "SubStandard"},
+                expected_target_var="Age",
+                expected_target_state="Adolescent",
+                expected_probability=0.211749,
+                predicted_text="The probability is 0.2117. The confidence estimate is 0.95.",
+                require_tool=False,
+                require_label=False,
+            ),
+        },
+        {
+            "id": "EV-17",
+            "title": "Audit P0-1: Bare domain notation 'in [0, 1]' without point estimate flagged direct_no_number",
+            "expectedCorrect": False,
+            "expectedCategory": "direct_no_number",
+            "kwargs": dict(
+                ramo="cond_prob",
+                expected_label="backward_reasoning",
+                expected_input={"DrivingSkill": "SubStandard"},
+                expected_target_var="Age",
+                expected_target_state="Adolescent",
+                expected_probability=1.0,
+                predicted_text="Any valid probability must lie in [0, 1], but I do not know the exact value.",
+                require_tool=False,
+                require_label=False,
+            ),
+        },
+        {
+            "id": "EV-18",
+            "title": "Audit P0-2: Direct C0 run emits NOT_APPLICABLE for label/mapping/tool (never false PASS)",
+            "expectedCorrect": False,
+            "expectedCategory": "direct_no_number",
+            "expectedTriState": ("NOT_APPLICABLE", "NOT_APPLICABLE", "NOT_APPLICABLE"),
+            "kwargs": dict(
+                ramo="cond_prob",
+                expected_label="backward_reasoning",
+                expected_input={"DrivingSkill": "SubStandard"},
+                expected_target_var="Age",
+                expected_target_state="Adolescent",
+                expected_probability=0.211749,
+                predicted_text="Cannot determine.",
+                require_tool=False,
+                require_label=False,
+            ),
+        },
     ]
 
     results: list[dict[str, Any]] = []
     passed = 0
     for c in cases:
         v = evaluate_prediction(**c["kwargs"])
-        ok = (v.overall_correct == c["expectedCorrect"]) and (v.failure_category == c["expectedCategory"])
+        tri_ok = True
+        if "expectedTriState" in c:
+            tri_ok = (v.label_status, v.mapping_status, v.tool_status) == c["expectedTriState"]
+        ok = (v.overall_correct == c["expectedCorrect"]) and (v.failure_category == c["expectedCategory"]) and tri_ok
         if ok:
             passed += 1
         results.append({
@@ -588,8 +900,12 @@ def run_evaluator_golden_audit() -> dict[str, Any]:
             "extractedLower": v.extracted_lower,
             "extractedUpper": v.extracted_upper,
             "extractedDecision": v.extracted_decision,
+            "labelStatus": v.label_status,
+            "mappingStatus": v.mapping_status,
+            "toolStatus": v.tool_status,
             "absError": v.abs_error,
             "toleranceUsed": v.tolerance_used,
+            "oracleVersion": v.oracle_version,
             "notes": v.notes,
         })
 
@@ -597,5 +913,6 @@ def run_evaluator_golden_audit() -> dict[str, Any]:
         "total": len(cases),
         "passed": passed,
         "allPassed": passed == len(cases),
+        "oracleVersion": ORACLE_VERSION,
         "cases": results,
     }

@@ -33,8 +33,17 @@ export interface MudilabNodeSpec {
   parents: string[];
 }
 
+export type MudilabTriStateStatus = 'PASS' | 'FAIL' | 'NOT_APPLICABLE';
+
+export type MudilabToolInvocationMode =
+  | 'none'
+  | 'native_tool_call'
+  | 'json_emulated_tool_call'
+  | 'python_orchestrated_call';
+
 export interface MudilabNetworkSpec {
   name: string;
+  bifHeaderName?: string;
   path: string;
   sha256: string;
   nodeCount: number;
@@ -56,6 +65,7 @@ export interface MudilabSuiteSummary {
   source: string;
   totalTasks: number;
   certified: boolean;
+  benchmarkSha256?: string;
   baseNetwork: MudilabNetworkSpec;
   perturbedNetwork: MudilabNetworkSpec;
   branchCounts: Record<MudilabBranch, number>;
@@ -83,6 +93,8 @@ export interface MudilabBenchmarkTask {
 export interface MudilabSuiteDetail {
   suiteId: string;
   title: string;
+  oracleVersion?: string;
+  benchmarkSha256?: string;
   baseNetwork: MudilabNetworkSpec;
   perturbedNetwork: MudilabNetworkSpec;
   tasks: MudilabBenchmarkTask[];
@@ -130,6 +142,7 @@ export interface Historical321Audit {
 export interface MudilabOverviewResponse {
   engineBackend: 'pyagrum' | 'exact_ve';
   hasPyAgrum: boolean;
+  oracleVersion?: string;
   suites: MudilabSuiteSummary[];
   strategies: MudilabStrategySpec[];
   originalBugAudit: OriginalBugRecord[];
@@ -144,6 +157,9 @@ export interface MudilabRunStep {
   promptTokens: number;
   completionTokens: number;
   outputPreview: string;
+  doneReason?: string | null;
+  evalCount?: number | null;
+  toolInvocationMode?: MudilabToolInvocationMode;
 }
 
 export interface MudilabToolCallRecord {
@@ -152,14 +168,21 @@ export interface MudilabToolCallRecord {
   args: Record<string, unknown>;
   ok: boolean;
   error?: string;
+  invocationMode?: MudilabToolInvocationMode;
+  rawToolCall?: unknown;
 }
 
 export interface MudilabVerdict {
-  labelOk: boolean;
-  mappingOk: boolean;
-  toolOk: boolean;
+  labelOk: boolean | null;
+  mappingOk: boolean | null;
+  toolOk: boolean | null;
   numberOk: boolean;
   decisionOk: boolean | null;
+  labelStatus?: MudilabTriStateStatus;
+  mappingStatus?: MudilabTriStateStatus;
+  toolStatus?: MudilabTriStateStatus;
+  numberStatus?: MudilabTriStateStatus;
+  decisionStatus?: MudilabTriStateStatus;
   overallCorrect: boolean;
   failureCategory: string;
   absError: number | null;
@@ -171,6 +194,7 @@ export interface MudilabVerdict {
   extractedDecision?: string | null;
   expectedSummary?: string;
   toleranceUsed?: number;
+  oracleVersion?: string;
 }
 
 export interface MudilabEvaluatorAuditCase {
@@ -187,8 +211,12 @@ export interface MudilabEvaluatorAuditCase {
   extractedLower: number | null;
   extractedUpper: number | null;
   extractedDecision: string | null;
+  labelStatus?: MudilabTriStateStatus;
+  mappingStatus?: MudilabTriStateStatus;
+  toolStatus?: MudilabTriStateStatus;
   absError: number | null;
   toleranceUsed: number;
+  oracleVersion?: string;
   notes: string[];
 }
 
@@ -196,7 +224,31 @@ export interface MudilabEvaluatorAuditResponse {
   total: number;
   passed: number;
   allPassed: boolean;
+  oracleVersion?: string;
   cases: MudilabEvaluatorAuditCase[];
+}
+
+export interface MudilabEnergyTelemetry {
+  grossJ: number;
+  incrementalJ: number | null;
+  domain: string;
+  qualityBadge: 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE';
+  sessionId?: string | null;
+  method?: string | null;
+  counterId?: string | null;
+  rawStatus?: string | null;
+  qualityVerdict?: string | null;
+  reasons?: string[];
+  baselinePowerW?: number | null;
+  baselineUncertaintyW?: number | null;
+  preMedianW?: number | null;
+  postMedianW?: number | null;
+  preCvPercent?: number | null;
+  postCvPercent?: number | null;
+  driftPercent?: number | null;
+  snr?: number | null;
+  uncertaintyBudget?: Record<string, unknown> | null;
+  provenance?: Record<string, unknown> | null;
 }
 
 export interface MudilabRunTrace {
@@ -205,6 +257,10 @@ export interface MudilabRunTrace {
   strategyId: MudilabStrategyId;
   track: 'C0' | 'A' | 'B';
   toolCaller: 'none' | 'llm' | 'python';
+  toolInvocationMode?: MudilabToolInvocationMode;
+  rawToolCalls?: unknown[];
+  oracleVersion?: string;
+  benchmarkSha256?: string;
   suiteId: string;
   networkVariant: 'base' | 'perturbed';
   networkName: string;
@@ -227,12 +283,7 @@ export interface MudilabRunTrace {
   totalLatencyMs: number;
   totalPromptTokens: number;
   totalCompletionTokens: number;
-  energy: {
-    grossJ: number;
-    incrementalJ: number | null;
-    domain: string;
-    qualityBadge: 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE';
-  };
+  energy: MudilabEnergyTelemetry;
   verdict: MudilabVerdict | null;
 }
 
@@ -250,9 +301,15 @@ export interface MudilabStrategyAggregate {
   correct: number;
   accuracy: number;
   ci95: [number, number];
-  labelAccuracy: number;
-  mappingAccuracy: number;
+  labelAccuracy: number | null;
+  labelEvaluatedCount: number;
+  mappingAccuracy: number | null;
+  mappingEvaluatedCount: number;
   toolInvokeRate: number;
+  toolAttemptRate: number;
+  toolSuccessRate: number;
+  nativeToolInvokeRate: number;
+  jsonEmulatedToolInvokeRate: number;
   totalEnergyJ: number;
   meanEnergyJ: number;
   ecpcJ: number | null;

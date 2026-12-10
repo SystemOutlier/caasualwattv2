@@ -81,6 +81,12 @@ import {
   exportThesisLatexClient,
   extractAllPhaseSegments
 } from '../src/utils/thesisCampaign';
+import {
+  aggregateStrategyRuns,
+  buildMudilabCsv,
+  resolveFailClosedQualityBadge
+} from '../src/services/mudilabClient';
+import type { MudilabRunTrace } from '../src/types/mudilab';
 
 function assert(condition: boolean, message: string) {
   if (!condition) {
@@ -2382,6 +2388,202 @@ async function runTests() {
       '21.6 Caricamento di *_report.json lancia errore diagnostico esplicito con indicazione file corretto'
     );
   }
+
+  // -----------------------------------------------------------------
+  // TEST 22: MUDILab Audit Regressions (Tri-state N/A, Tool Attempt vs Success,
+  //          Fail-Closed QualityBadge, Provenance CSV)
+  // -----------------------------------------------------------------
+  const makeBaseTrace = (overrides: Partial<MudilabRunTrace>): MudilabRunTrace => ({
+    runId: 'mudi_test_1',
+    timestampIso: '2026-12-10T10:00:00.000Z',
+    strategyId: 'C0_direct_llm',
+    track: 'C0',
+    tier: 'local_slm',
+    suiteId: 'insurance_161',
+    networkVariant: 'base',
+    networkName: 'Insurance',
+    networkSha256: '39f9e706e920',
+    benchmarkSha256: 'bench_sha_test',
+    oracleVersion: 'mudilab-oracle/2.0.0',
+    executionTarget: 'ollama_local',
+    isSimulated: false,
+    model: 'qwen3.5:4b',
+    query: 'What is P(Age=Senior | DrivQuality=Normal)?',
+    taskId: 'CP1',
+    ramo: 'cond_prob',
+    predictedLabel: '',
+    predictedInput: {},
+    predictedTarget: {},
+    adjustments: [],
+    toolCalls: [],
+    toolInvocationMode: 'none',
+    rawToolCalls: [],
+    toolResult: null,
+    finalAnswer: 'The probability is 0.50.',
+    steps: [{ name: 'direct_llm_answer', latencyMs: 1200, promptTokens: 40, completionTokens: 12, doneReason: 'stop', evalCount: 12, toolInvocationMode: 'none' }],
+    totalLatencyMs: 1200,
+    totalPromptTokens: 40,
+    totalCompletionTokens: 12,
+    energy: {
+      grossJ: 12.5,
+      incrementalJ: 8.1,
+      domain: 'cpu_package',
+      qualityBadge: 'VALID',
+      rawStatus: 'VALID',
+      method: 'linux_rapl',
+      hardwareSource: 'rapl_sysfs',
+      sessionId: 'sess_1'
+    },
+    verdict: {
+      labelOk: null,
+      mappingOk: null,
+      toolOk: null,
+      labelStatus: 'NOT_APPLICABLE',
+      mappingStatus: 'NOT_APPLICABLE',
+      toolStatus: 'NOT_APPLICABLE',
+      numberOk: false,
+      numberStatus: 'FAIL',
+      decisionOk: null,
+      decisionStatus: 'NOT_APPLICABLE',
+      overallCorrect: false,
+      failureCategory: 'direct_wrong_number',
+      absError: 0.288251,
+      notes: [],
+      evaluationMode: 'direct_no_tool',
+      oracleVersion: 'mudilab-oracle/2.0.0'
+    },
+    ...overrides
+  });
+
+  // 22.1: C0 tri-state NOT_APPLICABLE + legacy C0 boolean export must NEVER produce 100% label/mapping accuracy
+  const c0New = makeBaseTrace({ runId: 'c0_new' });
+  const c0Legacy = makeBaseTrace({
+    runId: 'c0_legacy',
+    taskId: 'CP2',
+    verdict: {
+      labelOk: true, // Legacy bug in historical JSON bundle!
+      mappingOk: true,
+      toolOk: true,
+      numberOk: false,
+      decisionOk: null,
+      overallCorrect: false,
+      failureCategory: 'direct_wrong_number',
+      absError: 0.1,
+      notes: [],
+      evaluationMode: 'direct_no_tool'
+    }
+  });
+  const aggC0 = aggregateStrategyRuns([c0New, c0Legacy]);
+  assert(
+    aggC0.length === 1 &&
+      aggC0[0].labelAccuracy === null &&
+      aggC0[0].mappingAccuracy === null &&
+      aggC0[0].labelEvaluatedCount === 0 &&
+      aggC0[0].mappingEvaluatedCount === 0,
+    '22.1 (Audit P0-2) C0 Direct LLM (nuovo tri-state + legacy boolean) esclude NOT_APPLICABLE: labelAccuracy=null, mappingAccuracy=null'
+  );
+
+  // 22.2: A2 with 2 runs attempting cau_inference (all failed, 1 native + 1 json_emulated) separates attempt vs success rate
+  const a2NativeFail = makeBaseTrace({
+    runId: 'a2_1',
+    strategyId: 'A2_llm_tools_typed',
+    track: 'A',
+    predictedLabel: 'backward_reasoning',
+    predictedInput: { DrivQuality: 'Normal' },
+    predictedTarget: { Age: 'Senior' },
+    toolInvocationMode: 'native_tool_call',
+    toolCalls: [{ caller: 'llm', name: 'cau_inference', args: {}, ok: false, error: 'bad state', invocationMode: 'native_tool_call' }],
+    verdict: {
+      labelOk: true,
+      mappingOk: false,
+      toolOk: false,
+      labelStatus: 'PASS',
+      mappingStatus: 'FAIL',
+      toolStatus: 'FAIL',
+      numberOk: false,
+      numberStatus: 'FAIL',
+      decisionOk: null,
+      decisionStatus: 'NOT_APPLICABLE',
+      overallCorrect: false,
+      failureCategory: 'grounding_wrong_mapping',
+      absError: null,
+      notes: [],
+      evaluationMode: 'tool_assisted'
+    }
+  });
+  const a2EmulatedFail = makeBaseTrace({
+    runId: 'a2_2',
+    taskId: 'INT01',
+    strategyId: 'A2_llm_tools_typed',
+    track: 'A',
+    predictedLabel: 'intervention',
+    predictedInput: { Airbag: 'True' },
+    predictedTarget: { MedCost: 'Thousand' },
+    toolInvocationMode: 'json_emulated_tool_call',
+    toolCalls: [{ caller: 'llm', name: 'cau_inference', args: {}, ok: false, error: 'emulated error', invocationMode: 'json_emulated_tool_call' }],
+    verdict: {
+      labelOk: false,
+      mappingOk: false,
+      toolOk: false,
+      labelStatus: 'FAIL',
+      mappingStatus: 'FAIL',
+      toolStatus: 'FAIL',
+      numberOk: false,
+      numberStatus: 'FAIL',
+      decisionOk: null,
+      decisionStatus: 'NOT_APPLICABLE',
+      overallCorrect: false,
+      failureCategory: 'grounding_wrong_label',
+      absError: null,
+      notes: [],
+      evaluationMode: 'tool_assisted'
+    }
+  });
+  const aggA2 = aggregateStrategyRuns([a2NativeFail, a2EmulatedFail]);
+  assert(
+    aggA2.length === 1 &&
+      aggA2[0].toolAttemptRate === 1.0 &&
+      aggA2[0].toolInvokeRate === 1.0 &&
+      aggA2[0].toolSuccessRate === 0.0 &&
+      aggA2[0].nativeToolInvokeRate === 0.5 &&
+      aggA2[0].jsonEmulatedToolInvokeRate === 0.5 &&
+      aggA2[0].labelAccuracy === 0.5 &&
+      aggA2[0].labelEvaluatedCount === 2 &&
+      aggA2[0].mappingAccuracy === 0.0,
+    '22.2 (Audit P0-3 & P1-1) A2 distingue toolAttemptRate (100%) vs toolSuccessRate (0%) e native (50%) vs json_emulated (50%)'
+  );
+
+  // 22.3: Fail-closed qualityBadge never emits VALID for simulated/physics/cloud/unprovenanced runs
+  assert(
+    resolveFailClosedQualityBadge({ raw_status: 'VALID', method: 'linux_rapl' }, 'simulated_physics') === 'UNCERTAIN' &&
+      resolveFailClosedQualityBadge({ raw_status: 'VALID', method: 'linux_rapl' }, 'local_ollama_physics') === 'UNCERTAIN' &&
+      resolveFailClosedQualityBadge({ raw_status: 'VALID', method: 'linux_rapl' }, 'cloud_server') === 'UNCERTAIN' &&
+      resolveFailClosedQualityBadge({ raw_status: 'VALID', method: 'linux_rapl' }, 'unavailable') === 'UNAVAILABLE' &&
+      resolveFailClosedQualityBadge({ raw_status: 'VALID' }, 'cpu_package') === 'UNCERTAIN' &&
+      resolveFailClosedQualityBadge({ raw_status: 'VALID', method: 'linux_rapl' }, 'cpu_package') === 'VALID' &&
+      resolveFailClosedQualityBadge({ raw_status: 'INCONCLUSIVE', method: 'linux_rapl' }, 'cpu_package') === 'UNCERTAIN' &&
+      resolveFailClosedQualityBadge({ raw_status: 'INVALID', method: 'linux_rapl' }, 'cpu_package') === 'UNAVAILABLE',
+    '22.3 (Audit P1-2) resolveFailClosedQualityBadge è fail-closed: VALID solo con dominio hardware reale e provenienza metodo/contatore'
+  );
+
+  // 22.4: CSV export preserves full audit provenance columns
+  const mudilabCsv = buildMudilabCsv([c0New, a2EmulatedFail]);
+  const csvHeader = mudilabCsv.split('\n')[0];
+  assert(
+    csvHeader.includes('network_sha256') &&
+      csvHeader.includes('benchmark_sha256') &&
+      csvHeader.includes('oracle_version') &&
+      csvHeader.includes('tool_invocation_mode') &&
+      csvHeader.includes('label_status') &&
+      csvHeader.includes('mapping_status') &&
+      csvHeader.includes('tool_status') &&
+      csvHeader.includes('energy_raw_status') &&
+      csvHeader.includes('energy_method') &&
+      csvHeader.includes('done_reasons') &&
+      mudilabCsv.includes('json_emulated_tool_call') &&
+      mudilabCsv.includes('NOT_APPLICABLE'),
+    '22.4 (Audit P1-3) buildMudilabCsv esporta tutte le colonne di provenienza causale, energetica e tri-stato'
+  );
 
   console.log('\n====================================================');
   console.log('🎉 TUTTI I TEST UNITARI DEI METODI SONO STATI SUPERATI!');

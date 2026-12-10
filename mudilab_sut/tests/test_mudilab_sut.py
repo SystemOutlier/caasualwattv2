@@ -6,19 +6,26 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 import unittest
 
+from mudilab_sut.fixed_core.api_bridge import handle_certify
 from mudilab_sut.fixed_core.benchmark_builder import build_and_save_bnlearn_suites, cross_check_insurance_161
-from mudilab_sut.fixed_core.bif_engine import certify_bif_file
+from mudilab_sut.fixed_core.bif_engine import (
+    CausalEngine,
+    certify_bif_file,
+    load_bif_file,
+)
 from mudilab_sut.fixed_core.evaluator import (
+    ORACLE_VERSION,
     evaluate_prediction,
     normalize_coherence_decision,
     run_evaluator_golden_audit,
 )
 from mudilab_sut.fixed_core.normalizer import canonicalize_label, normalize_translation
 from mudilab_sut.fixed_core.tools_fixed import DEFAULT_BIF_PATH, cau_inference, read_graph
-from mudilab_sut.fixed_core.bif_engine import load_bif_file
 
 DATA_ROOT = Path(__file__).resolve().parents[1] / "data"
 
@@ -130,9 +137,10 @@ class MudilabSutRegressionTests(unittest.TestCase):
             _, cert = certify_bif_file(p)
             self.assertEqual(cert.status, "CERTIFIED", f"Cert failed for {p}: {cert.issues}")
 
-    def test_evaluator_12_case_golden_audit(self) -> None:
+    def test_evaluator_18_case_golden_audit(self) -> None:
         audit = run_evaluator_golden_audit()
-        self.assertEqual(audit["total"], 12)
+        self.assertEqual(audit["total"], 18)
+        self.assertEqual(audit["oracleVersion"], ORACLE_VERSION)
         self.assertTrue(audit["allPassed"], f"Failed audit cases: {[c for c in audit['cases'] if not c['passed']]}")
 
     def test_unwrap_tool_arguments_envelope_and_classifier_json(self) -> None:
@@ -269,6 +277,145 @@ class MudilabSutRegressionTests(unittest.TestCase):
         )
         self.assertFalse(res_zero["ok"])
         self.assertEqual(res_zero["failure_category"], "tool_runtime_error")
+
+    def test_external_audit_p0_oracle_negative_inverted_and_prose_regressions(self) -> None:
+        # P0-1a: Negative probability MUST NOT be coerced to positive
+        v_neg = evaluate_prediction(
+            ramo="cond_prob",
+            expected_label="backward_reasoning",
+            expected_input={"DrivQuality": "Normal"},
+            expected_target_var="Age",
+            expected_target_state="Senior",
+            expected_probability=0.211749,
+            predicted_text="The probability is -0.211749.",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertFalse(v_neg.overall_correct)
+        self.assertFalse(v_neg.number_ok)
+        self.assertEqual(v_neg.failure_category, "direct_invalid_probability")
+        self.assertIsNone(v_neg.extracted_probability)
+
+        # P0-1b: Inverted counterfactual interval [0.80, 0.20] MUST NOT be reordered to [0.20, 0.80]
+        v_inv = evaluate_prediction(
+            ramo="counterfactual",
+            expected_label="counterfactual",
+            expected_input={"Airbag": "True"},
+            expected_target_var="MedCost",
+            expected_target_state="Thousand",
+            expected_lower=0.20,
+            expected_upper=0.80,
+            predicted_text="The counterfactual bounds are [0.80, 0.20].",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertFalse(v_inv.overall_correct)
+        self.assertFalse(v_inv.number_ok)
+        self.assertEqual(v_inv.failure_category, "direct_invalid_interval")
+        self.assertIsNone(v_inv.extracted_lower)
+        self.assertIsNone(v_inv.extracted_upper)
+
+        # P0-1c: Trailing confidence estimate must NOT overwrite the actual probability
+        v_conf = evaluate_prediction(
+            ramo="cond_prob",
+            expected_label="backward_reasoning",
+            expected_input={"DrivQuality": "Normal"},
+            expected_target_var="Age",
+            expected_target_state="Senior",
+            expected_probability=0.95,
+            predicted_text="The probability is 0.2117. The confidence estimate is 0.95.",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertFalse(v_conf.overall_correct)
+        self.assertAlmostEqual(v_conf.extracted_probability or 0.0, 0.2117, places=4)
+
+        # P0-1d: Bare [0, 1] range prose without actual estimate -> no number extracted
+        v_range = evaluate_prediction(
+            ramo="cond_prob",
+            expected_label="backward_reasoning",
+            expected_input={"DrivQuality": "Normal"},
+            expected_target_var="Age",
+            expected_target_state="Senior",
+            expected_probability=1.0,
+            predicted_text="Any valid probability lies in [0, 1].",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertFalse(v_range.overall_correct)
+        self.assertEqual(v_range.failure_category, "direct_no_number")
+        self.assertIsNone(v_range.extracted_probability)
+
+        # P0-2: Tri-state NOT_APPLICABLE on C0 direct runs (never True!)
+        self.assertIsNone(v_neg.label_ok)
+        self.assertIsNone(v_neg.mapping_ok)
+        self.assertIsNone(v_neg.tool_ok)
+        self.assertEqual(v_neg.label_status, "NOT_APPLICABLE")
+        self.assertEqual(v_neg.mapping_status, "NOT_APPLICABLE")
+        self.assertEqual(v_neg.tool_status, "NOT_APPLICABLE")
+        self.assertEqual(v_neg.oracle_version, ORACLE_VERSION)
+
+    def test_external_audit_p0_counterfactual_estimands_pns_vs_conditional(self) -> None:
+        net = load_bif_file(DEFAULT_BIF_PATH)
+        eng = CausalEngine(net, prefer_pyagrum=False)
+        pns = eng.pns_bounds("MedCost", "Thousand", "Airbag", "True")
+        self.assertEqual(pns["estimand"], "PNS")
+        self.assertIn("P(Y_x = y, Y_{x'} = y')", pns["estimand_formula"])
+        self.assertGreaterEqual(pns["lower"], 0.0)
+        self.assertLessEqual(pns["lower"], pns["upper"])
+        self.assertLessEqual(pns["upper"], 1.0)
+
+        # Dispatch with factual evidence computes conditional counterfactual P(Y_{x*}=y* | X=x, Y=y)
+        cond_same = eng.conditional_counterfactual_bounds(
+            target="MedCost",
+            target_state="Thousand",
+            cause="Airbag",
+            counterfactual_cause_state="True",
+            factual_cause_state="True",
+            factual_target_state="Thousand",
+        )
+        self.assertEqual(cond_same["estimand"], "conditional_counterfactual")
+        self.assertAlmostEqual(cond_same["lower"], 1.0, places=9)
+        self.assertAlmostEqual(cond_same["upper"], 1.0, places=9)
+
+        cond_diff = eng.counterfactual_bounds(
+            target="MedCost",
+            target_state="Thousand",
+            cause="Airbag",
+            cause_state="True",
+            factual_cause_state="False",
+            factual_target_state="TenThou",
+        )
+        self.assertEqual(cond_diff["estimand"], "conditional_counterfactual")
+        self.assertGreaterEqual(cond_diff["lower"], 0.0)
+        self.assertLessEqual(cond_diff["lower"], cond_diff["upper"])
+        self.assertLessEqual(cond_diff["upper"], 1.0)
+
+    def test_external_audit_p0_csv_import_rejects_missing_intervention_fallback(self) -> None:
+        bif_text = (DATA_ROOT / "insurance" / "insurance_grafo.bif").read_text(encoding="utf-8")
+        bad_csv = (
+            "task_id,ramo,query,evidence_json,intervention_json,target_variable,target_state,"
+            "expected_probability\n"
+            'INT_BAD,inter,"If we force Airbag=True, what is P(MedCost=Thousand)?",'
+            '"{""Airbag"": ""True""}",,MedCost,Thousand,0.75\n'
+        )
+        res = handle_certify({"bifText": bif_text, "csvText": bad_csv, "save": False})
+        self.assertTrue(res["ok"])
+        self.assertEqual(res.get("generatedTasksCount", 0), 0)
+        issues = res.get("csvIssues") or []
+        self.assertTrue(issues, f"Row with missing intervention_json on inter ramo must be rejected: {res}")
+        self.assertIn("refusing to reinterpret evidence_json as do()", issues[0])
+
+    def test_external_audit_p1_insurance_bif_sha256_matches_manifest(self) -> None:
+        manifest = json.loads((DATA_ROOT / "insurance" / "manifest.json").read_text(encoding="utf-8"))
+        for variant_key, filename in [
+            ("base", "insurance_grafo.bif"),
+            ("perturbata", "insurance_grafo_perturbato.bif"),
+        ]:
+            raw_sha = hashlib.sha256((DATA_ROOT / "insurance" / filename).read_bytes()).hexdigest()
+            self.assertEqual(raw_sha, manifest["reti"][variant_key]["sha256"], f"SHA-256 mismatch for {filename}")
+        csv_sha = hashlib.sha256((DATA_ROOT / "insurance" / "benchmark_161.csv").read_bytes()).hexdigest()
+        self.assertEqual(csv_sha, manifest["benchmark_csv_sha256"])
 
 
 if __name__ == "__main__":

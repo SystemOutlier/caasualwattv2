@@ -230,11 +230,15 @@ def generate_certified_suite_for_bif(
         cf_count += 1
         tasks.append({
             "task_id": f"{suite_id.upper()}_CF{cf_count:02d}",
-            "query": f"Counterfactually, if {_phrase(phrases, anc, a_state)} rather than {_phrase(phrases, anc, alt_state)}, what is the counterfactual probability bound that {_phrase(phrases, desc, d_state)}?",
+            "query": (
+                f"Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds "
+                f"that {_phrase(phrases, anc, a_state)} (rather than {_phrase(phrases, anc, alt_state)}) "
+                f"is both necessary and sufficient for {_phrase(phrases, desc, d_state)}."
+            ),
             "ramo": "counterfactual",
             "etichetta_attesa": "counterfactual",
-            "evidence": {anc: a_state},
-            "intervention": {},
+            "evidence": {},
+            "intervention": {anc: a_state},
             "target_variable": desc,
             "target_state": d_state,
             "expected_probability": None,
@@ -244,7 +248,8 @@ def generate_certified_suite_for_bif(
             "network_variant": net_key,
             "network_sha256": net.sha256,
             "split": "dev" if cf_count <= per_branch // 2 else "held-out",
-            "oracle_method": "tian_pearl_bounds",
+            "oracle_method": "tian_pearl_pns_bounds",
+            "estimand": b["estimand"],
         })
 
     return {

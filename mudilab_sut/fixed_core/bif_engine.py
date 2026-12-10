@@ -657,25 +657,24 @@ class CausalEngine:
             "invalid_evidence": invalid_evidence,
         }
 
-    def counterfactual_bounds(
+    def pns_bounds(
         self,
         target: str,
         target_state: str,
         cause: str,
         cause_state: str,
-    ) -> dict[str, float]:
-        """Tian-Pearl (2000) sharp bounds on Probability of Necessity & Sufficiency / Counterfactual P(Y_x = y | X = x', Y = y')
-        matching MUDILab's `cobound` definition on binary/binarized causes:
-            lower = max(0, P(Y_{x}=y) - P(Y=y, X=x) - ... ) — exact MUDILab Tian-Pearl observational bounds.
+    ) -> dict[str, Any]:
+        """Tian-Pearl (2000, Theorem 1 / Eq. 17) sharp bounds on the Probability of Necessity
+        and Sufficiency (PNS):
 
-        Specifically, for binary X in {x, not_x} and event Y=y:
-            P(y_x)   = P(Y = y | do(X = x))
-            P(y_x')  = P(Y = y | do(X = x'))
-            P(y)     = P(Y = y)
-            P(x, y)  = P(X = x, Y = y)
-            P(x', y) = P(X = x', Y = y)
-        MUDILab `cobound` (Tian & Pearl 2000, Eq. 24 for P(Y_{x}=y | X=x', Y=y') / P(Y_x=y, Y_{x'}=y')):
-            Actually let's verify exact formula used by benchmark_161.csv!
+            PNS = P(Y_x = y, Y_{x'} = y')
+
+        where x = `cause_state`, x' = (cause != `cause_state`), y = `target_state`,
+        and y' = (target != `target_state`). Matches MUDILab's original `cobound` definition.
+
+        NOTE: PNS is an unconditional joint counterfactual probability and does NOT condition
+        on factual observations (X=x', Y=y'). For conditional counterfactuals
+        P(Y_{x*} = y* | X = x, Y = y), call `conditional_counterfactual_bounds(...)`.
         """
         node_x = self.network.nodes.get(cause)
         if node_x is None:
@@ -715,10 +714,9 @@ class CausalEngine:
         p_x_noy = p_x_marg[cause_state] - p_xy
         p_nox_noy = p_not_x - p_nox_y
 
-        # Tian-Pearl (2000) PNS bounds: P(Y_x = y, Y_{x'} = y')
-        # Matches MUDILab `funtions.py::cobound`:
-        #   lb = max(0, p_yx - p_y_nox, p_y - p_y_nox, p_yx - p_y)
-        #   ub = min(p_yx, 1 - p_y_nox, p_xy + p_nox_noy, p_yx - p_y_nox + p_x_noy + p_nox_y)
+        # Tian & Pearl (2000), Eq. 17:
+        #   lb = max(0, P(y_x) - P(y_x'), P(y) - P(y_x'), P(y_x) - P(y))
+        #   ub = min(P(y_x), 1 - P(y_x'), P(x, y) + P(x', y'), P(y_x) - P(y_x') + P(x, y') + P(x', y))
         lower = max(
             0.0,
             p_yx - p_y_nox,
@@ -736,8 +734,143 @@ class CausalEngine:
         return {
             "lower": lower,
             "upper": upper,
+            "estimand": "PNS",
+            "estimand_formula": "P(Y_x = y, Y_{x'} = y')",
+            "reference": "Tian & Pearl (2000), Theorem 1 / Eq. 17",
             "p_yx": p_yx,
             "p_y_nox": p_y_nox,
             "p_y": p_y,
             "p_xy": p_xy,
+            "p_x_noy": p_x_noy,
+            "p_nox_y": p_nox_y,
+            "p_nox_noy": p_nox_noy,
         }
+
+    def conditional_counterfactual_bounds(
+        self,
+        target: str,
+        target_state: str,
+        cause: str,
+        counterfactual_cause_state: str,
+        factual_cause_state: str,
+        factual_target_state: str,
+    ) -> dict[str, Any]:
+        """Tian-Pearl (2000, Theorem 2 / Eqs. 24-25 generalized) sharp observational + interventional
+        bounds on the conditional counterfactual probability:
+
+            P(Y_{x*} = y* | X = x, Y = y)
+
+        where:
+          - x* = `counterfactual_cause_state`
+          - y* = `target_state`
+          - x  = `factual_cause_state` (observed factual cause)
+          - y  = `factual_target_state` (observed factual outcome)
+
+        Special cases:
+          - PN (Probability of Necessity): x* = x', y* = y', factual (X=x, Y=y)
+          - PS (Probability of Sufficiency): x* = x, y* = y, factual (X=x', Y=y')
+          - Consistency: x* = x -> exact 1.0 if y* == y else 0.0
+        """
+        node_x = self.network.nodes.get(cause)
+        if node_x is None:
+            raise KeyError(f"Unknown cause variable '{cause}'.")
+        for st in (counterfactual_cause_state, factual_cause_state):
+            if st not in node_x.states:
+                raise ValueError(f"Invalid cause state '{st}' for '{cause}'.")
+        node_y = self.network.nodes.get(target)
+        if node_y is None:
+            raise KeyError(f"Unknown target variable '{target}'.")
+        for st in (target_state, factual_target_state):
+            if st not in node_y.states:
+                raise ValueError(f"Invalid target state '{st}' for '{target}'.")
+
+        joint_xy = self.joint_distribution([cause, target])
+        p_factual = joint_xy[(factual_cause_state, factual_target_state)]
+        if p_factual <= 0.0:
+            raise ValueError(
+                f"Zero-probability factual observation P({cause}={factual_cause_state}, {target}={factual_target_state}) = 0."
+            )
+
+        if counterfactual_cause_state == factual_cause_state:
+            exact = 1.0 if target_state == factual_target_state else 0.0
+            return {
+                "lower": exact,
+                "upper": exact,
+                "estimand": "conditional_counterfactual",
+                "estimand_formula": "P(Y_{x*} = y* | X = x, Y = y) [consistency: x* = x]",
+                "reference": "Pearl (2009), Consistency Axiom",
+                "p_factual": p_factual,
+            }
+
+        p_do_xstar_ystar = self.intervention(target, {cause: counterfactual_cause_state})[target_state]
+        p_xstar_ystar = joint_xy[(counterfactual_cause_state, target_state)]
+        p_x_not_y = sum(
+            joint_xy[(factual_cause_state, ys)]
+            for ys in node_y.states
+            if ys != factual_target_state
+        )
+        p_other_x = sum(
+            joint_xy[(xs, ys)]
+            for xs in node_x.states
+            if xs not in (factual_cause_state, counterfactual_cause_state)
+            for ys in node_y.states
+        )
+
+        # Exact partition identity:
+        #   P(Y_{x*} = y*, X != x*) = P(Y_{x*} = y*) - P(X = x*, Y = y*)
+        #   = P(Y_{x*} = y*, X = x, Y = y) + P(Y_{x*} = y*, X = x, Y != y) + P(Y_{x*} = y*, X not in {x, x*})
+        mass_non_xstar = p_do_xstar_ystar - p_xstar_ystar
+        u_lower = max(0.0, mass_non_xstar - p_x_not_y - p_other_x)
+        u_upper = min(p_factual, mass_non_xstar)
+
+        lower = max(0.0, min(1.0, u_lower / p_factual))
+        upper = max(lower, min(1.0, u_upper / p_factual))
+        return {
+            "lower": lower,
+            "upper": upper,
+            "estimand": "conditional_counterfactual",
+            "estimand_formula": "P(Y_{x*} = y* | X = x, Y = y)",
+            "reference": "Tian & Pearl (2000), Theorem 2 / Eqs. 24-25",
+            "p_factual": p_factual,
+            "p_do_xstar_ystar": p_do_xstar_ystar,
+            "p_xstar_ystar": p_xstar_ystar,
+        }
+
+    def counterfactual_bounds(
+        self,
+        target: str,
+        target_state: str,
+        cause: str,
+        cause_state: str,
+        *,
+        factual_cause_state: str | None = None,
+        factual_target_state: str | None = None,
+    ) -> dict[str, Any]:
+        """Compute Tian-Pearl (2000) sharp counterfactual bounds with explicit estimand dispatch:
+
+        - When `factual_cause_state` and `factual_target_state` are omitted: computes **PNS**
+          `P(Y_x = y, Y_{x'} = y')` via `pns_bounds(...)` (Tian & Pearl 2000, Eq. 17; matches
+          MUDILab `cobound` and `benchmark_161.csv`).
+        - When both `factual_cause_state` and `factual_target_state` are provided: computes the
+          **conditional counterfactual** `P(Y_{x*} = y* | X = x, Y = y)` via
+          `conditional_counterfactual_bounds(...)` (Tian & Pearl 2000, Eqs. 24-25).
+        """
+        if (factual_cause_state is None) != (factual_target_state is None):
+            raise ValueError(
+                "Both factual_cause_state and factual_target_state must be supplied together for conditional counterfactual bounds."
+            )
+        if factual_cause_state is not None and factual_target_state is not None:
+            return self.conditional_counterfactual_bounds(
+                target=target,
+                target_state=target_state,
+                cause=cause,
+                counterfactual_cause_state=cause_state,
+                factual_cause_state=factual_cause_state,
+                factual_target_state=factual_target_state,
+            )
+        return self.pns_bounds(
+            target=target,
+            target_state=target_state,
+            cause=cause,
+            cause_state=cause_state,
+        )

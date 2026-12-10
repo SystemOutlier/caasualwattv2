@@ -145,10 +145,15 @@ def cau_inference(
             cause_var, cause_state = next(iter(in_map.items()))
             bounds = engine.counterfactual_bounds(out_v, out_s, cause_var, cause_state)
             lo, hi = bounds["lower"], bounds["upper"]
-            answer = f"The answer is between {lo:.4f} and {hi:.4f}"
+            answer = (
+                f"The {bounds['estimand']} ({bounds['estimand_formula']}) bounds are "
+                f"between {lo:.4f} and {hi:.4f}"
+            )
             return {
                 "ok": True,
                 "label": canonical_lbl,
+                "estimand": bounds["estimand"],
+                "estimand_formula": bounds["estimand_formula"],
                 "lower": lo,
                 "upper": hi,
                 "bounds": bounds,

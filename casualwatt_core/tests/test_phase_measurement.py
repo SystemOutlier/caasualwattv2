@@ -267,6 +267,7 @@ class PhaseMeasurementTest(unittest.TestCase):
         src = _StepCounterSource()
         coord = BridgeCoordinator(
             source_factory=lambda: src,
+            clock=lambda: src._t,
             sleeper=lambda _: None,
             quiescence_probe=EnvironmentQuiescenceProbe(),
         )

@@ -195,7 +195,7 @@ class BridgeCoordinator:
         source_factory: Callable[[], EnergySource] = create_energy_source,
         capability_prober: Callable[[], dict[str, Any]] | None = None,
         quiescence_probe: EnvironmentQuiescenceProbe | None = None,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] = time.perf_counter,
         sleeper: Callable[[float], None] = time.sleep,
         gate_config: MetrologicalGateConfig | None = None,
         results_dir: str | os.PathLike[str] = "casualwatt_v2_runs/ui_results",

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from math import isfinite
 from statistics import stdev
 from threading import Event, Lock, Thread
-from time import monotonic, sleep
+from time import perf_counter, sleep
 from typing import Callable, Protocol
 
 from ..domain import EnergyReading
@@ -146,7 +146,7 @@ class AdaptiveBaselineWindowCollector:
         sampler: PowerSampler,
         config: AdaptiveWindowConfig,
         *,
-        clock: Callable[[], float] = monotonic,
+        clock: Callable[[], float] = perf_counter,
         sleeper: Callable[[float], None] = sleep,
     ):
         self._sampler = sampler

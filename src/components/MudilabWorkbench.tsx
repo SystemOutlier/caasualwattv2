@@ -2417,8 +2417,10 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                         <th className="px-3 py-2">Label / Map</th>
                         <th className="px-3 py-2">Tool Att./OK</th>
                         <th className="px-3 py-2">Δ Acc vs C0</th>
-                        <th className="px-3 py-2">Mean J</th>
-                        <th className="px-3 py-2">ECPC (J/c)</th>
+                        <th className="px-3 py-2">Valid Energy</th>
+                        <th className="px-3 py-2">ECPC VALID</th>
+                        <th className="px-3 py-2">Mean J (All)</th>
+                        <th className="px-3 py-2">ECPC All (est.)</th>
                         <th className="px-3 py-2">Δ ECPC vs C0</th>
                         <th className="px-3 py-2">Pareto</th>
                       </tr>
@@ -2474,9 +2476,25 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                               <span className="text-slate-600">—</span>
                             )}
                           </td>
-                          <td className="px-3 py-2 text-slate-300">{a.meanEnergyJ.toFixed(1)}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            <span
+                              className={
+                                a.validEnergyCoverage === 1
+                                  ? 'text-emerald-400 font-semibold'
+                                  : a.validEnergyCount > 0
+                                    ? 'text-amber-300'
+                                    : 'text-slate-500'
+                              }
+                            >
+                              {a.validEnergyCount}/{a.n} ({(a.validEnergyCoverage * 100).toFixed(0)}%)
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 font-bold text-emerald-300 whitespace-nowrap">
+                            {a.validEcpcJ != null ? `${a.validEcpcJ.toFixed(1)} J/c` : '—'}
+                          </td>
+                          <td className="px-3 py-2 text-slate-300">{a.allRunsMeanEnergyJ.toFixed(1)}</td>
                           <td className="px-3 py-2 font-bold text-amber-300">
-                            {a.ecpcJ != null ? a.ecpcJ.toFixed(1) : '∞'}
+                            {a.allRunsEcpcJ != null ? a.allRunsEcpcJ.toFixed(1) : '∞'}
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             {a.deltaEcpcPctVsC0 != null ? (

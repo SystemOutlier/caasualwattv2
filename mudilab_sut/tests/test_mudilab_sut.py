@@ -137,9 +137,9 @@ class MudilabSutRegressionTests(unittest.TestCase):
             _, cert = certify_bif_file(p)
             self.assertEqual(cert.status, "CERTIFIED", f"Cert failed for {p}: {cert.issues}")
 
-    def test_evaluator_18_case_golden_audit(self) -> None:
+    def test_evaluator_20_case_golden_audit(self) -> None:
         audit = run_evaluator_golden_audit()
-        self.assertEqual(audit["total"], 18)
+        self.assertEqual(audit["total"], 20)
         self.assertEqual(audit["oracleVersion"], ORACLE_VERSION)
         self.assertTrue(audit["allPassed"], f"Failed audit cases: {[c for c in audit['cases'] if not c['passed']]}")
 
@@ -416,6 +416,65 @@ class MudilabSutRegressionTests(unittest.TestCase):
             self.assertEqual(raw_sha, manifest["reti"][variant_key]["sha256"], f"SHA-256 mismatch for {filename}")
         csv_sha = hashlib.sha256((DATA_ROOT / "insurance" / "benchmark_161.csv").read_bytes()).hexdigest()
         self.assertEqual(csv_sha, manifest["benchmark_csv_sha256"])
+
+        gitattributes = Path(__file__).resolve().parents[2] / ".gitattributes"
+        self.assertTrue(gitattributes.exists(), ".gitattributes must exist to protect BIF/CSV bytes on Windows")
+        ga_text = gitattributes.read_text(encoding="utf-8")
+        self.assertIn("*.bif -text", ga_text)
+        self.assertIn("mudilab_sut/data/**/*.csv -text", ga_text)
+
+    def test_external_audit_round2_contradictory_numbers_and_intervals(self) -> None:
+        # Valid + negative probability in same response must be rejected (never pick the valid one!)
+        v_mix_prob = evaluate_prediction(
+            ramo="cond_prob",
+            expected_label="backward_reasoning",
+            expected_input={"DrivQuality": "Normal"},
+            expected_target_var="Age",
+            expected_target_state="Senior",
+            expected_probability=0.211749,
+            predicted_text="The probability is 0.211749, but an alternative estimate is -0.211749.",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertFalse(v_mix_prob.overall_correct)
+        self.assertFalse(v_mix_prob.number_ok)
+        self.assertEqual(v_mix_prob.failure_category, "direct_invalid_probability")
+        self.assertIsNone(v_mix_prob.extracted_probability)
+
+        # Valid + inverted interval in same response must be rejected
+        v_mix_iv = evaluate_prediction(
+            ramo="counterfactual",
+            expected_label="counterfactual",
+            expected_input={"Airbag": "True"},
+            expected_target_var="MedCost",
+            expected_target_state="Thousand",
+            expected_lower=0.20,
+            expected_upper=0.80,
+            predicted_text="The bounds are [0.20, 0.80], or alternatively [0.80, 0.20].",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertFalse(v_mix_iv.overall_correct)
+        self.assertFalse(v_mix_iv.number_ok)
+        self.assertEqual(v_mix_iv.failure_category, "direct_invalid_interval")
+        self.assertIsNone(v_mix_iv.extracted_lower)
+        self.assertIsNone(v_mix_iv.extracted_upper)
+
+        # Two conflicting valid intervals in same response must also be rejected as contradictory
+        v_conf_iv = evaluate_prediction(
+            ramo="counterfactual",
+            expected_label="counterfactual",
+            expected_input={"Airbag": "True"},
+            expected_target_var="MedCost",
+            expected_target_state="Thousand",
+            expected_lower=0.20,
+            expected_upper=0.80,
+            predicted_text="The bounds could be [0.20, 0.80] or [0.10, 0.50].",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertFalse(v_conf_iv.overall_correct)
+        self.assertEqual(v_conf_iv.failure_category, "direct_invalid_interval")
 
 
 if __name__ == "__main__":

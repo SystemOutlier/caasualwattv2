@@ -1,0 +1,6 @@
+# Preserve exact byte-for-byte fidelity of SHA-256-verified Bayesian networks
+# and benchmark artifacts across Linux, macOS, and Windows (prevents core.autocrlf
+# from mutating LF <-> CRLF and invalidating manifest SHA-256 digests).
+*.bif -text
+mudilab_sut/data/**/*.csv -text
+mudilab_sut/data/**/*.json -text

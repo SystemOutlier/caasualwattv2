@@ -19,7 +19,7 @@ from typing import Any
 from .normalizer import canonicalize_label, strip_thinking_blocks
 
 
-ORACLE_VERSION = "mudilab-oracle/2.0.0"
+ORACLE_VERSION = "mudilab-oracle/2.1.0"
 DEFAULT_TOL = 0.0005
 DIRECT_TOL = 0.005  # 0.5 percentage points tolerance for direct prose/percentage answers without tools
 
@@ -83,7 +83,8 @@ def normalize_coherence_decision(text: str | bool | None) -> str | None:
 _NON_PROB_CONTEXT_RE = re.compile(
     r"\b(?:confidence(?:\s+(?:estimate|level|interval|score|bound|rating))?|"
     r"certaint(?:y|ies)|threshold|soglia|tolerance|tolleranza|margin\s+of\s+error|"
-    r"significance|alpha|p-value|z-score|ci)\b[^.!?;\n]{0,40}$",
+    r"significance|alpha|p-value|z-score|ci|"
+    r"version|ver\.?|step|section|table|figure|fig\.?|eq\.?|equation)\b[^.!?;\n]{0,40}$",
     flags=re.IGNORECASE,
 )
 
@@ -175,21 +176,26 @@ def _analyze_probabilities_in_text(text: str) -> dict[str, Any]:
                 bare_valid.append(val)
 
     valid = explicit_valid if explicit_valid else bare_valid
+    contradictory_invalid = bool(valid and (invalid_negative or invalid_out_of_range))
     return {
         "valid": valid,
         "invalid_negative": invalid_negative,
         "invalid_out_of_range": invalid_out_of_range,
         "ignored_meta_numbers": ignored_meta_numbers,
+        "contradictory_invalid": contradictory_invalid,
     }
 
 
 def extract_probabilities_from_text(text: str) -> list[float]:
     """Extract normalized probability values in [0, 1] from text, supporting both decimals (0.2117)
-    and percentages (21.17% -> 0.2117). Strips <think> blocks, rejects negative numbers instead of
-    stripping the minus sign, ignores generic '[0, 1]' domain prose, and filters non-probability
-    meta-metrics (such as 'confidence estimate is 0.95').
+    and percentages (21.17% -> 0.2117). Strips <think> blocks, rejects negative/out-of-range numbers
+    (including contradictory texts mixing valid and invalid probabilities), ignores generic '[0, 1]'
+    domain prose, and filters non-probability meta-metrics (such as 'confidence estimate is 0.95').
     """
-    return _analyze_probabilities_in_text(text)["valid"]
+    analysis = _analyze_probabilities_in_text(text)
+    if analysis["invalid_negative"] or analysis["invalid_out_of_range"]:
+        return []
+    return analysis["valid"]
 
 
 # Backward-compatible alias
@@ -255,12 +261,30 @@ def _analyze_interval_in_text(text: str) -> dict[str, Any]:
         else:
             specific_valid.append((va, vb))
 
-    if specific_valid:
-        return {"status": "ok", "interval": specific_valid[-1]}
+    invalid_all = invalid_inverted + invalid_out_of_range
+    if specific_valid and invalid_all:
+        return {
+            "status": "contradictory",
+            "interval": None,
+            "valid_intervals": specific_valid,
+            "invalid_intervals": invalid_all,
+        }
     if invalid_inverted:
         return {"status": "inverted", "interval": invalid_inverted[-1]}
     if invalid_out_of_range:
         return {"status": "out_of_range", "interval": invalid_out_of_range[-1]}
+    if specific_valid:
+        a0, b0 = specific_valid[0]
+        if len(specific_valid) > 1 and any(
+            abs(a - a0) > 0.01 or abs(b - b0) > 0.01 for a, b in specific_valid[1:]
+        ):
+            return {
+                "status": "contradictory",
+                "interval": None,
+                "valid_intervals": specific_valid,
+                "invalid_intervals": [],
+            }
+        return {"status": "ok", "interval": specific_valid[-1]}
     if unit_valid:
         return {"status": "ok", "interval": unit_valid[-1]}
 
@@ -387,6 +411,12 @@ def evaluate_prediction(
             parsed_iv = _analyze_interval_in_text(predicted_text)
             if parsed_iv["status"] == "ok" and parsed_iv["interval"] is not None:
                 extracted_lo, extracted_hi = parsed_iv["interval"]
+            elif parsed_iv["status"] == "contradictory":
+                invalid_interval_reason = (
+                    f"contradictory/ambiguous counterfactual intervals in output "
+                    f"(valid={parsed_iv.get('valid_intervals')}, invalid={parsed_iv.get('invalid_intervals')})"
+                )
+                notes.append(invalid_interval_reason)
             elif parsed_iv["status"] == "inverted" and parsed_iv["interval"] is not None:
                 va, vb = parsed_iv["interval"]
                 invalid_interval_reason = f"inverted counterfactual interval: lower ({va:.4f}) > upper ({vb:.4f})"
@@ -422,12 +452,13 @@ def evaluate_prediction(
                 extracted_prob = None
         else:
             prob_analysis = _analyze_probabilities_in_text(predicted_text)
-            if prob_analysis["valid"]:
-                extracted_prob = prob_analysis["valid"][-1]
-                if prob_analysis["ignored_meta_numbers"]:
-                    notes.append(
-                        f"ignored non-probability meta-metrics in prose: {prob_analysis['ignored_meta_numbers']}"
-                    )
+            if prob_analysis["contradictory_invalid"]:
+                invalid_vals = prob_analysis["invalid_negative"] + prob_analysis["invalid_out_of_range"]
+                invalid_probability_reason = (
+                    f"contradictory/invalid probabilities in output "
+                    f"(valid={prob_analysis['valid']}, invalid={invalid_vals})"
+                )
+                notes.append(invalid_probability_reason)
             elif prob_analysis["invalid_negative"]:
                 bad = prob_analysis["invalid_negative"][-1]
                 invalid_probability_reason = f"negative probability rejected: {bad:.6f}"
@@ -436,6 +467,12 @@ def evaluate_prediction(
                 bad = prob_analysis["invalid_out_of_range"][-1]
                 invalid_probability_reason = f"probability > 1.0 rejected: {bad:.6f}"
                 notes.append(invalid_probability_reason)
+            elif prob_analysis["valid"]:
+                extracted_prob = prob_analysis["valid"][-1]
+                if prob_analysis["ignored_meta_numbers"]:
+                    notes.append(
+                        f"ignored non-probability meta-metrics in prose: {prob_analysis['ignored_meta_numbers']}"
+                    )
 
         if invalid_probability_reason is None and extracted_prob is not None and expected_probability is not None:
             abs_error = abs(extracted_prob - expected_probability)
@@ -870,6 +907,41 @@ def run_evaluator_golden_audit() -> dict[str, Any]:
                 expected_target_state="Adolescent",
                 expected_probability=0.211749,
                 predicted_text="Cannot determine.",
+                require_tool=False,
+                require_label=False,
+            ),
+        },
+        {
+            "id": "EV-19",
+            "title": "Audit #2: Contradictory text mixing valid (0.211749) and negative (-0.211749) probability rejected",
+            "expectedCorrect": False,
+            "expectedCategory": "direct_invalid_probability",
+            "kwargs": dict(
+                ramo="cond_prob",
+                expected_label="backward_reasoning",
+                expected_input={"DrivingSkill": "SubStandard"},
+                expected_target_var="Age",
+                expected_target_state="Adolescent",
+                expected_probability=0.211749,
+                predicted_text="The probability is 0.211749, but an alternative estimate is -0.211749.",
+                require_tool=False,
+                require_label=False,
+            ),
+        },
+        {
+            "id": "EV-20",
+            "title": "Audit #2: Contradictory text mixing valid [0.20, 0.80] and inverted [0.80, 0.20] interval rejected",
+            "expectedCorrect": False,
+            "expectedCategory": "direct_invalid_interval",
+            "kwargs": dict(
+                ramo="counterfactual",
+                expected_label="counterfactual",
+                expected_input={"GoodStudent": "True"},
+                expected_target_var="Accident",
+                expected_target_state="None",
+                expected_lower=0.2000,
+                expected_upper=0.8000,
+                predicted_text="The counterfactual bounds are [0.20, 0.80], or alternatively [0.80, 0.20].",
                 require_tool=False,
                 require_label=False,
             ),

@@ -826,6 +826,38 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
     const bridgeUrl = cloudAdapter.getBridgeUrl?.() || null;
 
     const NON_MEASURED_DOMAIN_RE = /simulated|physics|estimated|cloud|unavailable|modelled|heuristic/i;
+    const NON_MEASURED_METHOD_RE =
+      /simulated|physics|estimated|cloud|unavailable|modelled|heuristic|fallback|mock|unknown|none/i;
+    const hasVerifiableHardwareProvenance = (fData: Record<string, unknown>): boolean => {
+      const containers: Record<string, unknown>[] = [fData];
+      if (fData.provenance && typeof fData.provenance === 'object' && !Array.isArray(fData.provenance)) {
+        containers.push(fData.provenance as Record<string, unknown>);
+      }
+      if (fData.measurement && typeof fData.measurement === 'object' && !Array.isArray(fData.measurement)) {
+        containers.push(fData.measurement as Record<string, unknown>);
+      }
+      const nonEmpty = (v: unknown): string | null => {
+        if (typeof v !== 'string') return null;
+        const t = v.trim();
+        return t.length > 0 ? t : null;
+      };
+      let hasMeasuredMethod = false;
+      let hasSensorId = false;
+      for (const obj of containers) {
+        for (const k of ['method', 'energy_calculation_method', 'energy_method', 'measurement_method', 'sensor_method']) {
+          const m = nonEmpty(obj[k]);
+          if (m) {
+            if (NON_MEASURED_METHOD_RE.test(m)) return false;
+            hasMeasuredMethod = true;
+          }
+        }
+        for (const k of ['counter_id', 'sensor_id', 'hardware_source', 'device_id']) {
+          const id = nonEmpty(obj[k]);
+          if (id && !NON_MEASURED_METHOD_RE.test(id)) hasSensorId = true;
+        }
+      }
+      return hasMeasuredMethod || hasSensorId;
+    };
     const mapBridgeQualityBadge = (
       fData: Record<string, unknown> | null,
       domain: string
@@ -842,15 +874,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
       if (raw === 'INCONCLUSIVE' || raw === 'QUALIFIED' || verdict === 'uncertain' || verdict === 'inconclusive') {
         return 'UNCERTAIN';
       }
-      const hasHwProv = Boolean(
-        fData.method ||
-          fData.energy_calculation_method ||
-          fData.counter_id ||
-          fData.sensor_id ||
-          (fData.provenance && typeof fData.provenance === 'object') ||
-          (fData.measurement && typeof fData.measurement === 'object')
-      );
-      if ((verdict === 'valid' || raw === 'VALID') && hasHwProv) return 'VALID';
+      if ((verdict === 'valid' || raw === 'VALID') && hasVerifiableHardwareProvenance(fData)) return 'VALID';
       return 'UNCERTAIN';
     };
 

@@ -408,6 +408,49 @@ async function evaluateViaServer(payload: Record<string, unknown>): Promise<Mudi
 
 const NON_MEASURED_ENERGY_DOMAIN_RE = /simulated|physics|estimated|cloud|unavailable|modelled|heuristic/i;
 
+const NON_MEASURED_METHOD_RE =
+  /simulated|physics|estimated|cloud|unavailable|modelled|heuristic|fallback|mock|unknown|none/i;
+
+function hasVerifiableHardwareProvenance(fData: Record<string, unknown>): boolean {
+  const containers: Record<string, unknown>[] = [fData];
+  if (fData.provenance && typeof fData.provenance === 'object' && !Array.isArray(fData.provenance)) {
+    containers.push(fData.provenance as Record<string, unknown>);
+  }
+  if (fData.measurement && typeof fData.measurement === 'object' && !Array.isArray(fData.measurement)) {
+    containers.push(fData.measurement as Record<string, unknown>);
+  }
+
+  const nonEmptyString = (v: unknown): string | null => {
+    if (typeof v !== 'string') return null;
+    const trimmed = v.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  };
+
+  let hasMeasuredMethod = false;
+  let hasSensorId = false;
+
+  for (const obj of containers) {
+    for (const key of ['method', 'energy_calculation_method', 'energy_method', 'measurement_method', 'sensor_method']) {
+      const mVal = nonEmptyString(obj[key]);
+      if (mVal) {
+        if (NON_MEASURED_METHOD_RE.test(mVal)) {
+          return false;
+        }
+        hasMeasuredMethod = true;
+      }
+    }
+    for (const key of ['counter_id', 'sensor_id', 'hardware_source', 'device_id']) {
+      const idVal = nonEmptyString(obj[key]);
+      if (idVal && !NON_MEASURED_METHOD_RE.test(idVal)) {
+        hasSensorId = true;
+      }
+    }
+  }
+
+  // Empty objects like provenance: {} or measurement: {} are NEVER accepted as verifiable hardware provenance.
+  return hasMeasuredMethod || hasSensorId;
+}
+
 export function resolveFailClosedQualityBadge(
   fData: Record<string, unknown> | null | undefined,
   domain: string
@@ -430,16 +473,8 @@ export function resolveFailClosedQualityBadge(
     return 'UNCERTAIN';
   }
 
-  // Require verifiable hardware method or counter provenance before promoting to VALID
-  const hasHardwareProvenance = Boolean(
-    fData.method ||
-      fData.energy_calculation_method ||
-      fData.counter_id ||
-      fData.sensor_id ||
-      (fData.provenance && typeof fData.provenance === 'object') ||
-      (fData.measurement && typeof fData.measurement === 'object')
-  );
-  if ((verdict === 'valid' || raw === 'VALID') && hasHardwareProvenance) {
+  // Require concrete, verifiable hardware method or counter/sensor ID before promoting to VALID
+  if ((verdict === 'valid' || raw === 'VALID') && hasVerifiableHardwareProvenance(fData)) {
     return 'VALID';
   }
   return 'UNCERTAIN';
@@ -1269,16 +1304,37 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
     const totalEnergyJ = arr.reduce((s, r) => s + r.energy.grossJ, 0);
     const totalLatency = arr.reduce((s, r) => s + r.totalLatencyMs, 0);
 
+    // Strictly separate metrologically VALID hardware measurements from UNCERTAIN/UNAVAILABLE/estimated runs
+    const validEnergyRuns = arr.filter(
+      (r) => r.energy.qualityBadge === 'VALID' && Number.isFinite(r.energy.grossJ) && r.energy.grossJ >= 0
+    );
+    const validEnergyCount = validEnergyRuns.length;
+    const validEnergyCoverage = n > 0 ? validEnergyCount / n : 0;
+    const validTotalEnergyJ = validEnergyRuns.reduce((s, r) => s + r.energy.grossJ, 0);
+    const validMeanEnergyJ = validEnergyCount > 0 ? validTotalEnergyJ / validEnergyCount : null;
+    const validCorrectCount = validEnergyRuns.filter((r) => r.verdict?.overallCorrect).length;
+    const validEcpcJ = validEnergyCount > 0 && validCorrectCount > 0 ? validTotalEnergyJ / validCorrectCount : null;
+    const allRunsMeanEnergyJ = n > 0 ? totalEnergyJ / n : 0;
+    const allRunsEcpcJ = correct > 0 ? totalEnergyJ / correct : null;
+
     const byBranch = {} as MudilabStrategyAggregate['byBranch'];
     for (const b of branches) {
       const br = arr.filter((r) => r.ramo === b);
       const bc = br.filter((r) => r.verdict?.overallCorrect).length;
       const be = br.reduce((s, r) => s + r.energy.grossJ, 0);
+      const brValid = br.filter(
+        (r) => r.energy.qualityBadge === 'VALID' && Number.isFinite(r.energy.grossJ) && r.energy.grossJ >= 0
+      );
+      const brValidCorrect = brValid.filter((r) => r.verdict?.overallCorrect).length;
+      const brValidEnergy = brValid.reduce((s, r) => s + r.energy.grossJ, 0);
       byBranch[b] = {
         n: br.length,
         correct: bc,
         accuracy: br.length > 0 ? bc / br.length : 0,
-        ecpcJ: bc > 0 ? be / bc : null
+        ecpcJ: bc > 0 ? be / bc : null,
+        validEnergyCount: brValid.length,
+        validEnergyCoverage: br.length > 0 ? brValid.length / br.length : 0,
+        validEcpcJ: brValid.length > 0 && brValidCorrect > 0 ? brValidEnergy / brValidCorrect : null
       };
     }
 
@@ -1326,8 +1382,16 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
       nativeToolInvokeRate: n > 0 ? nativeAttempted / n : 0,
       jsonEmulatedToolInvokeRate: n > 0 ? emulatedAttempted / n : 0,
       totalEnergyJ,
-      meanEnergyJ: n > 0 ? totalEnergyJ / n : 0,
-      ecpcJ: correct > 0 ? totalEnergyJ / correct : null,
+      meanEnergyJ: allRunsMeanEnergyJ,
+      ecpcJ: allRunsEcpcJ,
+      allRunsMeanEnergyJ,
+      allRunsEcpcJ,
+      validEnergyCount,
+      validEnergyCoverage,
+      validCorrectCount,
+      validTotalEnergyJ,
+      validMeanEnergyJ,
+      validEcpcJ,
       meanLatencyMs: n > 0 ? totalLatency / n : 0,
       isOnPareto: false,
       deltaAccVsC0: null,
@@ -1416,7 +1480,9 @@ export function buildMudilabCsv(runs: MudilabRunTrace[]): string {
     'latency_ms',
     'prompt_tokens',
     'completion_tokens',
-    'done_reasons'
+    'eval_counts',
+    'done_reasons',
+    'mapping_adjustments'
   ];
   const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = runs.map((r) =>
@@ -1462,7 +1528,9 @@ export function buildMudilabCsv(runs: MudilabRunTrace[]): string {
       r.totalLatencyMs,
       r.totalPromptTokens,
       r.totalCompletionTokens,
-      r.steps.map((s) => s.doneReason ?? '').filter(Boolean).join('|')
+      r.steps.map((s) => (s.evalCount != null ? String(s.evalCount) : '')).filter(Boolean).join('|'),
+      r.steps.map((s) => s.doneReason ?? '').filter(Boolean).join('|'),
+      (r.adjustments || []).join(' | ')
     ]
       .map(esc)
       .join(',')

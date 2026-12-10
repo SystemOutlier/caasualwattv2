@@ -313,11 +313,30 @@ export interface MudilabStrategyAggregate {
   totalEnergyJ: number;
   meanEnergyJ: number;
   ecpcJ: number | null;
+  allRunsMeanEnergyJ: number;
+  allRunsEcpcJ: number | null;
+  validEnergyCount: number;
+  validEnergyCoverage: number;
+  validCorrectCount: number;
+  validTotalEnergyJ: number;
+  validMeanEnergyJ: number | null;
+  validEcpcJ: number | null;
   meanLatencyMs: number;
   isOnPareto: boolean;
   deltaAccVsC0: number | null;
   deltaEcpcPctVsC0: number | null;
-  byBranch: Record<MudilabBranch, { n: number; correct: number; accuracy: number; ecpcJ: number | null }>;
+  byBranch: Record<
+    MudilabBranch,
+    {
+      n: number;
+      correct: number;
+      accuracy: number;
+      ecpcJ: number | null;
+      validEnergyCount: number;
+      validEnergyCoverage: number;
+      validEcpcJ: number | null;
+    }
+  >;
   failures: Record<string, number>;
 }
 

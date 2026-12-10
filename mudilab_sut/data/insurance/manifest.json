@@ -5,10 +5,10 @@
   "toll": 0.0005,
   "soglia_coherence": 0.6,
   "righe": 161,
-  "oracle_version": "mudilab-oracle/2.0.0",
+  "oracle_version": "mudilab-oracle/2.1.0",
   "benchmark_csv_sha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
   "counterfactual_estimand_note": "Rows CF01..CF40 numeric bounds match Tian & Pearl (2000) Eq. 17 Probability of Necessity and Sufficiency (PNS = P(Y_x=y, Y_{x'}=y')) as implemented in original_ref/funtions.py::cobound.",
-  "network_header_note": "insurance_grafo.bif preserves the canonical Binder et al. (1997)/bnlearn header 'network unknown {' with LF line endings so its SHA-256 matches 39f9e706... bit-for-bit; API display name is 'Insurance'.",
+  "network_header_note": "insurance_grafo.bif preserves the canonical Binder et al. (1997)/bnlearn header 'network unknown {' with LF line endings and .gitattributes '-text' protection so its SHA-256 matches 39f9e706... bit-for-bit on Linux, macOS, and Windows; API display name is 'Insurance'.",
   "reti": {
     "base": {
       "percorso": "consegna/insurance_grafo.bif",

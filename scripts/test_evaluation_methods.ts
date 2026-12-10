@@ -2553,21 +2553,109 @@ async function runTests() {
     '22.2 (Audit P0-3 & P1-1) A2 distingue toolAttemptRate (100%) vs toolSuccessRate (0%) e native (50%) vs json_emulated (50%)'
   );
 
-  // 22.3: Fail-closed qualityBadge never emits VALID for simulated/physics/cloud/unprovenanced runs
+  // 22.3: Fail-closed qualityBadge never emits VALID for simulated/physics/cloud/unprovenanced or empty {} provenance objects
   assert(
     resolveFailClosedQualityBadge({ raw_status: 'VALID', method: 'linux_rapl' }, 'simulated_physics') === 'UNCERTAIN' &&
       resolveFailClosedQualityBadge({ raw_status: 'VALID', method: 'linux_rapl' }, 'local_ollama_physics') === 'UNCERTAIN' &&
       resolveFailClosedQualityBadge({ raw_status: 'VALID', method: 'linux_rapl' }, 'cloud_server') === 'UNCERTAIN' &&
       resolveFailClosedQualityBadge({ raw_status: 'VALID', method: 'linux_rapl' }, 'unavailable') === 'UNAVAILABLE' &&
       resolveFailClosedQualityBadge({ raw_status: 'VALID' }, 'cpu_package') === 'UNCERTAIN' &&
+      resolveFailClosedQualityBadge({ raw_status: 'VALID', provenance: {} }, 'cpu_package') === 'UNCERTAIN' &&
+      resolveFailClosedQualityBadge({ raw_status: 'VALID', measurement: {} }, 'cpu_package') === 'UNCERTAIN' &&
+      resolveFailClosedQualityBadge({ raw_status: 'VALID', provenance: { method: 'simulated_physics' } }, 'cpu_package') === 'UNCERTAIN' &&
+      resolveFailClosedQualityBadge({ raw_status: 'VALID', method: '   ' }, 'cpu_package') === 'UNCERTAIN' &&
+      resolveFailClosedQualityBadge({ raw_status: 'VALID', provenance: { method: 'windows_emi', counter_id: 'emi-pkg-0' } }, 'cpu_package') === 'VALID' &&
       resolveFailClosedQualityBadge({ raw_status: 'VALID', method: 'linux_rapl' }, 'cpu_package') === 'VALID' &&
       resolveFailClosedQualityBadge({ raw_status: 'INCONCLUSIVE', method: 'linux_rapl' }, 'cpu_package') === 'UNCERTAIN' &&
       resolveFailClosedQualityBadge({ raw_status: 'INVALID', method: 'linux_rapl' }, 'cpu_package') === 'UNAVAILABLE',
-    '22.3 (Audit P1-2) resolveFailClosedQualityBadge è fail-closed: VALID solo con dominio hardware reale e provenienza metodo/contatore'
+    '22.3 (Audit #2) resolveFailClosedQualityBadge rifiuta provenance/measurement vuoti {} e richiede metodo/sensore hardware reale verificabile'
   );
 
-  // 22.4: CSV export preserves full audit provenance columns
-  const mudilabCsv = buildMudilabCsv([c0New, a2EmulatedFail]);
+  // 22.4: aggregateStrategyRuns separates VALID-only energy & ECPC from UNCERTAIN/fallback runs
+  const validCorrectRun = makeBaseTrace({
+    runId: 'mix_valid',
+    strategyId: 'B1_py_number_only',
+    track: 'B',
+    energy: {
+      grossJ: 10.0,
+      incrementalJ: 6.0,
+      domain: 'cpu_package',
+      qualityBadge: 'VALID',
+      rawStatus: 'VALID',
+      method: 'linux_rapl'
+    },
+    verdict: {
+      labelOk: true,
+      mappingOk: true,
+      toolOk: true,
+      labelStatus: 'PASS',
+      mappingStatus: 'PASS',
+      toolStatus: 'PASS',
+      numberOk: true,
+      numberStatus: 'PASS',
+      decisionOk: null,
+      decisionStatus: 'NOT_APPLICABLE',
+      overallCorrect: true,
+      failureCategory: 'none',
+      absError: 0,
+      notes: [],
+      evaluationMode: 'tool_assisted'
+    }
+  });
+  const uncertainFallbackRun = makeBaseTrace({
+    runId: 'mix_uncertain',
+    taskId: 'CP2',
+    strategyId: 'B1_py_number_only',
+    track: 'B',
+    energy: {
+      grossJ: 100.0,
+      incrementalJ: null,
+      domain: 'local_ollama_physics',
+      qualityBadge: 'UNCERTAIN',
+      rawStatus: 'QUALIFIED',
+      method: 'physics_fallback'
+    },
+    verdict: {
+      labelOk: true,
+      mappingOk: true,
+      toolOk: true,
+      labelStatus: 'PASS',
+      mappingStatus: 'PASS',
+      toolStatus: 'PASS',
+      numberOk: true,
+      numberStatus: 'PASS',
+      decisionOk: null,
+      decisionStatus: 'NOT_APPLICABLE',
+      overallCorrect: true,
+      failureCategory: 'none',
+      absError: 0,
+      notes: [],
+      evaluationMode: 'tool_assisted'
+    }
+  });
+  const aggMixed = aggregateStrategyRuns([validCorrectRun, uncertainFallbackRun]);
+  const aggOnlyUncertain = aggregateStrategyRuns([uncertainFallbackRun]);
+  assert(
+    aggMixed.length === 1 &&
+      aggMixed[0].validEnergyCount === 1 &&
+      aggMixed[0].validEnergyCoverage === 0.5 &&
+      aggMixed[0].validMeanEnergyJ === 10.0 &&
+      aggMixed[0].validEcpcJ === 10.0 &&
+      aggMixed[0].allRunsMeanEnergyJ === 55.0 &&
+      aggMixed[0].allRunsEcpcJ === 55.0 &&
+      aggOnlyUncertain[0].validEnergyCount === 0 &&
+      aggOnlyUncertain[0].validEnergyCoverage === 0 &&
+      aggOnlyUncertain[0].validMeanEnergyJ === null &&
+      aggOnlyUncertain[0].validEcpcJ === null &&
+      aggOnlyUncertain[0].allRunsEcpcJ === 100.0,
+    '22.4 (Audit #2) aggregateStrategyRuns separa validEcpcJ/validMeanEnergyJ/copertura VALID da energia complessiva con fallback incerti'
+  );
+
+  // 22.5: CSV export preserves full audit provenance columns including eval_counts and mapping_adjustments
+  const mudilabCsv = buildMudilabCsv([
+    c0New,
+    { ...a2EmulatedFail, adjustments: ['Normalized CarValue state: 50000 -> FiftyThou'] }
+  ]);
   const csvHeader = mudilabCsv.split('\n')[0];
   assert(
     csvHeader.includes('network_sha256') &&
@@ -2579,10 +2667,13 @@ async function runTests() {
       csvHeader.includes('tool_status') &&
       csvHeader.includes('energy_raw_status') &&
       csvHeader.includes('energy_method') &&
+      csvHeader.includes('eval_counts') &&
       csvHeader.includes('done_reasons') &&
+      csvHeader.includes('mapping_adjustments') &&
       mudilabCsv.includes('json_emulated_tool_call') &&
-      mudilabCsv.includes('NOT_APPLICABLE'),
-    '22.4 (Audit P1-3) buildMudilabCsv esporta tutte le colonne di provenienza causale, energetica e tri-stato'
+      mudilabCsv.includes('NOT_APPLICABLE') &&
+      mudilabCsv.includes('FiftyThou'),
+    '22.5 (Audit P1-3) buildMudilabCsv esporta tutte le colonne di provenienza causale, energetica, tri-stato, eval_counts e mapping_adjustments'
   );
 
   console.log('\n====================================================');

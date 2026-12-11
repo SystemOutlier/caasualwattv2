@@ -84,7 +84,8 @@ import {
 import {
   aggregateStrategyRuns,
   buildMudilabCsv,
-  resolveFailClosedQualityBadge
+  resolveFailClosedQualityBadge,
+  wilsonCI95
 } from '../src/services/mudilabClient';
 import type { MudilabRunTrace } from '../src/types/mudilab';
 
@@ -217,12 +218,12 @@ async function runTests() {
   // -----------------------------------------------------------------
   console.log('\n--- TEST GROUP 5: Intervallo di Confidenza di Wilson 95% ---');
 
-  const [wLow, wHigh] = wilsonScoreInterval95(8, 10);
-  assert(wLow > 0.4 && wLow < 0.6, `5.1 Limite inferiore Wilson per 8/10 è corretto (~0.49), ottenuto: ${wLow}`);
-  assert(wHigh > 0.9 && wHigh <= 1.0, `5.2 Limite superiore Wilson per 8/10 è corretto (~0.94), ottenuto: ${wHigh}`);
+  const w8of10 = wilsonScoreInterval95(8, 10);
+  assert(w8of10 !== null && w8of10[0] > 0.4 && w8of10[0] < 0.6, `5.1 Limite inferiore Wilson per 8/10 è corretto (~0.49), ottenuto: ${w8of10?.[0]}`);
+  assert(w8of10 !== null && w8of10[1] > 0.9 && w8of10[1] <= 1.0, `5.2 Limite superiore Wilson per 8/10 è corretto (~0.94), ottenuto: ${w8of10?.[1]}`);
 
-  const [wEmptyLow, wEmptyHigh] = wilsonScoreInterval95(0, 0);
-  assert(wEmptyLow === 0 && wEmptyHigh === 0, '5.3 Zero prove restituisce intervallo neutro [0, 0]');
+  const wEmpty = wilsonScoreInterval95(0, 0);
+  assert(wEmpty === null, '5.3 Zero prove restituisce null (mai [0, 0])');
 
   // -----------------------------------------------------------------
   // TEST 6: Aggregazione Batch e Separazione dei Denominatori
@@ -2962,6 +2963,32 @@ async function runTests() {
   assert(
     aggNoDomain.domain === 'unknown',
     '23.5c aggregateHomogeneousRunEnergy usa domain=unknown (mai simulated_physics) quando manca grossEnergy.domain'
+  );
+
+  const nullPartitions = computePartitionedParetoFrontiers([
+    {
+      id: 'slot-null-ci',
+      label: 'Model No CI',
+      executionTarget: 'local_ollama',
+      datasetId: 'ds',
+      datasetRevision: '1.0.0',
+      split: 'suite',
+      scorerId: 'deterministic-schema-suite',
+      scorerVersion: VALIDATOR_VERSION,
+      energyMethod: 'emi-counter',
+      accuracyScored: 0.75,
+      coverage: 1,
+      energyPerCorrectJ: 120,
+      meanEnergyPerAttemptJ: 90,
+      ci95Accuracy: null,
+      domain: 'host_rapl'
+    }
+  ]);
+  assert(
+    wilsonCI95(0, 0) === null &&
+      wilsonScoreInterval95(0, 0) === null &&
+      nullPartitions[0]?.candidates[0]?.ci95Accuracy === null,
+    '23.6 wilsonCI95(0,0), wilsonScoreInterval95(0,0) e Pareto ci95Accuracy non inventano [0, 0] quando l’intervallo è indisponibile'
   );
 
   console.log('\n====================================================');

@@ -266,10 +266,11 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       const correctCount = slotMaef.nCorrectL2 + slotMaef.nCorrectL4;
       const totalAttempts = slotMaef.nTotalAttempts;
       const hasGroundTruthTasks = activeSuite.tasks.some(t => t.evaluationMode === 'ground_truth');
-      const accuracyScored = slotMaef.verifiedAccuracy ?? 0;
+      const accuracyScored = slotMaef.verifiedAccuracy;
       const coverage = hasGroundTruthTasks
-        ? (slotMaef.scoringCoverageVerifiedAll ?? 0)
-        : (slotMaef.structuralComplianceRate ?? (totalAttempts > 0 ? Number((slotMaef.nExecutedAttempts / totalAttempts).toFixed(4)) : 0));
+        ? (slotMaef.scoringCoverageVerifiedAll ?? null)
+        : (slotMaef.structuralComplianceRate ??
+          (totalAttempts > 0 ? Number((slotMaef.nExecutedAttempts / totalAttempts).toFixed(4)) : null));
       const meanEnergyPerAttemptJ = slotMaef.meanEnergyPerAttemptJ;
       const ecpcGrossJ = slotMaef.ecpcGrossJ;
       const ecpcIncrementalJ = slotMaef.ecpcIncrementalJ;
@@ -343,7 +344,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         meanEnergyPerAttemptJ,
         ci95Accuracy: slotMaef.verifiedAccuracyCI
           ? [slotMaef.verifiedAccuracyCI.low, slotMaef.verifiedAccuracyCI.high]
-          : [0, 0],
+          : null,
         domain,
         rawStatus: aggRawStatus,
         qualityBadge: aggQualityBadge,
@@ -468,8 +469,8 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       const totalCost = totalKWh !== null ? Number((totalKWh * selectedRegion.defaultCostPerKWh).toFixed(2)) : null;
       const totalKgCO2 = totalKWh !== null ? Number(((totalKWh * selectedRegion.gCO2PerKWh) / 1000).toFixed(3)) : null;
 
-      // Never fabricate an n=100 Wilson CI before a real paired run executes
-      const ci95: [number, number] = liveCand?.ci95Accuracy ?? [0, 0];
+      // Never fabricate a Wilson CI or synthetic [0, 0] before a real paired run executes
+      const ci95: [number, number] | null = liveCand?.ci95Accuracy ?? null;
 
       return {
         ...slot,
@@ -506,8 +507,8 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
         scorerId: 'deterministic-schema-suite',
         scorerVersion: VALIDATOR_VERSION,
         energyMethod: s.liveCandidate?.energyMethod || (s.model.isCloud ? 'unavailable_cloud' : 'bandwidth-tdp-physics-model'),
-        accuracyScored: s.estimatedAccuracy,
-        coverage: s.coverage,
+        accuracyScored: s.liveCandidate ? s.liveCandidate.accuracyScored : s.estimatedAccuracy,
+        coverage: s.liveCandidate ? s.liveCandidate.coverage : s.coverage,
         energyPerCorrectJ: s.energyPerCorrectJ,
         ecpcGrossJ: s.energyPerCorrectJ,
         ecpcIncrementalJ: s.ecpcIncrementalJ,
@@ -812,17 +813,29 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                   >
                     <div className="flex justify-between text-slate-400 mb-1">
                       <span>{slot.liveCandidate ? 'Empirical Accuracy:' : 'Task Accuracy (Ref):'}</span>
-                      <span className="font-mono font-bold text-white">{(slot.estimatedAccuracy * 100).toFixed(0)}%</span>
+                      <span className="font-mono font-bold text-white">
+                        {slot.liveCandidate && slot.liveCandidate.accuracyScored === null
+                          ? (lang === 'it' ? 'Non valutabile' : 'Unscored')
+                          : `${(slot.estimatedAccuracy * 100).toFixed(0)}%`}
+                      </span>
                     </div>
                     <input
                       type="range"
                       min={0}
                       max={100}
-                      disabled={isRunningComparison}
+                      disabled={isRunningComparison || Boolean(slot.liveCandidate)}
                       value={Math.round(slot.estimatedAccuracy * 100)}
                       onChange={(e) => handleUpdateSlot(slot.id, { estimatedAccuracy: Number(e.target.value) / 100 })}
-                      className="w-full accent-teal-400 cursor-pointer h-1"
+                      className="w-full accent-teal-400 cursor-pointer h-1 disabled:opacity-50"
                     />
+                    <div className="flex justify-between text-[10px] text-slate-400 mt-1.5 font-mono">
+                      <span>{lang === 'it' ? 'IC 95%:' : '95% CI:'}</span>
+                      <span className={slot.ci95 ? 'text-slate-200' : 'text-slate-500'}>
+                        {slot.ci95
+                          ? `[${(slot.ci95[0] * 100).toFixed(1)}% – ${(slot.ci95[1] * 100).toFixed(1)}%]`
+                          : (lang === 'it' ? 'Non disponibile' : 'Unavailable')}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -998,8 +1011,30 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                     if (c.energyPerCorrectJ === null || c.accuracyScored === null) return null;
                     const x = 50 + (c.energyPerCorrectJ / partMaxEcpc) * 310;
                     const y = 145 - c.accuracyScored * 120;
+                    const ciBounds = Array.isArray(c.ci95Accuracy) && c.ci95Accuracy.length === 2
+                      ? c.ci95Accuracy
+                      : null;
+                    const ciLabel = ciBounds
+                      ? `[${(ciBounds[0] * 100).toFixed(1)}% – ${(ciBounds[1] * 100).toFixed(1)}%]`
+                      : (lang === 'it' ? 'Non disponibile' : 'Unavailable');
+                    const yCiLow = ciBounds ? 145 - ciBounds[0] * 120 : null;
+                    const yCiHigh = ciBounds ? 145 - ciBounds[1] * 120 : null;
                     return (
                       <g key={c.id}>
+                        <title>
+                          {`${c.label} • Acc: ${(c.accuracyScored * 100).toFixed(1)}% • IC 95%: ${ciLabel} • ECPC: ${c.energyPerCorrectJ} J`}
+                        </title>
+                        {yCiLow !== null && yCiHigh !== null && (
+                          <line
+                            x1={x}
+                            y1={yCiHigh}
+                            x2={x}
+                            y2={yCiLow}
+                            stroke={c.isOnFrontier ? '#34d399' : '#94a3b8'}
+                            strokeWidth="1.2"
+                            strokeOpacity="0.6"
+                          />
+                        )}
                         <circle
                           cx={x}
                           cy={y}

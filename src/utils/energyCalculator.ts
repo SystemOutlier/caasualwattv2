@@ -3186,9 +3186,8 @@ export function computeProportionCI(
 /**
  * Legacy helper retained for backward compatibility; prefer `computeProportionCI` or `wilsonScoreInterval`.
  */
-export function wilsonScoreInterval95(successes: number, total: number): [number, number] {
-  const interval = wilsonScoreInterval(successes, total, 0.95);
-  return interval ?? [0, 0];
+export function wilsonScoreInterval95(successes: number, total: number): [number, number] | null {
+  return wilsonScoreInterval(successes, total, 0.95);
 }
 
 /**

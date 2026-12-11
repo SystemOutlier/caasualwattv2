@@ -810,7 +810,7 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
       totalEvaluated,
       meanLexicalOverlap: meanLexicalOverlap !== null ? Number(meanLexicalOverlap.toFixed(4)) : null,
       lexicalOverlapMethod: 'token_set_overlap',
-      coverage: liveMaef.scoringCoverageVerifiedAll ?? 0,
+      coverage: liveMaef.scoringCoverageVerifiedAll ?? null,
       endToEndEnergyJ: totalEndToEndJoules !== null ? Number(totalEndToEndJoules.toFixed(3)) : null,
       ecpcGrossJ: ecpcJoules !== null ? Number(ecpcJoules.toFixed(3)) : null,
       ecpcIncrementalJ: ecpcIncrementalJoules !== null ? Number(ecpcIncrementalJoules.toFixed(3)) : null,

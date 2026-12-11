@@ -1177,8 +1177,8 @@ export async function evaluateManualAnswer(params: {
   return (await resp.json()) as MudilabVerdict;
 }
 
-export function wilsonCI95(successes: number, trials: number): [number, number] {
-  if (trials <= 0) return [0, 0];
+export function wilsonCI95(successes: number, trials: number): [number, number] | null {
+  if (trials <= 0 || successes < 0 || successes > trials) return null;
   const z = 1.959963984540054;
   const p = successes / trials;
   const denom = 1 + (z * z) / trials;

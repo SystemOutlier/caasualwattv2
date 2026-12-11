@@ -299,11 +299,21 @@ export const MudilabParetoChart: React.FC<ParetoChartProps> = ({ aggregates, his
                 {hovered.model} · {hovered.strategyId} ({hovered.tier === 'cloud' ? 'Cloud' : 'SLM'})
               </span>
               <span className="text-slate-300">
-                Acc: <strong className="text-emerald-400">{(hovered.accuracy * 100).toFixed(1)}%</strong> [
-                {(hovered.ci95[0] * 100).toFixed(1)}–{(hovered.ci95[1] * 100).toFixed(1)}%]
+                Acc:{' '}
+                <strong className="text-emerald-400">
+                  {(hovered.accuracyScored ?? hovered.accuracy) !== null && hovered.scoredCount !== 0
+                    ? `${((hovered.accuracyScored ?? hovered.accuracy) * 100).toFixed(1)}%`
+                    : '—'}
+                </strong>{' '}
+                {hovered.ci95
+                  ? `[${(hovered.ci95[0] * 100).toFixed(1)}–${(hovered.ci95[1] * 100).toFixed(1)}%]`
+                  : lang === 'it'
+                    ? '(IC 95%: non disponibile)'
+                    : '(95% CI: unavailable)'}
               </span>
               <span className="text-slate-300">
-                ECPC: <strong className="text-amber-300">{hovered.ecpcJ?.toFixed(1)} J/c</strong> ({hovered.energyDomain})
+                ECPC: <strong className="text-amber-300">{hovered.ecpcJ != null ? `${hovered.ecpcJ.toFixed(1)} J/c` : '—'}</strong> (
+                {hovered.energyDomain || (lang === 'it' ? 'Sconosciuto' : 'Unknown')})
               </span>
               {hovered.deltaAccVsC0 != null && (
                 <span className={hovered.deltaAccVsC0 >= 0 ? 'text-emerald-400' : 'text-rose-400'}>

@@ -8,7 +8,7 @@ export type RawQualityStatus = 'VALID' | 'QUALIFIED' | 'INCONCLUSIVE' | 'INVALID
 export type QualityStatus = RawQualityStatus;
 export type QualityBadge3 = 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE';
 
-export type EstimandKind = 'measured' | 'derived' | 'allocated' | 'modelled';
+export type EstimandKind = 'measured' | 'derived' | 'allocated' | 'modelled' | 'unknown';
 
 export type ExecutionTarget = 'local_ollama' | 'cloud_model';
 
@@ -38,6 +38,9 @@ export type EnergyDomain =
   | 'cloud_server'
   | 'network_nic'
   | 'simulated_physics'
+  | 'cpu_package'
+  | 'gpu_device'
+  | 'unknown'
   | 'unavailable';
 
 export type BaselineProtocolId = 'baseline_v2' | 'baseline_legacy_v1';
@@ -819,7 +822,8 @@ export type InferencePhase =
 export type PhaseProvenance =
   | 'measured_counter_checkpoint'
   | 'modelled_timing_split'
-  | 'not_applicable';
+  | 'not_applicable'
+  | 'unknown';
 
 export interface PhaseEnergySegment {
   phase: InferencePhase;
@@ -1089,16 +1093,18 @@ export interface ParetoCandidateMetric {
   paretoPartitionKey?: string;
   paretoExclusionReason?: string | null;
   isVerifiedPrimaryFrontier?: boolean;
-  accuracyScored: number;
-  coverage: number;
+  accuracyScored: number | null;
+  coverage: number | null;
   energyPerCorrectJ: number | null;
   ecpcGrossJ?: number | null;
   ecpcIncrementalJ?: number | null;
   ecpcMedianJ?: number | null;
   ecpcStdDevJ?: number | null;
   energyPerOutputTokenCorrectResponsesJ?: number | null;
+  grossJPerOutputToken?: number | null;
+  incrementalJPerOutputToken?: number | null;
   meanEnergyPerAttemptJ: number | null;
-  ci95Accuracy: [number, number];
+  ci95Accuracy: [number, number] | null;
   isOnFrontier: boolean;
   domain: EnergyDomain;
   rawStatus?: RawQualityStatus;

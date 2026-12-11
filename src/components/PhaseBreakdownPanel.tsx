@@ -99,8 +99,13 @@ function renderVerdictGlyph(rawStatus: string, lang: Language, provenance?: stri
     provenance: provenance ?? null
   });
   return (
-    <span className={`font-mono text-xs ${desc.textClass} whitespace-nowrap`}>
-      {desc.label}
+    <span className="inline-flex flex-col leading-tight">
+      <span className={`font-mono text-xs ${desc.textClass} whitespace-nowrap`}>
+        {desc.qualityLabel}
+      </span>
+      <span className="font-mono text-[10px] text-slate-400 whitespace-nowrap">
+        {desc.provenanceLabel}
+      </span>
     </span>
   );
 }
@@ -172,13 +177,18 @@ export const PhaseBreakdownPanel: React.FC<PhaseBreakdownPanelProps> = ({
   }
 
   const isMeasured = breakdown.segments.some((s) => s.provenance === 'measured_counter_checkpoint');
+  const isModelled = breakdown.segments.some((s) => s.provenance === 'modelled_timing_split');
   const provenanceLabel = isMeasured
     ? isIt
       ? 'Checkpoint contatore hardware'
       : 'Hardware counter checkpoints'
-    : isIt
-      ? 'Profilo di fase modellato'
-      : 'Modelled phase profile';
+    : isModelled
+      ? isIt
+        ? 'Profilo di fase modellato'
+        : 'Modelled phase profile'
+      : isIt
+        ? 'Provenienza non specificata'
+        : 'Unspecified provenance';
 
   const hasLifecycleOverhead =
     breakdown.lifecycleOverheadJ !== null && breakdown.lifecycleOverheadJ > 0;

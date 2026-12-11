@@ -1505,7 +1505,12 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                           domain: item.result.grossEnergy?.domain,
                           method: item.result.grossEnergy?.method
                         });
-                        return <span className={`font-bold ${desc.textClass}`}>{desc.label}</span>;
+                        return (
+                          <div className="leading-tight">
+                            <span className={`font-bold block ${desc.textClass}`}>{desc.qualityLabel}</span>
+                            <span className="text-[9px] text-slate-400 block">{desc.provenanceLabel}</span>
+                          </div>
+                        );
                       })()}
                     </div>
                     <div>

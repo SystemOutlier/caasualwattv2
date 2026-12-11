@@ -273,10 +273,15 @@ export const RunHistory: React.FC<RunHistoryProps> = ({
                         {new Date(run.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold border mr-1 whitespace-nowrap shrink-0 ${statusDesc.pillClass}`}>
-                          {statusDesc.label}
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold border whitespace-nowrap shrink-0 ${statusDesc.pillClass}`}>
+                            {statusDesc.qualityLabel}
+                          </span>
+                          <span className="text-[10px] text-slate-400">{rawStatus}</span>
+                        </div>
+                        <span className="text-[10px] text-slate-400 block mt-0.5">
+                          {statusDesc.provenanceLabel}
                         </span>
-                        <span className="text-[10px] text-slate-400">{rawStatus}</span>
                       </td>
                       <td className="px-4 py-3 text-white font-sans font-bold whitespace-nowrap">
                         {run.modelName} <span className="text-[10px] text-slate-400 font-mono">({run.quantization})</span>

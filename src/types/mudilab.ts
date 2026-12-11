@@ -228,10 +228,13 @@ export interface MudilabEvaluatorAuditResponse {
   cases: MudilabEvaluatorAuditCase[];
 }
 
+export type MudilabExecutionStatus = 'COMPLETED' | 'FAILED_BEFORE_INFERENCE' | 'PARTIAL';
+export type MudilabScoringStatus = 'SCORED' | 'NOT_SCORED';
+
 export interface MudilabEnergyTelemetry {
-  grossJ: number;
+  grossJ: number | null;
   incrementalJ: number | null;
-  domain: string;
+  domain: string | null;
   qualityBadge: 'VALID' | 'UNCERTAIN' | 'UNAVAILABLE';
   sessionId?: string | null;
   method?: string | null;
@@ -254,6 +257,9 @@ export interface MudilabEnergyTelemetry {
 export interface MudilabRunTrace {
   runId: string;
   timestampUtc: string;
+  executionStatus?: MudilabExecutionStatus;
+  scoringStatus?: MudilabScoringStatus;
+  errorReason?: string | null;
   strategyId: MudilabStrategyId;
   track: 'C0' | 'A' | 'B';
   toolCaller: 'none' | 'llm' | 'python';
@@ -298,9 +304,17 @@ export interface MudilabStrategyAggregate {
   track: 'C0' | 'A' | 'B';
   toolCaller: 'none' | 'llm' | 'python';
   n: number;
+  totalAttempts?: number;
+  completedCount?: number;
+  failedBeforeInferenceCount?: number;
+  partialCount?: number;
+  scoredCount?: number;
+  notScoredCount?: number;
+  operationalErrorRate?: number;
   correct: number;
   accuracy: number;
-  ci95: [number, number];
+  accuracyScored?: number | null;
+  ci95: [number, number] | null;
   labelAccuracy: number | null;
   labelEvaluatedCount: number;
   mappingAccuracy: number | null;
@@ -310,18 +324,28 @@ export interface MudilabStrategyAggregate {
   toolSuccessRate: number;
   nativeToolInvokeRate: number;
   jsonEmulatedToolInvokeRate: number;
-  totalEnergyJ: number;
-  meanEnergyJ: number;
+  totalEnergyJ: number | null;
+  meanEnergyJ: number | null;
   ecpcJ: number | null;
-  allRunsMeanEnergyJ: number;
+  allRunsMeanEnergyJ: number | null;
   allRunsEcpcJ: number | null;
+  measuredEnergyCount?: number;
+  measuredEnergyCoverage?: number;
+  meanIncrementalEnergyJ?: number | null;
+  ecpcIncrementalJ?: number | null;
+  correctOnlyMeanGrossJ?: number | null;
+  correctOnlyMeanIncrementalJ?: number | null;
+  grossJPerOutputToken?: number | null;
+  incrementalJPerOutputToken?: number | null;
   validEnergyCount: number;
   validEnergyCoverage: number;
   validCorrectCount: number;
   validTotalEnergyJ: number;
   validMeanEnergyJ: number | null;
   validEcpcJ: number | null;
-  meanLatencyMs: number;
+  meanLatencyMs: number | null;
+  medianLatencyMs?: number | null;
+  p95LatencyMs?: number | null;
   isOnPareto: boolean;
   deltaAccVsC0: number | null;
   deltaEcpcPctVsC0: number | null;

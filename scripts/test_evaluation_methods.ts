@@ -2230,13 +2230,20 @@ async function runTests() {
   );
 
   assert(
-    getQualityDisplayDescriptor('VALID', 'it').label.includes('Measured / Valid') &&
-      getQualityDisplayDescriptor('QUALIFIED', 'it').label.includes('Estimated') &&
-      getQualityDisplayDescriptor('INCONCLUSIVE', 'it').label.includes('uncertain') &&
-      getQualityDisplayDescriptor('INVALID', 'it').label.includes('Measured / uncertain') &&
-      getQualityDisplayDescriptor('INVALID', 'it', { domain: 'cloud_server' }).label.includes('Estimated / uncertain') &&
-      getQualityDisplayDescriptor('UNAVAILABLE', 'it').label.includes('Non disponibile'),
-    '20.6 getQualityDisplayDescriptor mappa i nuovi nomi VALID, QUALIFIED, INCONCLUSIVE, INVALID e UNAVAILABLE'
+    getQualityDisplayDescriptor('VALID', 'it', { domain: 'host_emi' }).qualityLabel === 'Valida' &&
+      getQualityDisplayDescriptor('VALID', 'it', { domain: 'host_emi' }).provenanceLabel === 'Misura hardware' &&
+      getQualityDisplayDescriptor('VALID', 'it', { domain: 'cloud_server' }).qualityLabel === 'Valida' &&
+      getQualityDisplayDescriptor('VALID', 'it', { domain: 'cloud_server' }).provenanceLabel === 'Stima cloud' &&
+      getQualityDisplayDescriptor('QUALIFIED', 'it', { domain: 'simulated_physics' }).qualityLabel === 'Qualificata' &&
+      getQualityDisplayDescriptor('QUALIFIED', 'it', { domain: 'simulated_physics' }).provenanceLabel === 'Simulazione' &&
+      getQualityDisplayDescriptor('INCONCLUSIVE', 'it').qualityLabel === 'Inconclusiva' &&
+      getQualityDisplayDescriptor('INVALID', 'it', { domain: 'host_emi' }).qualityLabel === 'Non valida' &&
+      getQualityDisplayDescriptor('INVALID', 'it', { domain: 'cloud_server' }).provenanceLabel === 'Stima cloud' &&
+      getQualityDisplayDescriptor('UNAVAILABLE', 'it').qualityLabel === 'Non disponibile' &&
+      getQualityDisplayDescriptor('VALID', 'en', { domain: 'cloud_server' }).qualityLabel === 'Valid' &&
+      getQualityDisplayDescriptor('VALID', 'en', { domain: 'cloud_server' }).provenanceLabel === 'Cloud estimate' &&
+      getQualityDisplayDescriptor('INVALID', 'en').qualityLabel === 'Invalid',
+    '20.6 getQualityDisplayDescriptor separa qualità localizzata (IT/EN) dalla provenienza (Misura hardware / Stima cloud / Modello analitico / Simulazione / Non disponibile)'
   );
 
   assert(
@@ -2710,6 +2717,251 @@ async function runTests() {
   assert(
     aggMixedC0.length === 1 && aggMixedC0[0].energyDomain === 'cpu_package' && aggMixedC0[0].totalEnergyJ === 343.485,
     '22.6 aggregateStrategyRuns seleziona il dominio energetico reale (cpu_package) anche se il primo run del gruppo è andato in timeout (unavailable)'
+  );
+
+  // -----------------------------------------------------------------
+  // TEST 23: P0 Data Integrity — Failed-Before-Inference Exclusion, Null Missing Fields, Latency P50/P95 & Gross vs Inc J/tok
+  // -----------------------------------------------------------------
+  console.log('\n--- TEST GROUP 23: Integrità P0 (FAILED_BEFORE_INFERENCE, basi separate Gross/Inc, Latenza P50/P95) ---');
+
+  const ecpcCloudOnlyInc = computeEcpcMetrics({
+    totalJoules: null,
+    incrementalJoules: 20.0,
+    isCorrect: true,
+    completionTokens: 10
+  });
+  assert(
+    ecpcCloudOnlyInc.grossJPerOutputToken === null &&
+      ecpcCloudOnlyInc.incrementalJPerOutputToken === 2.0 &&
+      ecpcCloudOnlyInc.energyPerOutputTokenBasis === 'incremental',
+    '23.1 computeEcpcMetrics separa grossJPerOutputToken da incrementalJPerOutputToken e dichiara la base utilizzata'
+  );
+
+  const failedOpRun = makeBaseTrace({
+    runId: 'mudi_err_http404_1',
+    taskId: 'CP1',
+    model: 'qwen2.5:3b',
+    strategyId: 'C0_direct_llm',
+    track: 'C0',
+    toolCaller: 'none',
+    totalLatencyMs: 0,
+    totalPromptTokens: 0,
+    totalCompletionTokens: 0,
+    steps: [],
+    finalAnswer: 'Runtime error: HTTP 404 model not found',
+    energy: { grossJ: 0, incrementalJ: null, domain: 'unavailable', qualityBadge: 'UNAVAILABLE' },
+    verdict: {
+      labelOk: null,
+      mappingOk: null,
+      toolOk: null,
+      numberOk: false,
+      decisionOk: null,
+      overallCorrect: false,
+      failureCategory: 'tool_runtime_error',
+      absError: null,
+      notes: ['HTTP 404']
+    }
+  });
+  const okCorrectRun = makeBaseTrace({
+    runId: 'mudi_ok_1',
+    taskId: 'CP1',
+    model: 'ok-model',
+    strategyId: 'C0_direct_llm',
+    track: 'C0',
+    toolCaller: 'none',
+    totalLatencyMs: 1000,
+    totalCompletionTokens: 50,
+    energy: { grossJ: 100.0, incrementalJ: 40.0, domain: 'cpu_package', qualityBadge: 'VALID', rawStatus: 'VALID' },
+    verdict: {
+      labelOk: null,
+      mappingOk: null,
+      toolOk: null,
+      numberOk: true,
+      decisionOk: null,
+      overallCorrect: true,
+      failureCategory: 'none',
+      absError: 0,
+      notes: []
+    }
+  });
+  const okIncorrectRun = makeBaseTrace({
+    runId: 'mudi_ok_2',
+    taskId: 'INT1',
+    model: 'ok-model',
+    strategyId: 'C0_direct_llm',
+    track: 'C0',
+    toolCaller: 'none',
+    totalLatencyMs: 3000,
+    totalCompletionTokens: 60,
+    energy: { grossJ: 200.0, incrementalJ: 80.0, domain: 'cpu_package', qualityBadge: 'VALID', rawStatus: 'VALID' },
+    verdict: {
+      labelOk: false,
+      mappingOk: null,
+      toolOk: null,
+      numberOk: false,
+      decisionOk: null,
+      overallCorrect: false,
+      failureCategory: 'wrong_number',
+      absError: 0.4,
+      notes: []
+    }
+  });
+  const okFailedBeforeInfSameGroup = makeBaseTrace({
+    ...failedOpRun,
+    runId: 'mudi_err_same_group',
+    model: 'ok-model'
+  });
+
+  const aggFailedOnly = aggregateStrategyRuns([failedOpRun]);
+  assert(
+    aggFailedOnly.length === 1 &&
+      aggFailedOnly[0].failedBeforeInferenceCount === 1 &&
+      aggFailedOnly[0].scoredCount === 0 &&
+      aggFailedOnly[0].accuracyScored === null &&
+      aggFailedOnly[0].ci95 === null &&
+      aggFailedOnly[0].meanEnergyJ === null &&
+      aggFailedOnly[0].meanLatencyMs === null &&
+      aggFailedOnly[0].operationalErrorRate === 1,
+    '23.2 Modello fallito prima dell’inferenza riporta accuracyScored=null, ci95=null, meanEnergyJ=null, meanLatencyMs=null (mai 0 J / 0 ms / 0%)'
+  );
+
+  const aggMixedStatus = aggregateStrategyRuns([okCorrectRun, okIncorrectRun, okFailedBeforeInfSameGroup]);
+  assert(
+    aggMixedStatus.length === 1 &&
+      aggMixedStatus[0].totalAttempts === 3 &&
+      aggMixedStatus[0].completedCount === 2 &&
+      aggMixedStatus[0].failedBeforeInferenceCount === 1 &&
+      aggMixedStatus[0].scoredCount === 2 &&
+      aggMixedStatus[0].correct === 1 &&
+      aggMixedStatus[0].accuracyScored === 0.5 &&
+      Math.abs((aggMixedStatus[0].operationalErrorRate ?? 0) - 1 / 3) < 1e-6 &&
+      aggMixedStatus[0].meanEnergyJ === 150.0 &&
+      aggMixedStatus[0].meanIncrementalEnergyJ === 60.0 &&
+      aggMixedStatus[0].ecpcJ === 300.0 &&
+      aggMixedStatus[0].ecpcIncrementalJ === 120.0 &&
+      aggMixedStatus[0].correctOnlyMeanGrossJ === 100.0 &&
+      aggMixedStatus[0].correctOnlyMeanIncrementalJ === 40.0 &&
+      aggMixedStatus[0].grossJPerOutputToken === 2.0 &&
+      aggMixedStatus[0].incrementalJPerOutputToken === 0.8 &&
+      aggMixedStatus[0].medianLatencyMs === 2000 &&
+      aggMixedStatus[0].p95LatencyMs === 2900,
+    '23.3 Aggregazione mista esclude FAILED_BEFORE_INFERENCE, distingue ECPC da media sole corrette, separa Gross/Inc J/tok e calcola latenza mediana/P95'
+  );
+
+  const realExportPath = path.resolve(
+    process.cwd(),
+    'public/assets/aistudio/mudilab_insurance_161_2026-12-10T21-41-59_78e2faf4.json'
+  );
+  if (fs.existsSync(realExportPath)) {
+    const parsedReal = JSON.parse(fs.readFileSync(realExportPath, 'utf-8'));
+    const realAgg = aggregateStrategyRuns(parsedReal.runs as MudilabRunTrace[]);
+    const qwenFailed = realAgg.filter((a) => a.model === 'qwen2.5:3b');
+    const llamaFailed = realAgg.filter((a) => a.model === 'meta-llama/Llama-3.3-70B-Instruct');
+    assert(
+      qwenFailed.length > 0 &&
+        llamaFailed.length > 0 &&
+        qwenFailed.every(
+          (a) =>
+            (a.failedBeforeInferenceCount ?? 0) > 0 &&
+            a.scoredCount === 0 &&
+            a.accuracyScored === null &&
+            a.meanEnergyJ === null &&
+            a.meanLatencyMs === null
+        ) &&
+        llamaFailed.every(
+          (a) =>
+            (a.failedBeforeInferenceCount ?? 0) > 0 &&
+            a.scoredCount === 0 &&
+            a.accuracyScored === null &&
+            a.meanEnergyJ === null &&
+            a.meanLatencyMs === null
+        ),
+      '23.4 Audit export reale mudilab_insurance_161_2026-12-10T21-41-59: qwen2.5:3b e Llama-3.3-70B-Instruct classificati come FAILED_BEFORE_INFERENCE senza 0 J / 0 ms / 0%'
+    );
+  }
+
+  // 23.5 Verify energyCalculator never invents measured provenance, QUALIFIED status, or simulated_physics domain
+  const missingProvBd = normalizeBridgePhaseBreakdown({
+    segments: [
+      {
+        phase: 'decode',
+        duration_s: 2.0,
+        gross_energy_j: 45,
+        incremental_energy_j: 20,
+        quality: { raw_status: 'INCONCLUSIVE' }
+      }
+    ]
+  });
+  assert(
+    missingProvBd?.segments[0].provenance === 'unknown' &&
+      missingProvBd?.segments[0].quality.rawStatus === 'INCONCLUSIVE',
+    '23.5a normalizeBridgePhaseBreakdown non inventa measured_counter_checkpoint se provenance manca'
+  );
+
+  const missingStatusCsv = exportCanonicalRunsToCsv([
+    {
+      id: 'no-stat-1',
+      runId: 'no-stat-1',
+      timestamp: 0,
+      wallTimeUtc: '',
+      executionTarget: 'local_ollama',
+      modelName: 'test-model',
+      modelTag: 'test-model',
+      quantization: 'q4',
+      hardware: { id: 'hw', name: 'HW', category: 'cpu_only', architecture: 'x86', idleWatts: 10, maxComputeWatts: 50, memoryBandwidthGBs: 40, vramGB: 8, efficiencyCoefficient: 1 },
+      gridRegion: { id: 'it', name: 'Italy', gCO2PerKWh: 300, defaultCostPerKWh: 0.2 },
+      promptText: 'p',
+      responseSnippet: 'r',
+      isSimulated: false,
+      sourceMode: 'ollama_live_modelled_power',
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      promptDurationMs: 0,
+      evalDurationMs: 0,
+      totalDurationMs: 0,
+      tokensPerSecond: 0,
+      avgPowerWatts: 0,
+      peakPowerWatts: 0,
+      grossEnergy: { kind: 'unknown', domain: 'unknown', method: 'unknown', joules: null, uncertaintyJ: null, status: 'UNAVAILABLE' },
+      incrementalEnergy: { kind: 'derived', domain: 'unknown', method: 'unknown', joules: null, uncertaintyJ: null, status: 'UNAVAILABLE' },
+      allocatedEnergy: { kind: 'allocated', domain: 'unknown', method: 'unknown', joules: null, uncertaintyJ: null, status: 'UNAVAILABLE' },
+      cloudModelledEnergy: null,
+      networkEnergy: null,
+      judgeEnergy: null,
+      totalJoules: 0,
+      incrementalJoules: null,
+      edpJS: 0,
+      ed2pJS2: 0,
+      totalWattHours: 0,
+      whPerToken: 0,
+      joulesPerToken: 0,
+      cost: 0,
+      co2Grams: 0,
+      equivalencies: { smartphoneCharges: 0, electricCarMeters: 0, boiledWaterMl: 0, ledBulbMinutes: 0 },
+      _executionStatus: 'FAILED_BEFORE_INFERENCE',
+      _promptTokensNullable: null,
+      _completionTokensNullable: null,
+      _totalTokensNullable: null,
+      _tps: null
+    } as unknown as BenchmarkResult
+  ]);
+  assert(
+    missingStatusCsv.includes(',UNAVAILABLE,UNAVAILABLE,') && !missingStatusCsv.includes(',QUALIFIED,'),
+    '23.5b exportCanonicalRunsToCsv non promuove a QUALIFIED un run privo di stato qualità'
+  );
+
+  const aggNoDomain = aggregateHomogeneousRunEnergy([
+    {
+      rawStatus: 'QUALIFIED',
+      totalJoules: 50,
+      incrementalJoules: 20,
+      grossEnergy: undefined as unknown as BenchmarkResult['grossEnergy']
+    } as unknown as BenchmarkResult
+  ]);
+  assert(
+    aggNoDomain.domain === 'unknown',
+    '23.5c aggregateHomogeneousRunEnergy usa domain=unknown (mai simulated_physics) quando manca grossEnergy.domain'
   );
 
   console.log('\n====================================================');

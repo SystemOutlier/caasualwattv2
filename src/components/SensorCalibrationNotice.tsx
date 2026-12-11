@@ -30,7 +30,8 @@ export const SensorCalibrationNotice: React.FC<SensorCalibrationNoticeProps> = (
               <span className="font-mono text-slate-300">Linux RAPL</span>,{' '}
               <span className="font-mono text-slate-300">NVIDIA NVML</span>) non dispongono di certificazione
               metrologica di fabbrica ISO/GUM <span className="font-mono text-slate-300">k=1</span>. Lo stato{' '}
-              <span className="font-semibold text-emerald-400">Measured / Valid</span> certifica quindi la
+              <span className="font-semibold text-emerald-400">Valida</span> (provenienza{' '}
+              <span className="font-semibold text-cyan-300">Misura hardware</span>) certifica quindi la
               stabilità operativa della sessione (
               <span className="font-mono text-slate-300">CV ≤ 10%</span>,{' '}
               <span className="font-mono text-slate-300">Deriva ≤ 15%</span>, contatori continui); l&apos;assenza di
@@ -42,7 +43,8 @@ export const SensorCalibrationNotice: React.FC<SensorCalibrationNoticeProps> = (
               <span className="font-mono text-slate-300">Linux RAPL</span>,{' '}
               <span className="font-mono text-slate-300">NVIDIA NVML</span>) do not carry factory ISO/GUM{' '}
               <span className="font-mono text-slate-300">k=1</span> calibration certificates.{' '}
-              <span className="font-semibold text-emerald-400">Measured / Valid</span> certifies operational session
+              <span className="font-semibold text-emerald-400">Valid</span> (provenance:{' '}
+              <span className="font-semibold text-cyan-300">Hardware measurement</span>) certifies operational session
               stability (<span className="font-mono text-slate-300">CV ≤ 10%</span>,{' '}
               <span className="font-mono text-slate-300">Drift ≤ 15%</span>, continuous counters), while uncalibrated
               sensor margins are documented once in the methodology documentation rather than flagged per run.

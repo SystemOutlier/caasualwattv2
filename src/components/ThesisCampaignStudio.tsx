@@ -2334,8 +2334,13 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                                       provenance: seg.provenance ?? null
                                     });
                                     return (
-                                      <span className={`${desc.textClass} whitespace-nowrap`}>
-                                        {desc.label}
+                                      <span className="inline-flex flex-col leading-tight">
+                                        <span className={`${desc.textClass} whitespace-nowrap`}>
+                                          {desc.qualityLabel}
+                                        </span>
+                                        <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                                          {desc.provenanceLabel}
+                                        </span>
                                       </span>
                                     );
                                   })()}

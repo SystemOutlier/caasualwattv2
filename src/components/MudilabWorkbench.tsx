@@ -610,6 +610,9 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
               trace = {
                 runId: `mudi_err_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                 timestampUtc: new Date().toISOString(),
+                executionStatus: 'FAILED_BEFORE_INFERENCE',
+                scoringStatus: 'NOT_SCORED',
+                errorReason: errMsg,
                 strategyId: strat,
                 track,
                 toolCaller: track === 'C0' ? 'none' : track === 'A' ? 'llm' : 'python',
@@ -635,31 +638,16 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                 totalLatencyMs: 0,
                 totalPromptTokens: 0,
                 totalCompletionTokens: 0,
-                energy: { grossJ: 0, incrementalJ: null, domain: 'unavailable', qualityBadge: 'UNAVAILABLE' },
+                energy: {
+                  grossJ: null,
+                  incrementalJ: null,
+                  domain: 'unavailable',
+                  qualityBadge: 'UNAVAILABLE',
+                  rawStatus: 'UNAVAILABLE',
+                  method: 'unavailable'
+                },
                 toolInvocationMode: 'none',
-                verdict: {
-                  labelOk: track === 'C0' ? null : false,
-                  mappingOk: track === 'C0' ? null : false,
-                  toolOk: track === 'C0' ? null : false,
-                  labelStatus: track === 'C0' ? 'NOT_APPLICABLE' : 'FAIL',
-                  mappingStatus: track === 'C0' ? 'NOT_APPLICABLE' : 'FAIL',
-                  toolStatus: track === 'C0' ? 'NOT_APPLICABLE' : 'FAIL',
-                  numberOk: false,
-                  numberStatus: 'FAIL',
-                  decisionOk: null,
-                  decisionStatus: 'NOT_APPLICABLE',
-                  overallCorrect: false,
-                  failureCategory: 'tool_runtime_error',
-                  absError: null,
-                  notes: [errMsg],
-                  evaluationMode: track === 'C0' ? 'direct_no_tool' : 'tool_assisted',
-                  extractedProbability: null,
-                  extractedLower: null,
-                  extractedUpper: null,
-                  extractedDecision: null,
-                  expectedSummary: '',
-                  toleranceUsed: 0
-                }
+                verdict: null
               };
             }
             collected.push(trace);
@@ -766,43 +754,41 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
         (r) => `${r.executionTarget}::${r.cloudProvider || 'local'}::${r.model}::${r.strategyId}` === a.groupKey
       );
       const inferredMethod =
-        groupRuns.map((r) => r.energy?.method).find((m) => m && m !== 'unavailable') ||
-        (a.energyDomain === 'cloud_server' ? 'cloud_physics_c5' : a.energyDomain === 'unavailable' ? 'unavailable' : 'measured');
+        groupRuns.map((r) => r.energy?.method).find((m) => m && m !== 'unavailable') || null;
       const ecpcRounded = a.ecpcJ != null ? Number(a.ecpcJ.toFixed(2)) : null;
-      const meanRounded = Number(a.meanEnergyJ.toFixed(2));
-      const correctGroupRuns = groupRuns.filter((r) => r.verdict?.overallCorrect === true);
-      const incValues = groupRuns
-        .map((r) => r.energy?.incrementalJ ?? null)
-        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-      const ecpcIncrementalJ =
-        correctGroupRuns.length > 0 && incValues.length > 0
-          ? Number((incValues.reduce((x, y) => x + y, 0) / correctGroupRuns.length).toFixed(2))
-          : null;
-      const corrTokSum = correctGroupRuns.reduce((sum, r) => sum + (r.totalCompletionTokens ?? 0), 0);
-      const corrGrossSum = correctGroupRuns
-        .map((r) => r.energy?.grossJ ?? null)
-        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0)
-        .reduce((x, y) => x + y, 0);
-      const energyPerOutputTokenCorrectResponsesJ =
-        correctGroupRuns.length > 0 && corrTokSum > 0 && corrGrossSum > 0
-          ? Number((corrGrossSum / corrTokSum).toFixed(4))
-          : null;
+      const meanRounded = a.meanEnergyJ != null ? Number(a.meanEnergyJ.toFixed(2)) : null;
+      const meanIncRounded = a.meanIncrementalEnergyJ != null ? Number(a.meanIncrementalEnergyJ.toFixed(2)) : null;
+      const ecpcIncrementalJ = a.ecpcIncrementalJ != null ? Number(a.ecpcIncrementalJ.toFixed(2)) : null;
+      const grossJPerOutputToken =
+        a.grossJPerOutputToken != null ? Number(a.grossJPerOutputToken.toFixed(4)) : null;
+      const incrementalJPerOutputToken =
+        a.incrementalJPerOutputToken != null ? Number(a.incrementalJPerOutputToken.toFixed(4)) : null;
       return {
         id: a.groupKey,
         label: `${a.model} · ${a.strategyId}`,
         modelName: a.model,
         executionTarget: a.executionTarget === 'cloud_model' ? 'cloud_model' : 'local_ollama',
-        accuracyPct: Number((a.accuracy * 100).toFixed(1)),
-        accuracyScored: Number(a.accuracy.toFixed(4)),
-        coverage: 1,
+        accuracyPct: a.accuracyScored !== null && a.accuracyScored !== undefined ? Number((a.accuracyScored * 100).toFixed(1)) : null,
+        accuracyScored: a.accuracyScored !== undefined ? a.accuracyScored : null,
+        coverage: a.measuredEnergyCoverage ?? null,
         totalAttempts: a.n,
+        completedCount: a.completedCount,
+        failedBeforeInferenceCount: a.failedBeforeInferenceCount,
+        scoredCount: a.scoredCount,
         correctCount: a.correct,
         meanGrossEnergyJ: meanRounded,
         meanEnergyPerAttemptJ: meanRounded,
+        meanIncrementalEnergyJ: meanIncRounded,
         ecpcGrossJ: ecpcRounded,
         ecpcIncrementalJ,
-        energyPerOutputTokenCorrectResponsesJ,
-        meanLatencyMs: Math.round(a.meanLatencyMs),
+        correctOnlyMeanGrossJ: a.correctOnlyMeanGrossJ != null ? Number(a.correctOnlyMeanGrossJ.toFixed(2)) : null,
+        correctOnlyMeanIncrementalJ: a.correctOnlyMeanIncrementalJ != null ? Number(a.correctOnlyMeanIncrementalJ.toFixed(2)) : null,
+        grossJPerOutputToken,
+        incrementalJPerOutputToken,
+        energyPerOutputTokenCorrectResponsesJ: grossJPerOutputToken,
+        meanLatencyMs: a.meanLatencyMs != null ? Math.round(a.meanLatencyMs) : null,
+        medianLatencyMs: a.medianLatencyMs != null ? Math.round(a.medianLatencyMs) : null,
+        p95LatencyMs: a.p95LatencyMs != null ? Math.round(a.p95LatencyMs) : null,
         energyDomain: a.energyDomain,
         domain: a.energyDomain,
         energyMethod: inferredMethod,
@@ -1018,7 +1004,9 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono tabular-nums">
               <div className="bg-slate-950/90 border border-slate-800 rounded-lg px-2.5 py-2">
                 <div className="text-[10px] text-slate-500 uppercase">Energy</div>
-                <div className="text-slate-100 font-bold">{trace.energy.grossJ.toFixed(2)} J</div>
+                <div className="text-slate-100 font-bold">
+                  {trace.energy.grossJ != null ? `${trace.energy.grossJ.toFixed(2)} J` : 'Non disponibile'}
+                </div>
                 <div className="text-[10px] text-slate-500">{trace.energy.domain}</div>
               </div>
               <div className="bg-slate-950/90 border border-slate-800 rounded-lg px-2.5 py-2">
@@ -1041,15 +1029,18 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                 <div className="text-[10px] text-slate-500">
                   {trace.isSimulated
                     ? 'DRY-RUN'
-                    : getQualityDisplayDescriptor(
-                        normalizeRawQualityStatus(trace.energy.rawStatus || trace.energy.qualityBadge),
-                        lang,
-                        {
-                          isSimulated: trace.isSimulated,
-                          domain: trace.energy.domain,
-                          method: trace.energy.method
-                        }
-                      ).label}
+                    : (() => {
+                        const d = getQualityDisplayDescriptor(
+                          normalizeRawQualityStatus(trace.energy.rawStatus || trace.energy.qualityBadge),
+                          lang,
+                          {
+                            isSimulated: trace.isSimulated,
+                            domain: trace.energy.domain,
+                            method: trace.energy.method
+                          }
+                        );
+                        return `${d.qualityLabel} · ${d.provenanceLabel}`;
+                      })()}
                 </div>
               </div>
             </div>
@@ -2493,13 +2484,24 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                             </span>
                           </td>
                           <td className="px-3 py-2 text-slate-200">
-                            {a.correct}/{a.n}
+                            {a.correct}/{a.scoredCount ?? a.n}
+                            {(a.failedBeforeInferenceCount ?? 0) > 0 && (
+                              <span className="text-[10px] text-rose-400 block">
+                                err op: {a.failedBeforeInferenceCount}/{a.n}
+                              </span>
+                            )}
                           </td>
                           <td className="px-3 py-2 text-slate-100 whitespace-nowrap">
-                            {(a.accuracy * 100).toFixed(1)}%{' '}
-                            <span className="text-slate-500">
-                              [{(a.ci95[0] * 100).toFixed(1)}–{(a.ci95[1] * 100).toFixed(1)}]
-                            </span>
+                            {a.accuracyScored !== null && a.accuracyScored !== undefined ? (
+                              <>
+                                {(a.accuracyScored * 100).toFixed(1)}%{' '}
+                                <span className="text-slate-500">
+                                  {a.ci95 ? `[${(a.ci95[0] * 100).toFixed(1)}–${(a.ci95[1] * 100).toFixed(1)}]` : 'N/A'}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-slate-500">— (Non valutabile)</span>
+                            )}
                           </td>
                           <td className="px-3 py-2 text-slate-300 whitespace-nowrap">
                             {a.labelAccuracy != null ? `${(a.labelAccuracy * 100).toFixed(0)}%` : 'N/A'} /{' '}
@@ -2539,9 +2541,11 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                           <td className="px-3 py-2 font-bold text-emerald-300 whitespace-nowrap">
                             {a.validEcpcJ != null ? `${a.validEcpcJ.toFixed(1)} J/c` : '—'}
                           </td>
-                          <td className="px-3 py-2 text-slate-300">{a.allRunsMeanEnergyJ.toFixed(1)}</td>
+                          <td className="px-3 py-2 text-slate-300">
+                            {a.allRunsMeanEnergyJ != null ? a.allRunsMeanEnergyJ.toFixed(1) : '—'}
+                          </td>
                           <td className="px-3 py-2 font-bold text-amber-300">
-                            {a.allRunsEcpcJ != null ? a.allRunsEcpcJ.toFixed(1) : '∞'}
+                            {a.allRunsEcpcJ != null ? a.allRunsEcpcJ.toFixed(1) : '—'}
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             {a.deltaEcpcPctVsC0 != null ? (
@@ -2721,11 +2725,23 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                                 {r.verdict?.absError != null ? r.verdict.absError.toExponential(1) : '—'}
                               </td>
                               <td className="px-3 py-2 text-slate-300 whitespace-nowrap">
-                                {r.energy.grossJ.toFixed(1)} J
+                                {r.energy.grossJ != null ? `${r.energy.grossJ.toFixed(1)} J` : 'Non disponibile'}
                               </td>
                               <td className="px-3 py-2 whitespace-nowrap font-bold">
-                                <span className={r.verdict?.overallCorrect ? 'text-emerald-400' : 'text-rose-400'}>
-                                  {r.verdict?.overallCorrect ? 'CORRECT' : r.verdict?.failureCategory || '—'}
+                                <span
+                                  className={
+                                    r.executionStatus === 'FAILED_BEFORE_INFERENCE'
+                                      ? 'text-amber-400'
+                                      : r.verdict?.overallCorrect
+                                        ? 'text-emerald-400'
+                                        : 'text-rose-400'
+                                  }
+                                >
+                                  {r.executionStatus === 'FAILED_BEFORE_INFERENCE'
+                                    ? 'FAILED_BEFORE_INFERENCE'
+                                    : r.verdict?.overallCorrect
+                                      ? 'CORRECT'
+                                      : r.verdict?.failureCategory || 'NOT_SCORED'}
                                 </span>
                               </td>
                             </tr>

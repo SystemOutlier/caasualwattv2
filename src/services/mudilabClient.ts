@@ -999,7 +999,7 @@ async function runLocalOllamaMudilabStrategy(
     }
   }
 
-  if (!energyTelemetry || energyTelemetry.grossJ <= 0) {
+  if (!energyTelemetry || energyTelemetry.grossJ === null || energyTelemetry.grossJ <= 0) {
     const durS = Math.max(0.1, totalEvalS || totalLatencyMs / 1000);
     energyTelemetry = {
       grossJ: Math.round(durS * 42 * 100) / 100,
@@ -1286,6 +1286,76 @@ function resolveRunTriState(
   return rawBool ? 'PASS' : 'FAIL';
 }
 
+export function percentileSorted(sorted: number[], q: number): number | null {
+  if (sorted.length === 0) return null;
+  if (sorted.length === 1) return sorted[0];
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  if (lo === hi) return sorted[lo];
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+export function resolveMudilabExecutionStatus(
+  r: Pick<
+    MudilabRunTrace,
+    'executionStatus' | 'runId' | 'finalAnswer' | 'totalLatencyMs' | 'totalCompletionTokens' | 'steps' | 'energy' | 'verdict'
+  >
+): 'COMPLETED' | 'FAILED_BEFORE_INFERENCE' | 'PARTIAL' {
+  if (
+    r.executionStatus === 'COMPLETED' ||
+    r.executionStatus === 'FAILED_BEFORE_INFERENCE' ||
+    r.executionStatus === 'PARTIAL'
+  ) {
+    return r.executionStatus;
+  }
+  const hasSteps = Array.isArray(r.steps) && r.steps.length > 0;
+  const isErrorTrace =
+    r.runId.startsWith('mudi_err_') ||
+    (typeof r.finalAnswer === 'string' && r.finalAnswer.startsWith('Runtime error:')) ||
+    r.verdict?.failureCategory === 'tool_runtime_error';
+  if (
+    isErrorTrace &&
+    !hasSteps &&
+    (r.totalLatencyMs <= 0) &&
+    (r.totalCompletionTokens <= 0) &&
+    (r.energy?.domain === 'unavailable' || r.energy?.qualityBadge === 'UNAVAILABLE') &&
+    (r.energy?.grossJ === null || r.energy?.grossJ === 0)
+  ) {
+    return 'FAILED_BEFORE_INFERENCE';
+  }
+  if (hasSteps && r.steps.some((s) => s.doneReason === 'length')) {
+    return 'PARTIAL';
+  }
+  return 'COMPLETED';
+}
+
+export function resolveMudilabScoringStatus(r: MudilabRunTrace): 'SCORED' | 'NOT_SCORED' {
+  if (r.scoringStatus === 'SCORED' || r.scoringStatus === 'NOT_SCORED') {
+    return r.scoringStatus;
+  }
+  if (resolveMudilabExecutionStatus(r) === 'FAILED_BEFORE_INFERENCE') {
+    return 'NOT_SCORED';
+  }
+  return r.verdict !== null ? 'SCORED' : 'NOT_SCORED';
+}
+
+export function resolveRunMeasuredGrossJ(r: MudilabRunTrace): number | null {
+  if (resolveMudilabExecutionStatus(r) === 'FAILED_BEFORE_INFERENCE') return null;
+  if (r.energy?.domain === 'unavailable') return null;
+  const g = r.energy?.grossJ;
+  if (typeof g !== 'number' || !Number.isFinite(g) || g < 0) return null;
+  if (g === 0 && r.energy?.qualityBadge === 'UNAVAILABLE') return null;
+  return g;
+}
+
+export function resolveRunMeasuredIncrementalJ(r: MudilabRunTrace): number | null {
+  if (resolveMudilabExecutionStatus(r) === 'FAILED_BEFORE_INFERENCE') return null;
+  if (r.energy?.domain === 'unavailable') return null;
+  const inc = r.energy?.incrementalJ;
+  return typeof inc === 'number' && Number.isFinite(inc) ? inc : null;
+}
+
 export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyAggregate[] {
   const grouped = new Map<string, MudilabRunTrace[]>();
   for (const r of runs) {
@@ -1301,54 +1371,113 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
   for (const [groupKey, arr] of grouped.entries()) {
     const sample = arr[0];
     const n = arr.length;
-    const scored = arr.filter((r) => r.verdict !== null);
-    const correct = scored.filter((r) => r.verdict?.overallCorrect).length;
+    const execStatuses = arr.map((r) => resolveMudilabExecutionStatus(r));
+    const failedBeforeInferenceCount = execStatuses.filter((s) => s === 'FAILED_BEFORE_INFERENCE').length;
+    const partialCount = execStatuses.filter((s) => s === 'PARTIAL').length;
+    const completedCount = execStatuses.filter((s) => s === 'COMPLETED').length;
+    const operationalErrorRate = n > 0 ? failedBeforeInferenceCount / n : 0;
+
+    const scored = arr.filter((r) => resolveMudilabScoringStatus(r) === 'SCORED' && r.verdict !== null);
+    const scoredCount = scored.length;
+    const notScoredCount = n - scoredCount;
+    const correctRuns = scored.filter((r) => r.verdict?.overallCorrect);
+    const correct = correctRuns.length;
 
     const labelEvaluated = scored.filter((r) => resolveRunTriState(r, 'label') !== 'NOT_APPLICABLE');
     const labelPass = labelEvaluated.filter((r) => resolveRunTriState(r, 'label') === 'PASS').length;
     const mappingEvaluated = scored.filter((r) => resolveRunTriState(r, 'mapping') !== 'NOT_APPLICABLE');
     const mappingPass = mappingEvaluated.filter((r) => resolveRunTriState(r, 'mapping') === 'PASS').length;
 
-    const toolAttempted = arr.filter((r) => r.toolCalls.some((tc) => tc.name === 'cau_inference')).length;
-    const toolSucceeded = arr.filter((r) => r.toolCalls.some((tc) => tc.name === 'cau_inference' && tc.ok)).length;
-    const nativeAttempted = arr.filter((r) =>
+    const inferredRuns = arr.filter((r) => resolveMudilabExecutionStatus(r) !== 'FAILED_BEFORE_INFERENCE');
+    const toolAttempted = inferredRuns.filter((r) => r.toolCalls.some((tc) => tc.name === 'cau_inference')).length;
+    const toolSucceeded = inferredRuns.filter((r) => r.toolCalls.some((tc) => tc.name === 'cau_inference' && tc.ok)).length;
+    const nativeAttempted = inferredRuns.filter((r) =>
       r.toolCalls.some((tc) => tc.name === 'cau_inference' && tc.invocationMode === 'native_tool_call')
     ).length;
-    const emulatedAttempted = arr.filter((r) =>
+    const emulatedAttempted = inferredRuns.filter((r) =>
       r.toolCalls.some((tc) => tc.name === 'cau_inference' && tc.invocationMode === 'json_emulated_tool_call')
     ).length;
 
-    const totalEnergyJ = arr.reduce((s, r) => s + r.energy.grossJ, 0);
-    const totalLatency = arr.reduce((s, r) => s + r.totalLatencyMs, 0);
+    // Exclude FAILED_BEFORE_INFERENCE and unavailable 0J placeholders from energy averages
+    const measuredEnergyRuns = arr.filter((r) => resolveRunMeasuredGrossJ(r) !== null);
+    const measuredEnergyCount = measuredEnergyRuns.length;
+    const measuredEnergyCoverage = n > 0 ? measuredEnergyCount / n : 0;
+    const totalEnergyJ =
+      measuredEnergyCount > 0
+        ? measuredEnergyRuns.reduce((s, r) => s + (resolveRunMeasuredGrossJ(r) as number), 0)
+        : null;
+    const allRunsMeanEnergyJ =
+      totalEnergyJ !== null && measuredEnergyCount > 0 ? totalEnergyJ / measuredEnergyCount : null;
+
+    const incrementalRuns = arr.filter((r) => resolveRunMeasuredIncrementalJ(r) !== null);
+    const totalIncJ =
+      incrementalRuns.length > 0
+        ? incrementalRuns.reduce((s, r) => s + (resolveRunMeasuredIncrementalJ(r) as number), 0)
+        : null;
+    const meanIncrementalEnergyJ =
+      totalIncJ !== null && incrementalRuns.length > 0 ? totalIncJ / incrementalRuns.length : null;
+
+    const latencyVals = inferredRuns
+      .map((r) => r.totalLatencyMs)
+      .filter((ms) => typeof ms === 'number' && Number.isFinite(ms) && ms > 0)
+      .sort((a, b) => a - b);
+    const meanLatencyMs =
+      latencyVals.length > 0 ? latencyVals.reduce((s, v) => s + v, 0) / latencyVals.length : null;
+    const medianLatencyMs = percentileSorted(latencyVals, 0.5);
+    const p95LatencyMs = percentileSorted(latencyVals, 0.95);
 
     // Strictly separate metrologically VALID hardware measurements from UNCERTAIN/UNAVAILABLE/estimated runs
-    const validEnergyRuns = arr.filter(
-      (r) => r.energy.qualityBadge === 'VALID' && Number.isFinite(r.energy.grossJ) && r.energy.grossJ >= 0
-    );
+    const validEnergyRuns = measuredEnergyRuns.filter((r) => r.energy.qualityBadge === 'VALID');
     const validEnergyCount = validEnergyRuns.length;
     const validEnergyCoverage = n > 0 ? validEnergyCount / n : 0;
-    const validTotalEnergyJ = validEnergyRuns.reduce((s, r) => s + r.energy.grossJ, 0);
+    const validTotalEnergyJ = validEnergyRuns.reduce((s, r) => s + (resolveRunMeasuredGrossJ(r) as number), 0);
     const validMeanEnergyJ = validEnergyCount > 0 ? validTotalEnergyJ / validEnergyCount : null;
     const validCorrectCount = validEnergyRuns.filter((r) => r.verdict?.overallCorrect).length;
     const validEcpcJ = validEnergyCount > 0 && validCorrectCount > 0 ? validTotalEnergyJ / validCorrectCount : null;
-    const allRunsMeanEnergyJ = n > 0 ? totalEnergyJ / n : 0;
-    const allRunsEcpcJ = correct > 0 ? totalEnergyJ / correct : null;
+    const measuredCorrectCount = measuredEnergyRuns.filter((r) => r.verdict?.overallCorrect).length;
+    const allRunsEcpcJ = totalEnergyJ !== null && measuredCorrectCount > 0 ? totalEnergyJ / measuredCorrectCount : null;
+    const incCorrectCount = incrementalRuns.filter((r) => r.verdict?.overallCorrect).length;
+    const ecpcIncrementalJ = totalIncJ !== null && incCorrectCount > 0 ? totalIncJ / incCorrectCount : null;
+
+    // Distinct: mean energy of correct responses ONLY (vs all-attempt ECPC)
+    const correctWithGross = correctRuns.filter((r) => resolveRunMeasuredGrossJ(r) !== null);
+    const correctOnlyMeanGrossJ =
+      correctWithGross.length > 0
+        ? correctWithGross.reduce((s, r) => s + (resolveRunMeasuredGrossJ(r) as number), 0) / correctWithGross.length
+        : null;
+    const correctWithInc = correctRuns.filter((r) => resolveRunMeasuredIncrementalJ(r) !== null);
+    const correctOnlyMeanIncrementalJ =
+      correctWithInc.length > 0
+        ? correctWithInc.reduce((s, r) => s + (resolveRunMeasuredIncrementalJ(r) as number), 0) / correctWithInc.length
+        : null;
+
+    // Explicit separate Gross vs Incremental J/output token (on correct responses with positive output tokens)
+    const grossTokDenom = correctWithGross.reduce((s, r) => s + Math.max(0, r.totalCompletionTokens || 0), 0);
+    const grossJPerOutputToken =
+      correctWithGross.length > 0 && grossTokDenom > 0
+        ? correctWithGross.reduce((s, r) => s + (resolveRunMeasuredGrossJ(r) as number), 0) / grossTokDenom
+        : null;
+    const incTokDenom = correctWithInc.reduce((s, r) => s + Math.max(0, r.totalCompletionTokens || 0), 0);
+    const incrementalJPerOutputToken =
+      correctWithInc.length > 0 && incTokDenom > 0
+        ? correctWithInc.reduce((s, r) => s + (resolveRunMeasuredIncrementalJ(r) as number), 0) / incTokDenom
+        : null;
 
     const byBranch = {} as MudilabStrategyAggregate['byBranch'];
     for (const b of branches) {
       const br = arr.filter((r) => r.ramo === b);
-      const bc = br.filter((r) => r.verdict?.overallCorrect).length;
-      const be = br.reduce((s, r) => s + r.energy.grossJ, 0);
-      const brValid = br.filter(
-        (r) => r.energy.qualityBadge === 'VALID' && Number.isFinite(r.energy.grossJ) && r.energy.grossJ >= 0
-      );
+      const brScored = br.filter((r) => resolveMudilabScoringStatus(r) === 'SCORED' && r.verdict !== null);
+      const bc = brScored.filter((r) => r.verdict?.overallCorrect).length;
+      const brMeasured = br.filter((r) => resolveRunMeasuredGrossJ(r) !== null);
+      const be = brMeasured.reduce((s, r) => s + (resolveRunMeasuredGrossJ(r) as number), 0);
+      const brValid = brMeasured.filter((r) => r.energy.qualityBadge === 'VALID');
       const brValidCorrect = brValid.filter((r) => r.verdict?.overallCorrect).length;
-      const brValidEnergy = brValid.reduce((s, r) => s + r.energy.grossJ, 0);
+      const brValidEnergy = brValid.reduce((s, r) => s + (resolveRunMeasuredGrossJ(r) as number), 0);
       byBranch[b] = {
         n: br.length,
         correct: bc,
-        accuracy: br.length > 0 ? bc / br.length : 0,
-        ecpcJ: bc > 0 ? be / bc : null,
+        accuracy: brScored.length > 0 ? bc / brScored.length : 0,
+        ecpcJ: brMeasured.length > 0 && bc > 0 ? be / bc : null,
         validEnergyCount: brValid.length,
         validEnergyCoverage: br.length > 0 ? brValid.length / br.length : 0,
         validEcpcJ: brValid.length > 0 && brValidCorrect > 0 ? brValidEnergy / brValidCorrect : null
@@ -1356,8 +1485,10 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
     }
 
     const failures: Record<string, number> = {};
-    for (const r of scored) {
-      if (r.verdict && !r.verdict.overallCorrect) {
+    for (const r of arr) {
+      if (resolveMudilabExecutionStatus(r) === 'FAILED_BEFORE_INFERENCE') {
+        failures.failed_before_inference = (failures.failed_before_inference || 0) + 1;
+      } else if (r.verdict && !r.verdict.overallCorrect) {
         const cat = r.verdict.failureCategory || 'unknown';
         failures[cat] = (failures[cat] || 0) + 1;
       }
@@ -1372,13 +1503,16 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
             ? 'cloud'
             : 'local_slm';
 
-    const toolAttemptRate = n > 0 ? toolAttempted / n : 0;
-    const toolSuccessRate = n > 0 ? toolSucceeded / n : 0;
+    const toolDenom = inferredRuns.length;
+    const toolAttemptRate = toolDenom > 0 ? toolAttempted / toolDenom : 0;
+    const toolSuccessRate = toolDenom > 0 ? toolSucceeded / toolDenom : 0;
     const resolvedEnergyDomain =
       validEnergyRuns[0]?.energy.domain ||
-      arr.find((r) => r.energy.domain && r.energy.domain !== 'unavailable' && r.energy.grossJ > 0)?.energy.domain ||
+      measuredEnergyRuns.find((r) => r.energy.domain && r.energy.domain !== 'unavailable')?.energy.domain ||
       arr.find((r) => r.energy.domain && r.energy.domain !== 'unavailable')?.energy.domain ||
       sample.energy.domain;
+
+    const accuracyScored = scoredCount > 0 ? correct / scoredCount : null;
 
     list.push({
       groupKey,
@@ -1386,14 +1520,22 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
       executionTarget: sample.executionTarget,
       cloudProvider: sample.cloudProvider,
       tier,
-      energyDomain: resolvedEnergyDomain,
+      energyDomain: resolvedEnergyDomain || 'unavailable',
       strategyId: sample.strategyId,
       track: sample.track,
       toolCaller: sample.toolCaller,
       n,
+      totalAttempts: n,
+      completedCount,
+      failedBeforeInferenceCount,
+      partialCount,
+      scoredCount,
+      notScoredCount,
+      operationalErrorRate,
       correct,
-      accuracy: scored.length > 0 ? correct / scored.length : 0,
-      ci95: wilsonCI95(correct, scored.length),
+      accuracy: accuracyScored ?? 0,
+      accuracyScored,
+      ci95: scoredCount > 0 ? wilsonCI95(correct, scoredCount) : null,
       labelAccuracy: labelEvaluated.length > 0 ? labelPass / labelEvaluated.length : null,
       labelEvaluatedCount: labelEvaluated.length,
       mappingAccuracy: mappingEvaluated.length > 0 ? mappingPass / mappingEvaluated.length : null,
@@ -1401,20 +1543,30 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
       toolInvokeRate: toolAttemptRate,
       toolAttemptRate,
       toolSuccessRate,
-      nativeToolInvokeRate: n > 0 ? nativeAttempted / n : 0,
-      jsonEmulatedToolInvokeRate: n > 0 ? emulatedAttempted / n : 0,
+      nativeToolInvokeRate: toolDenom > 0 ? nativeAttempted / toolDenom : 0,
+      jsonEmulatedToolInvokeRate: toolDenom > 0 ? emulatedAttempted / toolDenom : 0,
       totalEnergyJ,
       meanEnergyJ: allRunsMeanEnergyJ,
       ecpcJ: allRunsEcpcJ,
       allRunsMeanEnergyJ,
       allRunsEcpcJ,
+      measuredEnergyCount,
+      measuredEnergyCoverage,
+      meanIncrementalEnergyJ,
+      ecpcIncrementalJ,
+      correctOnlyMeanGrossJ,
+      correctOnlyMeanIncrementalJ,
+      grossJPerOutputToken,
+      incrementalJPerOutputToken,
       validEnergyCount,
       validEnergyCoverage,
       validCorrectCount,
       validTotalEnergyJ,
       validMeanEnergyJ,
       validEcpcJ,
-      meanLatencyMs: n > 0 ? totalLatency / n : 0,
+      meanLatencyMs,
+      medianLatencyMs,
+      p95LatencyMs,
       isOnPareto: false,
       deltaAccVsC0: null,
       deltaEcpcPctVsC0: null,
@@ -1433,26 +1585,33 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
   for (const item of list) {
     const base = c0ByModel.get(`${item.executionTarget}::${item.cloudProvider || 'local'}::${item.model}`);
     if (base && item.strategyId !== 'C0_direct_llm') {
-      item.deltaAccVsC0 = item.accuracy - base.accuracy;
-      if (item.ecpcJ !== null && base.ecpcJ !== null && base.ecpcJ > 0) {
+      if (item.accuracyScored != null && base.accuracyScored != null) {
+        item.deltaAccVsC0 = item.accuracyScored - base.accuracyScored;
+      }
+      if (item.ecpcJ != null && base.ecpcJ != null && base.ecpcJ > 0) {
         item.deltaEcpcPctVsC0 = ((item.ecpcJ - base.ecpcJ) / base.ecpcJ) * 100;
       }
     }
   }
 
-  // Non-dominated Pareto frontier: maximize accuracy, minimize ECPC
+  // Non-dominated Pareto frontier: homogeneous domain/tier comparison, maximize accuracy, minimize ECPC
   for (const cand of list) {
-    if (cand.ecpcJ === null) {
+    if (cand.ecpcJ == null || cand.accuracyScored == null || cand.accuracyScored <= 0) {
       cand.isOnPareto = false;
       continue;
     }
+    const candAcc = cand.accuracyScored;
+    const candEcpc = cand.ecpcJ;
     const dominated = list.some(
       (other) =>
         other.groupKey !== cand.groupKey &&
-        other.ecpcJ !== null &&
-        other.accuracy >= cand.accuracy &&
-        other.ecpcJ <= cand.ecpcJ! &&
-        (other.accuracy > cand.accuracy || other.ecpcJ < cand.ecpcJ!)
+        other.tier === cand.tier &&
+        other.energyDomain === cand.energyDomain &&
+        other.ecpcJ != null &&
+        other.accuracyScored != null &&
+        other.accuracyScored >= candAcc &&
+        other.ecpcJ <= candEcpc &&
+        (other.accuracyScored > candAcc || other.ecpcJ < candEcpc)
     );
     cand.isOnPareto = !dominated;
   }
@@ -1464,6 +1623,9 @@ export function buildMudilabCsv(runs: MudilabRunTrace[]): string {
   const headers = [
     'run_id',
     'timestamp_utc',
+    'execution_status',
+    'scoring_status',
+    'error_reason',
     'suite_id',
     'network_variant',
     'network_sha256',
@@ -1507,10 +1669,17 @@ export function buildMudilabCsv(runs: MudilabRunTrace[]): string {
     'mapping_adjustments'
   ];
   const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = runs.map((r) =>
-    [
+  const rows = runs.map((r) => {
+    const execStatus = resolveMudilabExecutionStatus(r);
+    const scoreStatus = resolveMudilabScoringStatus(r);
+    const measuredGross = resolveRunMeasuredGrossJ(r);
+    const measuredInc = resolveRunMeasuredIncrementalJ(r);
+    return [
       r.runId,
       r.timestampUtc,
+      execStatus,
+      scoreStatus,
+      r.errorReason ?? '',
       r.suiteId,
       r.networkVariant,
       r.networkSha256,
@@ -1539,24 +1708,24 @@ export function buildMudilabCsv(runs: MudilabRunTrace[]): string {
       r.verdict?.overallCorrect ?? '',
       r.verdict?.failureCategory ?? '',
       r.verdict?.absError ?? '',
-      r.energy.grossJ,
-      r.energy.incrementalJ ?? '',
-      r.energy.domain,
+      measuredGross ?? '',
+      measuredInc ?? '',
+      r.energy.domain ?? '',
       r.energy.qualityBadge,
       r.energy.method ?? '',
       r.energy.counterId ?? '',
       r.energy.rawStatus ?? '',
       r.energy.qualityVerdict ?? '',
-      r.totalLatencyMs,
-      r.totalPromptTokens,
-      r.totalCompletionTokens,
+      execStatus === 'FAILED_BEFORE_INFERENCE' ? '' : r.totalLatencyMs,
+      execStatus === 'FAILED_BEFORE_INFERENCE' ? '' : r.totalPromptTokens,
+      execStatus === 'FAILED_BEFORE_INFERENCE' ? '' : r.totalCompletionTokens,
       r.steps.map((s) => (s.evalCount != null ? String(s.evalCount) : '')).filter(Boolean).join('|'),
       r.steps.map((s) => s.doneReason ?? '').filter(Boolean).join('|'),
       (r.adjustments || []).join(' | ')
     ]
       .map(esc)
-      .join(',')
-  );
+      .join(',');
+  });
   return [headers.join(','), ...rows].join('\n');
 }
 
@@ -1568,16 +1737,16 @@ export function buildMudilabLatexTable(aggregates: MudilabStrategyAggregate[], s
     `\\caption{Confronto Senza MUDILab (C0) vs Track A (LLM Tools) vs Track B (Python) su ${suiteTitle} (${modelName}).}`,
     '\\begin{tabular}{llcccccc}',
     '\\hline',
-    'Modello & Strategia & Tier & Corrette / $n$ & Acc. [Wilson 95\\%] & $\\Delta$Acc vs C0 & ECPC (J/c) & $\\Delta$ECPC \\\\',
+    'Modello & Strategia & Tier & Corrette / Valutate & Acc. [Wilson 95\\%] & $\\Delta$Acc vs C0 & ECPC (J/c) & $\\Delta$ECPC \\\\',
     '\\hline',
     ...aggregates.map((a) => {
-      const pct = (a.accuracy * 100).toFixed(1);
-      const lo = (a.ci95[0] * 100).toFixed(1);
-      const hi = (a.ci95[1] * 100).toFixed(1);
+      const scored = a.scoredCount ?? a.n;
+      const pct = a.accuracyScored !== null && a.accuracyScored !== undefined ? `${(a.accuracyScored * 100).toFixed(1)}\\%` : 'N/A';
+      const ci = a.ci95 ? `[${(a.ci95[0] * 100).toFixed(1)}--${(a.ci95[1] * 100).toFixed(1)}]` : 'N/A';
       const ecpc = a.ecpcJ != null ? a.ecpcJ.toFixed(1) : '---';
       const dAcc = a.deltaAccVsC0 != null ? `${a.deltaAccVsC0 >= 0 ? '+' : ''}${(a.deltaAccVsC0 * 100).toFixed(1)} pp` : '---';
       const dEcpc = a.deltaEcpcPctVsC0 != null ? `${a.deltaEcpcPctVsC0 >= 0 ? '+' : ''}${a.deltaEcpcPctVsC0.toFixed(0)}\\%` : '---';
-      return `${a.model.replace(/_/g, '\\_')} & ${a.strategyId.replace(/_/g, '\\_')} & ${a.tier === 'cloud' ? 'Cloud' : 'SLM'} & ${a.correct}/${a.n} & ${pct}\\% [${lo}--${hi}] & ${dAcc} & ${ecpc} & ${dEcpc} \\\\`;
+      return `${a.model.replace(/_/g, '\\_')} & ${a.strategyId.replace(/_/g, '\\_')} & ${a.tier === 'cloud' ? 'Cloud' : 'SLM'} & ${a.correct}/${scored} & ${pct} ${ci} & ${dAcc} & ${ecpc} & ${dEcpc} \\\\`;
     }),
     '\\hline',
     '\\end{tabular}',

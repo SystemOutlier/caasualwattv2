@@ -1909,7 +1909,10 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
                   return (
                     <>
                       <span className={`px-2.5 py-1 rounded-lg border font-extrabold text-xs whitespace-nowrap shrink-0 ${desc.pillClass}`}>
-                        {desc.label}
+                        {desc.qualityLabel}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 font-semibold text-[11px] whitespace-nowrap shrink-0">
+                        {lang === 'it' ? 'Provenienza:' : 'Provenance:'} {desc.provenanceLabel}
                       </span>
                       <span className={`px-2 py-0.5 rounded border font-mono text-[11px] ${getRawStatusClass(effectiveRaw)}`}>
                         raw_status: {effectiveRaw}

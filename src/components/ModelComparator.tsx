@@ -372,7 +372,13 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
     setSlots(prev =>
       prev.map(s => {
         const match = candidates.find(c => c.id === s.id);
-        return match ? { ...s, estimatedAccuracy: match.accuracyScored, coverage: match.coverage } : s;
+        return match
+          ? {
+              ...s,
+              estimatedAccuracy: match.accuracyScored ?? s.estimatedAccuracy,
+              coverage: match.coverage ?? s.coverage
+            }
+          : s;
       })
     );
 
@@ -463,7 +469,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       const totalKgCO2 = totalKWh !== null ? Number(((totalKWh * selectedRegion.gCO2PerKWh) / 1000).toFixed(3)) : null;
 
       // Never fabricate an n=100 Wilson CI before a real paired run executes
-      const ci95: [number, number] = liveCand ? liveCand.ci95Accuracy : [0, 0];
+      const ci95: [number, number] = liveCand?.ci95Accuracy ?? [0, 0];
 
       return {
         ...slot,
@@ -949,11 +955,11 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
           {paretoPartitions.map((part) => {
             const partMaxEcpc = Math.max(100, ...part.candidates.map(c => c.energyPerCorrectJ ?? 0));
             const frontierPts = part.candidates
-              .filter(c => c.isOnFrontier && c.energyPerCorrectJ !== null)
+              .filter(c => c.isOnFrontier && c.energyPerCorrectJ !== null && c.accuracyScored !== null)
               .sort((a, b) => (a.energyPerCorrectJ ?? 0) - (b.energyPerCorrectJ ?? 0))
               .map(c => {
                 const x = 50 + ((c.energyPerCorrectJ ?? 0) / partMaxEcpc) * 310;
-                const y = 145 - c.accuracyScored * 120;
+                const y = 145 - (c.accuracyScored ?? 0) * 120;
                 return `${x},${y}`;
               });
 
@@ -989,7 +995,7 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                   )}
 
                   {part.candidates.map((c) => {
-                    if (c.energyPerCorrectJ === null) return null;
+                    if (c.energyPerCorrectJ === null || c.accuracyScored === null) return null;
                     const x = 50 + (c.energyPerCorrectJ / partMaxEcpc) * 310;
                     const y = 145 - c.accuracyScored * 120;
                     return (

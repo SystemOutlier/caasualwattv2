@@ -382,8 +382,25 @@ export function resolveEffectiveSegmentQualityStatus(
   return 'VALID';
 }
 
+export type EnergyProvenanceCategory =
+  | 'hardware_measurement'
+  | 'analytical_model'
+  | 'cloud_estimate'
+  | 'simulation'
+  | 'unavailable';
+
+export interface EnergyProvenanceDescriptor {
+  category: EnergyProvenanceCategory;
+  label: string;
+  pillClass: string;
+  textClass: string;
+}
+
 export interface QualityDisplayDescriptor {
   label: string;
+  qualityLabel: string;
+  provenanceCategory: EnergyProvenanceCategory;
+  provenanceLabel: string;
   rawStatus: RawQualityStatus;
   effectiveBadge: QualityBadge3;
   pillClass: string;
@@ -398,15 +415,79 @@ export interface QualitySourceHint {
   provenance?: string | null;
 }
 
-const ESTIMATED_SOURCE_RE = /(cloud|physics|simulat|estimat|ecologits|roofline|fallback|heuristic|analytical|unavailable)/i;
+const HARDWARE_METHOD_OR_DOMAIN_RE = /(emi|rapl|nvml|ipmi|wattsup|external_meter|hardware_counter|measured_counter_checkpoint|host_emi|host_rapl|gpu_nvml|cpu_package|gpu_device)/i;
+const SIMULATION_SOURCE_RE = /(simulat|mock|synthetic|dry_run|local_ollama_physics)/i;
+const CLOUD_SOURCE_RE = /(cloud|ecologits)/i;
+const ANALYTICAL_SOURCE_RE = /(physics|roofline|analytical|heuristic|fallback|estimat|modelled|model_profile)/i;
 
-function isEstimatedEnergySource(hint?: QualitySourceHint): boolean {
-  if (!hint) return false;
-  if (hint.isEstimated || hint.isSimulated) return true;
-  if (hint.domain && ESTIMATED_SOURCE_RE.test(hint.domain)) return true;
-  if (hint.method && ESTIMATED_SOURCE_RE.test(hint.method)) return true;
-  if (hint.provenance && ESTIMATED_SOURCE_RE.test(hint.provenance)) return true;
-  return false;
+export function resolveEnergyProvenanceDescriptor(
+  hint?: QualitySourceHint,
+  lang: 'it' | 'en' = 'it',
+  rawStatus?: RawQualityStatus
+): EnergyProvenanceDescriptor {
+  const isIt = lang === 'it';
+  const domain = String(hint?.domain || '').trim();
+  const method = String(hint?.method || '').trim();
+  const prov = String(hint?.provenance || '').trim();
+  const combined = `${domain} ${method} ${prov}`.trim();
+
+  if (
+    rawStatus === 'UNAVAILABLE' ||
+    domain === 'unavailable' ||
+    method === 'unavailable' ||
+    prov === 'not_applicable' ||
+    (!combined && !hint?.isSimulated && !hint?.isEstimated)
+  ) {
+    return {
+      category: 'unavailable',
+      label: isIt ? 'Non disponibile' : 'Unavailable',
+      pillClass: 'bg-slate-800/80 text-slate-300 border-slate-700',
+      textClass: 'text-slate-400'
+    };
+  }
+
+  if (hint?.isSimulated || SIMULATION_SOURCE_RE.test(combined)) {
+    return {
+      category: 'simulation',
+      label: isIt ? 'Simulazione' : 'Simulation',
+      pillClass: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/40',
+      textClass: 'text-indigo-300'
+    };
+  }
+
+  if (CLOUD_SOURCE_RE.test(combined)) {
+    return {
+      category: 'cloud_estimate',
+      label: isIt ? 'Stima cloud' : 'Cloud estimate',
+      pillClass: 'bg-purple-500/15 text-purple-300 border-purple-500/40',
+      textClass: 'text-purple-300'
+    };
+  }
+
+  if (hint?.isEstimated || ANALYTICAL_SOURCE_RE.test(combined)) {
+    return {
+      category: 'analytical_model',
+      label: isIt ? 'Modello analitico' : 'Analytical model',
+      pillClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+      textClass: 'text-amber-300'
+    };
+  }
+
+  if (HARDWARE_METHOD_OR_DOMAIN_RE.test(combined)) {
+    return {
+      category: 'hardware_measurement',
+      label: isIt ? 'Misura hardware' : 'Hardware measurement',
+      pillClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40',
+      textClass: 'text-cyan-300'
+    };
+  }
+
+  return {
+    category: 'unavailable',
+    label: isIt ? 'Non disponibile' : 'Unavailable',
+    pillClass: 'bg-slate-800/80 text-slate-300 border-slate-700',
+    textClass: 'text-slate-400'
+  };
 }
 
 export function getQualityDisplayDescriptor(
@@ -416,49 +497,74 @@ export function getQualityDisplayDescriptor(
 ): QualityDisplayDescriptor {
   const isIt = lang === 'it';
   const effectiveBadge = mapRawStatusToUiBadge(rawStatus);
-  const estimatedSource = isEstimatedEnergySource(sourceHint);
+  const prov = resolveEnergyProvenanceDescriptor(sourceHint, lang, rawStatus);
   switch (rawStatus) {
-    case 'VALID':
+    case 'VALID': {
+      const qualityLabel = isIt ? 'Valida' : 'Valid';
       return {
-        label: '● Measured / Valid',
+        label: `● ${qualityLabel}`,
+        qualityLabel,
+        provenanceCategory: prov.category,
+        provenanceLabel: prov.label,
         rawStatus,
         effectiveBadge,
         pillClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
         textClass: 'text-emerald-400'
       };
-    case 'INVALID':
+    }
+    case 'INVALID': {
+      const qualityLabel = isIt ? 'Non valida' : 'Invalid';
       return {
-        label: estimatedSource ? '✖ Estimated / uncertain' : '✖ Measured / uncertain',
+        label: `✖ ${qualityLabel}`,
+        qualityLabel,
+        provenanceCategory: prov.category,
+        provenanceLabel: prov.label,
         rawStatus,
         effectiveBadge,
         pillClass: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
         textClass: 'text-rose-400'
       };
-    case 'UNAVAILABLE':
+    }
+    case 'UNAVAILABLE': {
+      const qualityLabel = isIt ? 'Non disponibile' : 'Unavailable';
       return {
-        label: isIt ? '✖ Non disponibile' : '✖ Unavailable',
+        label: `✖ ${qualityLabel}`,
+        qualityLabel,
+        provenanceCategory: 'unavailable',
+        provenanceLabel: prov.label,
         rawStatus,
         effectiveBadge,
         pillClass: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
         textClass: 'text-rose-400'
       };
-    case 'QUALIFIED':
+    }
+    case 'QUALIFIED': {
+      const qualityLabel = isIt ? 'Qualificata' : 'Qualified';
       return {
-        label: '▲ Estimated',
+        label: `▲ ${qualityLabel}`,
+        qualityLabel,
+        provenanceCategory: prov.category,
+        provenanceLabel: prov.label,
         rawStatus,
         effectiveBadge,
         pillClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
         textClass: 'text-amber-400'
       };
+    }
     case 'INCONCLUSIVE':
-    default:
+    default: {
+      const qualityLabel = isIt ? 'Inconclusiva' : 'Inconclusive';
       return {
-        label: '▲ uncertain',
+        label: `▲ ${qualityLabel}`,
+        qualityLabel,
+        provenanceCategory: prov.category,
+        provenanceLabel: prov.label,
         rawStatus,
         effectiveBadge,
         pillClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
         textClass: 'text-amber-400'
       };
+    }
   }
 }
 
@@ -1711,6 +1817,9 @@ export function computeEcpcMetrics(params: {
   ecpcGrossJ: number | null;
   ecpcIncrementalJ: number | null;
   energyPerOutputTokenCorrectResponsesJ: number | null;
+  grossJPerOutputToken: number | null;
+  incrementalJPerOutputToken: number | null;
+  energyPerOutputTokenBasis: 'gross' | 'incremental' | null;
 } {
   const { totalJoules, incrementalJoules = null, isCorrect, completionTokens } = params;
   const hasExplicitInvalidGross =
@@ -1727,25 +1836,42 @@ export function computeEcpcMetrics(params: {
       ecpcJ: null,
       ecpcGrossJ: null,
       ecpcIncrementalJ: null,
-      energyPerOutputTokenCorrectResponsesJ: null
+      energyPerOutputTokenCorrectResponsesJ: null,
+      grossJPerOutputToken: null,
+      incrementalJPerOutputToken: null,
+      energyPerOutputTokenBasis: null
     };
   }
   const ecpcGrossJ = hasValidGross ? Number((totalJoules as number).toFixed(3)) : null;
   const ecpcIncrementalJ = hasFiniteInc ? Number((incrementalJoules as number).toFixed(3)) : null;
-  const tokenBasisJ = hasValidGross
-    ? (totalJoules as number)
-    : hasFiniteInc && (incrementalJoules as number) >= 0
-      ? (incrementalJoules as number)
+  const grossJPerOutputToken =
+    hasValidGross && completionTokens > 0
+      ? Number(((totalJoules as number) / completionTokens).toFixed(4))
       : null;
+  const incrementalJPerOutputToken =
+    hasFiniteInc && completionTokens > 0
+      ? Number(((incrementalJoules as number) / completionTokens).toFixed(4))
+      : null;
+  const energyPerOutputTokenBasis: 'gross' | 'incremental' | null =
+    grossJPerOutputToken !== null
+      ? 'gross'
+      : incrementalJPerOutputToken !== null && (incrementalJoules as number) >= 0
+        ? 'incremental'
+        : null;
   const energyPerOutputTokenCorrectResponsesJ =
-    tokenBasisJ !== null && completionTokens > 0
-      ? Number((tokenBasisJ / completionTokens).toFixed(4))
-      : null;
+    grossJPerOutputToken !== null
+      ? grossJPerOutputToken
+      : energyPerOutputTokenBasis === 'incremental'
+        ? incrementalJPerOutputToken
+        : null;
   return {
     ecpcJ: ecpcGrossJ,
     ecpcGrossJ,
     ecpcIncrementalJ,
-    energyPerOutputTokenCorrectResponsesJ
+    energyPerOutputTokenCorrectResponsesJ,
+    grossJPerOutputToken,
+    incrementalJPerOutputToken,
+    energyPerOutputTokenBasis
   };
 }
 
@@ -3206,7 +3332,7 @@ export function aggregateHomogeneousRunEnergy(runs: BenchmarkResult[]): Homogene
       continue;
     }
     const method = r.grossEnergy?.method || 'unspecified';
-    const domain = r.grossEnergy?.domain || 'simulated_physics';
+    const domain = r.grossEnergy?.domain || 'unknown';
     identities.add(`${method}|${domain}`);
     singleMethod = method;
     singleDomain = domain;
@@ -3547,10 +3673,10 @@ export function computeMaefBatchSummary(
     return false;
   };
   const grossPhysIdentities = new Set(
-    grossPhysicalRuns.map(r => `${r.grossEnergy?.method || 'unspecified'}|${r.grossEnergy?.domain || 'simulated_physics'}`)
+    grossPhysicalRuns.map(r => `${r.grossEnergy?.method || 'unspecified'}|${r.grossEnergy?.domain || 'unknown'}`)
   );
   const incPhysIdentities = new Set(
-    incPhysicalRuns.map(r => `${r.grossEnergy?.method || 'unspecified'}|${r.grossEnergy?.domain || 'simulated_physics'}`)
+    incPhysicalRuns.map(r => `${r.grossEnergy?.method || 'unspecified'}|${r.grossEnergy?.domain || 'unknown'}`)
   );
 
   let ecpcGrossAvailableJ: number | null = null;
@@ -3934,7 +4060,11 @@ export function computeParetoFrontier(
       };
     }
 
-    if (typeof minCoverage === 'number' && Number.isFinite(minCoverage) && c.coverage < minCoverage) {
+    if (
+      typeof minCoverage === 'number' &&
+      Number.isFinite(minCoverage) &&
+      (c.coverage === null || c.coverage < minCoverage)
+    ) {
       return {
         ...c,
         evaluationLayer: meta.evaluationLayer,
@@ -3946,14 +4076,14 @@ export function computeParetoFrontier(
       };
     }
 
-    if (c.accuracyScored <= 0 || c.energyPerCorrectJ === null) {
+    if (c.accuracyScored === null || c.accuracyScored <= 0 || c.energyPerCorrectJ === null) {
       return {
         ...c,
         evaluationLayer: meta.evaluationLayer,
         judgeCalibrationStatus: meta.judgeCalibrationStatus,
         isVerifiedPrimaryFrontier: meta.isVerifiedPrimaryFrontier,
         paretoPartitionKey: key,
-        paretoExclusionReason: 'missing_energy_or_zero_accuracy',
+        paretoExclusionReason: c.accuracyScored === null ? 'not_scored' : 'missing_energy_or_zero_accuracy',
         energyPerCorrectJ: null,
         isOnFrontier: false
       };
@@ -3971,25 +4101,33 @@ export function computeParetoFrontier(
 
   return evaluated.map(cand => {
     const candEnergy = cand.energyPerCorrectJ;
-    if (cand.paretoExclusionReason !== null || candEnergy === null || cand.accuracyScored <= 0) {
+    if (
+      cand.paretoExclusionReason !== null ||
+      candEnergy === null ||
+      cand.accuracyScored === null ||
+      cand.accuracyScored <= 0
+    ) {
       return cand;
     }
 
+    const candCov = cand.coverage ?? 0;
     const isDominated = evaluated.some(other => {
       if (
         other.id === cand.id ||
         other.paretoExclusionReason !== null ||
-        other.energyPerCorrectJ === null
+        other.energyPerCorrectJ === null ||
+        other.accuracyScored === null
       ) {
         return false;
       }
+      const otherCov = other.coverage ?? 0;
       const atLeastAsGood =
-        other.accuracyScored >= cand.accuracyScored &&
-        other.coverage >= cand.coverage &&
+        other.accuracyScored >= cand.accuracyScored! &&
+        otherCov >= candCov &&
         other.energyPerCorrectJ <= candEnergy;
       const strictlyBetter =
-        other.accuracyScored > cand.accuracyScored ||
-        other.coverage > cand.coverage ||
+        other.accuracyScored > cand.accuracyScored! ||
+        otherCov > candCov ||
         other.energyPerCorrectJ < candEnergy;
       return atLeastAsGood && strictlyBetter;
     });
@@ -4117,14 +4255,43 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
   ];
 
   const rows = runs.map((r) => {
-    const rawStatus = r.rawStatus || r.qualityStatus || 'QUALIFIED';
+    const rAny = r as unknown as Record<string, unknown>;
+    const isFailedBeforeInf = rAny._executionStatus === 'FAILED_BEFORE_INFERENCE';
+    const promptTokCsv =
+      isFailedBeforeInf
+        ? ''
+        : rAny._promptTokensNullable !== undefined
+          ? (rAny._promptTokensNullable ?? '')
+          : (r.promptTokens ?? '');
+    const compTokCsv =
+      isFailedBeforeInf
+        ? ''
+        : rAny._completionTokensNullable !== undefined
+          ? (rAny._completionTokensNullable ?? '')
+          : (r.completionTokens ?? '');
+    const totTokCsv =
+      isFailedBeforeInf
+        ? ''
+        : rAny._totalTokensNullable !== undefined
+          ? (rAny._totalTokensNullable ?? '')
+          : (r.totalTokens ?? '');
+    const tpsCsv =
+      isFailedBeforeInf
+        ? ''
+        : rAny._tps !== undefined
+          ? (rAny._tps ?? '')
+          : (r.tokensPerSecond ?? '');
+    const compTokNum = typeof compTokCsv === 'number' ? compTokCsv : 0;
+    const totTokNum = typeof totTokCsv === 'number' ? totTokCsv : 0;
+
+    const rawStatus = r.rawStatus || r.qualityStatus || resolveEffectiveRunQualityStatus(r);
     const verdict = r.qualityBadge || mapRawStatusToUiBadge(rawStatus);
-    const derived = r.evaluation
+    const derived = !isFailedBeforeInf && r.evaluation
       ? computeEcpcMetrics({
           totalJoules: r.totalJoules,
           incrementalJoules: r.incrementalJoules,
           isCorrect: r.evaluation.isCorrect,
-          completionTokens: r.completionTokens
+          completionTokens: compTokNum
         })
       : { ecpcJ: null, ecpcGrossJ: null, ecpcIncrementalJ: null, energyPerOutputTokenCorrectResponsesJ: null };
     const evCompat = r.evaluation as (Record<string, unknown> | undefined);
@@ -4132,25 +4299,25 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
     const legacyPerTok = evCompat?.epclJPerToken;
     const jPerTotalTok =
       r.joulesPerTotalToken ??
-      (typeof r.totalJoules === 'number' ? computeJoulesPerTotalToken(r.totalJoules, r.totalTokens) : null);
+      (typeof r.totalJoules === 'number' && totTokNum > 0 ? computeJoulesPerTotalToken(r.totalJoules, totTokNum) : null);
     const jPerOutTok =
       r.joulesPerOutputToken ??
-      (typeof r.totalJoules === 'number' ? computeJoulesPerOutputToken(r.totalJoules, r.completionTokens) : null);
+      (typeof r.totalJoules === 'number' && compTokNum > 0 ? computeJoulesPerOutputToken(r.totalJoules, compTokNum) : null);
     return [
       ALGORITHM_VERSION,
       r.protocolRecord?.baselineProtocol || BASELINE_PROTOCOL_VERSION,
       VALIDATOR_VERSION,
       r.evaluation?.scorerId || 'unverified',
-      r.grossEnergy?.method || 'unspecified',
+      r.grossEnergy?.method && r.grossEnergy.method !== 'unknown' ? r.grossEnergy.method : '',
       r.runId || r.id,
-      r.wallTimeUtc || new Date(r.timestamp).toISOString(),
-      r.executionTarget || 'local_ollama',
+      r.wallTimeUtc || (typeof r.timestamp === 'number' ? new Date(r.timestamp).toISOString() : ''),
+      r.executionTarget || '',
       r.cloudProvider || '',
       r.modelName,
-      r.quantization,
-      r.hardware?.name || 'Unknown',
-      r.sourceMode || (r.isSimulated ? 'simulator' : 'ollama_live_modelled_power'),
-      r.grossEnergy?.domain || 'simulated_physics',
+      r.quantization || '',
+      r.hardware?.name || '',
+      r.sourceMode || (r.isSimulated ? 'simulator' : ''),
+      r.grossEnergy?.domain && r.grossEnergy.domain !== 'unknown' ? r.grossEnergy.domain : '',
       rawStatus,
       verdict,
       r.qualityMetrics?.snr ?? '',
@@ -4161,15 +4328,15 @@ export function exportCanonicalRunsToCsv(runs: BenchmarkResult[]): string {
       r.qualityMetrics?.gateThresholds?.validMaxDriftPercent ?? r.protocolRecord?.qualityGate?.validMaxDriftPercent ?? '',
       r.qualityMetrics?.quiescenceReady ?? '',
       (r.qualityMetrics?.reasons || r.qualityNotes || []).join(' | '),
-      r.protocolRecord?.baselineProtocol || BASELINE_PROTOCOL_VERSION,
-      r.promptTokens,
-      r.completionTokens,
-      r.totalTokens,
-      (r.totalDurationMs / 1000).toFixed(3),
-      r.tokensPerSecond,
-      r.avgPowerWatts ?? '',
-      r.totalJoules ?? '',
-      r.incrementalJoules !== undefined && r.incrementalJoules !== null ? r.incrementalJoules : '',
+      r.protocolRecord?.baselineProtocol || '',
+      promptTokCsv,
+      compTokCsv,
+      totTokCsv,
+      !isFailedBeforeInf && typeof r.totalDurationMs === 'number' && r.totalDurationMs > 0 ? (r.totalDurationMs / 1000).toFixed(3) : '',
+      tpsCsv,
+      !isFailedBeforeInf ? (r.avgPowerWatts ?? '') : '',
+      !isFailedBeforeInf ? (r.totalJoules ?? '') : '',
+      !isFailedBeforeInf && r.incrementalJoules !== undefined && r.incrementalJoules !== null ? r.incrementalJoules : '',
       r.edpJS ?? (typeof r.totalJoules === 'number' ? computeEdpJS(r.totalJoules, r.totalDurationMs / 1000) : null) ?? '',
       r.ed2pJS2 ?? (typeof r.totalJoules === 'number' ? computeEd2pJS2(r.totalJoules, r.totalDurationMs / 1000) : null) ?? '',
       r.cloudModelledEnergy?.joules ?? '',
@@ -4261,7 +4428,7 @@ export function buildStandaloneHtmlReport(payload: {
             : typeof c.ecpcGrossAvailableJ === 'number'
               ? c.ecpcGrossAvailableJ
               : null;
-      const ecpcGross = ecpcGrossVal !== null ? `${ecpcGrossVal} J` : 'UNDEFINED';
+      const ecpcGross = ecpcGrossVal !== null ? `${ecpcGrossVal} J` : 'Non disponibile';
       const ecpcIncVal =
         typeof c.ecpcIncrementalJ === 'number'
           ? c.ecpcIncrementalJ
@@ -4269,86 +4436,132 @@ export function buildStandaloneHtmlReport(payload: {
             ? c.ecpcIncrementalAvailableJ
             : null;
       const ecpcInc = ecpcIncVal !== null ? `${ecpcIncVal} J` : '—';
-      const perTokVal =
-        typeof c.energyPerOutputTokenCorrectResponsesJ === 'number'
-          ? c.energyPerOutputTokenCorrectResponsesJ
-          : typeof c.epclJPerToken === 'number'
-            ? c.epclJPerToken
-            : typeof c.energyPerOutputTokenCorrectResponsesAvailableJ === 'number'
-              ? c.energyPerOutputTokenCorrectResponsesAvailableJ
-              : null;
-      const perTok = perTokVal !== null ? `${perTokVal} J/tok` : 'UNDEFINED';
-      const domain = escapeHtml(c.domain || c.energyDomain || '');
+      const grossPerTokVal =
+        typeof c.grossJPerOutputToken === 'number'
+          ? c.grossJPerOutputToken
+          : typeof c.energyPerOutputTokenCorrectResponsesJ === 'number'
+            ? c.energyPerOutputTokenCorrectResponsesJ
+            : typeof c.epclJPerToken === 'number'
+              ? c.epclJPerToken
+              : typeof c.energyPerOutputTokenCorrectResponsesAvailableJ === 'number'
+                ? c.energyPerOutputTokenCorrectResponsesAvailableJ
+                : null;
+      const incPerTokVal =
+        typeof c.incrementalJPerOutputToken === 'number' ? c.incrementalJPerOutputToken : null;
+      const perTok =
+        grossPerTokVal !== null
+          ? `${grossPerTokVal} J/tok (Gross)`
+          : incPerTokVal !== null
+            ? `${incPerTokVal} J/tok (Inc)`
+            : 'Non disponibile';
+      const domain = escapeHtml(c.domain || c.energyDomain || '—');
       const isFrontier = Boolean(c.isOnFrontier || c.isOnPareto);
       return `<tr>
         <td>${escapeHtml(c.label || c.id)}</td>
-        <td>${escapeHtml(c.executionTarget || 'local_ollama')}</td>
+        <td>${escapeHtml(c.executionTarget || '—')}</td>
         <td>${domain}</td>
         <td>${acc}</td>
         <td>${ecpcGross}</td>
         <td>${ecpcInc}</td>
         <td>${perTok}</td>
-        <td>${isFrontier ? '<span class="badge valid">FRONTIER</span>' : '—'}</td>
+        <td>${isFrontier ? '<span class="badge valid">PARETO</span>' : '—'}</td>
       </tr>`;
     })
     .join('\n');
 
   const runRows = runs
     .map((r) => {
-      const rawStatus = r.rawStatus || r.qualityStatus || 'QUALIFIED';
+      const rawStatus = normalizeRawQualityStatus(r.rawStatus || r.qualityStatus || 'UNAVAILABLE');
       const badge = r.qualityBadge || mapRawStatusToUiBadge(rawStatus);
       const badgeCls = badge === 'VALID' ? 'valid' : badge === 'UNCERTAIN' ? 'uncertain' : 'unavail';
-      const statusLabel = getQualityDisplayDescriptor(normalizeRawQualityStatus(rawStatus), 'en', {
+      const qDesc = getQualityDisplayDescriptor(rawStatus, 'en', {
         isSimulated: r.isSimulated,
         domain: r.grossEnergy?.domain,
         method: r.grossEnergy?.method
-      }).label;
+      });
       const inc = r.incrementalJoules !== null && r.incrementalJoules !== undefined ? `${r.incrementalJoules} J` : '—';
-      const derived = r.evaluation
+      const rAny = r as unknown as Record<string, unknown>;
+      const isFailedBeforeInf = rAny._executionStatus === 'FAILED_BEFORE_INFERENCE';
+      const compTokVal =
+        isFailedBeforeInf
+          ? 0
+          : typeof rAny._completionTokensNullable === 'number'
+            ? rAny._completionTokensNullable
+            : (r.completionTokens ?? 0);
+      const totTokDisplay =
+        isFailedBeforeInf
+          ? '—'
+          : rAny._totalTokensNullable !== undefined
+            ? (rAny._totalTokensNullable ?? '—')
+            : (r.totalTokens ?? '—');
+      const derived = !isFailedBeforeInf && r.evaluation
         ? computeEcpcMetrics({
             totalJoules: r.totalJoules ?? r.grossEnergy?.joules ?? null,
             incrementalJoules: r.incrementalJoules,
             isCorrect: r.evaluation.isCorrect,
-            completionTokens: r.completionTokens ?? 0
+            completionTokens: compTokVal
           })
-        : { ecpcJ: null, ecpcGrossJ: null, ecpcIncrementalJ: null, energyPerOutputTokenCorrectResponsesJ: null };
+        : {
+            ecpcJ: null,
+            ecpcGrossJ: null,
+            ecpcIncrementalJ: null,
+            energyPerOutputTokenCorrectResponsesJ: null,
+            grossJPerOutputToken: null,
+            incrementalJPerOutputToken: null,
+            energyPerOutputTokenBasis: null
+          };
       const evCompat = r.evaluation as (Record<string, unknown> | undefined);
       const ecpc = r.evaluation?.ecpcGrossJ ?? r.evaluation?.ecpcJ ?? derived.ecpcGrossJ;
       const ecpcInc = r.evaluation?.ecpcIncrementalJ ?? derived.ecpcIncrementalJ;
-      const perTok = r.evaluation?.energyPerOutputTokenCorrectResponsesJ ?? (evCompat?.epclJPerToken as number | null | undefined) ?? derived.energyPerOutputTokenCorrectResponsesJ;
+      const grossPerTok = derived.grossJPerOutputToken;
+      const incPerTok = derived.incrementalJPerOutputToken;
+      const legacyPerTok = r.evaluation?.energyPerOutputTokenCorrectResponsesJ ?? (evCompat?.epclJPerToken as number | null | undefined);
+      const perTokDisplay =
+        grossPerTok !== null
+          ? `${grossPerTok} J/tok (Gross)`
+          : incPerTok !== null
+            ? `${incPerTok} J/tok (Inc)`
+            : legacyPerTok !== null && legacyPerTok !== undefined
+              ? `${legacyPerTok} J/tok`
+              : 'Non disponibile';
       const compliance = r.evaluation?.complianceStatus ? r.evaluation.complianceStatus.toUpperCase() : 'N/A';
-      const verdict = r.evaluation
-        ? r.evaluation.correctnessVerdict
-          ? r.evaluation.correctnessVerdict.toUpperCase()
-          : r.evaluation.isCorrect === true
-            ? 'CORRECT'
-            : r.evaluation.isCorrect === false
-              ? 'INCORRECT'
-              : 'UNVERIFIED'
-        : 'UNSCORED';
+      const verdict = isFailedBeforeInf
+        ? 'FAILED_BEFORE_INFERENCE'
+        : r.evaluation
+          ? r.evaluation.correctnessVerdict
+            ? r.evaluation.correctnessVerdict.toUpperCase()
+            : r.evaluation.isCorrect === true
+              ? 'CORRECT'
+              : r.evaluation.isCorrect === false
+                ? 'INCORRECT'
+                : 'UNVERIFIED'
+          : 'NOT_SCORED';
       const verdictCls =
-        verdict === 'CORRECT' ? 'valid' : verdict === 'INCORRECT' ? 'unavail' : 'uncertain';
-      const correctness = r.evaluation
-        ? `<small>Conf: ${escapeHtml(compliance)}</small><br/><span class="badge ${verdictCls}">${escapeHtml(verdict)}</span>`
-        : 'Unscored';
+        verdict === 'CORRECT' ? 'valid' : verdict === 'INCORRECT' || verdict === 'FAILED_BEFORE_INFERENCE' ? 'unavail' : 'uncertain';
+      const correctness = isFailedBeforeInf
+        ? '<span class="badge unavail">FAILED_BEFORE_INFERENCE</span>'
+        : r.evaluation
+          ? `<small>Conf: ${escapeHtml(compliance)}</small><br/><span class="badge ${verdictCls}">${escapeHtml(verdict)}</span>`
+          : '<span class="badge uncertain">NOT_SCORED</span>';
       const grossDisplay =
-        typeof r.totalJoules === 'number'
+        !isFailedBeforeInf && typeof r.totalJoules === 'number'
           ? `${r.totalJoules} J`
-          : typeof r.grossEnergy?.joules === 'number'
+          : !isFailedBeforeInf && typeof r.grossEnergy?.joules === 'number'
             ? `${r.grossEnergy.joules} J`
-            : 'UNAVAILABLE';
+            : 'Non disponibile';
+      const domainDisplay = r.grossEnergy?.domain && r.grossEnergy.domain !== 'unknown' ? r.grossEnergy.domain : '—';
       return `<tr>
         <td>${escapeHtml(r.runId || r.id)}</td>
         <td>${escapeHtml(r.modelName)}</td>
-        <td>${escapeHtml(r.executionTarget || 'local_ollama')}</td>
-        <td>${escapeHtml(r.grossEnergy?.domain || '')}</td>
-        <td><span class="badge ${badgeCls}">${escapeHtml(statusLabel)}</span></td>
+        <td>${escapeHtml(r.executionTarget || '—')}</td>
+        <td>${escapeHtml(domainDisplay)}</td>
+        <td><span class="badge ${badgeCls}">${escapeHtml(qDesc.qualityLabel)}</span><br/><small>${escapeHtml(qDesc.provenanceLabel)}</small></td>
         <td>${correctness}</td>
-        <td>${r.totalTokens}</td>
+        <td>${escapeHtml(totTokDisplay)}</td>
         <td>${grossDisplay}</td>
-        <td>${ecpc !== null && ecpc !== undefined ? `${ecpc} J` : ecpcInc !== null && ecpcInc !== undefined ? '— (Net/Cloud)' : 'UNDEFINED'}</td>
-        <td>${ecpcInc !== null && ecpcInc !== undefined ? `${ecpcInc} J` : 'UNDEFINED'}</td>
-        <td>${perTok !== null && perTok !== undefined ? `${perTok} J/tok` : 'UNDEFINED'}</td>
+        <td>${ecpc !== null && ecpc !== undefined ? `${ecpc} J` : ecpcInc !== null && ecpcInc !== undefined ? '— (Inc/Cloud)' : 'Non disponibile'}</td>
+        <td>${ecpcInc !== null && ecpcInc !== undefined ? `${ecpcInc} J` : 'Non disponibile'}</td>
+        <td>${escapeHtml(perTokDisplay)}</td>
         <td>${inc}</td>
         <td>${r.cloudModelledEnergy?.joules !== null && r.cloudModelledEnergy?.joules !== undefined ? `${r.cloudModelledEnergy.joules} J` : '—'}</td>
       </tr>`;
@@ -4436,8 +4649,8 @@ export function normalizeBridgePhaseBreakdown(raw: Record<string, any> | null | 
       const rawStatus = resolveEffectiveSegmentQualityStatus(s);
       const verdict = mapRawStatusToUiBadge(rawStatus);
       return {
-        phase: (String(s.phase || 'unattributed_gap') as InferencePhase),
-        provenance: (String(s.provenance || 'measured_counter_checkpoint') as PhaseProvenance),
+        phase: (typeof s.phase === 'string' && s.phase.trim() ? s.phase.trim() : 'unattributed_gap') as InferencePhase,
+        provenance: (typeof s.provenance === 'string' && s.provenance.trim() ? s.provenance.trim() : 'unknown') as PhaseProvenance,
         startMonotonicS: numOrNull(s.start_monotonic_s ?? s.startMonotonicS),
         endMonotonicS: numOrNull(s.end_monotonic_s ?? s.endMonotonicS),
         durationS: Number(s.duration_s ?? s.durationS ?? 0),

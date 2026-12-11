@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Run paired live MUDILab campaigns via /api/mudilab/run across all 5 versions + C0 control."""
+from __future__ import annotations
+
+import argparse
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
+import math
+from pathlib import Path
+import time
+import urllib.error
+import urllib.request
+from typing import Any
+
+STRATEGIES = [
+    "C0_direct_llm",
+    "A1_llm_tools_fixed",
+    "A2_llm_tools_typed",
+    "B1_py_number_only",
+    "B2_py_explained",
+    "B3_py_single_pass",
+]
+
+BRANCHES = ["cond_prob", "inter", "coherence", "counterfactual"]
+
+
+def wilson_ci(k: int, n: int, z: float = 1.959963984540054) -> list[float] | None:
+    if n <= 0:
+        return None
+    p = k / n
+    denom = 1.0 + z * z / n
+    center = (p + z * z / (2.0 * n)) / denom
+    half = (z * math.sqrt((p * (1.0 - p) + z * z / (4.0 * n)) / n)) / denom
+    return [round(max(0.0, center - half), 4), round(min(1.0, center + half), 4)]
+
+
+def mcnemar_exact_p(b: int, c: int) -> float:
+    n = b + c
+    if n == 0:
+        return 1.0
+    k = min(b, c)
+    p = sum(math.comb(n, i) * (0.5 ** n) for i in range(0, k + 1))
+    return min(1.0, 2.0 * p)
+
+
+def select_stratified_tasks(base_url: str, suite_id: str, per_branch_per_variant: int) -> list[dict[str, Any]]:
+    data = json.loads(urllib.request.urlopen(f"{base_url}/api/mudilab/suite/{suite_id}", timeout=20).read().decode())
+    tasks = data["tasks"]
+    selected: list[dict[str, Any]] = []
+    for ramo in BRANCHES:
+        for variant in ("base", "perturbed"):
+            pool = [t for t in tasks if t["ramo"] == ramo and t["networkVariant"] == variant]
+            # Keep CP1 first when available for continuity with the Oct 29 reference query
+            pool.sort(key=lambda t: (0 if t["taskId"] == "CP1" else 1, t["taskId"]))
+            selected.extend(pool[:per_branch_per_variant])
+    return selected
+
+
+def run_one(
+    base_url: str,
+    suite_id: str,
+    task: dict[str, Any],
+    strategy_id: str,
+    provider: str,
+    model: str,
+    retries: int = 4,
+    delay_s: float = 0.0,
+) -> dict[str, Any]:
+    payload = json.dumps({
+        "strategyId": strategy_id,
+        "suiteId": suite_id,
+        "networkVariant": task["networkVariant"],
+        "query": task["query"],
+        "executionTarget": "cloud_model",
+        "model": model,
+        "cloudProvider": provider,
+        "taskMeta": task,
+    }).encode("utf-8")
+
+    last_err = ""
+    for attempt in range(retries):
+        req = urllib.request.Request(
+            f"{base_url}/api/mudilab/run",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                if delay_s > 0:
+                    time.sleep(delay_s)
+                return data
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")[:300]
+            last_err = f"HTTP {exc.code}: {body}"
+            is_rate_limit = exc.code == 429 or "429" in body or "rate" in body.lower()
+            if (is_rate_limit or exc.code in (500, 502, 503, 504)) and attempt + 1 < retries:
+                wait_s = (12.0 * (attempt + 1)) if is_rate_limit else (2.5 * (attempt + 1))
+                time.sleep(wait_s)
+                continue
+            break
+        except Exception as exc:
+            last_err = str(exc)
+            if attempt + 1 < retries:
+                time.sleep(2.5 * (attempt + 1))
+                continue
+            break
+
+    return {
+        "runId": f"err_{task['taskId']}_{strategy_id}",
+        "executionStatus": "FAILED_BEFORE_INFERENCE",
+        "scoringStatus": "NOT_SCORED",
+        "errorReason": last_err,
+        "strategyId": strategy_id,
+        "track": "C0" if strategy_id == "C0_direct_llm" else ("A" if strategy_id.startswith("A") else "B"),
+        "suiteId": suite_id,
+        "networkVariant": task["networkVariant"],
+        "model": model,
+        "cloudProvider": provider,
+        "taskId": task["taskId"],
+        "ramo": task["ramo"],
+        "verdict": None,
+        "energy": None,
+        "totalLatencyMs": None,
+    }
+
+
+def summarize_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for r in runs:
+        groups[(r["model"], r["strategyId"])].append(r)
+
+    summaries: list[dict[str, Any]] = []
+    for (model, strat), items in sorted(groups.items(), key=lambda kv: (kv[0][0], STRATEGIES.index(kv[0][1]))):
+        scored = [x for x in items if x.get("verdict") is not None]
+        n = len(scored)
+        correct = sum(1 for x in scored if x["verdict"].get("overallCorrect"))
+        acc = (correct / n) if n else 0.0
+        energies = [
+            float(x["energy"]["grossJ"])
+            for x in scored
+            if isinstance(x.get("energy"), dict) and x["energy"].get("grossJ") is not None
+        ]
+        inc_energies = [
+            float(x["energy"]["incrementalJ"])
+            for x in scored
+            if isinstance(x.get("energy"), dict) and x["energy"].get("incrementalJ") is not None
+        ]
+        lats = [float(x["totalLatencyMs"]) for x in scored if x.get("totalLatencyMs") is not None]
+        tot_j = sum(energies)
+        tot_inc_j = sum(inc_energies)
+        ecpc = (tot_j / correct) if (correct > 0 and energies) else None
+        ecpc_inc = (tot_inc_j / correct) if (correct > 0 and inc_energies) else None
+
+        lbl_eval = [x for x in scored if x["verdict"].get("labelOk") is not None]
+        map_eval = [x for x in scored if x["verdict"].get("mappingOk") is not None]
+        tool_eval = [x for x in scored if x["verdict"].get("toolOk") is not None]
+        lbl_ok = sum(1 for x in lbl_eval if x["verdict"]["labelOk"])
+        map_ok = sum(1 for x in map_eval if x["verdict"]["mappingOk"])
+        tool_inv = sum(1 for x in scored if any(tc.get("name") == "cau_inference" for tc in (x.get("toolCalls") or [])))
+
+        by_branch: dict[str, Any] = {}
+        for br in BRANCHES:
+            sub = [x for x in scored if x.get("ramo") == br]
+            sub_ok = sum(1 for x in sub if x["verdict"].get("overallCorrect"))
+            by_branch[br] = {"n": len(sub), "correct": sub_ok, "accuracy": round(sub_ok / len(sub), 4) if sub else 0.0}
+
+        by_var: dict[str, Any] = {}
+        for var in ("base", "perturbed"):
+            sub = [x for x in scored if x.get("networkVariant") == var]
+            sub_ok = sum(1 for x in sub if x["verdict"].get("overallCorrect"))
+            by_var[var] = {"n": len(sub), "correct": sub_ok, "accuracy": round(sub_ok / len(sub), 4) if sub else 0.0}
+
+        failures: dict[str, int] = defaultdict(int)
+        for x in scored:
+            cat = x["verdict"].get("failureCategory")
+            if cat and cat != "none":
+                failures[cat] += 1
+
+        summaries.append({
+            "model": model,
+            "strategyId": strat,
+            "attempts": len(items),
+            "scored": n,
+            "failedBeforeInference": len(items) - n,
+            "correct": correct,
+            "accuracy": round(acc, 4),
+            "ci95": wilson_ci(correct, n),
+            "labelAccuracy": round(lbl_ok / len(lbl_eval), 4) if lbl_eval else None,
+            "mappingAccuracy": round(map_ok / len(map_eval), 4) if map_eval else None,
+            "toolInvokeRate": round(tool_inv / n, 4) if (n and tool_eval) else 0.0,
+            "meanEnergyJ": round(tot_j / len(energies), 2) if energies else None,
+            "ecpcJ": round(ecpc, 2) if ecpc is not None else None,
+            "ecpcIncrementalJ": round(ecpc_inc, 2) if ecpc_inc is not None else None,
+            "meanLatencyMs": round(sum(lats) / len(lats), 1) if lats else None,
+            "byBranch": by_branch,
+            "byVariant": by_var,
+            "failures": dict(failures),
+        })
+    return summaries
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-url", default="http://127.0.0.1:3000")
+    parser.add_argument("--suites", nargs="+", default=["insurance_161:2", "asia_bnlearn:1", "sachs_bnlearn:1"])
+    parser.add_argument("--provider", default="cohere")
+    parser.add_argument("--models", nargs="+", default=["command-r7b-12-2024", "command-a-03-2025"])
+    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--delay", type=float, default=3.0)
+    parser.add_argument("--max-jobs", type=int, default=0)
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args()
+
+    out_path = Path(args.out)
+    existing_ok: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    if args.resume and out_path.exists():
+        prev = json.loads(out_path.read_text(encoding="utf-8"))
+        for r in prev.get("runs", []):
+            if r.get("verdict") is not None and r.get("executionStatus") != "FAILED_BEFORE_INFERENCE":
+                k = (r.get("suiteId", ""), r.get("taskId", ""), r.get("strategyId", ""), r.get("model", ""))
+                existing_ok[k] = r
+        print(f"Resuming from {out_path}: keeping {len(existing_ok)} completed runs.", flush=True)
+
+    jobs: list[tuple[str, dict[str, Any], str, str]] = []
+    suite_tasks: dict[str, list[dict[str, Any]]] = {}
+    for spec in args.suites:
+        sid, cnt_s = spec.split(":")
+        tasks = select_stratified_tasks(args.base_url, sid, int(cnt_s))
+        suite_tasks[sid] = tasks
+        for model in args.models:
+            for strat in STRATEGIES:
+                for t in tasks:
+                    k = (sid, t["taskId"], strat, model)
+                    if k not in existing_ok:
+                        jobs.append((sid, t, strat, model))
+
+    if args.max_jobs > 0 and len(jobs) > args.max_jobs:
+        print(f"Capping this batch to {args.max_jobs} of {len(jobs)} pending jobs.", flush=True)
+        jobs = jobs[:args.max_jobs]
+
+    def save_checkpoint(current_runs: list[dict[str, Any]], elapsed_s: float) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        summaries = summarize_runs(current_runs)
+        all_models = sorted({r.get("model", "") for r in current_runs if r.get("model")}) or args.models
+        paired: dict[str, Any] = {}
+        for model in all_models:
+            paired[model] = {}
+            by_strat_task: dict[tuple[str, str, str], bool] = {}
+            for r in current_runs:
+                if r.get("model") == model and r.get("verdict") is not None:
+                    by_strat_task[(r["strategyId"], r.get("suiteId", ""), r.get("taskId", ""))] = bool(r["verdict"].get("overallCorrect"))
+            for s_a, s_b in [("B3_py_single_pass", "A2_llm_tools_typed"), ("B1_py_number_only", "A2_llm_tools_typed"), ("B3_py_single_pass", "C0_direct_llm"), ("B1_py_number_only", "B2_py_explained")]:
+                b_cnt = 0
+                c_cnt = 0
+                n_pairs = 0
+                for (sid, tasks) in suite_tasks.items():
+                    for t in tasks:
+                        ka = (s_a, sid, t["taskId"])
+                        kb = (s_b, sid, t["taskId"])
+                        if ka in by_strat_task and kb in by_strat_task:
+                            n_pairs += 1
+                            if by_strat_task[ka] and not by_strat_task[kb]:
+                                b_cnt += 1
+                            elif not by_strat_task[ka] and by_strat_task[kb]:
+                                c_cnt += 1
+                paired[model][f"{s_a}_vs_{s_b}"] = {
+                    "n_pairs": n_pairs,
+                    "a_only": b_cnt,
+                    "b_only": c_cnt,
+                    "p_exact": round(mcnemar_exact_p(b_cnt, c_cnt), 6),
+                }
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        doc = {
+            "title": "MUDILab 5-Version Live Experimental Campaign (Insurance + Asia + Sachs)",
+            "provider": args.provider,
+            "models": all_models,
+            "suites": {k: len(v) for k, v in suite_tasks.items()},
+            "elapsedS": round(elapsed_s, 2),
+            "summaries": summaries,
+            "pairedMcNemar": paired,
+            "runs": current_runs,
+        }
+        out_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+        return summaries, paired
+
+    print(f"Running {len(jobs)} live runs (plus {len(existing_ok)} cached)...", flush=True)
+    t0 = time.perf_counter()
+    new_runs: list[dict[str, Any]] = []
+    if args.workers <= 1:
+        for idx, (sid, task, strat, model) in enumerate(jobs, start=1):
+            res = run_one(args.base_url, sid, task, strat, args.provider, model, delay_s=args.delay)
+            new_runs.append(res)
+            ok_flag = res.get("verdict") is not None
+            corr_flag = bool(res.get("verdict", {}).get("overallCorrect")) if ok_flag else False
+            print(f"  [{idx}/{len(jobs)}] {sid} {task['taskId']} {strat} {model} -> ok={ok_flag} corr={corr_flag} ({time.perf_counter() - t0:.1f}s)", flush=True)
+            if idx % 2 == 0 or idx == len(jobs):
+                save_checkpoint(list(existing_ok.values()) + new_runs, time.perf_counter() - t0)
+    else:
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            futs = {
+                pool.submit(run_one, args.base_url, sid, task, strat, args.provider, model, 6, args.delay): (sid, task["taskId"], strat, model)
+                for sid, task, strat, model in jobs
+            }
+            done = 0
+            for fut in as_completed(futs):
+                res = fut.result()
+                new_runs.append(res)
+                done += 1
+                if done % 5 == 0 or done == len(jobs):
+                    save_checkpoint(list(existing_ok.values()) + new_runs, time.perf_counter() - t0)
+                if done % 10 == 0 or done == len(jobs):
+                    ok_cnt = sum(1 for r in new_runs if r.get("verdict") is not None)
+                    print(f"  Progress: {done}/{len(jobs)} (ok={ok_cnt}, elapsed={time.perf_counter() - t0:.1f}s)", flush=True)
+
+    runs = list(existing_ok.values()) + new_runs
+    summaries, _ = save_checkpoint(runs, time.perf_counter() - t0)
+    print(f"Saved {len(runs)} runs to {out_path} in {round(time.perf_counter() - t0, 2)}s")
+    for s in summaries:
+        print(
+            f"  {s['model']:20s} | {s['strategyId']:18s} | {s['correct']:2d}/{s['scored']:2d} ({s['accuracy']*100:5.1f}%) "
+            f"| fail={s['failedBeforeInference']:2d} | ECPC={str(s['ecpcJ']):>7s} J | meanE={str(s['meanEnergyJ']):>6s} J | lat={str(s['meanLatencyMs']):>7s} ms "
+            f"| base={s['byVariant']['base']['accuracy']*100:4.0f}% pert={s['byVariant']['perturbed']['accuracy']*100:4.0f}%"
+        )
+
+
+if __name__ == "__main__":
+    main()

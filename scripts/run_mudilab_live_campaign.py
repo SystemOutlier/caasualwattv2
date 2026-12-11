@@ -66,17 +66,24 @@ def run_one(
     model: str,
     retries: int = 4,
     delay_s: float = 0.0,
+    execution_target: str = "cloud_model",
+    ollama_host: str = "http://localhost:11434",
+    timeout_s: int = 60,
 ) -> dict[str, Any]:
-    payload = json.dumps({
+    body_obj: dict[str, Any] = {
         "strategyId": strategy_id,
         "suiteId": suite_id,
         "networkVariant": task["networkVariant"],
         "query": task["query"],
-        "executionTarget": "cloud_model",
+        "executionTarget": execution_target,
         "model": model,
-        "cloudProvider": provider,
         "taskMeta": task,
-    }).encode("utf-8")
+    }
+    if execution_target == "local_ollama":
+        body_obj["ollamaHost"] = ollama_host
+    else:
+        body_obj["cloudProvider"] = provider
+    payload = json.dumps(body_obj).encode("utf-8")
 
     last_err = ""
     for attempt in range(retries):
@@ -87,7 +94,7 @@ def run_one(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=45) as resp:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 if delay_s > 0:
                     time.sleep(delay_s)
@@ -206,14 +213,23 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://127.0.0.1:3000")
     parser.add_argument("--suites", nargs="+", default=["insurance_161:2", "asia_bnlearn:1", "sachs_bnlearn:1"])
-    parser.add_argument("--provider", default="cohere")
+    parser.add_argument("--provider", default="cohere", help="Cloud provider (cohere, nvidia, openrouter, ...) or local_ollama")
+    parser.add_argument("--target", choices=["auto", "cloud_model", "local_ollama"], default="auto")
+    parser.add_argument("--ollama-host", default="http://localhost:11434")
     parser.add_argument("--models", nargs="+", default=["command-r7b-12-2024", "command-a-03-2025"])
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--delay", type=float, default=3.0)
+    parser.add_argument("--timeout", type=int, default=0, help="Per-run HTTP timeout in seconds (0=auto: 180s local, 60s cloud)")
     parser.add_argument("--max-jobs", type=int, default=0)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
+
+    if args.target == "auto":
+        execution_target = "local_ollama" if args.provider.lower() in ("local", "ollama", "local_ollama") else "cloud_model"
+    else:
+        execution_target = args.target
+    timeout_s = args.timeout if args.timeout > 0 else (180 if execution_target == "local_ollama" else 60)
 
     out_path = Path(args.out)
     existing_ok: dict[tuple[str, str, str, str], dict[str, Any]] = {}
@@ -291,7 +307,11 @@ def main() -> None:
     new_runs: list[dict[str, Any]] = []
     if args.workers <= 1:
         for idx, (sid, task, strat, model) in enumerate(jobs, start=1):
-            res = run_one(args.base_url, sid, task, strat, args.provider, model, delay_s=args.delay)
+            res = run_one(
+                args.base_url, sid, task, strat, args.provider, model,
+                delay_s=args.delay, execution_target=execution_target,
+                ollama_host=args.ollama_host, timeout_s=timeout_s,
+            )
             new_runs.append(res)
             ok_flag = res.get("verdict") is not None
             corr_flag = bool(res.get("verdict", {}).get("overallCorrect")) if ok_flag else False
@@ -301,7 +321,10 @@ def main() -> None:
     else:
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             futs = {
-                pool.submit(run_one, args.base_url, sid, task, strat, args.provider, model, 6, args.delay): (sid, task["taskId"], strat, model)
+                pool.submit(
+                    run_one, args.base_url, sid, task, strat, args.provider, model,
+                    4, args.delay, execution_target, args.ollama_host, timeout_s
+                ): (sid, task["taskId"], strat, model)
                 for sid, task, strat, model in jobs
             }
             done = 0

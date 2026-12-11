@@ -1,0 +1,111 @@
+% ==============================================================================
+% CasualWatt x MUDILab — Appendice di Riproducibilità, Integrità Crittografica
+% e Protocollo Operativo per la Campagna Locale Windows 11
+% Richiede nel preambolo: \usepackage{booktabs,graphicx,amsmath,listings}
+% ==============================================================================
+
+\chapter{Appendice di Riproducibilità e Protocollo Sperimentale MUDILab}
+\label{app:mudilab_riproducibilita}
+
+La presente appendice documenta l'infrastruttura di verifica automatizzata, l'integrità crittografica dei benchmark certificati, il protocollo operativo completo per eseguire la campagna locale su workstation Windows~11 con sensori hardware EMI/RAPL e la checklist di sicurezza per la consegna del codice sorgente.
+
+% ------------------------------------------------------------------------------
+\section{Inventario della Suite di Test Automatizzati}
+\label{sec:app_mudilab_tests}
+
+Prima di ogni campagna sperimentale e prima della generazione delle tabelle di tesi, la correttezza dell'oracolo causale, delle guardie metrologiche e del contratto fra frontend e backend è verificata mediante test automatizzati (Tabella~\ref{tab:app_test_inventory}).
+
+\begin{table}[htbp]
+\centering
+\caption{Inventario dei test automatizzati verificati nella repository CasualWatt $\times$ MUDILab.}
+\label{tab:app_test_inventory}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrl}
+\toprule
+Modulo / Suite & Comando di Verifica & Test & Copertura Principale \\
+\midrule
+\texttt{mudilab\_sut} & \texttt{python3 -m unittest discover -s mudilab\_sut/tests} & 17/17 & Oracolo \texttt{pgmpy}, invarianti \textit{do}/controfattuali, hash SHA-256, schema B1--B3 \\
+\texttt{casualwatt\_core} & \texttt{python3 -m unittest discover -s casualwatt\_core/tests} & 106/106 & Telemetria EMI/RAPL/NVML, isolamento domini, ECPC, Wilson CI, McNemar \\
+Generatore Tesi & \texttt{python3 -m py\_compile scripts/generate\_mudilab\_thesis\_pack.py} & OK & Validazione sintattica e rigenerazione deterministica LaTeX + SVG \\
+Campaign Runner & \texttt{python3 -m py\_compile scripts/run\_mudilab\_live\_campaign.py} & OK & Supporto duale \texttt{cloud\_model} / \texttt{local\_ollama}, checkpoint e \texttt{--resume} \\
+Build Web / TS & \texttt{npm run build \&\& npm run lint} & OK & Integrità TypeScript/React SPA e route Express \texttt{/api/mudilab/*} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+% ------------------------------------------------------------------------------
+\section{Integrità Crittografica delle Reti Bayesiane e dei Benchmark}
+\label{sec:app_mudilab_hashes}
+
+Per garantire l'immutabilità del ground truth e la totale tracciabilità del protocollo anti-memorizzazione (Rete Base contro Rete Perturbata con distribuzione di Dirichlet), l'oracolo \texttt{mudilab-oracle/2.1.1} registra in ogni record di esecuzione gli hash crittografici SHA-256 dei file \texttt{.bif} e dei file CSV di benchmark (Tabella~\ref{tab:app_mudilab_sha256}). La cartella \texttt{mudilab\_sut/original\_ref/} contenente il codice originale di riferimento è mantenuta rigorosamente in sola lettura e non viene modificata da alcuno script della pipeline.
+
+\begin{table}[htbp]
+\centering
+\caption{Impronte crittografiche SHA-256 dei dataset e delle sei reti bayesiane certificate (\texttt{mudilab-oracle/2.1.1}).}
+\label{tab:app_mudilab_sha256}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lll}
+\toprule
+Suite & Artefatto & Impronta SHA-256 \\
+\midrule
+\texttt{insurance\_161} & Benchmark CSV (161 task) & \texttt{91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1} \\
+\texttt{insurance\_161} & Rete Base (\texttt{.bif}) & \texttt{39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4} \\
+\texttt{insurance\_161} & Rete Perturbata Dirichlet (\texttt{.bif}) & \texttt{8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443} \\
+\midrule
+\texttt{asia\_bnlearn} & Benchmark CSV & \texttt{8eb60ba46ab7bf6c003323a5eb2449d58103afd998a6541c52dcea4bc913d5a4} \\
+\texttt{asia\_bnlearn} & Rete Base (\texttt{.bif}) & \texttt{9f770c96940dc4d860b581602120790ac538983b30b28d38631b8184dc7b5f89} \\
+\texttt{asia\_bnlearn} & Rete Perturbata Dirichlet (\texttt{.bif}) & \texttt{a8c36c71334311e63691d46d198f27d9a932fdad26a81ae0eaefb1cd9ab3f6d1} \\
+\midrule
+\texttt{sachs\_bnlearn} & Benchmark CSV & \texttt{713ccfe4349f9c0b98235739bd73855b2beb2148d9be4f391569380464b7f7cb} \\
+\texttt{sachs\_bnlearn} & Rete Base (\texttt{.bif}) & \texttt{b7bd3931192f9e529f0f88bba15fca6cc61ba3c805d5c8ae57eba57ed3b332ec} \\
+\texttt{sachs\_bnlearn} & Rete Perturbata Dirichlet (\texttt{.bif}) & \texttt{4159c0d819ea00ccd623ac98d1c2d8fb478a76f996833bf1b07f504d366a8d50} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+% ------------------------------------------------------------------------------
+\section{Protocollo Operativo per la Campagna Locale su Windows 11}
+\label{sec:app_windows_protocol}
+
+Per assicurare la massima ripetibilità delle misure hardware nel dominio \texttt{cpu\_package}, l'esecuzione locale su workstation Windows~11 con Ollama segue cinque passaggi standardizzati:
+
+\begin{enumerate}
+    \item \textbf{Preparazione e quiescenza dell'host}: collegare il PC all'alimentazione AC in profilo energetico stabile (\textit{Prestazioni Bilanciate} o \textit{Alte Prestazioni} costante per tutta la campagna), chiudere browser, IDE non necessari, sincronizzazioni cloud (OneDrive/Dropbox) e aggiornamenti Windows, e attendere almeno $60\text{ s}$ di inattività prima di iniziare i rilievi.
+    \item \textbf{Verifica dei modelli locali in Ollama}: assicurarsi che il demone Ollama sia attivo su \texttt{http://localhost:11434} e che i modelli target siano già scaricati localmente (ad esempio \texttt{ollama pull llama3.2:3b-instruct-q4\_K\_M}, \texttt{ollama pull qwen2.5:7b}, \texttt{ollama pull llama3.1:8b}).
+    \item \textbf{Avvio del server CasualWatt e del Sensor Bridge}: avviare il server dell'applicazione sulla porta \texttt{3000} (\texttt{npm run dev}) e il ponte di telemetria hardware Windows EMI con privilegi idonei, verificando che \texttt{/api/hardware/status} riporti un sensore CPU valido (\texttt{cpu\_package}).
+    \item \textbf{Esecuzione della campagna locale accoppiata (strettamente sequenziale)}: utilizzare \texttt{--workers 1} per evitare interferenze fra inferenze concorrenti e \texttt{--resume} per salvare checkpoint continui su disco:
+\begin{verbatim}
+python scripts/run_mudilab_live_campaign.py ^
+  --base-url http://127.0.0.1:3000 ^
+  --provider local_ollama ^
+  --target local_ollama ^
+  --ollama-host http://localhost:11434 ^
+  --models llama3.2:3b-instruct-q4_K_M qwen2.5:7b llama3.1:8b ^
+  --suites insurance_161:2 asia_bnlearn:1 sachs_bnlearn:1 ^
+  --workers 1 --delay 2.0 --timeout 180 --resume ^
+  --out docs/results/mudilab_live_local_pc.json
+\end{verbatim}
+    \item \textbf{Rigenerazione automatica di tabelle LaTeX, statistiche e grafici SVG}: al termine della campagna, un singolo comando ricalcola tutti gli intervalli di confidenza, i test di McNemar, il costo della prosa e le frontiere di Pareto aggiornate (mantenendo i domini \texttt{cloud\_server} e \texttt{cpu\_package} rigorosamente separati):
+\begin{verbatim}
+python scripts/generate_mudilab_thesis_pack.py ^
+  --inputs docs/results/mudilab_live_insurance_161.json ^
+           docs/results/mudilab_live_asia_sachs.json ^
+           docs/results/mudilab_live_local_pc.json ^
+  --out-dir docs/tesi_mudilab
+\end{verbatim}
+\end{enumerate}
+
+% ------------------------------------------------------------------------------
+\section{Checklist di Sicurezza e Integrità per la Consegna Finale}
+\label{sec:app_security_checklist}
+
+Prima dell'archiviazione definitiva o della pubblicazione della repository allegata alla tesi, eseguire le seguenti verifiche obbligatorie:
+
+\begin{itemize}
+    \item \textbf{Rotazione delle credenziali API}: revocare e rigenerare qualsiasi chiave API cloud temporanea utilizzata durante i test sperimentali (in particolare \texttt{NVIDIA\_API\_KEY} sul portale NVIDIA Build e le eventuali chiavi Cohere/OpenRouter).
+    \item \textbf{Esclusione dei segreti dal versionamento}: verificare tramite \texttt{git status} e \texttt{git check-ignore -v .env} che nessun file \texttt{.env} o chiave privata sia tracciato nel repository; includere esclusivamente \texttt{.env.example} con segnaposto vuoti.
+    \item \textbf{Immutabilità del riferimento originale}: verificare che la directory \texttt{mudilab\_sut/original\_ref/} non presenti modifiche rispetto alla baseline certificata.
+    \item \textbf{Coerenza dei manufatti di tesi}: ricompilare il documento LaTeX dopo l'ultima esecuzione di \texttt{generate\_mudilab\_thesis\_pack.py} verificando che non vi siano riferimenti incrociati non risolti (\texttt{??}) né mescolanze fra domini energetici.
+\end{itemize}

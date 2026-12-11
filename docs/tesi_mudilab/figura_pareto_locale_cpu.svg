@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="78" y="26" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0f172a">Frontiera di Pareto MUDILab — Accuratezza vs ECPC (Locale CPU)</text>
+<text x="78" y="44" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#475569">Dominio energetico isolato: cpu_package — Migliore: in alto a sinistra (alta accuratezza, basso ECPC)</text>
+<line x1="78" y1="378.0" x2="585" y2="378.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="68" y="382.0" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">0%</text>
+<line x1="78" y1="317.0" x2="585" y2="317.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="68" y="321.0" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">20%</text>
+<line x1="78" y1="256.1" x2="585" y2="256.1" stroke="#e2e8f0" stroke-width="1"/>
+<text x="68" y="260.1" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">40%</text>
+<line x1="78" y1="195.1" x2="585" y2="195.1" stroke="#e2e8f0" stroke-width="1"/>
+<text x="68" y="199.1" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">60%</text>
+<line x1="78" y1="134.2" x2="585" y2="134.2" stroke="#e2e8f0" stroke-width="1"/>
+<text x="68" y="138.2" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">80%</text>
+<line x1="78" y1="73.2" x2="585" y2="73.2" stroke="#e2e8f0" stroke-width="1"/>
+<text x="68" y="77.2" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">100%</text>
+<line x1="78.0" y1="58" x2="78.0" y2="378" stroke="#e2e8f0" stroke-width="1"/>
+<text x="78.0" y="396" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">100 J</text>
+<line x1="154.3" y1="58" x2="154.3" y2="378" stroke="#e2e8f0" stroke-width="1"/>
+<text x="154.3" y="396" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">200 J</text>
+<line x1="199.0" y1="58" x2="199.0" y2="378" stroke="#e2e8f0" stroke-width="1"/>
+<text x="199.0" y="396" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">300 J</text>
+<line x1="255.2" y1="58" x2="255.2" y2="378" stroke="#e2e8f0" stroke-width="1"/>
+<text x="255.2" y="396" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">500 J</text>
+<line x1="331.5" y1="58" x2="331.5" y2="378" stroke="#e2e8f0" stroke-width="1"/>
+<text x="331.5" y="396" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">1000 J</text>
+<line x1="407.8" y1="58" x2="407.8" y2="378" stroke="#e2e8f0" stroke-width="1"/>
+<text x="407.8" y="396" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">2000 J</text>
+<line x1="452.5" y1="58" x2="452.5" y2="378" stroke="#e2e8f0" stroke-width="1"/>
+<text x="452.5" y="396" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">3000 J</text>
+<line x1="78" y1="58" x2="78" y2="378" stroke="#334155" stroke-width="1.4"/>
+<line x1="78" y1="378" x2="585" y2="378" stroke="#334155" stroke-width="1.4"/>
+<text x="331.5" y="426" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="bold" fill="#1e293b">ECPC — Energy Cost per Correct Answer (J/corretta, scala log)</text>
+<text x="20" y="218.0" text-anchor="middle" transform="rotate(-90 20 218.0)" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="bold" fill="#1e293b">Accuratezza Esatta (%)</text>
+<circle cx="425.5" cy="301.8" r="6.5" fill="#ea580c" stroke="#ffffff" stroke-width="1.2"/>
+<text x="425.5" y="291.8" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="9.5" font-weight="bold" fill="#0f172a">A1</text>
+<rect x="153.3" y="67.7" width="11" height="11" fill="#059669" stroke="#0f172a" stroke-width="2"/>
+<text x="158.8" y="89.2" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="9.5" font-weight="bold" fill="#0f172a">B3</text>
+<polygon points="294.0,294.8 287.5,307.3 300.5,307.3" fill="#059669" stroke="#ffffff" stroke-width="1.2"/>
+<text x="294.0" y="291.8" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="9.5" font-weight="bold" fill="#0f172a">B3</text>
+<text x="601" y="68" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">Strategie</text>
+<rect x="601" y="77" width="10" height="10" rx="2" fill="#64748b"/>
+<text x="616" y="86" font-family="DejaVu Sans, Arial, sans-serif" font-size="10" fill="#334155">C0 (No Tool)</text>
+<rect x="601" y="96" width="10" height="10" rx="2" fill="#ea580c"/>
+<text x="616" y="105" font-family="DejaVu Sans, Arial, sans-serif" font-size="10" fill="#334155">A1 (LLM Base)</text>
+<rect x="601" y="115" width="10" height="10" rx="2" fill="#d97706"/>
+<text x="616" y="124" font-family="DejaVu Sans, Arial, sans-serif" font-size="10" fill="#334155">A2 (LLM Cat.)</text>
+<rect x="601" y="134" width="10" height="10" rx="2" fill="#0284c7"/>
+<text x="616" y="143" font-family="DejaVu Sans, Arial, sans-serif" font-size="10" fill="#334155">B1 (Py 2-Step)</text>
+<rect x="601" y="153" width="10" height="10" rx="2" fill="#6366f1"/>
+<text x="616" y="162" font-family="DejaVu Sans, Arial, sans-serif" font-size="10" fill="#334155">B2 (Py 3-Step)</text>
+<rect x="601" y="172" width="10" height="10" rx="2" fill="#059669"/>
+<text x="616" y="181" font-family="DejaVu Sans, Arial, sans-serif" font-size="10" fill="#334155">B3 (Py 1-Pass)</text>
+<text x="601" y="216" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">Modelli</text>
+<circle cx="606" cy="230" r="4.5" fill="#475569"/>
+<text x="616" y="234" font-family="DejaVu Sans, Arial, sans-serif" font-size="9.5" fill="#334155">hf.co/sigmanih/Qwen-…</text>
+<rect x="602" y="246" width="8" height="8" fill="#475569"/>
+<text x="616" y="254" font-family="DejaVu Sans, Arial, sans-serif" font-size="9.5" fill="#334155">llama3.1:8b</text>
+<polygon points="606,265 601,274 611,274" fill="#475569"/>
+<text x="616" y="274" font-family="DejaVu Sans, Arial, sans-serif" font-size="9.5" fill="#334155">llama3.2:3b-instruct…</text>
+<line x1="601" y1="304" x2="615" y2="304" stroke="#059669" stroke-width="2" stroke-dasharray="4,3"/>
+<text x="619" y="308" font-family="DejaVu Sans, Arial, sans-serif" font-size="9.5" fill="#059669">Frontiera Pareto</text>
+</svg>

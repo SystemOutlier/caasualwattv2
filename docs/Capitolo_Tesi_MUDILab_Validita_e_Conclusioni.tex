@@ -1,0 +1,102 @@
+% ==============================================================================
+% CasualWatt x MUDILab — Capitolo di Chiusura: Risultati MUDILab,
+% Minacce alla Validità (Threats to Validity) e Conclusioni
+% Richiede nel preambolo: \usepackage{booktabs,graphicx,amsmath,amssymb}
+% (Per includere direttamente gli SVG: \usepackage{svg} oppure convertire gli
+%  SVG di docs/tesi_mudilab/ in PDF vettoriali con Inkscape/CairoSVG.)
+% ==============================================================================
+
+\chapter{Valutazione Sperimentale su MUDILab, Minacce alla Validità e Conclusioni}
+\label{chap:mudilab_risultati_validita_conclusioni}
+
+\section{Sintesi dei Risultati Sperimentali del Caso di Studio MUDILab}
+\label{sec:mudilab_risultati}
+
+Il caso di studio \textbf{MUDILab} integra un motore esatto di inferenza bayesiana e causale (\texttt{pgmpy}, versione dell'oracolo certificato \texttt{mudilab-oracle/2.1.1}) all'interno della piattaforma \textbf{CasualWatt}, consentendo di valutare congiuntamente l'affidabilità epistemica e il costo energetico di sei configurazioni sperimentali accoppiate sugli stessi quesiti: il controllo diretto senza strumenti (\texttt{C0}), due architetture guidate da \textit{tool-calling} nativo del modello (\texttt{A1} e \texttt{A2}, \textit{Track~A}) e tre architetture a orchestrazione deterministica in Python (\texttt{B1}, \texttt{B2} e \texttt{B3}, \textit{Track~B}).
+
+In coerenza con il principio metrologico di \textbf{isolamento rigoroso dei domini energetici fisici}, i risultati raccolti nel dominio cloud stimato analiticamente (\texttt{cloud\_server}, metodologia EcoLogits / stima basata su token e latenza) non vengono mai fusi né confrontati numericamente sulle stesse scale con le misure rilevate dai contatori hardware su host locale (\texttt{cpu\_package} tramite Windows Energy Meter Interface / Intel RAPL). Tutte le tabelle seguenti sono generate automaticamente dallo script riproducibile \texttt{scripts/generate\_mudilab\_thesis\_pack.py} a partire dai file JSON grezzi della campagna.
+
+\input{tesi_mudilab/tabelle_tesi_mudilab}
+
+\subsection{Campagna Accoppiata nel Dominio Cloud (\texttt{cloud\_server})}
+\label{subsec:mudilab_cloud_results}
+
+La campagna principale su modelli remoti ha completato $288$ esecuzioni accoppiate su $24$ quesiti stratificati equamente fra le quattro famiglie di inferenza causale (\textit{cond\_prob}, \textit{inter}, \textit{coherence}, \textit{counterfactual}) e fra reti base e perturbate (\textit{Insurance} $n=16$, \textit{Asia} $n=8$), valutate sui modelli \texttt{command-a-03-2025} (modello di frontiera) e \texttt{command-r7b-12-2024} (modello compatto da $7\text{B}$ parametri). I risultati riportati in Tabella~\ref{tab:mudilab_cloud_summary} e illustrati nella frontiera di Pareto (\texttt{docs/tesi\_mudilab/figura\_pareto\_cloud.svg}) evidenziano quattro risultati principali:
+
+\begin{enumerate}
+    \item \textbf{Inadeguatezza dell'inferenza diretta senza oracolo (\texttt{C0})}: entrambi i modelli falliscono quasi sistematicamente quando chiamati a stimare probabilità condizionate, interventi $do(\cdot)$ o controfattuali senza calcolo simbolico. \texttt{command-a-03-2025} ottiene $1/24$ ($4{,}2\%$, $\text{ECPC} = 905{,}47\text{ J}$), mentre \texttt{command-r7b-12-2024} raggiunge $2/24$ ($8{,}3\%$, $\text{ECPC} = 159{,}00\text{ J}$).
+    \item \textbf{Superiorità statistica e di efficienza della Track~B rispetto alla Track~A}: spostare il controllo del flusso in Python (\textit{Track~B}) abbatte drasticamente sia gli errori sia il consumo per risposta corretta (\text{ECPC}). Su \texttt{command-a-03-2025}, \texttt{B1} raggiunge $24/24$ ($100{,}0\%$, $\text{ECPC} = 31{,}17\text{ J}$) e \texttt{B3} raggiunge $23/24$ ($95{,}8\%$, $\text{ECPC} = 18{,}66\text{ J}$, latenza media $994\text{ ms}$), occupando congiuntamente la frontiera di Pareto; rispetto ad \texttt{A1} ($50{,}0\%$, $\text{ECPC} = 232{,}04\text{ J}$), \texttt{B3} riduce l'ECPC di oltre $12\times$ e migliora l'accuratezza di $+45{,}8$ punti percentuali. Su \texttt{command-r7b-12-2024}, \texttt{B3} innalza l'accuratezza dal $12{,}5\%$ di \texttt{A1} e dal $33{,}3\%$ di \texttt{A2} fino al $75{,}0\%$ ($18/24$, $\text{ECPC} = 31{,}37\text{ J}$).
+    \item \textbf{Significatività confermata dai test esatti di McNemar}: come documentato in Tabella~\ref{tab:mudilab_mcnemar}, sull'insieme combinato cloud ($n=48$ coppie), \texttt{B3} supera significativamente sia \texttt{C0} ($38$ vs $0$, $p < 10^{-6}$), sia \texttt{A1} ($27$ vs $1$, $p < 10^{-6}$), sia \texttt{A2} ($15$ vs $0$, $p = 0{,}000061$). Anche \texttt{B1} supera significativamente \texttt{A2} ($13$ vs $2$, $p = 0{,}007385$).
+    \item \textbf{Assenza di memorizzazione (Rete Base vs Rete Perturbata)}: la Tabella~\ref{tab:mudilab_base_perturbed} e la figura \texttt{docs/tesi\_mudilab/figura\_base\_vs\_perturbata\_cloud.svg} dimostrano che, perturbando le tabelle di probabilità condizionata con rumore Dirichlet, l'accuratezza della Track~B non subisce alcun degrado (\texttt{B1}: $75{,}0\% \to 79{,}2\%$; \texttt{B2}: $83{,}3\% \to 79{,}2\%$; \texttt{B3}: $83{,}3\% \to 87{,}5\%$). Ciò conferma che i risultati corretti derivano dal calcolo esatto delegato all'oracolo e non dalla memorizzazione dei parametri noti di \textit{Insurance} o \textit{Asia} nei pesi di pre-addestramento.
+\end{enumerate}
+
+\subsection{Costo Energetico della Prosa (\texttt{B2} vs \texttt{B1}) e Tassonomia degli Errori}
+\label{subsec:mudilab_prose_errors}
+
+Il confronto accoppiato tra \texttt{B1} (risposta numerica verificata senza prosa aggiuntiva) e \texttt{B2} (stesso calcolo esatto seguito da un passaggio LLM di spiegazione discorsiva), riassunto in Tabella~\ref{tab:mudilab_prose_overhead}, isola il puro sovrapprezzo energetico della generazione narrativa. Nel dominio \texttt{cloud\_server}, la sola prosa esplicativa comporta un incremento energetico medio di $+27{,}09\text{ J}$ ($+86{,}9\%$, pari al $46{,}5\%$ dell'energia totale di \texttt{B2}) su \texttt{command-a-03-2025} e di $+16{,}39\text{ J}$ ($+100{,}7\%$, pari al $50{,}2\%$ dell'energia di \texttt{B2}) su \texttt{command-r7b-12-2024}, a fronte di un guadagno nullo o marginale di accuratezza (test di McNemar \texttt{B1} vs \texttt{B2}: $p = 1{,}000$ su \texttt{command-a} e $p = 0{,}500$ su \texttt{command-r7b}). In applicazioni ad alta frequenza di interrogazione, la separazione tra verdetto numerico deterministico e generazione testuale su richiesta rappresenta dunque una leva immediata di risparmio energetico vicino al $50\%$.
+
+L'analisi della tassonomia dei fallimenti (Tabella~\ref{tab:mudilab_error_taxonomy} e \texttt{docs/tesi\_mudilab/figura\_errori\_cloud.svg}) chiarisce il meccanismo strutturale del miglioramento:
+\begin{itemize}
+    \item in \texttt{C0}, gli errori sono quasi integralmente dovuti ad \textit{allucinazione numerica diretta} ($29$ casi) o \textit{assenza di valore numerico} ($12$ casi);
+    \item in \textit{Track~A}, pur riducendo le allucinazioni pure, emergono errori di orchestrazione e validazione: \textit{mappatura semantica errata} ($18$), \textit{variabile inesistente nel grafo} ($14$), \textit{classificazione errata del ramo causale} ($11$), \textit{errore di arità} ($6$) e \textit{mancata invocazione del tool} ($4$);
+    \item in \textit{Track~B}, l'orchestrazione Python azzera completamente sia la mancata invocazione dello strumento ($0$) sia gli errori di classificazione del ramo causale ($0$) nel dominio cloud, confinando i residui fallimenti del modello $7\text{B}$ al solo \textit{grounding} semantico sui nomi/stati delle variabili ($17$ mappature semantiche errate e $8$ stati non validi).
+\end{itemize}
+
+\subsection{Stato della Campagna Locale Hardware (\texttt{cpu\_package}) e Integrazione Finale}
+\label{subsec:mudilab_local_status}
+
+La Tabella~\ref{tab:mudilab_local_cpu} (e le figure \texttt{figura\_pareto\_locale\_cpu.svg} e \texttt{figura\_errori\_locale\_cpu.svg}) riporta i primi rilievi esplorativi in ambiente locale Windows~11 con sensore hardware CPU (\texttt{cpu\_package}) sui modelli \texttt{Qwen3-0.6B-Q6\_K}, \texttt{llama3.2:3b-instruct-q4\_K\_M} e \texttt{llama3.1:8b}. Questi test preliminari su campione ridotto mostrano due indicazioni coerenti con il quadro teorico: (i)~i modelli ultra-compatti ($\le 3\text{B}$) faticano sul \textit{grounding} JSON di reti complesse come \textit{Insurance} ($27$ nodi), ma \texttt{B3} rimane l'unica architettura in grado di ottenere risposte esatte su \texttt{llama3.2:3b} ($1/4$, $\text{ECPC} = 711{,}06\text{ J}$) e \texttt{llama3.1:8b} ($1/1$, $\text{ECPC} = 208{,}38\text{ J}$); (ii)~il sovrapprezzo della prosa (\texttt{B2} vs \texttt{B1}) risulta marcato anche sui contatori fisici CPU ($+32{,}7\%$ su \texttt{llama3.2:3b}, $+62{,}3\%$ su \texttt{Qwen3-0.6B}, $+230{,}0\%$ sul campione singolo di \texttt{llama3.1:8b}).
+
+\textbf{Nota di completamento della campagna locale:} al termine della campagna locale estesa eseguita sul PC Windows~11 dell'autore tramite il protocollo descritto in Appendice~\ref{app:mudilab_riproducibilita} (modelli locali Ollama su \textit{Insurance}, \textit{Asia} e \textit{Sachs} con telemetria hardware EMI attiva e \texttt{workers=1}), la rigenerazione automatica del pacchetto \texttt{docs/tesi\_mudilab/} aggiornerà integralmente le Tabelle~\ref{tab:mudilab_local_cpu}--\ref{tab:mudilab_error_taxonomy} e i grafici vettoriali locali senza modificare il testo strutturale del presente capitolo.
+
+% ------------------------------------------------------------------------------
+\section{Minacce alla Validità (Threats to Validity)}
+\label{sec:mudilab_threats}
+
+Seguendo la tassonomia consolidata nell'ingegneria del software empirica (Wohlin et al.), si discutono le principali minacce alla validità dei risultati sperimentali e le strategie di mitigazione adottate.
+
+\subsection{Validità Interna}
+\label{subsec:validity_internal}
+\begin{itemize}
+    \item \textbf{Rumore di fondo e interferenza di processo su host locale}: nelle misure locali tramite sensore hardware CPU (\texttt{cpu\_package}), processi di sistema operativo, aggiornamenti in background, indicizzazione o gestione termica dinamica (\textit{thermal throttling}) possono alterare sia la latenza sia l'energia integrata. \textit{Mitigazione}: esecuzione rigorosamente sequenziale (\texttt{--workers 1}), finestra di quiescenza pre-campagna, chiusura delle applicazioni non essenziali, sottrazione della potenza di base (\textit{idle baseline}) per stimare l'energia incrementale ($E_{\text{inc}}$) e verifica della completezza della telemetria per ogni singolo run.
+    \item \textbf{Variabilità stocastica e limiti di rate dei provider cloud}: le API cloud possono introdurre code di attesa lato server o variazioni di instradamento che impattano la latenza end-to-end e le stime derivate. \textit{Mitigazione}: adozione di temperatura deterministica ($T = 0$), politica di \textit{retry} con \textit{backoff} esponenziale su HTTP~429/5xx, separazione netta tra esecuzioni fallite prima dell'inferenza (\texttt{FAILED\_BEFORE\_INFERENCE}) ed errori semantici del modello, e confronto accoppiato sullo stesso sottoinsieme di task (\textit{paired design}).
+    \item \textbf{Contaminazione tra run (caching del contesto)}: in esecuzioni ravvicinate, il riutilizzo involontario di stato conversazionale potrebbe falsare l'indipendenza fra strategie. \textit{Mitigazione}: ogni chiamata all'endpoint \texttt{/api/mudilab/run} inizializza una sessione API senza stato (\textit{stateless}) e azzera il contatore delle invocazioni dell'oracolo.
+\end{itemize}
+
+\subsection{Validità di Costrutto}
+\label{subsec:validity_construct}
+\begin{itemize}
+    \item \textbf{Stima analitica nel dominio cloud vs misura fisica nel dominio locale}: per i modelli cloud proprietari non è accessibile alcun contatore hardware sul data center remoto; il consumo in \texttt{cloud\_server} rappresenta pertanto una stima parametrica di riferimento (basata su modello EcoLogits / token in ingresso, token in uscita e latenza), utile per confronti relativi fra architetture sullo stesso modello ma non equivalente a una misura wattmetrica diretta. \textit{Mitigazione}: divieto assoluto di aggregazione o confronto numerico diretto fra \texttt{cloud\_server} e \texttt{cpu\_package}, con tabelle, assi e grafici Pareto rigorosamente separati per dominio fisico.
+    \item \textbf{Catena metrologica non certificata GUM}: le letture locali Windows EMI / Intel RAPL misurano il dominio energetico del package CPU (\texttt{cpu\_package}) e non l'intero assorbimento alla presa AC (che include alimentatore, RAM, scheda madre, ventole ed eventuale GPU discreta); inoltre non dispongono di certificato di taratura riferibile a campioni primari secondo la guida ISO/IEC~GUM. \textit{Mitigazione}: dichiarazione esplicita dell'ambito fisico misurato (\texttt{energyDomain}) su ogni record JSON e in ogni tabella, insieme alla distinzione tra energia lorda ($E_{\text{gross}}$) e incrementale ($E_{\text{inc}}$).
+    \item \textbf{Asimmetria tra fasi \textit{prefill} e \textit{decode}}: nei sistemi di inferenza LLM, il consumo per token in uscita (\textit{decode}, tipicamente \textit{memory-bandwidth bound}) differisce sensibilmente dal consumo per token in ingresso (\textit{prefill}, tipicamente \textit{compute bound}). \textit{Mitigazione}: registrazione esplicita di \texttt{inputTokens} e \texttt{outputTokens} in tutti i report e scomposizione energetica per fase (\textit{prefill} vs \textit{decode}) laddove esposta dal backend di inferenza (Ollama \texttt{prompt\_eval\_duration}/\texttt{eval\_duration} e profilo analitico per i modelli cloud).
+\end{itemize}
+
+\subsection{Validità Esterna}
+\label{subsec:validity_external}
+\begin{itemize}
+    \item \textbf{Singola piattaforma hardware locale e selezione dei modelli}: i rilievi hardware locali dipendono dalla specifica microarchitettura CPU/GPU, dal profilo di quantizzazione (es.\ GGUF \texttt{Q4\_K\_M}, \texttt{Q6\_K}) e dal runtime (\texttt{Ollama}/\texttt{llama.cpp}) installato sull'host di test. \textit{Mitigazione}: documentazione integrale delle versioni software, dei tag esatti dei modelli quantizzati e dei parametri hardware nell'Appendice di Riproducibilità, rendendo la pipeline ripetibile su workstation eterogenee.
+    \item \textbf{Generalizzabilità oltre le reti bayesiane discrete}: il benchmark MUDILab valuta il ragionamento probabilistico e causale su tre reti bayesiane discrete canoniche (\textit{Insurance}, \textit{Asia}, \textit{Sachs}) con catalogo esplicito di variabili e stati. I guadagni della Track~B si generalizzano con naturalezza ad altri domini con oracoli simbolici formali (es.\ solutori SAT/SMT, calcolatori finanziari, query SQL strutturate), mentre non sono direttamente trasferibili a compiti puramente creativi o privi di specifica formale verificabile.
+\end{itemize}
+
+\subsection{Validità delle Conclusioni}
+\label{subsec:validity_conclusion}
+\begin{itemize}
+    \item \textbf{Potenza statistica su campioni ridotti}: mentre i confronti nel dominio cloud ($n = 48$ coppie accoppiate) mostrano $p$-value estremamente robusti ($p < 10^{-4}$ su \texttt{B3} vs \texttt{C0}/\texttt{A1}/\texttt{A2}), il rilievo esplorativo locale iniziale ($n = 1\text{--}4$ task per modello) non possiede potenza statistica sufficiente per trarre conclusioni inferenziali definitive fra singole strategie locali. \textit{Mitigazione}: utilizzo di intervalli di confidenza esatti di Wilson al $95\%$ e test esatti di McNemar senza approssimazioni asintotiche, segnalando esplicitamente la natura esplorativa del campione preliminare in attesa del completamento della campagna locale estesa ($n \ge 24$ task per modello).
+    \item \textbf{Sensibilità alla formulazione del prompt e al formato del catalogo}: modelli locali compatti ($0{,}6\text{B}\text{--}8\text{B}$) risultano particolarmente sensibili alla lunghezza del prompt di sistema e alla rigidità dello schema JSON atteso. \textit{Mitigazione}: mantenimento di prompt congelati e versionati nel codice sorgente (\texttt{mudilab\_sut/}) e verifica automatica tramite suite di test di regressione.
+\end{itemize}
+
+% ------------------------------------------------------------------------------
+\section{Conclusioni e Sviluppi Futuri}
+\label{sec:mudilab_conclusioni}
+
+Il lavoro svolto su \textbf{CasualWatt} e sul caso di studio \textbf{MUDILab} dimostra empiricamente che la sostenibilità energetica dell'intelligenza artificiale generativa non coincide con la sola riduzione della dimensione del modello o del consumo lordo per singola chiamata, ma deve essere valutata attraverso metriche \textbf{quality-adjusted} come l'\textbf{ECPC} (\textit{Energy Cost Per Correct Answer}).
+
+I risultati ottenuti evidenziano tre lezioni progettuali di portata generale per il \textit{Green Software Engineering} applicato ai sistemi neuro-simbolici:
+
+\begin{enumerate}
+    \item \textbf{L'architettura di orchestrazione conta quanto (o più) della scala del modello}: nel dominio cloud, il passaggio dall'inferenza diretta (\texttt{C0}) o dal \textit{tool-calling} multi-turno guidato dal modello (\texttt{A1}) a un'orchestrazione Python in singolo passaggio (\texttt{B3}) riduce l'ECPC di oltre un ordine di grandezza ($905{,}47\text{ J} \to 18{,}66\text{ J}$ su \texttt{command-a-03-2025}) e porta un modello compatto da $7\text{B}$ parametri (\texttt{command-r7b}) dal $12{,}5\%$ al $75{,}0\%$ di accuratezza esatta, superando persino il modello di frontiera eseguito in modalità \texttt{A1} ($50{,}0\%$).
+    \item \textbf{La validazione anti-memorizzazione è indispensabile}: il confronto sistematico fra reti base e reti perturbate tramite distribuzione di Dirichlet permette di certificare che l'accuratezza raggiunta deriva dall'effettiva delega all'oracolo simbolico e non dal richiamo mnemonico di benchmark pubblici.
+    \item \textbf{La prosa ha un prezzo energetico misurabile}: disaccoppiare il calcolo certificato dalla generazione della spiegazione testuale (\texttt{B1}/\texttt{B3} vs \texttt{B2}) consente di tagliare del $46\%\text{--}50\%$ l'energia per interrogazione senza alcuna perdita di accuratezza numerica, lasciando la narrazione discorsiva come opzione attivabile solo su esplicita richiesta dell'utente finale.
+\end{enumerate}
+
+Come sviluppi futuri si individuano quattro direttrici prioritarie: (i)~estensione della campagna hardware locale su workstation multi-architettura con telemetria congiunta CPU (EMI/RAPL) e GPU dedicata (NVML) e wattmetro esterno AC a monte dell'alimentatore per una completa riferibilità metrologica; (ii)~introduzione di meccanismi di \textit{constrained decoding} guidati da grammatica formale (es.\ GBNF / JSON Schema lato motore di inferenza locale) per azzerare gli errori residui di stato e nome variabile nei modelli locali da $3\text{B}\text{--}8\text{B}$; (iii)~estensione del profiler per fase (\textit{prefill} vs \textit{decode}) con misure sincronizzate a elevata frequenza ($\ge 100\text{ Hz}$) per caratterizzare il compromesso energetico tra lunghezza del catalogo nel contesto e numero di token generati; (iv)~applicazione della metodologia ECPC e del protocollo anti-memorizzazione ad altri domini critici neuro-simbolici (verifica formale, sintesi di query analitiche e supporto alle decisioni cliniche).

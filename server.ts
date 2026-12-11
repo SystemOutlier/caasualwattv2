@@ -193,11 +193,12 @@ const ALLOWLISTED_PROVIDERS: Record<CloudProviderId, ProviderSpec> = {
     capability: 'chat_completions',
     isEcoLogitsNative: false,
     allowCustomModels: true,
-    defaultModel: 'thinkingmachines/inkling-2-small',
+    defaultModel: 'nvidia/nemotron-3.5-bolt-e4b',
     models: [
-      'thinkingmachines/inkling-2-small',
+      'nvidia/nemotron-3.5-bolt-e4b',
+      'nvidia/nemotron-3.5-super-vl-120b-a12b',
       'mistralai/mistral-large-4-1t-a52b',
-      'nvidia/llama-3.3-nemotron-super-49b-v1'
+      'thinkingmachines/inkling-2-small'
     ]
   },
   openai: {

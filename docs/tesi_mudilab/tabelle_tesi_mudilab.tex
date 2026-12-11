@@ -1,0 +1,207 @@
+% ==============================================================================
+% CasualWatt x MUDILab — Tabelle LaTeX Automatiche per la Tesi
+% Generato da: scripts/generate_mudilab_thesis_pack.py
+% Richiede: \usepackage{booktabs,graphicx,amsmath}
+% Principio metrologico: separazione rigorosa per dominio energetico fisico
+%   (cloud_server EcoLogits/analitico vs cpu_package hardware locale).
+% ==============================================================================
+
+\begin{table}[htbp]
+\centering
+\caption{Risultati sperimentali MUDILab su modelli Cloud (dominio isolato \texttt{cloud\_server}, stima analitica/EcoLogits, run accoppiati).}
+\label{tab:mudilab_cloud_summary}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrrr}
+\toprule
+Modello & Versione & Esatte & Acc.\ \% (IC 95\%) & $E_{\text{gross}}$ (J) & ECPC (J) & Lat.\ (ms) & Tok In/Out & Pareto \\
+\midrule
+\texttt{command-a-03-2025} & C0 (No Tool) & 1/24 & 4.2 [0.7, 20.2] & 37.73 & 905.47 & 2096 & 1094/110 & No \\
+\texttt{command-a-03-2025} & A1 (LLM Base) & 12/24 & 50.0 [31.4, 68.6] & 116.02 & 232.04 & 6446 & 2399/298 & No \\
+\texttt{command-a-03-2025} & A2 (LLM Cat.) & 18/24 & 75.0 [55.1, 88.0] & 45.15 & 60.21 & 2509 & 1314/150 & No \\
+\texttt{command-a-03-2025} & B1 (Py 2-Step) & 24/24 & 100.0 [86.2, 100.0] & 31.17 & 31.17 & 1732 & 1858/65 & \textbf{Sì} \\
+\texttt{command-a-03-2025} & B2 (Py 3-Step) & 24/24 & 100.0 [86.2, 100.0] & 58.26 & 58.26 & 3236 & 2432/134 & No \\
+\texttt{command-a-03-2025} & B3 (Py 1-Pass) & 23/24 & 95.8 [79.8, 99.3] & 17.89 & 18.66 & 994 & 1366/46 & \textbf{Sì} \\
+\texttt{command-r7b-12-2024} & C0 (No Tool) & 2/24 & 8.3 [2.3, 25.8] & 13.25 & 159.00 & 736 & 1094/66 & No \\
+\texttt{command-r7b-12-2024} & A1 (LLM Base) & 3/24 & 12.5 [4.3, 31.0] & 42.73 & 341.81 & 2374 & 2614/240 & No \\
+\texttt{command-r7b-12-2024} & A2 (LLM Cat.) & 8/24 & 33.3 [18.0, 53.3] & 23.26 & 69.79 & 1292 & 2208/114 & No \\
+\texttt{command-r7b-12-2024} & B1 (Py 2-Step) & 13/24 & 54.2 [35.1, 72.1] & 16.28 & 30.06 & 905 & 1858/59 & No \\
+\texttt{command-r7b-12-2024} & B2 (Py 3-Step) & 15/24 & 62.5 [42.7, 78.8] & 32.67 & 52.28 & 1815 & 2337/118 & No \\
+\texttt{command-r7b-12-2024} & B3 (Py 1-Pass) & 18/24 & 75.0 [55.1, 88.0] & 23.53 & 31.37 & 1307 & 1589/55 & No \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Risultati sperimentali MUDILab su modelli locali Ollama con sensore hardware CPU (dominio isolato \texttt{cpu\_package}).}
+\label{tab:mudilab_local_cpu}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrrrr}
+\toprule
+Modello & Versione & Esatte & Acc.\ \% (IC 95\%) & $E_{\text{gross}}$ (J) & ECPC (J) & Lat.\ (ms) & Tok In/Out & Valid \% & Pareto \\
+\midrule
+\texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & C0 (No Tool) & 0/4 & 0.0 [0.0, 49.0] & 393.57 & $\infty$ & 13727 & 771/512 & 25.0 & No \\
+\texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & A1 (LLM Base) & 1/4 & 25.0 [4.6, 69.9] & 587.03 & 2348.11 & 20009 & 1613/715 & 0.0 & No \\
+\texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & A2 (LLM Cat.) & 0/4 & 0.0 [0.0, 49.0] & 543.28 & $\infty$ & 18577 & 1854/596 & 0.0 & No \\
+\texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & B1 (Py 2-Step) & 0/4 & 0.0 [0.0, 49.0] & 116.00 & $\infty$ & 3826 & 996/148 & 0.0 & No \\
+\texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & B2 (Py 3-Step) & 0/4 & 0.0 [0.0, 49.0] & 188.28 & $\infty$ & 6406 & 1035/294 & 0.0 & No \\
+\texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & B3 (Py 1-Pass) & 0/4 & 0.0 [0.0, 49.0] & 380.85 & $\infty$ & 12978 & 1738/442 & 0.0 & No \\
+\texttt{llama3.1:8b} & C0 (No Tool) & 0/1 & 0.0 [0.0, 79.3] & 1081.82 & $\infty$ & 38064 & 752/238 & 100.0 & No \\
+\texttt{llama3.1:8b} & A1 (LLM Base) & 0/1 & 0.0 [0.0, 79.3] & 1347.16 & $\infty$ & 45635 & 1145/270 & 0.0 & No \\
+\texttt{llama3.1:8b} & A2 (LLM Cat.) & 0/1 & 0.0 [0.0, 79.3] & 1550.28 & $\infty$ & 51230 & 3208/245 & 0.0 & No \\
+\texttt{llama3.1:8b} & B1 (Py 2-Step) & 0/1 & 0.0 [0.0, 79.3] & 315.19 & $\infty$ & 10581 & 980/56 & 0.0 & No \\
+\texttt{llama3.1:8b} & B2 (Py 3-Step) & 0/1 & 0.0 [0.0, 79.3] & 1040.22 & $\infty$ & 35534 & 1068/223 & 0.0 & No \\
+\texttt{llama3.1:8b} & B3 (Py 1-Pass) & 1/1 & 100.0 [20.7, 100.0] & 208.38 & 208.38 & 7000 & 962/39 & 0.0 & \textbf{Sì} \\
+\texttt{llama3.2:3b-instruct-q4\_K\_M} & C0 (No Tool) & 0/4 & 0.0 [0.0, 49.0] & 150.51 & $\infty$ & 4985 & 760/31 & 0.0 & No \\
+\texttt{llama3.2:3b-instruct-q4\_K\_M} & A1 (LLM Base) & 0/4 & 0.0 [0.0, 49.0] & 408.77 & $\infty$ & 13711 & 656/164 & 0.0 & No \\
+\texttt{llama3.2:3b-instruct-q4\_K\_M} & A2 (LLM Cat.) & 0/4 & 0.0 [0.0, 49.0] & 412.43 & $\infty$ & 13111 & 1807/105 & 0.0 & No \\
+\texttt{llama3.2:3b-instruct-q4\_K\_M} & B1 (Py 2-Step) & 0/4 & 0.0 [0.0, 49.0] & 169.07 & $\infty$ & 5097 & 1002/32 & 0.0 & No \\
+\texttt{llama3.2:3b-instruct-q4\_K\_M} & B2 (Py 3-Step) & 0/4 & 0.0 [0.0, 49.0] & 224.30 & $\infty$ & 7442 & 1081/91 & 0.0 & No \\
+\texttt{llama3.2:3b-instruct-q4\_K\_M} & B3 (Py 1-Pass) & 1/4 & 25.0 [4.6, 69.9] & 177.77 & 711.06 & 5443 & 975/41 & 0.0 & No \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Test esatti accoppiati di McNemar tra le architetture MUDILab (Track B vs Track A e controllo C0).}
+\label{tab:mudilab_mcnemar}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lllrrrr}
+\toprule
+Dominio & Ambito & Confronto (A vs B) & Coppie $n$ & Solo A & Solo B & $p$-value esatto \\
+\midrule
+\texttt{cloud\_server} & command-a-03-2025 & B3 vs C0 & 24 & 22 & 0 & \textbf{0.000000} \\
+\texttt{cloud\_server} & command-a-03-2025 & B3 vs A1 & 24 & 11 & 0 & \textbf{0.000977} \\
+\texttt{cloud\_server} & command-a-03-2025 & B3 vs A2 & 24 & 5 & 0 & 0.062500 \\
+\texttt{cloud\_server} & command-a-03-2025 & B1 vs A1 & 24 & 12 & 0 & \textbf{0.000488} \\
+\texttt{cloud\_server} & command-a-03-2025 & B1 vs A2 & 24 & 6 & 0 & \textbf{0.031250} \\
+\texttt{cloud\_server} & command-a-03-2025 & B3 vs B1 & 24 & 0 & 1 & 1.000000 \\
+\texttt{cloud\_server} & command-a-03-2025 & B1 vs B2 & 24 & 0 & 0 & 1.000000 \\
+\texttt{cloud\_server} & command-r7b-12-2024 & B3 vs C0 & 24 & 16 & 0 & \textbf{0.000031} \\
+\texttt{cloud\_server} & command-r7b-12-2024 & B3 vs A1 & 24 & 16 & 1 & \textbf{0.000275} \\
+\texttt{cloud\_server} & command-r7b-12-2024 & B3 vs A2 & 24 & 10 & 0 & \textbf{0.001953} \\
+\texttt{cloud\_server} & command-r7b-12-2024 & B1 vs A1 & 24 & 12 & 2 & \textbf{0.012939} \\
+\texttt{cloud\_server} & command-r7b-12-2024 & B1 vs A2 & 24 & 7 & 2 & 0.179688 \\
+\texttt{cloud\_server} & command-r7b-12-2024 & B3 vs B1 & 24 & 7 & 2 & 0.179688 \\
+\texttt{cloud\_server} & command-r7b-12-2024 & B1 vs B2 & 24 & 0 & 2 & 0.500000 \\
+\texttt{cloud\_server} & POOLED (tutti i modelli) & B3 vs C0 & 48 & 38 & 0 & \textbf{0.000000} \\
+\texttt{cloud\_server} & POOLED (tutti i modelli) & B3 vs A1 & 48 & 27 & 1 & \textbf{0.000000} \\
+\texttt{cloud\_server} & POOLED (tutti i modelli) & B3 vs A2 & 48 & 15 & 0 & \textbf{0.000061} \\
+\texttt{cloud\_server} & POOLED (tutti i modelli) & B1 vs A1 & 48 & 24 & 2 & \textbf{0.000010} \\
+\texttt{cloud\_server} & POOLED (tutti i modelli) & B1 vs A2 & 48 & 13 & 2 & \textbf{0.007385} \\
+\texttt{cloud\_server} & POOLED (tutti i modelli) & B3 vs B1 & 48 & 7 & 3 & 0.343750 \\
+\texttt{cloud\_server} & POOLED (tutti i modelli) & B1 vs B2 & 48 & 0 & 2 & 0.500000 \\
+\texttt{cpu\_package} & hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest & B3 vs C0 & 4 & 0 & 0 & 1.000000 \\
+\texttt{cpu\_package} & hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest & B3 vs A1 & 4 & 0 & 1 & 1.000000 \\
+\texttt{cpu\_package} & hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest & B3 vs A2 & 4 & 0 & 0 & 1.000000 \\
+\texttt{cpu\_package} & hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest & B1 vs A1 & 4 & 0 & 1 & 1.000000 \\
+\texttt{cpu\_package} & hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest & B1 vs A2 & 4 & 0 & 0 & 1.000000 \\
+\texttt{cpu\_package} & hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest & B3 vs B1 & 4 & 0 & 0 & 1.000000 \\
+\texttt{cpu\_package} & hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest & B1 vs B2 & 4 & 0 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.1:8b & B3 vs C0 & 1 & 1 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.1:8b & B3 vs A1 & 1 & 1 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.1:8b & B3 vs A2 & 1 & 1 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.1:8b & B1 vs A1 & 1 & 0 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.1:8b & B1 vs A2 & 1 & 0 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.1:8b & B3 vs B1 & 1 & 1 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.1:8b & B1 vs B2 & 1 & 0 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.2:3b-instruct-q4\_K\_M & B3 vs C0 & 4 & 1 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.2:3b-instruct-q4\_K\_M & B3 vs A1 & 4 & 1 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.2:3b-instruct-q4\_K\_M & B3 vs A2 & 4 & 1 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.2:3b-instruct-q4\_K\_M & B1 vs A1 & 4 & 0 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.2:3b-instruct-q4\_K\_M & B1 vs A2 & 4 & 0 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.2:3b-instruct-q4\_K\_M & B3 vs B1 & 4 & 1 & 0 & 1.000000 \\
+\texttt{cpu\_package} & llama3.2:3b-instruct-q4\_K\_M & B1 vs B2 & 4 & 0 & 0 & 1.000000 \\
+\texttt{cpu\_package} & POOLED (tutti i modelli) & B3 vs C0 & 9 & 2 & 0 & 0.500000 \\
+\texttt{cpu\_package} & POOLED (tutti i modelli) & B3 vs A1 & 9 & 2 & 1 & 1.000000 \\
+\texttt{cpu\_package} & POOLED (tutti i modelli) & B3 vs A2 & 9 & 2 & 0 & 0.500000 \\
+\texttt{cpu\_package} & POOLED (tutti i modelli) & B1 vs A1 & 9 & 0 & 1 & 1.000000 \\
+\texttt{cpu\_package} & POOLED (tutti i modelli) & B1 vs A2 & 9 & 0 & 0 & 1.000000 \\
+\texttt{cpu\_package} & POOLED (tutti i modelli) & B3 vs B1 & 9 & 2 & 0 & 0.500000 \\
+\texttt{cpu\_package} & POOLED (tutti i modelli) & B1 vs B2 & 9 & 0 & 0 & 1.000000 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Verifica anti-memorizzazione: accuratezza su Rete Base contro Rete Perturbata (Dirichlet) per strategia e dominio.}
+\label{tab:mudilab_base_perturbed}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrr}
+\toprule
+Dominio & Versione & Base (esatte/n) & Base (\%) & Perturbata (esatte/n) & Perturbata (\%) & $\Delta$ (Pert.$-$Base) \\
+\midrule
+\texttt{cloud\_server} & C0 (No Tool) & 2/24 & 8.3\% & 1/24 & 4.2\% & -4.2\% \\
+\texttt{cloud\_server} & A1 (LLM Base) & 7/24 & 29.2\% & 8/24 & 33.3\% & +4.2\% \\
+\texttt{cloud\_server} & A2 (LLM Cat.) & 14/24 & 58.3\% & 12/24 & 50.0\% & -8.3\% \\
+\texttt{cloud\_server} & B1 (Py 2-Step) & 18/24 & 75.0\% & 19/24 & 79.2\% & +4.2\% \\
+\texttt{cloud\_server} & B2 (Py 3-Step) & 20/24 & 83.3\% & 19/24 & 79.2\% & -4.2\% \\
+\texttt{cloud\_server} & B3 (Py 1-Pass) & 20/24 & 83.3\% & 21/24 & 87.5\% & +4.2\% \\
+\texttt{cpu\_package} & C0 (No Tool) & 0/9 & 0.0\% & 0/0 & 0.0\% & -- \\
+\texttt{cpu\_package} & A1 (LLM Base) & 1/9 & 11.1\% & 0/0 & 0.0\% & -- \\
+\texttt{cpu\_package} & A2 (LLM Cat.) & 0/9 & 0.0\% & 0/0 & 0.0\% & -- \\
+\texttt{cpu\_package} & B1 (Py 2-Step) & 0/9 & 0.0\% & 0/0 & 0.0\% & -- \\
+\texttt{cpu\_package} & B2 (Py 3-Step) & 0/9 & 0.0\% & 0/0 & 0.0\% & -- \\
+\texttt{cpu\_package} & B3 (Py 1-Pass) & 2/9 & 22.2\% & 0/0 & 0.0\% & -- \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Sovrapprezzo energetico e di latenza introdotto dal passo esplicativo finale (\texttt{B2} rispetto a \texttt{B1}).}
+\label{tab:mudilab_prose_overhead}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrr}
+\toprule
+Dominio & Modello & $E_{\text{B1}}$ (J) & $E_{\text{B2}}$ (J) & $\Delta E_{\text{prosa}}$ (J / \%) & Quota su B2 & $\Delta$ Latenza \\
+\midrule
+\texttt{cloud\_server} & \texttt{command-a-03-2025} & 31.17 & 58.26 & +27.09 (+86.9\%) & 46.5\% & +1505 ms \\
+\texttt{cloud\_server} & \texttt{command-r7b-12-2024} & 16.28 & 32.67 & +16.39 (+100.7\%) & 50.2\% & +910 ms \\
+\texttt{cpu\_package} & \texttt{hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6\_K:latest} & 116.00 & 188.28 & +72.28 (+62.3\%) & 38.4\% & +2580 ms \\
+\texttt{cpu\_package} & \texttt{llama3.1:8b} & 315.19 & 1040.22 & +725.03 (+230.0\%) & 69.7\% & +24952 ms \\
+\texttt{cpu\_package} & \texttt{llama3.2:3b-instruct-q4\_K\_M} & 169.07 & 224.30 & +55.23 (+32.7\%) & 24.6\% & +2345 ms \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Tassonomia delle cause di errore per traccia sperimentale (Controllo C0, Track A LLM-Tools, Track B Python-Orchestrated).}
+\label{tab:mudilab_error_taxonomy}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrr}
+\toprule
+Dominio & Categoria di Fallimento & C0 & Track A (A1+A2) & Track B (B1+B2+B3) & Totale \\
+\midrule
+\texttt{cloud\_server} & Mappatura semantica errata & 0 & 18 & 17 & 35 \\
+\texttt{cloud\_server} & Allucinazione numerica diretta (C0) & 29 & 0 & 0 & 29 \\
+\texttt{cloud\_server} & Variabile inesistente nel grafo & 0 & 14 & 1 & 15 \\
+\texttt{cloud\_server} & Assenza valore numerico (C0) & 12 & 0 & 0 & 12 \\
+\texttt{cloud\_server} & Classificazione ramo causale errata & 0 & 11 & 0 & 11 \\
+\texttt{cloud\_server} & Stato non valido per la variabile & 0 & 1 & 8 & 9 \\
+\texttt{cloud\_server} & Errore numero variabili (arity) & 0 & 6 & 1 & 7 \\
+\texttt{cloud\_server} & Tool non invocato (Track A) & 0 & 4 & 0 & 4 \\
+\texttt{cloud\_server} & Errore coerenza diretto (C0) & 4 & 0 & 0 & 4 \\
+\texttt{cloud\_server} & Evidenza mancante & 0 & 1 & 0 & 1 \\
+\texttt{cpu\_package} & Mappatura semantica errata & 0 & 1 & 11 & 12 \\
+\texttt{cpu\_package} & Variabile inesistente nel grafo & 0 & 6 & 3 & 9 \\
+\texttt{cpu\_package} & Stato non valido per la variabile & 0 & 2 & 4 & 6 \\
+\texttt{cpu\_package} & Allucinazione numerica diretta (C0) & 5 & 0 & 0 & 5 \\
+\texttt{cpu\_package} & Classificazione ramo causale errata & 0 & 1 & 4 & 5 \\
+\texttt{cpu\_package} & Errore parsing JSON/struttura & 0 & 0 & 3 & 3 \\
+\texttt{cpu\_package} & Assenza valore numerico (C0) & 3 & 0 & 0 & 3 \\
+\texttt{cpu\_package} & Target output mancante & 0 & 2 & 0 & 2 \\
+\texttt{cpu\_package} & Tool non invocato (Track A) & 0 & 1 & 0 & 1 \\
+\texttt{cpu\_package} & Errore coerenza diretto (C0) & 1 & 0 & 0 & 1 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

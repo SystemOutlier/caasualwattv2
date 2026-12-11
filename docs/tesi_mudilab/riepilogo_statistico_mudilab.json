@@ -1,0 +1,2008 @@
+{
+  "inputs": [
+    "docs/results/mudilab_live_insurance_161.json",
+    "docs/results/mudilab_live_asia_sachs.json",
+    "public/assets/aistudio/mudilab_insurance_161_2026-12-10T21-41-59_78e2faf4.json"
+  ],
+  "totalLoadedRuns": 397,
+  "totalPairedRuns": 342,
+  "cloudRuns": 288,
+  "localHwRuns": 54,
+  "cloudStats": [
+    {
+      "energyDomain": "cloud_server",
+      "model": "command-a-03-2025",
+      "strategyId": "C0_direct_llm",
+      "n": 24,
+      "correct": 1,
+      "accuracyPct": 4.2,
+      "ci95": [
+        0.7,
+        20.2
+      ],
+      "meanEnergyGrossJ": 37.73,
+      "meanEnergyIncJ": 8.38,
+      "ecpcGrossJ": 905.47,
+      "ecpcIncJ": 201.23,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 2096.0,
+      "meanPromptTokens": 1093.6,
+      "meanCompletionTokens": 110.0,
+      "meanTotalTokens": 1203.5,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 1,
+      "baseN": 12,
+      "pertCorrect": 0,
+      "pertN": 12,
+      "byBranch": {
+        "cond_prob": {
+          "n": 6,
+          "correct": 0
+        },
+        "inter": {
+          "n": 6,
+          "correct": 1
+        },
+        "coherence": {
+          "n": 6,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 6,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "direct_no_number": 4,
+        "direct_numeric_hallucination": 15,
+        "direct_coherence_mismatch": 4
+      }
+    },
+    {
+      "energyDomain": "cloud_server",
+      "model": "command-a-03-2025",
+      "strategyId": "A1_llm_tools_fixed",
+      "n": 24,
+      "correct": 12,
+      "accuracyPct": 50.0,
+      "ci95": [
+        31.4,
+        68.6
+      ],
+      "meanEnergyGrossJ": 116.02,
+      "meanEnergyIncJ": 25.78,
+      "ecpcGrossJ": 232.04,
+      "ecpcIncJ": 51.56,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 6445.6,
+      "meanPromptTokens": 2399.3,
+      "meanCompletionTokens": 298.3,
+      "meanTotalTokens": 2697.6,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 5,
+      "baseN": 12,
+      "pertCorrect": 7,
+      "pertN": 12,
+      "byBranch": {
+        "cond_prob": {
+          "n": 6,
+          "correct": 4
+        },
+        "inter": {
+          "n": 6,
+          "correct": 5
+        },
+        "coherence": {
+          "n": 6,
+          "correct": 2
+        },
+        "counterfactual": {
+          "n": 6,
+          "correct": 1
+        }
+      },
+      "failures": {
+        "tool_not_called": 4,
+        "grounding_wrong_mapping": 7,
+        "grounding_invalid_variable": 1
+      }
+    },
+    {
+      "energyDomain": "cloud_server",
+      "model": "command-a-03-2025",
+      "strategyId": "A2_llm_tools_typed",
+      "n": 24,
+      "correct": 18,
+      "accuracyPct": 75.0,
+      "ci95": [
+        55.1,
+        88.0
+      ],
+      "meanEnergyGrossJ": 45.15,
+      "meanEnergyIncJ": 10.03,
+      "ecpcGrossJ": 60.21,
+      "ecpcIncJ": 13.38,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 2508.6,
+      "meanPromptTokens": 1313.6,
+      "meanCompletionTokens": 150.0,
+      "meanTotalTokens": 1463.6,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 9,
+      "baseN": 12,
+      "pertCorrect": 9,
+      "pertN": 12,
+      "byBranch": {
+        "cond_prob": {
+          "n": 6,
+          "correct": 6
+        },
+        "inter": {
+          "n": 6,
+          "correct": 6
+        },
+        "coherence": {
+          "n": 6,
+          "correct": 4
+        },
+        "counterfactual": {
+          "n": 6,
+          "correct": 2
+        }
+      },
+      "failures": {
+        "grounding_wrong_mapping": 4,
+        "label_error": 2
+      }
+    },
+    {
+      "energyDomain": "cloud_server",
+      "model": "command-a-03-2025",
+      "strategyId": "B1_py_number_only",
+      "n": 24,
+      "correct": 24,
+      "accuracyPct": 100.0,
+      "ci95": [
+        86.2,
+        100.0
+      ],
+      "meanEnergyGrossJ": 31.17,
+      "meanEnergyIncJ": 6.93,
+      "ecpcGrossJ": 31.17,
+      "ecpcIncJ": 6.93,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 1731.7,
+      "meanPromptTokens": 1858.4,
+      "meanCompletionTokens": 65.4,
+      "meanTotalTokens": 1923.8,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 12,
+      "baseN": 12,
+      "pertCorrect": 12,
+      "pertN": 12,
+      "byBranch": {
+        "cond_prob": {
+          "n": 6,
+          "correct": 6
+        },
+        "inter": {
+          "n": 6,
+          "correct": 6
+        },
+        "coherence": {
+          "n": 6,
+          "correct": 6
+        },
+        "counterfactual": {
+          "n": 6,
+          "correct": 6
+        }
+      },
+      "failures": {}
+    },
+    {
+      "energyDomain": "cloud_server",
+      "model": "command-a-03-2025",
+      "strategyId": "B2_py_explained",
+      "n": 24,
+      "correct": 24,
+      "accuracyPct": 100.0,
+      "ci95": [
+        86.2,
+        100.0
+      ],
+      "meanEnergyGrossJ": 58.26,
+      "meanEnergyIncJ": 12.95,
+      "ecpcGrossJ": 58.26,
+      "ecpcIncJ": 12.95,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 3236.5,
+      "meanPromptTokens": 2432.5,
+      "meanCompletionTokens": 134.5,
+      "meanTotalTokens": 2567.0,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 12,
+      "baseN": 12,
+      "pertCorrect": 12,
+      "pertN": 12,
+      "byBranch": {
+        "cond_prob": {
+          "n": 6,
+          "correct": 6
+        },
+        "inter": {
+          "n": 6,
+          "correct": 6
+        },
+        "coherence": {
+          "n": 6,
+          "correct": 6
+        },
+        "counterfactual": {
+          "n": 6,
+          "correct": 6
+        }
+      },
+      "failures": {}
+    },
+    {
+      "energyDomain": "cloud_server",
+      "model": "command-a-03-2025",
+      "strategyId": "B3_py_single_pass",
+      "n": 24,
+      "correct": 23,
+      "accuracyPct": 95.8,
+      "ci95": [
+        79.8,
+        99.3
+      ],
+      "meanEnergyGrossJ": 17.89,
+      "meanEnergyIncJ": 3.97,
+      "ecpcGrossJ": 18.66,
+      "ecpcIncJ": 4.15,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 993.7,
+      "meanPromptTokens": 1365.6,
+      "meanCompletionTokens": 45.5,
+      "meanTotalTokens": 1411.1,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 11,
+      "baseN": 12,
+      "pertCorrect": 12,
+      "pertN": 12,
+      "byBranch": {
+        "cond_prob": {
+          "n": 6,
+          "correct": 6
+        },
+        "inter": {
+          "n": 6,
+          "correct": 6
+        },
+        "coherence": {
+          "n": 6,
+          "correct": 5
+        },
+        "counterfactual": {
+          "n": 6,
+          "correct": 6
+        }
+      },
+      "failures": {
+        "grounding_wrong_mapping": 1
+      }
+    },
+    {
+      "energyDomain": "cloud_server",
+      "model": "command-r7b-12-2024",
+      "strategyId": "C0_direct_llm",
+      "n": 24,
+      "correct": 2,
+      "accuracyPct": 8.3,
+      "ci95": [
+        2.3,
+        25.8
+      ],
+      "meanEnergyGrossJ": 13.25,
+      "meanEnergyIncJ": 2.94,
+      "ecpcGrossJ": 159.0,
+      "ecpcIncJ": 35.33,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 736.1,
+      "meanPromptTokens": 1093.6,
+      "meanCompletionTokens": 66.3,
+      "meanTotalTokens": 1159.9,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 1,
+      "baseN": 12,
+      "pertCorrect": 1,
+      "pertN": 12,
+      "byBranch": {
+        "cond_prob": {
+          "n": 6,
+          "correct": 1
+        },
+        "inter": {
+          "n": 6,
+          "correct": 1
+        },
+        "coherence": {
+          "n": 6,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 6,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "direct_numeric_hallucination": 14,
+        "direct_no_number": 8
+      }
+    },
+    {
+      "energyDomain": "cloud_server",
+      "model": "command-r7b-12-2024",
+      "strategyId": "A1_llm_tools_fixed",
+      "n": 24,
+      "correct": 3,
+      "accuracyPct": 12.5,
+      "ci95": [
+        4.3,
+        31.0
+      ],
+      "meanEnergyGrossJ": 42.73,
+      "meanEnergyIncJ": 9.49,
+      "ecpcGrossJ": 341.81,
+      "ecpcIncJ": 75.96,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 2373.7,
+      "meanPromptTokens": 2614.2,
+      "meanCompletionTokens": 240.4,
+      "meanTotalTokens": 2854.6,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 2,
+      "baseN": 12,
+      "pertCorrect": 1,
+      "pertN": 12,
+      "byBranch": {
+        "cond_prob": {
+          "n": 6,
+          "correct": 0
+        },
+        "inter": {
+          "n": 6,
+          "correct": 2
+        },
+        "coherence": {
+          "n": 6,
+          "correct": 1
+        },
+        "counterfactual": {
+          "n": 6,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "label_error": 3,
+        "grounding_invalid_variable": 12,
+        "grounding_wrong_mapping": 2,
+        "grounding_arity_mismatch": 3,
+        "grounding_missing_evidence": 1
+      }
+    },
+    {
+      "energyDomain": "cloud_server",
+      "model": "command-r7b-12-2024",
+      "strategyId": "A2_llm_tools_typed",
+      "n": 24,
+      "correct": 8,
+      "accuracyPct": 33.3,
+      "ci95": [
+        18.0,
+        53.3
+      ],
+      "meanEnergyGrossJ": 23.26,
+      "meanEnergyIncJ": 5.17,
+      "ecpcGrossJ": 69.79,
+      "ecpcIncJ": 15.51,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 1292.5,
+      "meanPromptTokens": 2208.2,
+      "meanCompletionTokens": 114.4,
+      "meanTotalTokens": 2322.7,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 5,
+      "baseN": 12,
+      "pertCorrect": 3,
+      "pertN": 12,
+      "byBranch": {
+        "cond_prob": {
+          "n": 6,
+          "correct": 2
+        },
+        "inter": {
+          "n": 6,
+          "correct": 3
+        },
+        "coherence": {
+          "n": 6,
+          "correct": 1
+        },
+        "counterfactual": {
+          "n": 6,
+          "correct": 2
+        }
+      },
+      "failures": {
+        "grounding_invalid_variable": 1,
+        "label_error": 6,
+        "grounding_wrong_mapping": 5,
+        "grounding_arity_mismatch": 3,
+        "grounding_invalid_state": 1
+      }
+    },
+    {
+      "energyDomain": "cloud_server",
+      "model": "command-r7b-12-2024",
+      "strategyId": "B1_py_number_only",
+      "n": 24,
+      "correct": 13,
+      "accuracyPct": 54.2,
+      "ci95": [
+        35.1,
+        72.1
+      ],
+      "meanEnergyGrossJ": 16.28,
+      "meanEnergyIncJ": 3.62,
+      "ecpcGrossJ": 30.06,
+      "ecpcIncJ": 6.68,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 904.6,
+      "meanPromptTokens": 1858.4,
+      "meanCompletionTokens": 58.9,
+      "meanTotalTokens": 1917.3,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 6,
+      "baseN": 12,
+      "pertCorrect": 7,
+      "pertN": 12,
+      "byBranch": {
+        "cond_prob": {
+          "n": 6,
+          "correct": 3
+        },
+        "inter": {
+          "n": 6,
+          "correct": 4
+        },
+        "coherence": {
+          "n": 6,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 6,
+          "correct": 6
+        }
+      },
+      "failures": {
+        "grounding_wrong_mapping": 7,
+        "grounding_invalid_state": 4
+      }
+    },
+    {
+      "energyDomain": "cloud_server",
+      "model": "command-r7b-12-2024",
+      "strategyId": "B2_py_explained",
+      "n": 24,
+      "correct": 15,
+      "accuracyPct": 62.5,
+      "ci95": [
+        42.7,
+        78.8
+      ],
+      "meanEnergyGrossJ": 32.67,
+      "meanEnergyIncJ": 7.26,
+      "ecpcGrossJ": 52.28,
+      "ecpcIncJ": 11.62,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 1815.1,
+      "meanPromptTokens": 2337.3,
+      "meanCompletionTokens": 118.2,
+      "meanTotalTokens": 2455.5,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 8,
+      "baseN": 12,
+      "pertCorrect": 7,
+      "pertN": 12,
+      "byBranch": {
+        "cond_prob": {
+          "n": 6,
+          "correct": 4
+        },
+        "inter": {
+          "n": 6,
+          "correct": 5
+        },
+        "coherence": {
+          "n": 6,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 6,
+          "correct": 6
+        }
+      },
+      "failures": {
+        "grounding_wrong_mapping": 5,
+        "grounding_invalid_state": 4
+      }
+    },
+    {
+      "energyDomain": "cloud_server",
+      "model": "command-r7b-12-2024",
+      "strategyId": "B3_py_single_pass",
+      "n": 24,
+      "correct": 18,
+      "accuracyPct": 75.0,
+      "ci95": [
+        55.1,
+        88.0
+      ],
+      "meanEnergyGrossJ": 23.53,
+      "meanEnergyIncJ": 5.23,
+      "ecpcGrossJ": 31.37,
+      "ecpcIncJ": 6.97,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 1307.1,
+      "meanPromptTokens": 1588.8,
+      "meanCompletionTokens": 55.0,
+      "meanTotalTokens": 1643.8,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 9,
+      "baseN": 12,
+      "pertCorrect": 9,
+      "pertN": 12,
+      "byBranch": {
+        "cond_prob": {
+          "n": 6,
+          "correct": 6
+        },
+        "inter": {
+          "n": 6,
+          "correct": 5
+        },
+        "coherence": {
+          "n": 6,
+          "correct": 3
+        },
+        "counterfactual": {
+          "n": 6,
+          "correct": 4
+        }
+      },
+      "failures": {
+        "grounding_wrong_mapping": 4,
+        "grounding_invalid_variable": 1,
+        "grounding_arity_mismatch": 1
+      }
+    }
+  ],
+  "localStats": [
+    {
+      "energyDomain": "cpu_package",
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "strategyId": "C0_direct_llm",
+      "n": 4,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        49.0
+      ],
+      "meanEnergyGrossJ": 393.57,
+      "meanEnergyIncJ": 322.74,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 1,
+      "validHwPct": 25.0,
+      "meanLatencyMs": 13727.3,
+      "meanPromptTokens": 771.2,
+      "meanCompletionTokens": 512.0,
+      "meanTotalTokens": 1283.2,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 4,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "direct_numeric_hallucination": 2,
+        "direct_no_number": 2
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "strategyId": "A1_llm_tools_fixed",
+      "n": 4,
+      "correct": 1,
+      "accuracyPct": 25.0,
+      "ci95": [
+        4.6,
+        69.9
+      ],
+      "meanEnergyGrossJ": 587.03,
+      "meanEnergyIncJ": 478.13,
+      "ecpcGrossJ": 2348.11,
+      "ecpcIncJ": 1912.52,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 20009.0,
+      "meanPromptTokens": 1612.8,
+      "meanCompletionTokens": 715.2,
+      "meanTotalTokens": 2328.0,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 1,
+      "baseN": 4,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 1
+        }
+      },
+      "failures": {
+        "grounding_invalid_variable": 2,
+        "grounding_invalid_state": 1
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "strategyId": "A2_llm_tools_typed",
+      "n": 4,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        49.0
+      ],
+      "meanEnergyGrossJ": 543.28,
+      "meanEnergyIncJ": 455.45,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 18576.7,
+      "meanPromptTokens": 1853.8,
+      "meanCompletionTokens": 596.2,
+      "meanTotalTokens": 2450.0,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 4,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "grounding_invalid_variable": 1,
+        "tool_not_called": 1,
+        "grounding_wrong_mapping": 1,
+        "grounding_invalid_state": 1
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "strategyId": "B1_py_number_only",
+      "n": 4,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        49.0
+      ],
+      "meanEnergyGrossJ": 116.0,
+      "meanEnergyIncJ": 97.73,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 3825.6,
+      "meanPromptTokens": 995.5,
+      "meanCompletionTokens": 148.2,
+      "meanTotalTokens": 1143.8,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 4,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "label_error": 2,
+        "grounding_invalid_state": 2
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "strategyId": "B2_py_explained",
+      "n": 4,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        49.0
+      ],
+      "meanEnergyGrossJ": 188.28,
+      "meanEnergyIncJ": 154.72,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 6405.6,
+      "meanPromptTokens": 1035.0,
+      "meanCompletionTokens": 293.5,
+      "meanTotalTokens": 1328.5,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 4,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "label_error": 2,
+        "grounding_invalid_state": 2
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "strategyId": "B3_py_single_pass",
+      "n": 4,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        49.0
+      ],
+      "meanEnergyGrossJ": 380.85,
+      "meanEnergyIncJ": 318.87,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 12978.3,
+      "meanPromptTokens": 1738.5,
+      "meanCompletionTokens": 441.8,
+      "meanTotalTokens": 2180.2,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 4,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "grounding_parse_error": 3,
+        "grounding_invalid_variable": 1
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "llama3.1:8b",
+      "strategyId": "C0_direct_llm",
+      "n": 1,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        79.3
+      ],
+      "meanEnergyGrossJ": 1081.82,
+      "meanEnergyIncJ": 86.78,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 1,
+      "validHwPct": 100.0,
+      "meanLatencyMs": 38063.9,
+      "meanPromptTokens": 752.0,
+      "meanCompletionTokens": 238.0,
+      "meanTotalTokens": 990.0,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 1,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 0,
+          "correct": 0
+        },
+        "inter": {
+          "n": 0,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 0,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "direct_numeric_hallucination": 1
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "llama3.1:8b",
+      "strategyId": "A1_llm_tools_fixed",
+      "n": 1,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        79.3
+      ],
+      "meanEnergyGrossJ": 1347.16,
+      "meanEnergyIncJ": 1183.79,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 45635.2,
+      "meanPromptTokens": 1145.0,
+      "meanCompletionTokens": 270.0,
+      "meanTotalTokens": 1415.0,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 1,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 0,
+          "correct": 0
+        },
+        "inter": {
+          "n": 0,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 0,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "grounding_missing_output": 1
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "llama3.1:8b",
+      "strategyId": "A2_llm_tools_typed",
+      "n": 1,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        79.3
+      ],
+      "meanEnergyGrossJ": 1550.28,
+      "meanEnergyIncJ": 1292.36,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 51230.5,
+      "meanPromptTokens": 3208.0,
+      "meanCompletionTokens": 245.0,
+      "meanTotalTokens": 3453.0,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 1,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 0,
+          "correct": 0
+        },
+        "inter": {
+          "n": 0,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 0,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "grounding_missing_output": 1
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "llama3.1:8b",
+      "strategyId": "B1_py_number_only",
+      "n": 1,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        79.3
+      ],
+      "meanEnergyGrossJ": 315.19,
+      "meanEnergyIncJ": 260.36,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 10581.1,
+      "meanPromptTokens": 980.0,
+      "meanCompletionTokens": 56.0,
+      "meanTotalTokens": 1036.0,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 1,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 0,
+          "correct": 0
+        },
+        "inter": {
+          "n": 0,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 0,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "grounding_wrong_mapping": 1
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "llama3.1:8b",
+      "strategyId": "B2_py_explained",
+      "n": 1,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        79.3
+      ],
+      "meanEnergyGrossJ": 1040.22,
+      "meanEnergyIncJ": 914.86,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 35533.5,
+      "meanPromptTokens": 1068.0,
+      "meanCompletionTokens": 223.0,
+      "meanTotalTokens": 1291.0,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 1,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 0,
+          "correct": 0
+        },
+        "inter": {
+          "n": 0,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 0,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "grounding_wrong_mapping": 1
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "llama3.1:8b",
+      "strategyId": "B3_py_single_pass",
+      "n": 1,
+      "correct": 1,
+      "accuracyPct": 100.0,
+      "ci95": [
+        20.7,
+        100.0
+      ],
+      "meanEnergyGrossJ": 208.38,
+      "meanEnergyIncJ": 175.32,
+      "ecpcGrossJ": 208.38,
+      "ecpcIncJ": 175.32,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 7000.0,
+      "meanPromptTokens": 962.0,
+      "meanCompletionTokens": 39.0,
+      "meanTotalTokens": 1001.0,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 1,
+      "baseN": 1,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 0,
+          "correct": 0
+        },
+        "inter": {
+          "n": 0,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 1
+        },
+        "counterfactual": {
+          "n": 0,
+          "correct": 0
+        }
+      },
+      "failures": {}
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "llama3.2:3b-instruct-q4_K_M",
+      "strategyId": "C0_direct_llm",
+      "n": 4,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        49.0
+      ],
+      "meanEnergyGrossJ": 150.51,
+      "meanEnergyIncJ": 126.2,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 4984.7,
+      "meanPromptTokens": 760.2,
+      "meanCompletionTokens": 31.0,
+      "meanTotalTokens": 791.2,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 4,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "direct_numeric_hallucination": 2,
+        "direct_coherence_mismatch": 1,
+        "direct_no_number": 1
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "llama3.2:3b-instruct-q4_K_M",
+      "strategyId": "A1_llm_tools_fixed",
+      "n": 4,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        49.0
+      ],
+      "meanEnergyGrossJ": 408.77,
+      "meanEnergyIncJ": 335.61,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 13711.3,
+      "meanPromptTokens": 656.2,
+      "meanCompletionTokens": 164.2,
+      "meanTotalTokens": 820.5,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 4,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "grounding_invalid_variable": 3
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "llama3.2:3b-instruct-q4_K_M",
+      "strategyId": "A2_llm_tools_typed",
+      "n": 4,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        49.0
+      ],
+      "meanEnergyGrossJ": 412.43,
+      "meanEnergyIncJ": 350.41,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 13111.4,
+      "meanPromptTokens": 1807.0,
+      "meanCompletionTokens": 104.8,
+      "meanTotalTokens": 1911.8,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 4,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "label_error": 1
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "llama3.2:3b-instruct-q4_K_M",
+      "strategyId": "B1_py_number_only",
+      "n": 4,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        49.0
+      ],
+      "meanEnergyGrossJ": 169.07,
+      "meanEnergyIncJ": 143.92,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 5096.7,
+      "meanPromptTokens": 1002.5,
+      "meanCompletionTokens": 32.2,
+      "meanTotalTokens": 1034.8,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 4,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "grounding_invalid_variable": 1,
+        "grounding_wrong_mapping": 3
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "llama3.2:3b-instruct-q4_K_M",
+      "strategyId": "B2_py_explained",
+      "n": 4,
+      "correct": 0,
+      "accuracyPct": 0.0,
+      "ci95": [
+        0.0,
+        49.0
+      ],
+      "meanEnergyGrossJ": 224.3,
+      "meanEnergyIncJ": 189.32,
+      "ecpcGrossJ": null,
+      "ecpcIncJ": null,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 7442.1,
+      "meanPromptTokens": 1080.8,
+      "meanCompletionTokens": 90.8,
+      "meanTotalTokens": 1171.5,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 0,
+      "baseN": 4,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 0
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "grounding_invalid_variable": 1,
+        "grounding_wrong_mapping": 3
+      }
+    },
+    {
+      "energyDomain": "cpu_package",
+      "model": "llama3.2:3b-instruct-q4_K_M",
+      "strategyId": "B3_py_single_pass",
+      "n": 4,
+      "correct": 1,
+      "accuracyPct": 25.0,
+      "ci95": [
+        4.6,
+        69.9
+      ],
+      "meanEnergyGrossJ": 177.77,
+      "meanEnergyIncJ": 151.41,
+      "ecpcGrossJ": 711.06,
+      "ecpcIncJ": 605.63,
+      "validHwCount": 0,
+      "validHwPct": 0.0,
+      "meanLatencyMs": 5443.0,
+      "meanPromptTokens": 975.2,
+      "meanCompletionTokens": 40.8,
+      "meanTotalTokens": 1016.0,
+      "meanPrefillJ": null,
+      "meanDecodeJ": null,
+      "baseCorrect": 1,
+      "baseN": 4,
+      "pertCorrect": 0,
+      "pertN": 0,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 1
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0
+        }
+      },
+      "failures": {
+        "grounding_wrong_mapping": 3
+      }
+    }
+  ],
+  "mcnemar": [
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-a-03-2025",
+      "nPairs": 24,
+      "stratA": "B3_py_single_pass",
+      "stratB": "C0_direct_llm",
+      "aOnly": 22,
+      "bOnly": 0,
+      "pExact": 0.0
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-a-03-2025",
+      "nPairs": 24,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 11,
+      "bOnly": 0,
+      "pExact": 0.000977
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-a-03-2025",
+      "nPairs": 24,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 5,
+      "bOnly": 0,
+      "pExact": 0.0625
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-a-03-2025",
+      "nPairs": 24,
+      "stratA": "B1_py_number_only",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 12,
+      "bOnly": 0,
+      "pExact": 0.000488
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-a-03-2025",
+      "nPairs": 24,
+      "stratA": "B1_py_number_only",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 6,
+      "bOnly": 0,
+      "pExact": 0.03125
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-a-03-2025",
+      "nPairs": 24,
+      "stratA": "B3_py_single_pass",
+      "stratB": "B1_py_number_only",
+      "aOnly": 0,
+      "bOnly": 1,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-a-03-2025",
+      "nPairs": 24,
+      "stratA": "B1_py_number_only",
+      "stratB": "B2_py_explained",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-r7b-12-2024",
+      "nPairs": 24,
+      "stratA": "B3_py_single_pass",
+      "stratB": "C0_direct_llm",
+      "aOnly": 16,
+      "bOnly": 0,
+      "pExact": 3.1e-05
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-r7b-12-2024",
+      "nPairs": 24,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 16,
+      "bOnly": 1,
+      "pExact": 0.000275
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-r7b-12-2024",
+      "nPairs": 24,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 10,
+      "bOnly": 0,
+      "pExact": 0.001953
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-r7b-12-2024",
+      "nPairs": 24,
+      "stratA": "B1_py_number_only",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 12,
+      "bOnly": 2,
+      "pExact": 0.012939
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-r7b-12-2024",
+      "nPairs": 24,
+      "stratA": "B1_py_number_only",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 7,
+      "bOnly": 2,
+      "pExact": 0.179688
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-r7b-12-2024",
+      "nPairs": 24,
+      "stratA": "B3_py_single_pass",
+      "stratB": "B1_py_number_only",
+      "aOnly": 7,
+      "bOnly": 2,
+      "pExact": 0.179688
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "command-r7b-12-2024",
+      "nPairs": 24,
+      "stratA": "B1_py_number_only",
+      "stratB": "B2_py_explained",
+      "aOnly": 0,
+      "bOnly": 2,
+      "pExact": 0.5
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 48,
+      "stratA": "B3_py_single_pass",
+      "stratB": "C0_direct_llm",
+      "aOnly": 38,
+      "bOnly": 0,
+      "pExact": 0.0
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 48,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 27,
+      "bOnly": 1,
+      "pExact": 0.0
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 48,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 15,
+      "bOnly": 0,
+      "pExact": 6.1e-05
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 48,
+      "stratA": "B1_py_number_only",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 24,
+      "bOnly": 2,
+      "pExact": 1e-05
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 48,
+      "stratA": "B1_py_number_only",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 13,
+      "bOnly": 2,
+      "pExact": 0.007385
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 48,
+      "stratA": "B3_py_single_pass",
+      "stratB": "B1_py_number_only",
+      "aOnly": 7,
+      "bOnly": 3,
+      "pExact": 0.34375
+    },
+    {
+      "energyDomain": "cloud_server",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 48,
+      "stratA": "B1_py_number_only",
+      "stratB": "B2_py_explained",
+      "aOnly": 0,
+      "bOnly": 2,
+      "pExact": 0.5
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "nPairs": 4,
+      "stratA": "B3_py_single_pass",
+      "stratB": "C0_direct_llm",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "nPairs": 4,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 0,
+      "bOnly": 1,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "nPairs": 4,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "nPairs": 4,
+      "stratA": "B1_py_number_only",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 0,
+      "bOnly": 1,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "nPairs": 4,
+      "stratA": "B1_py_number_only",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "nPairs": 4,
+      "stratA": "B3_py_single_pass",
+      "stratB": "B1_py_number_only",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest",
+      "nPairs": 4,
+      "stratA": "B1_py_number_only",
+      "stratB": "B2_py_explained",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.1:8b",
+      "nPairs": 1,
+      "stratA": "B3_py_single_pass",
+      "stratB": "C0_direct_llm",
+      "aOnly": 1,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.1:8b",
+      "nPairs": 1,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 1,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.1:8b",
+      "nPairs": 1,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 1,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.1:8b",
+      "nPairs": 1,
+      "stratA": "B1_py_number_only",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.1:8b",
+      "nPairs": 1,
+      "stratA": "B1_py_number_only",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.1:8b",
+      "nPairs": 1,
+      "stratA": "B3_py_single_pass",
+      "stratB": "B1_py_number_only",
+      "aOnly": 1,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.1:8b",
+      "nPairs": 1,
+      "stratA": "B1_py_number_only",
+      "stratB": "B2_py_explained",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.2:3b-instruct-q4_K_M",
+      "nPairs": 4,
+      "stratA": "B3_py_single_pass",
+      "stratB": "C0_direct_llm",
+      "aOnly": 1,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.2:3b-instruct-q4_K_M",
+      "nPairs": 4,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 1,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.2:3b-instruct-q4_K_M",
+      "nPairs": 4,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 1,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.2:3b-instruct-q4_K_M",
+      "nPairs": 4,
+      "stratA": "B1_py_number_only",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.2:3b-instruct-q4_K_M",
+      "nPairs": 4,
+      "stratA": "B1_py_number_only",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.2:3b-instruct-q4_K_M",
+      "nPairs": 4,
+      "stratA": "B3_py_single_pass",
+      "stratB": "B1_py_number_only",
+      "aOnly": 1,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "llama3.2:3b-instruct-q4_K_M",
+      "nPairs": 4,
+      "stratA": "B1_py_number_only",
+      "stratB": "B2_py_explained",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 9,
+      "stratA": "B3_py_single_pass",
+      "stratB": "C0_direct_llm",
+      "aOnly": 2,
+      "bOnly": 0,
+      "pExact": 0.5
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 9,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 2,
+      "bOnly": 1,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 9,
+      "stratA": "B3_py_single_pass",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 2,
+      "bOnly": 0,
+      "pExact": 0.5
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 9,
+      "stratA": "B1_py_number_only",
+      "stratB": "A1_llm_tools_fixed",
+      "aOnly": 0,
+      "bOnly": 1,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 9,
+      "stratA": "B1_py_number_only",
+      "stratB": "A2_llm_tools_typed",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 9,
+      "stratA": "B3_py_single_pass",
+      "stratB": "B1_py_number_only",
+      "aOnly": 2,
+      "bOnly": 0,
+      "pExact": 0.5
+    },
+    {
+      "energyDomain": "cpu_package",
+      "scope": "POOLED (tutti i modelli)",
+      "nPairs": 9,
+      "stratA": "B1_py_number_only",
+      "stratB": "B2_py_explained",
+      "aOnly": 0,
+      "bOnly": 0,
+      "pExact": 1.0
+    }
+  ],
+  "generatedFigures": [
+    "figura_pareto_cloud.svg",
+    "figura_base_vs_perturbata_cloud.svg",
+    "figura_errori_cloud.svg",
+    "figura_pareto_locale_cpu.svg",
+    "figura_errori_locale_cpu.svg"
+  ]
+}

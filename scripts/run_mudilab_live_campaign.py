@@ -45,6 +45,54 @@ def mcnemar_exact_p(b: int, c: int) -> float:
     return min(1.0, 2.0 * p)
 
 
+_CONFUSABLE_COST_VARS = frozenset({
+    "ThisCarCost",
+    "CarValue",
+    "OtherCarCost",
+    "PropCost",
+    "MedCost",
+    "ILiCost",
+})
+_CONFUSABLE_SKILL_VARS = frozenset({"DrivQuality", "DrivingSkill", "SocioEcon"})
+_BRANCH_DIFFICULTY_WEIGHT = {
+    "cond_prob": 0,
+    "inter": 1,
+    "coherence": 2,
+    "counterfactual": 3,
+}
+_DIFFICULTY_LABELS = {
+    "L1_easy": "L1 Facile",
+    "L2_medium": "L2 Medio",
+    "L3_hard": "L3 Difficile",
+}
+
+
+def _classify_task_difficulty_fallback(task: dict[str, Any]) -> dict[str, Any]:
+    ev = task.get("evidence") or {}
+    iv = task.get("intervention") or {}
+    target = str(task.get("targetVariable") or "")
+    ramo = str(task.get("ramo") or "cond_prob")
+    variant = str(task.get("networkVariant") or "base")
+    vars_used = set(ev.keys()) | set(iv.keys()) | ({target} if target else set())
+    cost_hits = len(vars_used & _CONFUSABLE_COST_VARS)
+    skill_hits = len(vars_used & _CONFUSABLE_SKILL_VARS)
+    score = _BRANCH_DIFFICULTY_WEIGHT.get(ramo, 1)
+    if variant == "perturbed":
+        score += 1
+    if cost_hits >= 2:
+        score += 2
+    elif cost_hits == 1:
+        score += 1
+    elif skill_hits >= 1:
+        score += 1
+    tier = "L1_easy" if score <= 1 else ("L2_medium" if score <= 3 else "L3_hard")
+    return {
+        "difficulty": tier,
+        "difficultyLabel": _DIFFICULTY_LABELS[tier],
+        "difficultyScore": score,
+    }
+
+
 def select_stratified_tasks(
     base_url: str,
     suite_id: str,
@@ -54,6 +102,14 @@ def select_stratified_tasks(
 ) -> list[dict[str, Any]]:
     data = json.loads(urllib.request.urlopen(f"{base_url}/api/mudilab/suite/{suite_id}", timeout=20).read().decode())
     tasks = data["tasks"]
+    missing_diff = any(not t.get("difficulty") for t in tasks)
+    if missing_diff:
+        print(
+            f"Note: {base_url} served {suite_id} without 'difficulty' fields (old backend); computing L1/L2/L3 locally.",
+            flush=True,
+        )
+        tasks = [t if t.get("difficulty") else {**t, **_classify_task_difficulty_fallback(t)} for t in tasks]
+
     if difficulties and "all" not in difficulties:
         allowed = set(difficulties)
         tasks = [t for t in tasks if t.get("difficulty") in allowed]

@@ -1839,6 +1839,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                 const exactCloudSpecs: Array<{ provider: string; model: string }> = [
                   { provider: 'openrouter', model: 'nvidia/nemotron-3.5-super-vl:free' },
                   { provider: 'groq', model: 'llama-3.1-8b-instant' },
+                  { provider: 'nvidia', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b' },
                   { provider: 'nvidia', model: 'thinkingmachines/inkling-2-small' },
                   { provider: 'nvidia', model: 'mistralai/mistral-large-4-1t-a52b' },
                   { provider: 'gemini', model: 'gemini-2.5-flash' }

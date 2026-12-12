@@ -107,16 +107,16 @@
     },
     {
       "task_id": "SACHS_CND05",
-      "query": "Given that Raf phosphorylation is AVG, how likely is it that PKA activity is HIGH?",
+      "query": "Given that Akt phosphorylation is AVG, how likely is it that PKA activity is HIGH?",
       "ramo": "cond_prob",
       "etichetta_attesa": "backward_reasoning",
       "evidence": {
-        "Raf": "AVG"
+        "Akt": "AVG"
       },
       "intervention": {},
       "target_variable": "PKA",
       "target_state": "HIGH",
-      "expected_probability": 0.0503555353,
+      "expected_probability": 0.0829853489,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -127,16 +127,16 @@
     },
     {
       "task_id": "SACHS_CND06",
-      "query": "Given that Erk phosphorylation is HIGH, how likely is it that PKA activity is LOW?",
+      "query": "Given that P38 activity is HIGH, how likely is it that PKA activity is LOW?",
       "ramo": "cond_prob",
       "etichetta_attesa": "backward_reasoning",
       "evidence": {
-        "Erk": "HIGH"
+        "P38": "HIGH"
       },
       "intervention": {},
       "target_variable": "PKA",
       "target_state": "LOW",
-      "expected_probability": 0.6583399445,
+      "expected_probability": 0.6604084266,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -227,16 +227,16 @@
     },
     {
       "task_id": "SACHS_INT05",
-      "query": "If we intervene so that PKA activity is AVG, what is the probability that Raf phosphorylation is LOW?",
+      "query": "If we intervene so that PKA activity is AVG, what is the probability that Akt phosphorylation is LOW?",
       "ramo": "inter",
       "etichetta_attesa": "intervention",
       "evidence": {},
       "intervention": {
         "PKA": "AVG"
       },
-      "target_variable": "Raf",
+      "target_variable": "Akt",
       "target_state": "LOW",
-      "expected_probability": 0.5388589751,
+      "expected_probability": 0.672169366,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -247,16 +247,16 @@
     },
     {
       "task_id": "SACHS_INT06",
-      "query": "If we intervene so that PKA activity is HIGH, what is the probability that Erk phosphorylation is LOW?",
+      "query": "If we intervene so that PKA activity is HIGH, what is the probability that P38 activity is LOW?",
       "ramo": "inter",
       "etichetta_attesa": "intervention",
       "evidence": {},
       "intervention": {
         "PKA": "HIGH"
       },
-      "target_variable": "Erk",
+      "target_variable": "P38",
       "target_state": "LOW",
-      "expected_probability": 0.3775110074,
+      "expected_probability": 0.1731119575,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -347,16 +347,16 @@
     },
     {
       "task_id": "SACHS_COH05",
-      "query": "Are the conditions compatible when Raf phosphorylation is LOW and we test whether PKA activity is AVG?",
+      "query": "Are the conditions compatible when Akt phosphorylation is LOW and we test whether PKA activity is AVG?",
       "ramo": "coherence",
       "etichetta_attesa": "coherence",
       "evidence": {
-        "Raf": "LOW"
+        "Akt": "LOW"
       },
       "intervention": {},
       "target_variable": "PKA",
       "target_state": "AVG",
-      "expected_probability": 0.777201048,
+      "expected_probability": 0.7678077238,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": "compatible",
@@ -367,16 +367,16 @@
     },
     {
       "task_id": "SACHS_COH06",
-      "query": "Are the conditions compatible when Erk phosphorylation is LOW and we test whether PKA activity is LOW?",
+      "query": "Are the conditions compatible when P38 activity is LOW and we test whether PKA activity is AVG?",
       "ramo": "coherence",
       "etichetta_attesa": "coherence",
       "evidence": {
-        "Erk": "LOW"
+        "P38": "LOW"
       },
       "intervention": {},
       "target_variable": "PKA",
-      "target_state": "LOW",
-      "expected_probability": 0.309084621,
+      "target_state": "AVG",
+      "expected_probability": 0.0604993828,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": "non_compatibile",
@@ -471,18 +471,18 @@
     },
     {
       "task_id": "SACHS_CF05",
-      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that PKA activity is LOW (rather than PKA activity is AVG) is both necessary and sufficient for Raf phosphorylation is LOW.",
+      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that PKA activity is LOW (rather than PKA activity is AVG) is both necessary and sufficient for Akt phosphorylation is LOW.",
       "ramo": "counterfactual",
       "etichetta_attesa": "counterfactual",
       "evidence": {},
       "intervention": {
         "PKA": "LOW"
       },
-      "target_variable": "Raf",
+      "target_variable": "Akt",
       "target_state": "LOW",
       "expected_probability": null,
       "expected_lower": 0.0,
-      "expected_upper": 0.2869074097,
+      "expected_upper": 0.3117118224,
       "expected_decision": null,
       "network_variant": "base",
       "network_sha256": "b7bd3931192f9e529f0f88bba15fca6cc61ba3c805d5c8ae57eba57ed3b332ec",
@@ -492,18 +492,18 @@
     },
     {
       "task_id": "SACHS_CF06",
-      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that PKA activity is LOW (rather than PKA activity is AVG) is both necessary and sufficient for Erk phosphorylation is LOW.",
+      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that PKA activity is LOW (rather than PKA activity is AVG) is both necessary and sufficient for P38 activity is LOW.",
       "ramo": "counterfactual",
       "etichetta_attesa": "counterfactual",
       "evidence": {},
       "intervention": {
         "PKA": "LOW"
       },
-      "target_variable": "Erk",
+      "target_variable": "P38",
       "target_state": "LOW",
       "expected_probability": null,
-      "expected_lower": 0.0,
-      "expected_upper": 0.2062702804,
+      "expected_lower": 0.246792637,
+      "expected_upper": 0.400669555,
       "expected_decision": null,
       "network_variant": "perturbed",
       "network_sha256": "4159c0d819ea00ccd623ac98d1c2d8fb478a76f996833bf1b07f504d366a8d50",

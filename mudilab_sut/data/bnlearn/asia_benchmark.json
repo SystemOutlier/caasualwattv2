@@ -27,16 +27,16 @@
   "tasks": [
     {
       "task_id": "ASIA_CND01",
-      "query": "Given that the patient has tuberculosis, how likely is it that the patient did not visit Asia?",
+      "query": "Given that the patient has either tuberculosis or lung cancer, how likely is it that the patient did not visit Asia?",
       "ramo": "cond_prob",
       "etichetta_attesa": "backward_reasoning",
       "evidence": {
-        "tub": "yes"
+        "either": "yes"
       },
       "intervention": {},
       "target_variable": "asia",
       "target_state": "no",
-      "expected_probability": 0.9519230769,
+      "expected_probability": 0.9842274943,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -87,16 +87,16 @@
     },
     {
       "task_id": "ASIA_CND04",
-      "query": "Given that the patient has neither tuberculosis nor lung cancer, how likely is it that the patient recently visited Asia?",
+      "query": "Given that the patient does not have tuberculosis, how likely is it that the patient recently visited Asia?",
       "ramo": "cond_prob",
       "etichetta_attesa": "backward_reasoning",
       "evidence": {
-        "either": "no"
+        "tub": "no"
       },
       "intervention": {},
       "target_variable": "asia",
       "target_state": "yes",
-      "expected_probability": 0.4085947988,
+      "expected_probability": 0.4535592048,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -107,16 +107,16 @@
     },
     {
       "task_id": "ASIA_CND05",
-      "query": "Given that the patient suffers from dyspnoea, how likely is it that the patient does not have tuberculosis?",
+      "query": "Given that the patient has either tuberculosis or lung cancer, how likely is it that the patient does not have tuberculosis?",
       "ramo": "cond_prob",
       "etichetta_attesa": "backward_reasoning",
       "evidence": {
-        "dysp": "yes"
+        "either": "yes"
       },
       "intervention": {},
       "target_variable": "tub",
       "target_state": "no",
-      "expected_probability": 0.9811546925,
+      "expected_probability": 0.8395754921,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -127,16 +127,16 @@
     },
     {
       "task_id": "ASIA_CND06",
-      "query": "Given that the chest X-ray is normal, how likely is it that the patient has tuberculosis?",
+      "query": "Given that the patient does not have dyspnoea, how likely is it that the patient has tuberculosis?",
       "ramo": "cond_prob",
       "etichetta_attesa": "backward_reasoning",
       "evidence": {
-        "xray": "no"
+        "dysp": "no"
       },
       "intervention": {},
       "target_variable": "tub",
       "target_state": "yes",
-      "expected_probability": 0.3862169984,
+      "expected_probability": 0.2544285782,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -147,16 +147,16 @@
     },
     {
       "task_id": "ASIA_INT01",
-      "query": "If we intervene so that the patient recently visited Asia, what is the probability that the patient has tuberculosis?",
+      "query": "If we intervene so that the patient recently visited Asia, what is the probability that the patient has either tuberculosis or lung cancer?",
       "ramo": "inter",
       "etichetta_attesa": "intervention",
       "evidence": {},
       "intervention": {
         "asia": "yes"
       },
-      "target_variable": "tub",
+      "target_variable": "either",
       "target_state": "yes",
-      "expected_probability": 0.05,
+      "expected_probability": 0.10225,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -207,16 +207,16 @@
     },
     {
       "task_id": "ASIA_INT04",
-      "query": "If we intervene so that the patient did not visit Asia, what is the probability that the patient has either tuberculosis or lung cancer?",
+      "query": "If we intervene so that the patient did not visit Asia, what is the probability that the patient has tuberculosis?",
       "ramo": "inter",
       "etichetta_attesa": "intervention",
       "evidence": {},
       "intervention": {
         "asia": "no"
       },
-      "target_variable": "either",
+      "target_variable": "tub",
       "target_state": "yes",
-      "expected_probability": 0.445145544,
+      "expected_probability": 0.3827685,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -227,16 +227,16 @@
     },
     {
       "task_id": "ASIA_INT05",
-      "query": "If we intervene so that the patient has tuberculosis, what is the probability that the patient suffers from dyspnoea?",
+      "query": "If we intervene so that the patient does not have tuberculosis, what is the probability that the patient suffers from dyspnoea?",
       "ramo": "inter",
       "etichetta_attesa": "intervention",
       "evidence": {},
       "intervention": {
-        "tub": "yes"
+        "tub": "no"
       },
       "target_variable": "dysp",
       "target_state": "yes",
-      "expected_probability": 0.79,
+      "expected_probability": 0.43225,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -247,16 +247,16 @@
     },
     {
       "task_id": "ASIA_INT06",
-      "query": "If we intervene so that the patient does not have tuberculosis, what is the probability that the chest X-ray is positive?",
+      "query": "If we intervene so that the patient has tuberculosis, what is the probability that the chest X-ray is positive?",
       "ramo": "inter",
       "etichetta_attesa": "intervention",
       "evidence": {},
       "intervention": {
-        "tub": "no"
+        "tub": "yes"
       },
       "target_variable": "xray",
       "target_state": "yes",
-      "expected_probability": 0.7372580519,
+      "expected_probability": 0.5997404466,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -267,16 +267,16 @@
     },
     {
       "task_id": "ASIA_COH01",
-      "query": "Are the conditions compatible when the patient has tuberculosis and we test whether the patient did not visit Asia?",
+      "query": "Are the conditions compatible when the patient has either tuberculosis or lung cancer and we test whether the patient did not visit Asia?",
       "ramo": "coherence",
       "etichetta_attesa": "coherence",
       "evidence": {
-        "tub": "yes"
+        "either": "yes"
       },
       "intervention": {},
       "target_variable": "asia",
       "target_state": "no",
-      "expected_probability": 0.9519230769,
+      "expected_probability": 0.9842274943,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": "compatible",
@@ -327,16 +327,16 @@
     },
     {
       "task_id": "ASIA_COH04",
-      "query": "Are the conditions compatible when the patient has either tuberculosis or lung cancer and we test whether the patient recently visited Asia?",
+      "query": "Are the conditions compatible when the patient has tuberculosis and we test whether the patient recently visited Asia?",
       "ramo": "coherence",
       "etichetta_attesa": "coherence",
       "evidence": {
-        "either": "yes"
+        "tub": "yes"
       },
       "intervention": {},
       "target_variable": "asia",
       "target_state": "yes",
-      "expected_probability": 0.3233983431,
+      "expected_probability": 0.179597479,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": "non_compatibile",
@@ -347,16 +347,16 @@
     },
     {
       "task_id": "ASIA_COH05",
-      "query": "Are the conditions compatible when the patient suffers from dyspnoea and we test whether the patient does not have tuberculosis?",
+      "query": "Are the conditions compatible when the patient has either tuberculosis or lung cancer and we test whether the patient does not have tuberculosis?",
       "ramo": "coherence",
       "etichetta_attesa": "coherence",
       "evidence": {
-        "dysp": "yes"
+        "either": "yes"
       },
       "intervention": {},
       "target_variable": "tub",
       "target_state": "no",
-      "expected_probability": 0.9811546925,
+      "expected_probability": 0.8395754921,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": "compatible",
@@ -367,16 +367,16 @@
     },
     {
       "task_id": "ASIA_COH06",
-      "query": "Are the conditions compatible when the chest X-ray is positive and we test whether the patient has tuberculosis?",
+      "query": "Are the conditions compatible when the patient suffers from dyspnoea and we test whether the patient has tuberculosis?",
       "ramo": "coherence",
       "etichetta_attesa": "coherence",
       "evidence": {
-        "xray": "yes"
+        "dysp": "yes"
       },
       "intervention": {},
       "target_variable": "tub",
       "target_state": "yes",
-      "expected_probability": 0.251500809,
+      "expected_probability": 0.3317390813,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": "non_compatibile",
@@ -387,18 +387,18 @@
     },
     {
       "task_id": "ASIA_CF01",
-      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that the patient recently visited Asia (rather than the patient did not visit Asia) is both necessary and sufficient for the patient has tuberculosis.",
+      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that the patient recently visited Asia (rather than the patient did not visit Asia) is both necessary and sufficient for the patient has either tuberculosis or lung cancer.",
       "ramo": "counterfactual",
       "etichetta_attesa": "counterfactual",
       "evidence": {},
       "intervention": {
         "asia": "yes"
       },
-      "target_variable": "tub",
+      "target_variable": "either",
       "target_state": "yes",
       "expected_probability": null,
-      "expected_lower": 0.04,
-      "expected_upper": 0.05,
+      "expected_lower": 0.0378,
+      "expected_upper": 0.10225,
       "expected_decision": null,
       "network_variant": "base",
       "network_sha256": "9f770c96940dc4d860b581602120790ac538983b30b28d38631b8184dc7b5f89",
@@ -450,18 +450,18 @@
     },
     {
       "task_id": "ASIA_CF04",
-      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that the patient recently visited Asia (rather than the patient did not visit Asia) is both necessary and sufficient for the patient has either tuberculosis or lung cancer.",
+      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that the patient recently visited Asia (rather than the patient did not visit Asia) is both necessary and sufficient for the patient has tuberculosis.",
       "ramo": "counterfactual",
       "etichetta_attesa": "counterfactual",
       "evidence": {},
       "intervention": {
         "asia": "yes"
       },
-      "target_variable": "either",
+      "target_variable": "tub",
       "target_state": "yes",
       "expected_probability": null,
       "expected_lower": 0.0,
-      "expected_upper": 0.3569274573,
+      "expected_upper": 0.14056676,
       "expected_decision": null,
       "network_variant": "perturbed",
       "network_sha256": "a8c36c71334311e63691d46d198f27d9a932fdad26a81ae0eaefb1cd9ab3f6d1",

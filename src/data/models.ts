@@ -455,6 +455,21 @@ export const CLOUD_MODELS: OllamaModelInfo[] = [
   }),
   buildCloudCatalogEntry({
     provider: 'nvidia',
+    modelId: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    name: 'NVIDIA NIM -> Nemotron 3.5 Super VL (120B / 12B active MoE)',
+    family: 'NVIDIA NIM',
+    parameterSizeB: 120.0,
+    activeParametersB: 12.0,
+    parameterLabel: '120B / 12B active (MoE)',
+    quantization: 'FP8/Cloud',
+    contextLength: 131072,
+    description: 'NVIDIA Nemotron 3.5 Super VL MoE (120B total / 12B active) served via NVIDIA NIM (NVIDIA_API_KEY).',
+    architectureType: 'moe',
+    architectureKnown: true,
+    isParameterCountEstimated: false
+  }),
+  buildCloudCatalogEntry({
+    provider: 'nvidia',
     modelId: 'mistralai/mistral-large-4-1t-a52b',
     name: 'NVIDIA NIM -> Mistral Large 4 (1T / 52B active MoE)',
     family: 'NVIDIA NIM',

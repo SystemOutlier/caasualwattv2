@@ -164,6 +164,8 @@ def run_one(
     ollama_host: str = "http://localhost:11434",
     timeout_s: int = 60,
     cascade_model: str = "",
+    llamacpp_host: str = "http://127.0.0.1:8081",
+    use_llguidance: bool = True,
 ) -> dict[str, Any]:
     body_obj: dict[str, Any] = {
         "strategyId": strategy_id,
@@ -178,6 +180,9 @@ def run_one(
         body_obj["cascadeModel"] = cascade_model
     if execution_target == "local_ollama":
         body_obj["ollamaHost"] = ollama_host
+    elif execution_target == "local_llamacpp":
+        body_obj["llamacppHost"] = llamacpp_host
+        body_obj["useLlguidance"] = use_llguidance
     else:
         body_obj["cloudProvider"] = provider
     payload = json.dumps(body_obj).encode("utf-8")
@@ -340,12 +345,14 @@ def main() -> None:
     parser.add_argument("--suites", nargs="+", default=["insurance_161:2", "asia_bnlearn:1", "sachs_bnlearn:1"])
     parser.add_argument("--difficulty", nargs="+", default=["all"], choices=["all", *DIFFICULTIES], help="Filter tasks by difficulty tier (L1_easy, L2_medium, L3_hard)")
     parser.add_argument("--by-difficulty", type=int, default=0, help="Sample N tasks per difficulty tier (overrides per-branch count)")
-    parser.add_argument("--provider", default="cohere", help="Cloud provider (cohere, nvidia, openrouter, ...) or local_ollama")
-    parser.add_argument("--target", choices=["auto", "cloud_model", "local_ollama"], default="auto")
+    parser.add_argument("--provider", default="cohere", help="Cloud provider (cohere, nvidia, openrouter, ...) or local_ollama / local_llamacpp")
+    parser.add_argument("--target", choices=["auto", "cloud_model", "local_ollama", "local_llamacpp"], default="auto")
     parser.add_argument("--ollama-host", default="http://localhost:11434")
+    parser.add_argument("--llamacpp-host", default="http://127.0.0.1:8081", help="Optional llama-server host for local_llamacpp (llguidance) micro-benchmark")
+    parser.add_argument("--no-llguidance", action="store_true", help="Disable llguidance Lark grammar on local_llamacpp (use native llama-server json_schema GBNF)")
     parser.add_argument("--models", nargs="+", default=["command-r7b-12-2024", "command-a-03-2025"])
     parser.add_argument("--cascade-model", default="", help="Optional fallback model for B6_py_energy_cascade (e.g. qwen3:14b)")
-    parser.add_argument("--strategies", nargs="+", default=STRATEGIES, choices=STRATEGIES, help="Subset of strategies to execute")
+    parser.add_argument("--strategies", nargs="+", default=STRATEGIES, help="Subset of strategies to execute")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--delay", type=float, default=3.0)
     parser.add_argument("--retries", type=int, default=2, help="Max attempts per run on transient errors (default 2)")
@@ -356,7 +363,13 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.target == "auto":
-        execution_target = "local_ollama" if args.provider.lower() in ("local", "ollama", "local_ollama") else "cloud_model"
+        prov_l = args.provider.lower()
+        if prov_l in ("local", "ollama", "local_ollama"):
+            execution_target = "local_ollama"
+        elif prov_l in ("llamacpp", "llama_cpp", "llama_server", "local_llamacpp", "llguidance"):
+            execution_target = "local_llamacpp"
+        else:
+            execution_target = "cloud_model"
     else:
         execution_target = args.target
     timeout_s = args.timeout if args.timeout > 0 else 180
@@ -460,6 +473,8 @@ def main() -> None:
                 retries=args.retries, delay_s=args.delay, execution_target=execution_target,
                 ollama_host=args.ollama_host, timeout_s=timeout_s,
                 cascade_model=args.cascade_model,
+                llamacpp_host=args.llamacpp_host,
+                use_llguidance=not args.no_llguidance,
             )
             new_runs.append(res)
             ok_flag = res.get("verdict") is not None
@@ -473,7 +488,7 @@ def main() -> None:
                 pool.submit(
                     run_one, args.base_url, sid, task, strat, args.provider, model,
                     args.retries, args.delay, execution_target, args.ollama_host, timeout_s,
-                    args.cascade_model,
+                    args.cascade_model, args.llamacpp_host, not args.no_llguidance,
                 ): (sid, task["taskId"], strat, model)
                 for sid, task, strat, model in jobs
             }

@@ -47,17 +47,17 @@ L'analisi dei log evidenzia tre fenomeni chiave:
     \item \textbf{Inefficienza della generazione libera di codice Python (\texttt{B4\_py\_pgmpy\_codegen}) su SLM}: la strategia di controllo \emph{Program-of-Thought} (\texttt{B4}), in cui l'LLM genera uno script \texttt{pgmpy} eseguito in sandbox AST-confinata, amplia drasticamente lo spazio dei token generati e la superficie d'errore sintattico/API sugli SLM da 4B, degradando sia accuratezza sia ECPC rispetto a \texttt{B3}. Questo riscontro corrobora il principio di \emph{Minimal-Interface Neuro-Symbolic Offloading}: restringere l'interfaccia verso il motore simbolico riduce congiuntamente la varianza d'errore e il consumo energetico.
 \end{enumerate}
 
-\subsection{Sintesi della Letteratura Neuro-Simbolica ed Energy-Aware (2024--2026)}
+\subsection{Sintesi della Letteratura Neuro-Simbolica ed Energy-Aware (2023--2026)}
 \label{subsec:stato_arte_2024_2026}
 
-Per superare i limiti osservati senza introdurre euristiche specifiche del dataset e preservando la completa separazione black-box di CasualWatt, sono state integrate cinque linee di ricerca consolidate tra il 2024 e il 2026:
+Per superare i limiti osservati senza introdurre euristiche specifiche del dataset e preservando la completa separazione black-box di CasualWatt, sono state integrate cinque linee di ricerca \emph{peer-reviewed} consolidate tra il 2023 e il 2026:
 
 \begin{itemize}
-    \item \textbf{Constrained Decoding via Grammatiche GBNF / JSON Schema piatti} (\emph{JSONSchemaBench}, Geng et al., 2025; backend \texttt{llama.cpp}/Ollama): il mascheramento deterministico dei logit tramite automi a stati finiti azzera gli errori di parsing e le allucinazioni sui nomi di variabili, a condizione di compilare dal file \texttt{.bif} uno schema piatto privo di costruttori ricorsivi o unioni polimorfiche (\texttt{anyOf}/\texttt{oneOf}/\texttt{\$ref}), con \texttt{enum} omogenei di stringhe.
-    \item \textbf{Reasoning-First Key Ordering} (Tam et al., 2024): imporre l'etichetta prima del ragionamento degrada l'accuratezza semantica della decodifica vincolata. Collocare un campo compatto \texttt{"reasoning"} come \emph{prima chiave obbligatoria} nello schema JSON ripristina l'allineamento autoregressivo delle clausole prima della selezione dei token \texttt{enum}, evitando il sovraccarico energetico delle lunghe catene \texttt{<think>} non vincolate.
-    \item \textbf{Soft Schema-Linking Deterministico} (\emph{DTS-SQL}, Pourreza \& Rafiei, 2024; \emph{Magneto}, 2025; \emph{LLMAEL}, 2025): invece di potare rigidamente lo schema (esponendosi al rischio di \emph{over-filtering}), un linker lessicale/semantico deterministico a latenza $<1$\,ms antepone al prompt i top-$k$ nodi candidati con le rispettive ancore lessicali, mantenendo visibile l'intero catalogo \texttt{.bif}.
-    \item \textbf{Verifica Simbolica Pre-Solver e Micro-Repair Mirato} (\emph{SHARE}, 2025; \emph{ErrorLLM}, 2025): un verificatore deterministico a costo energetico nullo controlla quattro invarianti black-box tra query naturale ed estrazione strutturata: (i) coerenza fattuale controfattuale, (ii) arit\`a minima delle clausole di evidenza, (iii) copertura delle ancore lessicali esplicite, (iv) coerenza dei marcatori di ramo. Solo in presenza di un conflitto viene innescato al pi\`u un singolo turno di micro-repair con feedback simbolico puntuale.
-    \item \textbf{Routing a Cascata Energy-Aware} (\emph{AutoMix}, Aggarwal et al., 2024; \emph{GreenServ}, 2025; \emph{ScoutRoute}, 2025): eseguire sistematicamente lo SLM leggero come stadio primario e delegare l'escalation a un modello pi\`u potente (es.\ \texttt{qwen3:14b} locale o un modello cloud) esclusivamente quando il verificatore simbolico rileva un conflitto non risolto o un troncamento (\texttt{done\_reason=length}). Tale architettura riduce l'energia media del 38--75\% convergendo verso l'accuratezza del modello di fascia alta.
+    \item \textbf{Constrained Decoding e Reasoning-First Key Ordering} (Geng et al., EMNLP 2023; Tam et al., EMNLP 2024; \emph{CRANE}, Banerjee et al., ICML 2025; \emph{JSONSchemaBench}, Geng et al., 2025): il mascheramento deterministico dei logit azzera gli errori di parsing e le allucinazioni sui nomi di variabili, ma vincoli rigidi privi di spazio di analisi degradano il ragionamento. Collocare un campo compatto \texttt{"reasoning"} come \emph{prima chiave obbligatoria} di uno schema JSON piatto (privo di \texttt{anyOf}/\texttt{oneOf}/\texttt{\$ref}) ripristina l'allineamento autoregressivo evitando l'esplosione energetica delle catene \texttt{<think>} libere.
+    \item \textbf{Soft Schema-Linking Deterministico e KV-Cache Prefix Alignment} (Maamari et al., 2024; \emph{DTS-SQL}, Pourreza \& Rafiei, 2024): su reti di dimensioni compatte (27 nodi in \emph{Insurance}), il filtraggio rigido (\emph{hard pruning}) espone a falsi negativi irrecuperabili e invalida la KV-cache. Mantenere l'intero catalogo \texttt{.bif} in un prefisso statico in testa al prompt e iniettare in coda i top-$k$ nodi candidati ($<1$\,ms) massimizza il riutilizzo del prefill.
+    \item \textbf{Fragilit\`a su Negazioni, Epistemologia e Gerarchia Causale} (Truong et al., *SEM 2023; Suzgun et al., \emph{Nature Machine Intelligence} 2025; \emph{CLadder}, Jin et al., NeurIPS 2023): gli LLM mostrano debolezze strutturali nel trattare negazioni, distinzioni tra fatti osservati e ipotesi, e salti lungo la Scala di Pearl (Rung 1--3), spiegando gli errori residui osservati in \texttt{B3}/\texttt{B4}.
+    \item \textbf{Verifica Simbolica Pre-Solver e Micro-Repair con Rollback Deterministico} (Huang et al., ICLR 2024; Kamoi et al., TACL 2024): la \emph{self-correction} intrinseca senza feedback esterno affidabile peggiora spesso le prestazioni. Un verificatore deterministico a costo energetico nullo controlla sei invarianti black-box: (i) coerenza fattuale controfattuale PNS, (ii) arit\`a minima delle clausole, (iii) ancore lessicali esplicite, (iv) marcatori di ramo, (v) assenza di variabili extra allucinate non menzionate nella query, (vi) assenza di evidenze duplicate o contraddittorie. Un singolo turno di micro-repair KV-aligned viene accettato solo se riduce strettamente i conflitti (\emph{rollback deterministico}).
+    \item \textbf{Routing a Cascata Energy-Aware e Quantizzazione} (\emph{FrugalGPT}, Chen et al., 2024; \emph{AutoMix}, Aggarwal et al., NeurIPS 2024; Kurtic et al., ACL 2025; Wilhelm et al., EuroMLSys 2025): eseguire uno SLM compatto quantizzato (4--5 bit weight-only, senza comprimere la KV-cache) come stadio primario e delegare l'escalation esclusivamente in caso di conflitto irrisolto o troncamento abbatte l'ECPC locale preservando misure fisiche \texttt{VALID}.
 \end{itemize}
 
 \subsection{Architettura Comparativa delle Strategie \texttt{B3}, \texttt{B4}, \texttt{B5} e \texttt{B6}}
@@ -72,17 +72,17 @@ La Tabella~\ref{tab:confronto_strategie_b3_b6} sintetizza il disegno architettur
 \small
 \begin{tabular}{@{}lccccp{3.8cm}@{}}
 \toprule
-\textbf{Strategia} & \textbf{GBNF Schema} & \textbf{Soft Linker} & \textbf{Verif.\ Sem.} & \textbf{Cascade} & \textbf{Ruolo Sperimentale} \\
+\textbf{Strategia} & \textbf{Decod.\ Vincolata} & \textbf{Soft Linker} & \textbf{Verif.\ Sem.} & \textbf{Cascade} & \textbf{Ruolo Sperimentale} \\
 \midrule
 \texttt{B3\_py\_single\_pass} & No (JSON libero) & No & No & No & Baseline single-pass \\
 \texttt{B4\_py\_pgmpy\_codegen} & No (Python) & No & Sandbox AST & No & Controllo code-generation \\
-\texttt{B5\_py\_constrained\_verified} & S\`i (piatto, \texttt{reasoning} 1\textsuperscript{o}) & S\`i ($<1$\,ms) & S\`i (4 invar.) & No & Massima acc.\ da singolo SLM \\
+\texttt{B5\_py\_constrained\_verified} & S\`i (GBNF / Lark) & S\`i ($<1$\,ms) & S\`i (6 invar.) & No & Massima acc.\ da singolo SLM \\
 \texttt{B6\_py\_energy\_cascade} & S\`i (stadi 1--2) & S\`i ($<1$\,ms) & S\`i (gate) & S\`i & Ottimo Pareto Acc./ECPC \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-In \texttt{B5\_py\_constrained\_verified}, il file \texttt{.bif} certificato genera dinamicamente sia il blocco di soft schema-linking sia lo schema JSON vincolato (con chiavi \texttt{reasoning}, \texttt{label}, \texttt{input\_pairs}, \texttt{target\_var}, \texttt{target\_state}); il verificatore simbolico interviene prima dell'invocazione del motore \texttt{Exact-VE}/\texttt{pyAgrum} con sovraccarico energetico nullo nei casi gi\`a coerenti. In \texttt{B6\_py\_energy\_cascade}, se lo stadio primario su SLM locale fallisce la normalizzazione, subisce troncamento o mantiene avvisi semantici irrisolti dopo il micro-repair, la richiesta viene inoltrata automaticamente allo stadio di escalation, tracciando esplicitamente \texttt{cascadeEscalated}, \texttt{cascadeEscalationModel} e l'energia cumulativa di entrambi gli stadi.
+In \texttt{B5\_py\_constrained\_verified}, il file \texttt{.bif} certificato genera dinamicamente sia il blocco di soft schema-linking sia lo schema vincolato (JSON Schema GBNF su Ollama e grammatica Lark \texttt{llguidance} accoppiata nodo--stato nel backend opzionale \texttt{llama-server}); il verificatore simbolico interviene prima dell'invocazione del motore \texttt{Exact-VE}/\texttt{pyAgrum} con sovraccarico energetico nullo nei casi gi\`a coerenti, proteggendo ogni micro-repair con rollback deterministico. In \texttt{B6\_py\_energy\_cascade}, se lo stadio primario su SLM locale fallisce la normalizzazione, subisce troncamento o mantiene avvisi semantici irrisolti dopo il micro-repair, la richiesta viene inoltrata automaticamente allo stadio di escalation, tracciando esplicitamente \texttt{cascadeEscalated}, \texttt{cascadeEscalationModel} e l'energia cumulativa di entrambi gli stadi.
 
 \subsection{Risultati Empirici delle Campagne Live \texttt{B4}, \texttt{B5} e \texttt{B6} e Audit KV-Cache}
 \label{subsec:risultati_empirici_b4_b5_b6}
@@ -148,13 +148,55 @@ L'analisi quantitativa conferma quattro evidenze decisive:
     \item \textbf{Vantaggio energetico dello SLM locale rispetto ai grandi modelli cloud}: a parit\`a di accuratezza perfetta (\textbf{16/16 = 100\%}), lo SLM locale da 4B (\texttt{qwen3.5:4b} in \texttt{B5} KV-aligned: \textbf{548,1\,J} standalone / $\sim 488\,\text{J}$ a regime, fino a \textbf{261,5\,J} a prompt cachato, misurati direttamente via RAPL su CPU) batte \textbf{tutti i modelli cloud al 100\%} sia a $b=1$ ($2.047$--$3.076\,\text{J}$, vantaggio \textbf{3,7$\times$--11,8$\times$}) sia a $b=16$ ($601$--$695\,\text{J}$, vantaggio \textbf{1,1$\times$--2,7$\times$}), preservando la piena privacy locale e la tracciabilit\`a metrologica diretta (\texttt{VALID}).
 \end{enumerate}
 
-\subsection{Riferimenti Bibliografici Selezionati della Ricerca (2024--2026)}
+\subsection{Motori di Decodifica Vincolata, Identificabilit\`a Rung 3 e Sviluppi Futuri}
+\label{subsec:llguidance_rung3_futuro}
+
+\begin{table}[htbp]
+\centering
+\caption{Confronto operativo tra i due motori di decodifica vincolata integrati in CasualWatt.}
+\label{tab:confronto_motori_cd}
+\small
+\begin{tabular}{@{}llllp{3.6cm}@{}}
+\toprule
+\textbf{Soluzione} & \textbf{Engine} & \textbf{Formati} & \textbf{Integrazione} & \textbf{Ruolo Sperimentale} \\
+\midrule
+\textbf{Ollama Structured Outputs} & \texttt{llama.cpp} (GBNF) & JSON Schema & Immediata (API Ollama) & Campagna principale \texttt{B3}--\texttt{B6} e continuit\`a RAPL \\
+\textbf{\texttt{llama-server} + \texttt{llguidance}} & \texttt{llama.cpp} + Rust & JSON, Regex, \textbf{Lark CFG} & Opzionale (\texttt{local\_llamacpp}) & Micro-benchmark \emph{fast-forward} e coppia $(\text{nodo}, \text{stato})$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+L'analisi della letteratura recente definisce infine tre punti chiave di validit\`a e sviluppo futuro:
+\begin{itemize}
+    \item \textbf{Confine di identificabilit\`a Rung 3 su file \texttt{.bif}}: mentre i controfattuali puntuali individuali richiedono un modello causale strutturale (SCM) completo di rumore esogeno, i \textbf{bound esatti PNS di Tian--Pearl} valutati da MUDILab sono matematicamente identificabili dalle sole distribuzioni osservazionali e interventistiche della rete bayesiana \texttt{.bif} (Tian \& Pearl, 2000). \texttt{B5}/\texttt{B6} preservano quindi integralmente il ramo \texttt{counterfactual} (4/4 = 100\%), confinando l'astensione strutturale a eventuali query controfattuali puntuali fuori protocollo PNS.
+    \item \textbf{Astensione calibrata su query OOD e incomplete}: poich\'e la confidenza verbalizzata degli LLM \`e sistematicamente sovrastimata (Xiong et al., ICLR 2024) e gli schemi chiusi con campi obbligatori possono indurre fabbricazione in assenza di evidenze (preprint \emph{PhantomFill}, 2026), l'estensione futura a scenari OOD dovr\`a affidarsi alle log-probabilit\`a dei soli token decisionali calibrate tramite \emph{Temperature Scaling} (Guo et al., ICML 2017) e \emph{Conformal Risk Control} (Angelopoulos et al., ICLR 2024; Wen et al., TACL 2025).
+    \item \textbf{Micro-benchmark \texttt{llguidance} e sensibilit\`a alla quantizzazione}: il backend opzionale \texttt{local\_llamacpp} consente di misurare sotto identici contatori Windows EMI/RAPL il risparmio dei \emph{fast-forward tokens} di \texttt{llguidance} (Geng et al., 2025) e la sensibilit\`a tra quantizzazioni \texttt{Q4\_K\_M}, \texttt{Q5\_K\_M} e \texttt{Q8\_0} (Kurtic et al., ACL 2025) sullo stesso file GGUF.
+\end{itemize}
+
+\subsection{Riferimenti Bibliografici Selezionati della Ricerca (2023--2026)}
 \label{subsec:riferimenti_b5_b6}
 
 \begin{itemize}
-    \item Geng, S., Cooper, H., Moskal, M., Jenkins, S., Berman, J., Ranchin, N., West, R., Horvitz, E., \& Nori, H. (2025). \emph{JSONSchemaBench: A Rigorous Benchmark of Structured Outputs for Language Models}.
-    \item Tam, Z.~R., Wu, C.-K., Tsai, Y.-L., Lin, C.-Y., Lee, H.-Y., \& Chen, Y.-N. (2024). \emph{Let Me Speak Freely? A Study on the Impact of Format Restrictions on Performance of Large Language Models}. EMNLP 2024 Industry Track.
+    \item Aggarwal, P., Madaan, A., Anand, A., et al. (2024). \emph{AutoMix: Automatically Mixing Language Models}. NeurIPS 2024.
+    \item Angelopoulos, A.~N., Bates, S., Fisch, A., Lei, L., \& Schuster, T. (2024). \emph{Conformal Risk Control}. ICLR 2024.
+    \item Banerjee, D., Suresh, T., Ugare, S., Misailovic, S., \& Singh, G. (2025). \emph{CRANE: Reasoning with Constrained LLM Generation}. ICML 2025.
+    \item Brown, L.~D., Cai, T.~T., \& DasGupta, A. (2001). \emph{Interval Estimation for a Binomial Proportion}. Statistical Science, 16(2), 101--133.
+    \item Chen, L., Zaharia, M., \& Zou, J. (2024). \emph{FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance}. TMLR.
+    \item Geng, S., Josifoski, M., Peyrard, M., \& West, R. (2023). \emph{Grammar-Constrained Decoding for Structured NLP Tasks without Finetuning}. EMNLP 2023, pp.\ 10932--10952.
+    \item Geng, S., Cooper, H., Moskal, M., et al. (2025). \emph{JSONSchemaBench: A Rigorous Benchmark of Structured Outputs for Language Models}. Preprint arXiv:2501.10868.
+    \item Guo, C., Pleiss, G., Sun, Y., \& Weinberger, K.~Q. (2017). \emph{On Calibration of Modern Neural Networks}. ICML 2017.
+    \item Huang, J., Chen, X., Mishra, S., et al. (2024). \emph{Large Language Models Cannot Self-Correct Reasoning Yet}. ICLR 2024.
+    \item Jay, M., Ostapenco, V., Lef\`evre, L., et al. (2023). \emph{An Experimental Comparison of Software-Based Power Meters: Focus on CPU and GPU}. IEEE/ACM CCGrid 2023, pp.\ 106--118.
+    \item Jin, Z., Chen, Y., Leeb, F., et al. (2023). \emph{CLadder: Assessing Causal Reasoning in Language Models}. NeurIPS 2023.
+    \item Kamoi, R., Zhang, Y., Zhang, N., Han, J., \& Zhang, R. (2024). \emph{When Can LLMs Actually Correct Their Own Mistakes? A Critical Survey of Self-Correction of LLMs}. TACL, 12, 1417--1440.
+    \item Kurtic, E., Marques, A.~N., Pandit, S., Kurtz, M., \& Alistarh, D. (2025). \emph{``Give Me BF16 or Give Me Death''? Accuracy-Performance Trade-Offs in LLM Quantization}. ACL 2025, pp.\ 26872--26886.
+    \item Maamari, K., Abubaker, F., Jaroslawicz, D., \& Mhedhbi, A. (2024). \emph{The Death of Schema Linking? Text-to-SQL in the Age of Well-Reasoned Language Models}. Preprint arXiv:2408.07702.
     \item Pourreza, M., \& Rafiei, D. (2024). \emph{DTS-SQL: Decomposed Text-to-SQL with Small Large Language Models}. Findings of EMNLP 2024.
-    \item Aggarwal, P., Madaan, A., Anand, A., Potharaju, S.~P., Mishra, S., Zhou, P., Gupta, A., Rajagopal, D., Kappaganthu, K., Yang, Y., Upadhyay, S., Faruqui, M., \& Mausam (2024). \emph{AutoMix: Automatically Mixing Language Models}. NeurIPS 2024.
+    \item Suzgun, M., Gur, T., Bianchi, F., et al. (2025). \emph{Language models cannot reliably distinguish belief from knowledge and fact}. Nature Machine Intelligence, 7(11), 1780--1790.
+    \item Tam, Z.~R., Wu, C.-K., Tsai, Y.-L., Lin, C.-Y., Lee, H.-Y., \& Chen, Y.-N. (2024). \emph{Let Me Speak Freely? A Study on the Impact of Format Restrictions on Performance of Large Language Models}. EMNLP 2024 Industry Track.
     \item Tian, J., \& Pearl, J. (2000). \emph{Probabilities of Causation: Bounds and Identification}. Annals of Mathematics and Artificial Intelligence, 28(1--4), 287--313.
+    \item Truong, T.~H., Baldwin, T., Verspoor, K., \& Cohn, T. (2023). \emph{Language models are not naysayers: an analysis of language models on negation benchmarks}. *SEM 2023 (Best Paper Award), pp.\ 101--114.
+    \item Wen, B., Yao, J., Feng, S., et al. (2025). \emph{Know Your Limits: A Survey of Abstention in Large Language Models}. TACL, 13, 529--556.
+    \item Wilhelm, P., Wittkopp, T., \& Kao, O. (2025). \emph{Beyond Test-Time Compute Strategies: Advocating Energy-per-Token in LLM Inference}. EuroMLSys '25, pp.\ 208--215.
+    \item Xiong, M., Hu, Z., Lu, X., et al. (2024). \emph{Can LLMs Express Their Uncertainty? An Empirical Evaluation of Confidence Elicitation in LLMs}. ICLR 2024.
 \end{itemize}

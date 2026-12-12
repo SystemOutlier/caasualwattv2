@@ -572,15 +572,21 @@ def handle_normalize_and_infer(payload: dict[str, Any]) -> dict[str, Any]:
     query_str = str(payload.get("query") or "")
     run_sem_verify = bool(payload.get("runSemanticVerify"))
     reasoning_summary = ""
+    raw_input_pairs: list[dict[str, Any]] | None = None
     if isinstance(raw_payload, str):
         try:
             parsed_obj = extract_json_object(raw_payload)
             if isinstance(parsed_obj.get("reasoning"), str):
                 reasoning_summary = parsed_obj["reasoning"].strip()[:400]
+            if isinstance(parsed_obj.get("input_pairs"), list):
+                raw_input_pairs = parsed_obj["input_pairs"]
         except Exception:
             pass
-    elif isinstance(raw_payload, dict) and isinstance(raw_payload.get("reasoning"), str):
-        reasoning_summary = str(raw_payload["reasoning"]).strip()[:400]
+    elif isinstance(raw_payload, dict):
+        if isinstance(raw_payload.get("reasoning"), str):
+            reasoning_summary = str(raw_payload["reasoning"]).strip()[:400]
+        if isinstance(raw_payload.get("input_pairs"), list):
+            raw_input_pairs = raw_payload["input_pairs"]
 
     norm = normalize_translation(raw_payload, net, raw_label=raw_label)
     if not norm.ok:
@@ -603,6 +609,7 @@ def handle_normalize_and_infer(payload: dict[str, Any]) -> dict[str, Any]:
             output_var=norm.output_var,
             output_val=norm.output_val,
             net=net,
+            raw_input_pairs=raw_input_pairs,
         )
 
     inf = cau_inference(

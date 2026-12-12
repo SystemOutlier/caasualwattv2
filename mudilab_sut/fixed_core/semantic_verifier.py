@@ -319,6 +319,48 @@ def build_b5_json_schema(net: BifNetwork) -> dict[str, Any]:
     }
 
 
+def _lark_escape(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def build_b5_llguidance_lark_grammar(net: BifNetwork) -> str:
+    """Compile a BIF-specific Lark CFG grammar for llama-server + llguidance.
+
+    Key advantages over flat JSON Schema (GBNF):
+    1. Syntactically couples EVERY (var, state) pair in input_pairs AND (target_var, target_state)
+       so an SLM cannot pair node A with a state belonging to node B at the logit-mask level.
+    2. Reasoning-First key ordering with bounded length (<= 240 chars) prevents runaway thinking.
+    3. Enables llguidance fast-forward tokens on structural JSON syntax in llama.cpp.
+    """
+    pair_rules: list[str] = []
+    target_rules: list[str] = []
+    for idx, node_name in enumerate(net.node_order):
+        node = net.nodes[node_name]
+        esc_node = _lark_escape(node_name)
+        states_alt = " | ".join(f'"{_lark_escape(st)}"' for st in node.states)
+        pair_rules.append(
+            f'pair_{idx}: "{{\\"var\\":\\"{esc_node}\\",\\"state\\":\\"" ({states_alt}) "\\"}}"'
+        )
+        target_rules.append(
+            f'target_{idx}: "\\"target_var\\":\\"{esc_node}\\",\\"target_state\\":\\"" ({states_alt}) "\\""'
+        )
+
+    all_pairs = " | ".join(f"pair_{i}" for i in range(len(net.node_order)))
+    all_targets = " | ".join(f"target_{i}" for i in range(len(net.node_order)))
+
+    lines = [
+        'start: "{\\"reasoning\\":\\"" REASONING "\\",\\"label\\":\\"" LABEL "\\",\\"input_pairs\\":[" pair_list "]," target "}"',
+        'REASONING: /[^"\\\\\\n\\r]{1,240}/',
+        'LABEL: "backward_reasoning" | "intervention" | "coherence" | "counterfactual"',
+        'pair_list: (pair ("," pair){0,6})?',
+        f"pair: {all_pairs}",
+        f"target: {all_targets}",
+        *pair_rules,
+        *target_rules,
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def _extract_counterfactual_clauses(query: str) -> tuple[str, str] | None:
     """Split a counterfactual query into (factual_observed_clause, hypothetical_clause)."""
     q = str(query or "")
@@ -444,15 +486,17 @@ def verify_semantic_invariants(
     output_var: str,
     output_val: str,
     net: BifNetwork,
+    raw_input_pairs: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Zero-energy deterministic semantic self-check executed BEFORE returning the final answer.
 
-    Checks 3 black-box, ground-truth-free structural invariants:
-    1. Counterfactual Factual-Cause Consistency (detects extracting the hypothetical flipped state
-       instead of the observed factual cause required by Tian-Pearl PNS).
-    2. Evidence Arity Coverage (detects dropping one clause from multi-clause 'given that A and that B').
-    3. High-Precision Lexical Anchor Consistency (detects substituting an unrelated node when an
-       unambiguous node phrase like 'good student' or 'antilock' appears verbatim in the query).
+    Checks 6 black-box, ground-truth-free structural invariants:
+    1. Counterfactual Factual-Cause Consistency (Tian-Pearl PNS observed factual cause).
+    2. Evidence Arity Coverage (detects dropping clauses from multi-clause queries).
+    3. High-Precision Lexical Anchor Consistency (detects substituting unrelated nodes).
+    4. Branch Marker Sanity (explicit intervention/coherence/counterfactual cues vs label).
+    5. Extra Ungrounded Variable Detection (detects hallucinated variables with zero query grounding).
+    6. Duplicate / Conflicting Evidence & Target-in-Input Guard.
     """
     warnings: list[str] = []
     repair_hints: list[str] = []
@@ -540,6 +584,45 @@ def verify_semantic_invariants(
         )
         repair_hints.append("The query is a counterfactual ('what would ... had been') -> label MUST be 'counterfactual'.")
 
+    # Check 5: Extra ungrounded variable detection (catches hallucinated variables absent from query)
+    all_linked = link_query_to_bif_nodes(query, net, top_k=len(net.node_order))
+    linked_scores = {item["name"]: float(item["score"]) for item in all_linked}
+    for var_name in input_vars.keys():
+        if var_name in net.nodes and linked_scores.get(var_name, 0.0) <= 0.0:
+            warnings.append(
+                f"extra_ungrounded_variable: extracted input variable '{var_name}' has zero lexical/semantic grounding in the query."
+            )
+            repair_hints.append(
+                f"Variable '{var_name}' is NOT mentioned anywhere in the query. Remove '{var_name}' from input_pairs and keep only variables explicitly stated in the query."
+            )
+
+    # Check 6: Duplicate / conflicting evidence & target-in-input conflict
+    if output_var and output_var in input_vars:
+        warnings.append(
+            f"target_in_input_conflict: target variable '{output_var}' also appears inside input_pairs."
+        )
+        repair_hints.append(
+            f"Do NOT include target variable '{output_var}' in input_pairs; input_pairs must contain only the conditioning/intervened evidence variables."
+        )
+    if isinstance(raw_input_pairs, list) and len(raw_input_pairs) >= 2:
+        seen_raw: dict[str, set[str]] = {}
+        for item in raw_input_pairs:
+            if not isinstance(item, dict):
+                continue
+            v = str(item.get("var") or "").strip()
+            s = str(item.get("state") or "").strip()
+            if not v:
+                continue
+            seen_raw.setdefault(v, set()).add(s)
+        for v, states_seen in seen_raw.items():
+            if len(states_seen) > 1:
+                warnings.append(
+                    f"duplicate_or_conflicting_evidence: variable '{v}' appears with conflicting states {sorted(states_seen)} in input_pairs."
+                )
+                repair_hints.append(
+                    f"Variable '{v}' was listed multiple times with conflicting states {sorted(states_seen)}. Keep a single consistent state for '{v}'."
+                )
+
     confidence = max(0.0, round(1.0 - 0.35 * len(warnings), 2))
     return {
         "ok": len(warnings) == 0,
@@ -555,6 +638,7 @@ def prepare_b5_context(query: str, net: BifNetwork) -> dict[str, Any]:
     """Prepare the full B5 Constrained + Soft Schema-Linking bundle for server/browser execution."""
     linked = link_query_to_bif_nodes(query, net, top_k=8)
     schema = build_b5_json_schema(net)
+    lark_grammar = build_b5_llguidance_lark_grammar(net)
     linking_lines = [
         f"- {n['name']} {n['states']}: {n['gloss']}"
         for n in linked
@@ -564,6 +648,7 @@ def prepare_b5_context(query: str, net: BifNetwork) -> dict[str, Any]:
         "networkName": net.name,
         "networkSha256": net.sha256,
         "jsonSchema": schema,
+        "llguidanceGrammar": lark_grammar,
         "linkedNodes": linked,
         "linkingBlock": "\n".join(linking_lines),
     }

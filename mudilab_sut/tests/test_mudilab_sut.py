@@ -915,6 +915,113 @@ class MudilabSutRegressionTests(unittest.TestCase):
         self.assertFalse(bridge_bad_cf["semanticCheck"]["ok"])
         self.assertTrue(any("counterfactual_hypothetical_flip" in w for w in bridge_bad_cf["semanticCheck"]["warnings"]))
 
+    def test_b5_checks_5_6_and_llguidance_lark_grammar(self) -> None:
+        from mudilab_sut.fixed_core.api_bridge import (
+            handle_normalize_and_infer,
+            handle_prepare_b5_context,
+        )
+        from mudilab_sut.fixed_core.semantic_verifier import (
+            build_b5_llguidance_lark_grammar,
+            verify_semantic_invariants,
+        )
+
+        # 1. Dynamic coupled Lark grammar across Insurance (27 nodes), Asia (8 nodes), Sachs (11 nodes)
+        for rel_bif in [
+            DATA_ROOT / "insurance" / "insurance_grafo.bif",
+            DATA_ROOT / "bnlearn" / "asia.bif",
+            DATA_ROOT / "bnlearn" / "sachs.bif",
+        ]:
+            net_i = load_bif_file(rel_bif)
+            lark = build_b5_llguidance_lark_grammar(net_i)
+            self.assertIn('start: "{\\"reasoning\\":\\"" REASONING', lark)
+            self.assertIn("pair_list:", lark)
+            self.assertIn("pair:", lark)
+            self.assertIn("target:", lark)
+            for idx, node_name in enumerate(net_i.node_order):
+                self.assertIn(f"pair_{idx}:", lark)
+                self.assertIn(f"target_{idx}:", lark)
+                self.assertIn(node_name, lark)
+                for st in net_i.nodes[node_name].states:
+                    self.assertIn(f'"{st}"', lark)
+
+        ctx_bridge = handle_prepare_b5_context({
+            "suiteId": "insurance_161",
+            "networkVariant": "base",
+            "query": "If we set the repair cost for the other car to a thousand dollars, what is the probability that the total property cost is ten thousand dollars?",
+        })
+        self.assertTrue(ctx_bridge["ok"])
+        self.assertIn("pair_0:", ctx_bridge["llguidanceGrammar"])
+
+        # 2. Check 5 (extra_ungrounded_variable): catches INT02 hallucinated Theft=False without false positive on clean INT02
+        net = load_bif_file(DEFAULT_BIF_PATH)
+        int02_query = (
+            "If we intervene so that the repair cost for the other car is a thousand dollars, "
+            "what is the probability that the total property cost is ten thousand dollars?"
+        )
+        chk_halluc = verify_semantic_invariants(
+            query=int02_query,
+            canonical_label="intervention",
+            input_vars={"OtherCarCost": "Thousand", "Theft": "False"},
+            output_var="PropCost",
+            output_val="TenThou",
+            net=net,
+        )
+        self.assertFalse(chk_halluc["ok"])
+        self.assertTrue(chk_halluc["needsRepair"])
+        self.assertTrue(
+            any("extra_ungrounded_variable:" in w and "'Theft'" in w for w in chk_halluc["warnings"]),
+            f"Expected extra_ungrounded_variable for Theft, got: {chk_halluc['warnings']}",
+        )
+
+        chk_clean = verify_semantic_invariants(
+            query=int02_query,
+            canonical_label="intervention",
+            input_vars={"OtherCarCost": "Thousand"},
+            output_var="PropCost",
+            output_val="TenThou",
+            net=net,
+        )
+        self.assertTrue(chk_clean["ok"], f"Clean INT02 must not trigger warnings: {chk_clean}")
+
+        # 3. Check 6a (target_in_input_conflict)
+        chk_overlap = verify_semantic_invariants(
+            query="Given that the car has an airbag, what is the probability that the medical cost is a thousand dollars?",
+            canonical_label="backward_reasoning",
+            input_vars={"Airbag": "True", "MedCost": "TenThou"},
+            output_var="MedCost",
+            output_val="Thousand",
+            net=net,
+        )
+        self.assertFalse(chk_overlap["ok"])
+        self.assertTrue(
+            any("target_in_input_conflict:" in w and "'MedCost'" in w for w in chk_overlap["warnings"]),
+            f"Expected target_in_input_conflict for MedCost, got: {chk_overlap['warnings']}",
+        )
+
+        # 4. Check 6b (duplicate_or_conflicting_evidence via api_bridge raw_input_pairs extraction)
+        bridge_dup = handle_normalize_and_infer({
+            "suiteId": "insurance_161",
+            "networkVariant": "base",
+            "query": "Given that the car has an airbag, what is the probability that the medical cost is a thousand dollars?",
+            "runSemanticVerify": True,
+            "rawPayload": json.dumps({
+                "reasoning": "Airbag conflicting duplicate test.",
+                "label": "backward_reasoning",
+                "input_pairs": [
+                    {"var": "Airbag", "state": "True"},
+                    {"var": "Airbag", "state": "False"},
+                ],
+                "target_var": "MedCost",
+                "target_state": "Thousand",
+            }),
+        })
+        self.assertTrue(bridge_dup["ok"])
+        self.assertFalse(bridge_dup["semanticCheck"]["ok"])
+        self.assertTrue(
+            any("duplicate_or_conflicting_evidence:" in w and "'Airbag'" in w for w in bridge_dup["semanticCheck"]["warnings"]),
+            f"Expected duplicate_or_conflicting_evidence warning, got: {bridge_dup['semanticCheck']}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

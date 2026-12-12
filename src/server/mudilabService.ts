@@ -446,10 +446,10 @@ type ToolInvocationMode =
   | 'python_codegen_sandbox'
   | 'python_constrained_verified';
 
-function buildB5ConstrainedPrompt(compactDesc: string, linkingBlock: string, query: string): string {
+function buildB5StaticPrefix(compactDesc: string): string {
   // KV-cache prefix alignment: keep the ~1,200-token static network catalog and rules FIRST
-  // so local Ollama / llama.cpp reuses the KV cache across queries on the same network variant,
-  // avoiding redundant CPU prefill (~32.7W GEMM) and reducing energy by 3x-6x.
+  // so local Ollama / llama.cpp reuses the KV cache across queries (and micro-repairs!)
+  // on the same network variant, avoiding redundant CPU prefill (~32.7W GEMM).
   return `${CLASSIFIER_SYSTEM}
 
 FULL NETWORK CATALOG:
@@ -461,12 +461,38 @@ ${DISAMBIGUATION_RULES}
 - Map "good student" / "not a good student" strictly to GoodStudent ("True"/"False"), NOT DrivingSkill.
 
 Return ONLY valid JSON matching this EXACT key order (put "reasoning" FIRST):
-{"reasoning": "<1-2 concise sentences mapping each query clause to its exact BIF node & state>", "label": "<backward_reasoning|intervention|coherence|counterfactual>", "input_pairs": [{"var": "<ExactNodeName>", "state": "<ExactStateName>"}], "target_var": "<ExactTargetNodeName>", "target_state": "<ExactTargetStateName>"}
+{"reasoning": "<1-2 concise sentences mapping each query clause to its exact BIF node & state>", "label": "<backward_reasoning|intervention|coherence|counterfactual>", "input_pairs": [{"var": "<ExactNodeName>", "state": "<ExactStateName>"}], "target_var": "<ExactTargetNodeName>", "target_state": "<ExactTargetStateName>"}`;
+}
+
+function buildB5ConstrainedPrompt(compactDesc: string, linkingBlock: string, query: string): string {
+  return `${buildB5StaticPrefix(compactDesc)}
 
 CANDIDATE NODES LINKED TO THIS QUERY (prefer these when semantically matching):
 ${linkingBlock || '(use full catalog above)'}
 
 Query: ${query}`;
+}
+
+function buildB5RepairPrompt(
+  compactDesc: string,
+  linkingBlock: string,
+  query: string,
+  issues: string[],
+  hints: string[]
+): string {
+  // Shares the EXACT same byte-for-byte static prefix as buildB5ConstrainedPrompt
+  // so even the rare micro-repair pass benefits from 100% KV-cache reuse.
+  return `${buildB5StaticPrefix(compactDesc)}
+
+CANDIDATE NODES LINKED TO THIS QUERY (prefer these when semantically matching):
+${linkingBlock || '(use full catalog above)'}
+
+PREVIOUS EXTRACTION TRIGGERED DETERMINISTIC VERIFICATION DIAGNOSTICS:
+DIAGNOSTICS:
+- ${issues.join('\n- ')}
+${hints.length > 0 ? `\nCORRECTION RULES:\n- ${hints.join('\n- ')}\n` : ''}
+Query: ${query}
+Return ONLY corrected JSON with "reasoning" FIRST.`;
 }
 
 function buildB4CodegenPrompt(compactDesc: string, query: string): string {
@@ -662,6 +688,189 @@ async function callOllamaNativeChat(params: {
     completionTokens: Number(data.eval_count || 0),
     evalCount: typeof data.eval_count === 'number' ? data.eval_count : null,
     doneReason: typeof data.done_reason === 'string' ? data.done_reason : null,
+    latencyMs
+  };
+}
+
+async function callLlamaServerChat(params: {
+  host: string;
+  model: string;
+  messages: Array<Record<string, unknown>>;
+  tools?: Array<Record<string, unknown>>;
+  jsonMode?: boolean;
+  jsonSchema?: Record<string, unknown>;
+  llguidanceGrammar?: string;
+  useLlguidance?: boolean;
+  noThink?: boolean;
+  numPredict?: number;
+  temperature?: number;
+  timeoutMs?: number;
+}): Promise<ChatStepResult> {
+  const rawHost = String(params.host || 'http://127.0.0.1:8081').trim();
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawHost);
+  } catch {
+    throw new Error(`Invalid llama-server host URL: ${rawHost}`);
+  }
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+    throw new Error(`Unsupported llama-server protocol: ${parsedUrl.protocol}`);
+  }
+  const base = rawHost.replace(/\/$/, '');
+  const url = `${base}/v1/chat/completions`;
+  const t0 = performance.now();
+
+  let tryLlguidance = Boolean(params.llguidanceGrammar && params.useLlguidance !== false);
+  let trySchema = Boolean(params.jsonSchema);
+  let tryJsonObj = Boolean(params.jsonMode);
+  let tryNoThinkKwargs = Boolean(params.noThink);
+  let tryTools = Boolean(params.tools && params.tools.length > 0);
+  let usedToolsFallback = false;
+
+  const makeBody = () => {
+    const body: Record<string, unknown> = {
+      model: params.model,
+      messages: params.messages,
+      temperature: params.temperature ?? 0,
+      max_tokens: params.numPredict ?? 512,
+      cache_prompt: true,
+      stream: false
+    };
+    if (tryNoThinkKwargs) {
+      body.chat_template_kwargs = { enable_thinking: false };
+    }
+    if (tryTools && params.tools && params.tools.length > 0) {
+      body.tools = params.tools;
+    } else if (tryLlguidance && params.llguidanceGrammar) {
+      const lark = params.llguidanceGrammar.startsWith('%llguidance')
+        ? params.llguidanceGrammar
+        : `%llguidance\n${params.llguidanceGrammar}`;
+      body.grammar = lark;
+    } else if (trySchema && params.jsonSchema) {
+      body.response_format = {
+        type: 'json_schema',
+        json_schema: {
+          name: 'b5_causal_extract',
+          strict: true,
+          schema: params.jsonSchema
+        }
+      };
+    } else if (tryJsonObj) {
+      body.response_format = { type: 'json_object' };
+    }
+    return body;
+  };
+
+  const stepTimeoutMs = Math.max(15_000, params.timeoutMs ?? 150_000);
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, stepTimeoutMs);
+
+  let data: Record<string, unknown>;
+  try {
+    let resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(makeBody()),
+      signal: controller.signal
+    });
+
+    for (let retry = 0; retry < 4 && (resp.status === 400 || resp.status === 500); retry++) {
+      const errTxt = await resp.clone().text().catch(() => '');
+      let changed = false;
+      if (tryLlguidance && /llguidance|grammar|lark|unsupported|parse/i.test(errTxt)) {
+        // Graceful fallback when llama-server was built without -DLLAMA_LLGUIDANCE=ON
+        tryLlguidance = false;
+        changed = true;
+      } else if (tryNoThinkKwargs && /chat_template_kwargs|enable_thinking|unknown|invalid/i.test(errTxt)) {
+        tryNoThinkKwargs = false;
+        changed = true;
+      } else if (trySchema && /response_format|json_schema|schema|grammar/i.test(errTxt)) {
+        trySchema = false;
+        changed = true;
+      } else if (tryTools && /tool/i.test(errTxt)) {
+        usedToolsFallback = true;
+        tryTools = false;
+        changed = true;
+      } else if (tryJsonObj && /response_format|json_object/i.test(errTxt)) {
+        tryJsonObj = false;
+        changed = true;
+      }
+      if (!changed) break;
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(makeBody()),
+        signal: controller.signal
+      });
+    }
+
+    if (!resp.ok) {
+      const errTxt = await resp.text().catch(() => '');
+      throw new Error(`llama-server /v1/chat/completions failed (${resp.status}): ${errTxt.slice(0, 260)}`);
+    }
+    data = (await resp.json()) as Record<string, unknown>;
+  } catch (err) {
+    if (timedOut) {
+      throw new Error(`llama-server timed out after ${Math.round(stepTimeoutMs / 1000)}s on ${params.model}`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const latencyMs = Math.round((performance.now() - t0) * 100) / 100;
+  const choices = Array.isArray(data.choices) ? (data.choices as Array<Record<string, unknown>>) : [];
+  const firstChoice = choices[0] || {};
+  const msg = (firstChoice.message && typeof firstChoice.message === 'object'
+    ? firstChoice.message
+    : {}) as Record<string, unknown>;
+  const rawTcs = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+  let toolCalls: ChatStepResult['toolCalls'] = rawTcs.map((tc) => {
+    const fn = (tc && typeof tc === 'object' && 'function' in tc
+      ? (tc as Record<string, unknown>).function
+      : {}) as Record<string, unknown>;
+    let args: Record<string, unknown> = {};
+    if (typeof fn.arguments === 'string') {
+      try {
+        args = JSON.parse(fn.arguments) as Record<string, unknown>;
+      } catch {
+        args = {};
+      }
+    } else if (fn.arguments && typeof fn.arguments === 'object') {
+      args = fn.arguments as Record<string, unknown>;
+    }
+    return { name: String(fn.name || ''), arguments: args, invocationMode: 'native_tool_call' as const, rawToolCall: tc };
+  });
+
+  const content = String(msg.content || '');
+  let invocationMode: ToolInvocationMode = toolCalls.length > 0 ? 'native_tool_call' : 'none';
+  if (toolCalls.length === 0 && (params.tools?.length || usedToolsFallback)) {
+    const emulated = parseToolEnvelopeFromCloudText(content);
+    if (emulated.length > 0) {
+      toolCalls = emulated.map((e) => ({ ...e, invocationMode: 'json_emulated_tool_call' as const }));
+      invocationMode = 'json_emulated_tool_call';
+    }
+  }
+
+  const usage = (data.usage && typeof data.usage === 'object' ? data.usage : {}) as Record<string, unknown>;
+  const timings = (data.timings && typeof data.timings === 'object' ? data.timings : {}) as Record<string, unknown>;
+  const promptTokens = Number(usage.prompt_tokens ?? ((Number(timings.prompt_n || 0) + Number(timings.cache_n || 0)) || 0));
+  const completionTokens = Number(usage.completion_tokens ?? timings.predicted_n ?? 0);
+  const finishReason = typeof firstChoice.finish_reason === 'string' ? firstChoice.finish_reason : null;
+
+  return {
+    content,
+    toolCalls,
+    rawToolCalls: rawTcs,
+    invocationMode,
+    promptTokens,
+    completionTokens,
+    evalCount: completionTokens > 0 ? completionTokens : null,
+    doneReason: finishReason,
     latencyMs
   };
 }
@@ -959,10 +1168,16 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
     const suiteId = String(body.suiteId || 'insurance_161');
     const networkVariant = String(body.networkVariant || 'base');
     const query = String(body.query || '').trim();
-    const executionTarget = String(body.executionTarget || 'simulator') as 'local_ollama' | 'cloud_model' | 'simulator';
+    const executionTarget = String(body.executionTarget || 'simulator') as
+      | 'local_ollama'
+      | 'local_llamacpp'
+      | 'cloud_model'
+      | 'simulator';
     const model = String(body.model || 'llama3.2:3b');
     const cloudProvider = body.cloudProvider ? String(body.cloudProvider) : '';
     const ollamaHost = String(body.ollamaHost || 'http://localhost:11434');
+    const llamacppHost = String(body.llamacppHost || 'http://127.0.0.1:8081');
+    const useLlguidance = body.useLlguidance !== false;
     const noThink = body.noThink !== false;
     const cascadeModelOverride = typeof body.cascadeModel === 'string' && body.cascadeModel.trim() ? body.cascadeModel.trim() : '';
     const taskMeta = (body.taskMeta && typeof body.taskMeta === 'object' ? body.taskMeta : null) as Record<string, unknown> | null;
@@ -1034,8 +1249,8 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
       const netSummary = (networkVariant === 'perturbed' ? suiteDetail.perturbedNetwork : suiteDetail.baseNetwork) as Record<string, unknown>;
       const compactDesc = String(netSummary.compactDescription || '');
 
-      // Optional live Sensor Bridge session wrap for local Ollama runs
-      if (executionTarget === 'local_ollama' && bridgeUrl) {
+      // Optional live Sensor Bridge session wrap for local Ollama / llama-server runs
+      if ((executionTarget === 'local_ollama' || executionTarget === 'local_llamacpp') && bridgeUrl) {
         try {
           const bResp = await fetch(`${bridgeUrl.replace(/\/$/, '')}/session/begin`, {
             method: 'POST',
@@ -1471,13 +1686,14 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           }
         }
       } else {
-        // LIVE execution via Ollama native `/api/chat` OR server-side Cloud Provider
+        // LIVE execution via Ollama native `/api/chat`, optional local `llama-server` (+ llguidance), OR server-side Cloud Provider
         const runTextStep = async (
           stepPrompt: string,
           opts?: {
             system?: string;
             jsonMode?: boolean;
             jsonSchema?: Record<string, unknown>;
+            llguidanceGrammar?: string;
             tools?: Array<Record<string, unknown>>;
             messages?: Array<Record<string, unknown>>;
             numPredict?: number;
@@ -1499,6 +1715,28 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               tools: opts?.tools,
               jsonMode: opts?.jsonMode,
               jsonSchema: opts?.jsonSchema,
+              noThink,
+              numPredict: opts?.numPredict,
+              temperature: 0
+            });
+          }
+
+          if (executionTarget === 'local_llamacpp') {
+            const msgs =
+              opts?.messages ||
+              [
+                ...(opts?.system ? [{ role: 'system', content: opts.system }] : []),
+                { role: 'user', content: stepPrompt }
+              ];
+            return callLlamaServerChat({
+              host: llamacppHost,
+              model: activeModel,
+              messages: msgs,
+              tools: opts?.tools,
+              jsonMode: opts?.jsonMode,
+              jsonSchema: opts?.jsonSchema,
+              llguidanceGrammar: opts?.llguidanceGrammar,
+              useLlguidance,
               noThink,
               numPredict: opts?.numPredict,
               temperature: 0
@@ -1774,6 +2012,9 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             const b5Schema = (b5Ctx.jsonSchema && typeof b5Ctx.jsonSchema === 'object'
               ? b5Ctx.jsonSchema
               : undefined) as Record<string, unknown> | undefined;
+            const b5LarkGrammar = typeof b5Ctx.llguidanceGrammar === 'string'
+              ? b5Ctx.llguidanceGrammar
+              : undefined;
             const linkingBlock = String(b5Ctx.linkingBlock || '');
             const b5Prompt = buildB5ConstrainedPrompt(compactDesc, linkingBlock, query);
 
@@ -1784,6 +2025,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               const s1 = await runTextStep(b5Prompt, {
                 jsonMode: true,
                 jsonSchema: b5Schema,
+                llguidanceGrammar: b5LarkGrammar,
                 numPredict: 512,
                 modelOverride
               });
@@ -1822,39 +2064,18 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                 if (Array.isArray(semCheck1?.warnings)) issues.push(...semCheck1.warnings.map(String));
                 const hints = Array.isArray(semCheck1?.repairHints) ? semCheck1.repairHints.map(String) : [];
 
-                const repPrompt = `Your previous structured extraction triggered deterministic verification diagnostics:
-DIAGNOSTICS:
-- ${issues.join('\n- ')}
-${hints.length > 0 ? `\nCORRECTION RULES:\n- ${hints.join('\n- ')}\n` : ''}
-CANDIDATE NODES:
-${linkingBlock}
-
-FULL NETWORK CATALOG:
-${compactDesc}
-
-Query: ${query}
-Return ONLY corrected JSON with "reasoning" FIRST:
-{"reasoning": "<brief fix explanation>", "label": "<backward_reasoning|intervention|coherence|counterfactual>", "input_pairs": [{"var": "<ExactNodeName>", "state": "<ExactStateName>"}], "target_var": "<ExactTargetNodeName>", "target_state": "<ExactTargetStateName>"}`;
+                const repPrompt = buildB5RepairPrompt(compactDesc, linkingBlock, query, issues, hints);
 
                 const sRep = await runTextStep(repPrompt, {
                   jsonMode: true,
                   jsonSchema: b5Schema,
+                  llguidanceGrammar: b5LarkGrammar,
                   numPredict: 512,
                   modelOverride
                 });
                 totalPromptTokens += sRep.promptTokens;
                 totalCompletionTokens += sRep.completionTokens;
                 lastDoneReason = sRep.doneReason;
-                steps.push({
-                  name: `${stepPrefix}_semantic_repair`,
-                  latencyMs: sRep.latencyMs,
-                  promptTokens: sRep.promptTokens,
-                  completionTokens: sRep.completionTokens,
-                  evalCount: sRep.evalCount,
-                  doneReason: sRep.doneReason,
-                  toolInvocationMode: 'python_constrained_verified',
-                  outputPreview: sRep.content.slice(0, 260)
-                });
                 const infRep = await runPythonBridge<Record<string, unknown>>({
                   action: 'normalize_and_infer',
                   suiteId,
@@ -1863,7 +2084,33 @@ Return ONLY corrected JSON with "reasoning" FIRST:
                   query,
                   runSemanticVerify: true
                 });
-                if (infRep.ok || !inf.ok) {
+
+                // Deterministic rollback guard (Huang ICLR 2024 / Kamoi TACL 2024):
+                // Accept micro-repair ONLY if it turns a failed parse/inference into a valid one,
+                // OR strictly reduces symbolic semantic-verifier warnings without breaking inference.
+                const origWarnCount = Array.isArray(semCheck1?.warnings) ? semCheck1.warnings.length : 0;
+                const semCheckRep = (infRep.semanticCheck && typeof infRep.semanticCheck === 'object'
+                  ? infRep.semanticCheck
+                  : null) as { warnings?: string[] } | null;
+                const repWarnCount = Array.isArray(semCheckRep?.warnings) ? semCheckRep.warnings.length : 0;
+                const acceptRepair =
+                  (!inf.ok && Boolean(infRep.ok)) ||
+                  (Boolean(inf.ok) && Boolean(infRep.ok) && repWarnCount < origWarnCount);
+
+                steps.push({
+                  name: `${stepPrefix}_semantic_repair`,
+                  latencyMs: sRep.latencyMs,
+                  promptTokens: sRep.promptTokens,
+                  completionTokens: sRep.completionTokens,
+                  evalCount: sRep.evalCount,
+                  doneReason: sRep.doneReason,
+                  toolInvocationMode: 'python_constrained_verified',
+                  outputPreview: acceptRepair
+                    ? sRep.content.slice(0, 260)
+                    : `[ROLLBACK: warnings ${origWarnCount}->${repWarnCount}] ${sRep.content.slice(0, 210)}`
+                });
+
+                if (acceptRepair) {
                   inf = infRep;
                 }
               }
@@ -1878,7 +2125,7 @@ Return ONLY corrected JSON with "reasoning" FIRST:
                 ? finalInf.semanticCheck
                 : null) as { needsCascade?: boolean; warnings?: string[] } | null;
               const defaultEscModel =
-                executionTarget === 'local_ollama'
+                executionTarget === 'local_ollama' || executionTarget === 'local_llamacpp'
                   ? 'qwen3:14b'
                   : cloudProvider === 'cohere'
                     ? 'command-a-03-2025'

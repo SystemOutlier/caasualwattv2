@@ -431,7 +431,7 @@ Classify the user query into EXACTLY ONE of these 4 labels:
 - backward_reasoning: conditional probability of a variable given observed evidence (e.g. "Given that X, how likely is it that Y?").
 - intervention: probability of Y after intervening / setting / forcing variable X ("If we intervene / set X ...").
 - coherence: checking if conditions/evidences are compatible or conflicting with a target state.
-- counterfactual: counterfactual "what if X had been A rather than B" probability bound.
+- counterfactual: counterfactual "what if X had been A rather than B" or Tian-Pearl Probability of Necessity and Sufficiency (PNS) bound.
 Reply with ONLY the single label word.`;
 
 const DISAMBIGUATION_RULES = `Disambiguation rules:
@@ -456,7 +456,8 @@ FULL NETWORK CATALOG:
 ${compactDesc}
 
 ${DISAMBIGUATION_RULES}
-- COUNTERFACTUAL CONVENTION (Tian-Pearl PNS): For queries of the form "We observed that X=x and Y=y. What would P(Y=y) be if the world had been such that X=x'?", put the OBSERVED/FACTUAL state X=x in "input_pairs" (NEVER the hypothetical flipped state x'). Example: "We observed that the car has an airbag ... if the world had been such that the car has no airbag" -> input_pairs: [{"var": "Airbag", "state": "True"}].
+- COUNTERFACTUAL CONVENTION (Tian-Pearl PNS): Queries asking "We observed that X=x and Y=y. What would P(Y=y) be if the world had been such that X=x'?" OR "Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that X=x (rather than x') ..." MUST have label "counterfactual" (NEVER "intervention"). Put the OBSERVED/PRIMARY cause X=x in "input_pairs" (NEVER the alternative/flipped state x'). Example: "car has an airbag ... if the world had been such that the car has no airbag" -> input_pairs: [{"var": "Airbag", "state": "True"}].
+- COHERENCE ROLE CONVENTION: For "Are the conditions compatible when <EVIDENCE> and we test whether <TARGET>?" put <EVIDENCE> in "input_pairs" and <TARGET> in "target_var"/"target_state". For "Is it coherent that <TARGET> given that <EVIDENCE>?" put <EVIDENCE> in "input_pairs" and <TARGET> in "target_var"/"target_state".
 - Include ALL observed/intervened clauses from the query in "input_pairs" (e.g. "given that A and that B" -> 2 entries in input_pairs).
 - Map "good student" / "not a good student" strictly to GoodStudent ("True"/"False"), NOT DrivingSkill.
 
@@ -768,6 +769,93 @@ async function callLlamaServerChat(params: {
     timedOut = true;
     controller.abort();
   }, stepTimeoutMs);
+
+  // NOTE: llama-server `/v1/chat/completions` with `--jinja` runs `common_chat_templates_apply`,
+  // which overwrites `params["grammar"]` with `chat_params.grammar` and can silently ignore
+  // top-level `grammar: "%llguidance..."` when `response_format` is absent.
+  // Executing llguidance via `/apply-template` + raw `/completion` guarantees the Lark CFG
+  // reaches `llama_grammar_init_impl` directly, falling back cleanly to `/v1/chat/completions`
+  // `json_schema` (GBNF) if `/apply-template` or `%llguidance` is unsupported.
+  if (tryLlguidance && !tryTools && params.llguidanceGrammar) {
+    const lark = params.llguidanceGrammar.startsWith('%llguidance')
+      ? params.llguidanceGrammar
+      : `%llguidance\n${params.llguidanceGrammar}`;
+    try {
+      const tplBody: Record<string, unknown> = { messages: params.messages };
+      if (tryNoThinkKwargs) {
+        tplBody.chat_template_kwargs = { enable_thinking: false };
+      }
+      let tplResp = await fetch(`${base}/apply-template`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(tplBody),
+        signal: controller.signal
+      });
+      if (!tplResp.ok && tryNoThinkKwargs) {
+        tplResp = await fetch(`${base}/apply-template`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: params.messages }),
+          signal: controller.signal
+        });
+      }
+      if (tplResp.ok) {
+        const tplData = (await tplResp.json()) as Record<string, unknown>;
+        const renderedPrompt = typeof tplData.prompt === 'string' ? tplData.prompt : '';
+        if (renderedPrompt) {
+          const compResp = await fetch(`${base}/completion`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt: renderedPrompt,
+              grammar: lark,
+              temperature: params.temperature ?? 0,
+              n_predict: params.numPredict ?? 512,
+              cache_prompt: true,
+              stream: false,
+              stop: ['<|im_end|>', '<|endoftext|>', '<|eot_id|>', '</s>']
+            }),
+            signal: controller.signal
+          });
+          if (compResp.ok) {
+            const compData = (await compResp.json()) as Record<string, unknown>;
+            clearTimeout(timer);
+            const latencyMs = Math.round((performance.now() - t0) * 100) / 100;
+            const content = String(compData.content || '');
+            const timings = (compData.timings && typeof compData.timings === 'object' ? compData.timings : {}) as Record<string, unknown>;
+            const promptTokens = Number(compData.tokens_evaluated ?? ((Number(timings.prompt_n || 0) + Number(timings.cache_n || 0)) || 0));
+            const completionTokens = Number(compData.tokens_predicted ?? timings.predicted_n ?? 0);
+            const stopType = typeof compData.stop_type === 'string'
+              ? compData.stop_type
+              : compData.stopped_eos
+                ? 'stop'
+                : compData.stopped_limit
+                  ? 'length'
+                  : null;
+            return {
+              content,
+              toolCalls: [],
+              rawToolCalls: [],
+              invocationMode: 'none',
+              promptTokens,
+              completionTokens,
+              evalCount: completionTokens > 0 ? completionTokens : null,
+              doneReason: stopType,
+              latencyMs
+            };
+          }
+        }
+      }
+      // Graceful fallback to /v1/chat/completions `json_schema` (GBNF)
+      tryLlguidance = false;
+    } catch (err) {
+      if (timedOut) {
+        clearTimeout(timer);
+        throw new Error(`llama-server timed out after ${Math.round(stepTimeoutMs / 1000)}s on ${params.model}`);
+      }
+      tryLlguidance = false;
+    }
+  }
 
   let data: Record<string, unknown>;
   try {

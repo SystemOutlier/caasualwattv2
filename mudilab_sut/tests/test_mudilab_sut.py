@@ -1022,7 +1022,83 @@ class MudilabSutRegressionTests(unittest.TestCase):
             f"Expected duplicate_or_conflicting_evidence warning, got: {bridge_dup['semanticCheck']}",
         )
 
+        # 5. Check 4 PNS detection (SACHS_CF01) & Check 7 coherence role-swap guard (ASIA_COH01, SACHS_COH01)
+        net_asia = load_bif_file(DATA_ROOT / "bnlearn" / "asia.bif")
+        net_sachs = load_bif_file(DATA_ROOT / "bnlearn" / "sachs.bif")
+
+        pns_query = (
+            "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds "
+            "that Erk phosphorylation is LOW (rather than Erk phosphorylation is AVG) "
+            "is both necessary and sufficient for Akt phosphorylation is LOW."
+        )
+        chk_pns = verify_semantic_invariants(
+            query=pns_query,
+            canonical_label="intervention",
+            input_vars={"Erk": "LOW"},
+            output_var="Akt",
+            output_val="LOW",
+            net=net_sachs,
+        )
+        self.assertFalse(chk_pns["ok"])
+        self.assertTrue(
+            any("branch_marker_conflict:" in w for w in chk_pns["warnings"]),
+            f"Expected branch_marker_conflict on PNS query, got: {chk_pns}",
+        )
+
+        coh_asia_q = (
+            "Are the conditions compatible when the chest X-ray is positive "
+            "and we test whether the patient did not visit Asia?"
+        )
+        chk_swap_asia = verify_semantic_invariants(
+            query=coh_asia_q,
+            canonical_label="coherence",
+            input_vars={"asia": "no"},
+            output_var="xray",
+            output_val="yes",
+            net=net_asia,
+        )
+        self.assertFalse(chk_swap_asia["ok"])
+        self.assertTrue(
+            any("target_evidence_role_swap:" in w for w in chk_swap_asia["warnings"]),
+            f"Expected target_evidence_role_swap on swapped ASIA_COH01, got: {chk_swap_asia}",
+        )
+
+        chk_clean_asia = verify_semantic_invariants(
+            query=coh_asia_q,
+            canonical_label="coherence",
+            input_vars={"xray": "yes"},
+            output_var="asia",
+            output_val="no",
+            net=net_asia,
+        )
+        self.assertTrue(chk_clean_asia["ok"], f"Clean ASIA_COH01 must pass: {chk_clean_asia}")
+
+        # Zero false positives across all Asia & Sachs ground-truth tasks
+        for bn_file, bn_net in [
+            (DATA_ROOT / "bnlearn" / "asia_benchmark.json", net_asia),
+            (DATA_ROOT / "bnlearn" / "sachs_benchmark.json", net_sachs),
+        ]:
+            bn_data = json.loads(bn_file.read_text(encoding="utf-8"))
+            for row in bn_data.get("tasks", []):
+                lbl_map = {
+                    "cond_prob": "backward_reasoning",
+                    "inter": "intervention",
+                    "coherence": "coherence",
+                    "counterfactual": "counterfactual",
+                }
+                inp = row.get("intervention") or row.get("evidence") or {}
+                chk_row = verify_semantic_invariants(
+                    query=row["query"],
+                    canonical_label=lbl_map[row["ramo"]],
+                    input_vars=inp,
+                    output_var=row["target_variable"],
+                    output_val=row["target_state"],
+                    net=bn_net,
+                )
+                self.assertTrue(chk_row["ok"], f"Unexpected false positive on {row['task_id']}: {chk_row}")
+
 
 if __name__ == "__main__":
     unittest.main()
+
 

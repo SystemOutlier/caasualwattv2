@@ -350,9 +350,9 @@ def build_b5_llguidance_lark_grammar(net: BifNetwork) -> str:
 
     lines = [
         'start: "{\\"reasoning\\":\\"" REASONING "\\",\\"label\\":\\"" LABEL "\\",\\"input_pairs\\":[" pair_list "]," target "}"',
-        'REASONING: /[^"\\\\\\n\\r]{1,240}/',
+        'REASONING: /[^"\\\\\\n\\r\\t]{1,240}/',
         'LABEL: "backward_reasoning" | "intervention" | "coherence" | "counterfactual"',
-        'pair_list: (pair ("," pair){0,6})?',
+        'pair_list: [pair ("," pair)*]',
         f"pair: {all_pairs}",
         f"target: {all_targets}",
         *pair_rules,
@@ -554,10 +554,15 @@ def verify_semantic_invariants(
         ("xray", ["x-ray", "xray"]),
         ("dysp", ["dyspnoea", "dyspnea", "shortness of breath"]),
     ]
+    q_check3 = (
+        q_low.replace("either tuberculosis or lung cancer", " ")
+        if ("either" in used_vars and "either" in net.nodes)
+        else q_low
+    )
     for node_name, phrases in high_precision_checks:
         if node_name not in net.nodes:
             continue
-        if any(p in q_low for p in phrases) and node_name not in used_vars:
+        if any(p in q_check3 for p in phrases) and node_name not in used_vars:
             warnings.append(
                 f"lexical_anchor_missing: query explicitly mentions '{phrases[0]}' -> expected BIF variable '{node_name}', "
                 f"but extracted variables were {sorted(used_vars)}."
@@ -578,11 +583,19 @@ def verify_semantic_invariants(
             f"branch_marker_conflict: query asks for coherence/compatibility but label='{canonical_label}'."
         )
         repair_hints.append("The query asks for coherence/compatibility -> label MUST be 'coherence'.")
-    elif re.search(r"\bwhat would\b.+\bhad been\b", q_low) and canonical_label != "counterfactual":
-        warnings.append(
-            f"branch_marker_conflict: query has counterfactual form ('what would ... had been') but label='{canonical_label}'."
+    elif (
+        re.search(r"\bwhat would\b.+\bhad been\b", q_low)
+        or re.search(
+            r"\btian[- ]pearl\b|\bpns\b|\bprobability of necessity and sufficiency\b|\bnecessary and sufficient\b",
+            q_low,
         )
-        repair_hints.append("The query is a counterfactual ('what would ... had been') -> label MUST be 'counterfactual'.")
+    ) and canonical_label != "counterfactual":
+        warnings.append(
+            f"branch_marker_conflict: query has counterfactual/PNS form but label='{canonical_label}'."
+        )
+        repair_hints.append(
+            "The query asks for a counterfactual / Tian-Pearl Probability of Necessity and Sufficiency (PNS) -> label MUST be 'counterfactual' (NOT 'intervention')."
+        )
 
     # Check 5: Extra ungrounded variable detection (catches hallucinated variables absent from query)
     all_linked = link_query_to_bif_nodes(query, net, top_k=len(net.node_order))
@@ -621,6 +634,48 @@ def verify_semantic_invariants(
                 )
                 repair_hints.append(
                     f"Variable '{v}' was listed multiple times with conflicting states {sorted(states_seen)}. Keep a single consistent state for '{v}'."
+                )
+
+    # Check 7: Query-clause target/evidence role-swap guard for coherence & structured queries
+    if output_var and output_var in net.nodes:
+        ev_clause: str | None = None
+        tgt_clause: str | None = None
+        m_compat = re.search(
+            r"\bcompatible\s+when\s+(?P<ev>.+?)\s+and\s+we\s+test\s+whether\s+(?P<tgt>.+?)[\?\.]?$",
+            q_low,
+        )
+        if m_compat:
+            ev_clause = m_compat.group("ev").strip()
+            tgt_clause = m_compat.group("tgt").strip()
+        else:
+            m_coh = re.search(
+                r"\bis it coherent that\s+(?P<tgt>.+?)\s+given that\s+(?P<ev>.+?)[\?\.]?$",
+                q_low,
+            )
+            if m_coh:
+                tgt_clause = m_coh.group("tgt").strip()
+                ev_clause = m_coh.group("ev").strip()
+        if ev_clause and tgt_clause:
+            tgt_scores = {
+                item["name"]: float(item["score"])
+                for item in link_query_to_bif_nodes(tgt_clause, net, top_k=len(net.node_order))
+            }
+            ev_scores = {
+                item["name"]: float(item["score"])
+                for item in link_query_to_bif_nodes(ev_clause, net, top_k=len(net.node_order))
+            }
+            out_tgt_score = tgt_scores.get(output_var, 0.0)
+            out_ev_score = ev_scores.get(output_var, 0.0)
+            best_tgt_node = max(tgt_scores.items(), key=lambda kv: kv[1])[0] if tgt_scores else None
+            best_tgt_score = tgt_scores.get(best_tgt_node, 0.0) if best_tgt_node else 0.0
+            if out_tgt_score <= 0.0 and out_ev_score > 0.0 and best_tgt_node and best_tgt_score > 0.0 and best_tgt_node != output_var:
+                warnings.append(
+                    f"target_evidence_role_swap: extracted target_var '{output_var}' appears in the evidence clause, "
+                    f"while the target test clause refers to '{best_tgt_node}'."
+                )
+                repair_hints.append(
+                    f"COHERENCE ROLE SWAP: Put the evidence variable '{output_var}' in 'input_pairs', "
+                    f"and set 'target_var' to '{best_tgt_node}' (from the test/coherent clause) WITHOUT duplicating '{best_tgt_node}' in 'input_pairs'."
                 )
 
     confidence = max(0.0, round(1.0 - 0.35 * len(warnings), 2))

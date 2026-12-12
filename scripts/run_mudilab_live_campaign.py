@@ -23,6 +23,7 @@ STRATEGIES = [
 ]
 
 BRANCHES = ["cond_prob", "inter", "coherence", "counterfactual"]
+DIFFICULTIES = ["L1_easy", "L2_medium", "L3_hard"]
 
 
 def wilson_ci(k: int, n: int, z: float = 1.959963984540054) -> list[float] | None:
@@ -44,10 +45,44 @@ def mcnemar_exact_p(b: int, c: int) -> float:
     return min(1.0, 2.0 * p)
 
 
-def select_stratified_tasks(base_url: str, suite_id: str, per_branch_per_variant: int) -> list[dict[str, Any]]:
+def select_stratified_tasks(
+    base_url: str,
+    suite_id: str,
+    per_branch_per_variant: int,
+    difficulties: list[str] | None = None,
+    by_difficulty: int = 0,
+) -> list[dict[str, Any]]:
     data = json.loads(urllib.request.urlopen(f"{base_url}/api/mudilab/suite/{suite_id}", timeout=20).read().decode())
     tasks = data["tasks"]
+    if difficulties and "all" not in difficulties:
+        allowed = set(difficulties)
+        tasks = [t for t in tasks if t.get("difficulty") in allowed]
+
     selected: list[dict[str, Any]] = []
+    if by_difficulty > 0:
+        tiers = [d for d in DIFFICULTIES if not difficulties or "all" in difficulties or d in difficulties]
+        for tier in tiers:
+            tier_pool = [t for t in tasks if t.get("difficulty") == tier]
+            tier_pool.sort(key=lambda t: (0 if t["taskId"] == "CP1" else 1, 0 if t["networkVariant"] == "base" else 1, t["taskId"]))
+            # Alternate across branches/variants inside each difficulty tier
+            picked_tier: list[dict[str, Any]] = []
+            buckets = [
+                [t for t in tier_pool if t["ramo"] == br]
+                for br in BRANCHES
+            ]
+            idx = 0
+            while len(picked_tier) < by_difficulty and len(picked_tier) < len(tier_pool):
+                added = False
+                for b in buckets:
+                    if idx < len(b) and len(picked_tier) < by_difficulty:
+                        picked_tier.append(b[idx])
+                        added = True
+                if not added:
+                    break
+                idx += 1
+            selected.extend(picked_tier)
+        return selected
+
     for ramo in BRANCHES:
         for variant in ("base", "perturbed"):
             pool = [t for t in tasks if t["ramo"] == ramo and t["networkVariant"] == variant]
@@ -103,14 +138,17 @@ def run_one(
             body = exc.read().decode("utf-8", errors="replace")[:300]
             last_err = f"HTTP {exc.code}: {body}"
             is_rate_limit = exc.code == 429 or "429" in body or "rate" in body.lower()
-            if (is_rate_limit or exc.code in (500, 502, 503, 504)) and attempt + 1 < retries:
+            if (is_rate_limit or exc.code in (502, 503, 504)) and attempt + 1 < retries:
                 wait_s = (12.0 * (attempt + 1)) if is_rate_limit else (2.5 * (attempt + 1))
+                print(f"    retry {attempt + 1}/{retries - 1} ({task['taskId']} {strategy_id}) after {last_err[:90]} (sleep {wait_s:.0f}s)", flush=True)
                 time.sleep(wait_s)
                 continue
             break
         except Exception as exc:
             last_err = str(exc)
-            if attempt + 1 < retries:
+            is_timeout = "timed out" in last_err.lower() or "timeout" in last_err.lower()
+            if not is_timeout and attempt + 1 < retries:
+                print(f"    retry {attempt + 1}/{retries - 1} ({task['taskId']} {strategy_id}) after {last_err[:90]}", flush=True)
                 time.sleep(2.5 * (attempt + 1))
                 continue
             break
@@ -128,6 +166,9 @@ def run_one(
         "cloudProvider": provider,
         "taskId": task["taskId"],
         "ramo": task["ramo"],
+        "difficulty": task.get("difficulty"),
+        "difficultyLabel": task.get("difficultyLabel"),
+        "difficultyScore": task.get("difficultyScore"),
         "verdict": None,
         "energy": None,
         "totalLatencyMs": None,
@@ -180,6 +221,13 @@ def summarize_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
             sub_ok = sum(1 for x in sub if x["verdict"].get("overallCorrect"))
             by_var[var] = {"n": len(sub), "correct": sub_ok, "accuracy": round(sub_ok / len(sub), 4) if sub else 0.0}
 
+        by_diff: dict[str, Any] = {}
+        for tier in DIFFICULTIES:
+            sub = [x for x in scored if x.get("difficulty") == tier]
+            if sub:
+                sub_ok = sum(1 for x in sub if x["verdict"].get("overallCorrect"))
+                by_diff[tier] = {"n": len(sub), "correct": sub_ok, "accuracy": round(sub_ok / len(sub), 4)}
+
         failures: dict[str, int] = defaultdict(int)
         for x in scored:
             cat = x["verdict"].get("failureCategory")
@@ -204,6 +252,7 @@ def summarize_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "meanLatencyMs": round(sum(lats) / len(lats), 1) if lats else None,
             "byBranch": by_branch,
             "byVariant": by_var,
+            "byDifficulty": by_diff,
             "failures": dict(failures),
         })
     return summaries
@@ -213,13 +262,16 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://127.0.0.1:3000")
     parser.add_argument("--suites", nargs="+", default=["insurance_161:2", "asia_bnlearn:1", "sachs_bnlearn:1"])
+    parser.add_argument("--difficulty", nargs="+", default=["all"], choices=["all", *DIFFICULTIES], help="Filter tasks by difficulty tier (L1_easy, L2_medium, L3_hard)")
+    parser.add_argument("--by-difficulty", type=int, default=0, help="Sample N tasks per difficulty tier (overrides per-branch count)")
     parser.add_argument("--provider", default="cohere", help="Cloud provider (cohere, nvidia, openrouter, ...) or local_ollama")
     parser.add_argument("--target", choices=["auto", "cloud_model", "local_ollama"], default="auto")
     parser.add_argument("--ollama-host", default="http://localhost:11434")
     parser.add_argument("--models", nargs="+", default=["command-r7b-12-2024", "command-a-03-2025"])
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--delay", type=float, default=3.0)
-    parser.add_argument("--timeout", type=int, default=0, help="Per-run HTTP timeout in seconds (0=auto: 180s local, 60s cloud)")
+    parser.add_argument("--retries", type=int, default=2, help="Max attempts per run on transient errors (default 2)")
+    parser.add_argument("--timeout", type=int, default=0, help="Per-run HTTP timeout in seconds (0=auto: 180s local, 180s cloud)")
     parser.add_argument("--max-jobs", type=int, default=0)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--out", required=True)
@@ -229,7 +281,7 @@ def main() -> None:
         execution_target = "local_ollama" if args.provider.lower() in ("local", "ollama", "local_ollama") else "cloud_model"
     else:
         execution_target = args.target
-    timeout_s = args.timeout if args.timeout > 0 else (180 if execution_target == "local_ollama" else 60)
+    timeout_s = args.timeout if args.timeout > 0 else 180
 
     out_path = Path(args.out)
     existing_ok: dict[tuple[str, str, str, str], dict[str, Any]] = {}
@@ -245,7 +297,13 @@ def main() -> None:
     suite_tasks: dict[str, list[dict[str, Any]]] = {}
     for spec in args.suites:
         sid, cnt_s = spec.split(":")
-        tasks = select_stratified_tasks(args.base_url, sid, int(cnt_s))
+        tasks = select_stratified_tasks(
+            args.base_url,
+            sid,
+            int(cnt_s),
+            difficulties=args.difficulty,
+            by_difficulty=args.by_difficulty,
+        )
         suite_tasks[sid] = tasks
         for model in args.models:
             for strat in STRATEGIES:
@@ -309,7 +367,7 @@ def main() -> None:
         for idx, (sid, task, strat, model) in enumerate(jobs, start=1):
             res = run_one(
                 args.base_url, sid, task, strat, args.provider, model,
-                delay_s=args.delay, execution_target=execution_target,
+                retries=args.retries, delay_s=args.delay, execution_target=execution_target,
                 ollama_host=args.ollama_host, timeout_s=timeout_s,
             )
             new_runs.append(res)
@@ -323,7 +381,7 @@ def main() -> None:
             futs = {
                 pool.submit(
                     run_one, args.base_url, sid, task, strat, args.provider, model,
-                    4, args.delay, execution_target, args.ollama_host, timeout_s
+                    args.retries, args.delay, execution_target, args.ollama_host, timeout_s
                 ): (sid, task["taskId"], strat, model)
                 for sid, task, strat, model in jobs
             }

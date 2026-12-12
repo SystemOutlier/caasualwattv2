@@ -137,9 +137,9 @@ class MudilabSutRegressionTests(unittest.TestCase):
             _, cert = certify_bif_file(p)
             self.assertEqual(cert.status, "CERTIFIED", f"Cert failed for {p}: {cert.issues}")
 
-    def test_evaluator_21_case_golden_audit(self) -> None:
+    def test_evaluator_23_case_golden_audit(self) -> None:
         audit = run_evaluator_golden_audit()
-        self.assertEqual(audit["total"], 21)
+        self.assertEqual(audit["total"], 23)
         self.assertEqual(audit["oracleVersion"], ORACLE_VERSION)
         self.assertTrue(audit["allPassed"], f"Failed audit cases: {[c for c in audit['cases'] if not c['passed']]}")
 
@@ -511,6 +511,120 @@ class MudilabSutRegressionTests(unittest.TestCase):
         self.assertFalse(v_line.overall_correct)
         self.assertEqual(v_line.failure_category, "direct_no_number")
         self.assertIsNone(v_line.extracted_probability)
+
+    def test_malformed_predicted_input_types_and_socioeconomic_status_regression(self) -> None:
+        # 1. Non-dict predicted_input (e.g. stringified JSON from Track A small LLM) must NOT raise AttributeError
+        v_str = evaluate_prediction(
+            ramo="inter",
+            expected_label="intervention",
+            expected_input={"CarValue": "TenThou"},
+            expected_target_var="Theft",
+            expected_target_state="True",
+            expected_probability=0.001669,
+            predicted_label="intervention",
+            predicted_input='{"CarValue": "TenThou"}',  # type: ignore[arg-type]
+            predicted_target_var="Theft",
+            predicted_target_state="True",
+            tool_invoked=True,
+            tool_error="Field 'input' must be an object/dictionary.",
+            pre_tool_failure_category="grounding_parse_error",
+            require_tool=True,
+        )
+        self.assertFalse(v_str.overall_correct)
+        self.assertFalse(v_str.mapping_ok)
+        self.assertEqual(v_str.failure_category, "grounding_parse_error")
+
+        # 2. Nested dict value inside predicted_input must NOT raise AttributeError
+        v_nested = evaluate_prediction(
+            ramo="cond_prob",
+            expected_label="backward_reasoning",
+            expected_input={"Age": "Senior"},
+            expected_target_var="Accident",
+            expected_target_state="None",
+            expected_probability=0.5,
+            predicted_label="backward_reasoning",
+            predicted_input={"Age": {"value": "Senior"}},  # type: ignore[dict-item]
+            predicted_target_var="Accident",
+            predicted_target_state="None",
+            tool_invoked=True,
+            tool_error="Invalid state",
+            pre_tool_failure_category="grounding_invalid_state",
+            require_tool=True,
+        )
+        self.assertFalse(v_nested.overall_correct)
+        self.assertFalse(v_nested.mapping_ok)
+        self.assertEqual(v_nested.failure_category, "grounding_invalid_state")
+
+        # 3. Domain phrase 'socio-economic status ... is 0.' must still extract 0.0 (not filtered as HTTP/exit status)
+        v_status = evaluate_prediction(
+            ramo="cond_prob",
+            expected_label="backward_reasoning",
+            expected_input={"OtherCar": "True"},
+            expected_target_var="SocioEcon",
+            expected_target_state="Wealthy",
+            expected_probability=0.01364,
+            predicted_text="Given that the household owns another car, the probability that the socio-economic status is wealthy is 0.",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertFalse(v_status.overall_correct)
+        self.assertEqual(v_status.extracted_probability, 0.0)
+        self.assertEqual(v_status.failure_category, "direct_numeric_hallucination")
+
+    def test_unified_0005_c0_tolerance_and_deep_pretool_schema_sanitization(self) -> None:
+        net = load_bif_file(DEFAULT_BIF_PATH)
+        # 1. C0 zero-guess within old 0.005 tol (diff=0.00167) MUST fail under unified 0.0005 tol
+        v_c0_zero = evaluate_prediction(
+            ramo="inter",
+            expected_label="intervention",
+            expected_input={"CarValue": "TenThou"},
+            expected_target_var="Theft",
+            expected_target_state="True",
+            expected_probability=0.001669,
+            predicted_text="The probability of the car being stolen is 0.0000.",
+            require_tool=False,
+            require_label=False,
+        )
+        self.assertFalse(v_c0_zero.overall_correct)
+        self.assertEqual(v_c0_zero.tolerance_used, 0.0005)
+        self.assertEqual(v_c0_zero.failure_category, "direct_numeric_hallucination")
+
+        # 2. Qwen3-0.6B schema-echoed nested dict inside input_vars or output_var/output_val MUST be rejected as grounding_parse_error
+        res_nested_in = cau_inference(
+            label="backward_reasoning",
+            input_vars={"DrivQuality": {"description": "Map", "type": "object"}},  # type: ignore[dict-item]
+            output_var="Age",
+            output_val="Senior",
+            network=net,
+        )
+        self.assertFalse(res_nested_in["ok"])
+        self.assertEqual(res_nested_in["failure_category"], "grounding_parse_error")
+
+        res_nested_out = cau_inference(
+            label="backward_reasoning",
+            input_vars={"DrivQuality": "Normal"},
+            output_var={"var": "Age"},  # type: ignore[arg-type]
+            output_val={"state": "Senior"},  # type: ignore[arg-type]
+            network=net,
+        )
+        self.assertFalse(res_nested_out["ok"])
+        self.assertEqual(res_nested_out["failure_category"], "grounding_parse_error")
+
+    def test_insurance_3_level_difficulty_classification(self) -> None:
+        from mudilab_sut.fixed_core.api_bridge import handle_catalog, handle_suite_detail
+
+        cat = handle_catalog()
+        ins_summary = next(s for s in cat["suites"] if s["suiteId"] == "insurance_161")
+        self.assertEqual(ins_summary["difficultyCounts"], {"L1_easy": 37, "L2_medium": 86, "L3_hard": 38})
+
+        detail = handle_suite_detail("insurance_161")
+        self.assertEqual(len(detail["tasks"]), 161)
+        self.assertEqual(detail["difficultyCounts"], {"L1_easy": 37, "L2_medium": 86, "L3_hard": 38})
+        for t in detail["tasks"]:
+            self.assertIn(t["difficulty"], ("L1_easy", "L2_medium", "L3_hard"))
+            self.assertIn(t["difficultyLabel"], ("L1 Facile", "L2 Medio", "L3 Difficile"))
+            self.assertIsInstance(t["difficultyScore"], int)
+            self.assertTrue(t["difficultyReasons"])
 
 
 if __name__ == "__main__":

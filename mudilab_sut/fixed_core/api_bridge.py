@@ -77,6 +77,85 @@ def _network_summary(net_path: Path, display_name: str | None = None) -> dict[st
     }
 
 
+_CONFUSABLE_COST_VARS = frozenset({
+    "ThisCarCost",
+    "CarValue",
+    "OtherCarCost",
+    "PropCost",
+    "MedCost",
+    "ILiCost",
+})
+_CONFUSABLE_SKILL_VARS = frozenset({"DrivQuality", "DrivingSkill", "SocioEcon"})
+_BRANCH_DIFFICULTY_WEIGHT = {
+    "cond_prob": 0,
+    "inter": 1,
+    "coherence": 2,
+    "counterfactual": 3,
+}
+_DIFFICULTY_LABELS = {
+    "L1_easy": "L1 Facile",
+    "L2_medium": "L2 Medio",
+    "L3_hard": "L3 Difficile",
+}
+
+
+def classify_task_difficulty(
+    *,
+    ramo: str,
+    network_variant: str,
+    evidence: dict[str, Any] | None = None,
+    intervention: dict[str, Any] | None = None,
+    target_variable: str = "",
+) -> dict[str, Any]:
+    """Deterministic 3-level difficulty rubric (L1_easy / L2_medium / L3_hard).
+
+    Combines Pearl causal rung (cond_prob=0, inter=1, coherence=2, counterfactual=3),
+    anti-memorization network perturbation (+1 if perturbed), and lexical twin ambiguity
+    (+1 for one confusable cost/driver variable, +2 for >=2 confusable cost variables).
+    """
+    ev = evidence or {}
+    iv = intervention or {}
+    vars_used = set(ev.keys()) | set(iv.keys()) | ({target_variable} if target_variable else set())
+    cost_hits = len(vars_used & _CONFUSABLE_COST_VARS)
+    skill_hits = len(vars_used & _CONFUSABLE_SKILL_VARS)
+
+    score = _BRANCH_DIFFICULTY_WEIGHT.get(ramo, 1)
+    reasons: list[str] = [f"branch:{ramo}"]
+    if network_variant == "perturbed":
+        score += 1
+        reasons.append("perturbed_graph")
+    if cost_hits >= 2:
+        score += 2
+        reasons.append("multi_cost_twins")
+    elif cost_hits == 1:
+        score += 1
+        reasons.append("cost_twin")
+    elif skill_hits >= 1:
+        score += 1
+        reasons.append("driver_socio_twin")
+
+    if score <= 1:
+        tier = "L1_easy"
+    elif score <= 3:
+        tier = "L2_medium"
+    else:
+        tier = "L3_hard"
+
+    return {
+        "difficulty": tier,
+        "difficultyLabel": _DIFFICULTY_LABELS[tier],
+        "difficultyScore": score,
+        "difficultyReasons": reasons,
+    }
+
+
+def _difficulty_counts(tasks: list[dict[str, Any]]) -> dict[str, int]:
+    return {
+        tier: sum(1 for t in tasks if t.get("difficulty") == tier)
+        for tier in ("L1_easy", "L2_medium", "L3_hard")
+    }
+
+
 def _load_insurance_tasks() -> list[dict[str, Any]]:
     ins_dir = DATA_ROOT / "insurance"
     base_net = load_bif_file(ins_dir / "insurance_grafo.bif")
@@ -85,8 +164,16 @@ def _load_insurance_tasks() -> list[dict[str, Any]]:
     with open(ins_dir / "benchmark_161.csv", "r", encoding="utf-8") as f:
         for row in csv.DictReader(f):
             is_pert = "perturbato" in row["rete"]
+            variant = "perturbed" if is_pert else "base"
             ev = json.loads(row["evidence_json"]) if row["evidence_json"] else {}
             interv = json.loads(row["intervention_json"]) if row["intervention_json"] else {}
+            diff = classify_task_difficulty(
+                ramo=row["ramo"],
+                network_variant=variant,
+                evidence=ev,
+                intervention=interv,
+                target_variable=row["target_variable"],
+            )
             tasks.append({
                 "taskId": row["task_id"],
                 "query": row["query"],
@@ -100,10 +187,11 @@ def _load_insurance_tasks() -> list[dict[str, Any]]:
                 "expectedLower": float(row["expected_lower"]) if row["expected_lower"] else None,
                 "expectedUpper": float(row["expected_upper"]) if row["expected_upper"] else None,
                 "expectedDecision": row["expected_decision"] or None,
-                "networkVariant": "perturbed" if is_pert else "base",
+                "networkVariant": variant,
                 "networkSha256": pert_net.sha256 if is_pert else base_net.sha256,
                 "split": row["split"],
                 "oracleMethod": row["oracole"],
+                **diff,
             })
     return tasks
 
@@ -112,23 +200,34 @@ def _load_json_suite_tasks(json_path: Path) -> list[dict[str, Any]]:
     raw = json.loads(json_path.read_text(encoding="utf-8"))
     out: list[dict[str, Any]] = []
     for t in raw.get("tasks", []):
+        ev = t.get("evidence") or {}
+        interv = t.get("intervention") or {}
+        variant = t.get("network_variant", "base")
+        diff = classify_task_difficulty(
+            ramo=t["ramo"],
+            network_variant=variant,
+            evidence=ev,
+            intervention=interv,
+            target_variable=t["target_variable"],
+        )
         out.append({
             "taskId": t["task_id"],
             "query": t["query"],
             "ramo": t["ramo"],
             "expectedLabel": t["etichetta_attesa"],
-            "evidence": t.get("evidence") or {},
-            "intervention": t.get("intervention") or {},
+            "evidence": ev,
+            "intervention": interv,
             "targetVariable": t["target_variable"],
             "targetState": t["target_state"],
             "expectedProbability": t.get("expected_probability"),
             "expectedLower": t.get("expected_lower"),
             "expectedUpper": t.get("expected_upper"),
             "expectedDecision": t.get("expected_decision"),
-            "networkVariant": t.get("network_variant", "base"),
+            "networkVariant": variant,
             "networkSha256": t.get("network_sha256", ""),
             "split": t.get("split", "dev"),
             "oracleMethod": t.get("oracle_method", "exact_ve"),
+            **diff,
         })
     return out
 
@@ -173,6 +272,7 @@ def handle_catalog() -> dict[str, Any]:
             r: sum(1 for t in ins_tasks if t["ramo"] == r)
             for r in ("cond_prob", "inter", "coherence", "counterfactual")
         },
+        "difficultyCounts": _difficulty_counts(ins_tasks),
     })
 
     for sid, title, dom, fname in [
@@ -196,6 +296,7 @@ def handle_catalog() -> dict[str, Any]:
                 r: sum(1 for t in tasks if t["ramo"] == r)
                 for r in ("cond_prob", "inter", "coherence", "counterfactual")
             },
+            "difficultyCounts": _difficulty_counts(tasks),
         })
 
     if CUSTOM_DIR.exists():
@@ -219,6 +320,7 @@ def handle_catalog() -> dict[str, Any]:
                             r: sum(1 for t in tasks if t["ramo"] == r)
                             for r in ("cond_prob", "inter", "coherence", "counterfactual")
                         },
+                        "difficultyCounts": _difficulty_counts(tasks),
                     })
                 except Exception:
                     continue
@@ -255,6 +357,7 @@ def handle_suite_detail(suite_id: str) -> dict[str, Any]:
         "title": title,
         "oracleVersion": ORACLE_VERSION,
         "benchmarkSha256": _file_sha256(bench_p),
+        "difficultyCounts": _difficulty_counts(tasks),
         "baseNetwork": _network_summary(base_p, display_name=disp),
         "perturbedNetwork": _network_summary(pert_p, display_name=f"{disp}_Perturbed"),
         "tasks": tasks,
@@ -487,9 +590,16 @@ def handle_normalize_and_infer(payload: dict[str, Any]) -> dict[str, Any]:
     return inf
 
 
+def _as_scalar_str(val: Any) -> str:
+    if val is None or isinstance(val, (dict, list)):
+        return ""
+    return str(val)
+
+
 def handle_evaluate(payload: dict[str, Any]) -> dict[str, Any]:
     require_tool = payload.get("requireTool")
     require_label = payload.get("requireLabel")
+    raw_pred_in = payload.get("predictedInput")
     v = evaluate_prediction(
         ramo=str(payload["ramo"]),
         expected_label=str(payload["expectedLabel"]),
@@ -500,10 +610,10 @@ def handle_evaluate(payload: dict[str, Any]) -> dict[str, Any]:
         expected_lower=payload.get("expectedLower"),
         expected_upper=payload.get("expectedUpper"),
         expected_decision=payload.get("expectedDecision"),
-        predicted_label=payload.get("predictedLabel"),
-        predicted_input=payload.get("predictedInput"),
-        predicted_target_var=payload.get("predictedTargetVar"),
-        predicted_target_state=payload.get("predictedTargetState"),
+        predicted_label=_as_scalar_str(payload.get("predictedLabel")),
+        predicted_input=raw_pred_in,
+        predicted_target_var=_as_scalar_str(payload.get("predictedTargetVar")),
+        predicted_target_state=_as_scalar_str(payload.get("predictedTargetState")),
         predicted_probability=payload.get("predictedProbability"),
         predicted_lower=payload.get("predictedLower"),
         predicted_upper=payload.get("predictedUpper"),

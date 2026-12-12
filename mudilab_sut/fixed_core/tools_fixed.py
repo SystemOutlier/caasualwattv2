@@ -59,16 +59,21 @@ def cau_inference(
 
     if features is not None:
         norm = normalize_translation(features, net, raw_label=label)
+    elif isinstance(input_vars, str):
+        norm = normalize_translation(input_vars, net, raw_label=label)
     else:
-        has_out_val = output_val is not None and str(output_val).strip() != ""
-        payload = {
-            "input": input_vars if isinstance(input_vars, dict) else {},
-            "output": {output_var: output_val} if (output_var and has_out_val) else {},
-        }
-        if isinstance(input_vars, str):
-            norm = normalize_translation(input_vars, net, raw_label=label)
+        has_out_val = output_val is not None and (isinstance(output_val, (dict, list)) or str(output_val).strip() != "")
+        if isinstance(output_var, (dict, list)):
+            out_block: Any = {"__invalid_output_var__": output_var}
+        elif output_var and has_out_val:
+            out_block = {str(output_var): output_val}
         else:
-            norm = normalize_translation(payload, net, raw_label=label)
+            out_block = {}
+        payload = {
+            "input": input_vars if input_vars is not None else {},
+            "output": out_block,
+        }
+        norm = normalize_translation(payload, net, raw_label=label)
 
     canonical_lbl = canonicalize_label(label) or norm.canonical_label
     if not norm.ok:

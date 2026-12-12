@@ -26,6 +26,7 @@ import type {
   MudilabBenchmarkTask,
   MudilabBranch,
   MudilabCertifyResponse,
+  MudilabDifficulty,
   MudilabModelTarget,
   MudilabOverviewResponse,
   MudilabRunTrace,
@@ -72,6 +73,12 @@ const BRANCH_LABELS: Record<MudilabBranch, { it: string; en: string }> = {
   inter: { it: 'Intervento do()', en: 'Intervention do()' },
   coherence: { it: 'Coerenza Evidenze', en: 'Evidence Coherence' },
   counterfactual: { it: 'Controfattuale (Tian-Pearl)', en: 'Counterfactual (Tian-Pearl)' }
+};
+
+const DIFFICULTY_LABELS: Record<MudilabDifficulty, { it: string; en: string }> = {
+  L1_easy: { it: 'L1 · Facile', en: 'L1 · Easy' },
+  L2_medium: { it: 'L2 · Medio', en: 'L2 · Medium' },
+  L3_hard: { it: 'L3 · Difficile', en: 'L3 · Hard' }
 };
 
 export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
@@ -322,6 +329,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
 
   // View 1: Live A/B Bench state (default C0 No-MUDILab vs B1 With-MUDILab!)
   const [branchFilter, setBranchFilter] = useState<'all' | MudilabBranch>('all');
+  const [difficultyFilter, setDifficultyFilter] = useState<'all' | MudilabDifficulty>('all');
   const [selectedTaskId, setSelectedTaskId] = useState<string>('');
   const [customQuery, setCustomQuery] = useState<string>('');
   const [useCustomOnly, setUseCustomOnly] = useState<boolean>(false);
@@ -448,13 +456,16 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
 
   const filteredTasks = useMemo(() => {
     if (!suiteDetail) return [];
-    if (branchFilter === 'all') return suiteDetail.tasks;
-    return suiteDetail.tasks.filter((t) => t.ramo === branchFilter);
-  }, [suiteDetail, branchFilter]);
+    return suiteDetail.tasks.filter((t) => {
+      if (branchFilter !== 'all' && t.ramo !== branchFilter) return false;
+      if (difficultyFilter !== 'all' && t.difficulty !== difficultyFilter) return false;
+      return true;
+    });
+  }, [suiteDetail, branchFilter, difficultyFilter]);
 
   const selectedTask: MudilabBenchmarkTask | null = useMemo(() => {
     if (useCustomOnly || !suiteDetail) return null;
-    return suiteDetail.tasks.find((t) => t.taskId === selectedTaskId) || filteredTasks[0] || null;
+    return filteredTasks.find((t) => t.taskId === selectedTaskId) || filteredTasks[0] || null;
   }, [suiteDetail, selectedTaskId, filteredTasks, useCustomOnly]);
 
   const handleSelectTask = (taskId: string) => {
@@ -524,6 +535,34 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
     const tasks = suiteDetail.tasks;
     if (batchSubset === 'dev') return tasks.filter((t) => t.split === 'dev');
     if (batchSubset === 'held-out') return tasks.filter((t) => t.split === 'held-out');
+    if (batchSubset === 'L1_easy' || batchSubset === 'L2_medium' || batchSubset === 'L3_hard') {
+      return tasks.filter((t) => t.difficulty === batchSubset);
+    }
+    if (batchSubset === 'tiered_12' || batchSubset === 'tiered_24') {
+      const perTier = batchSubset === 'tiered_12' ? 4 : 8;
+      const tiers: MudilabDifficulty[] = ['L1_easy', 'L2_medium', 'L3_hard'];
+      const branches: MudilabBranch[] = ['cond_prob', 'inter', 'coherence', 'counterfactual'];
+      const picked: MudilabBenchmarkTask[] = [];
+      for (const tier of tiers) {
+        const tierPool = tasks.filter((t) => t.difficulty === tier);
+        const buckets = branches.map((b) => tierPool.filter((t) => t.ramo === b));
+        const tierPicked: MudilabBenchmarkTask[] = [];
+        let idx = 0;
+        while (tierPicked.length < perTier && tierPicked.length < tierPool.length) {
+          let added = false;
+          for (const bucket of buckets) {
+            if (idx < bucket.length && tierPicked.length < perTier) {
+              tierPicked.push(bucket[idx]);
+              added = true;
+            }
+          }
+          if (!added) break;
+          idx++;
+        }
+        picked.push(...tierPicked);
+      }
+      return picked;
+    }
     if (batchSubset === 'all') return tasks;
     const count = Number(batchSubset) || 8;
     const branches: MudilabBranch[] = ['cond_prob', 'inter', 'coherence', 'counterfactual'];
@@ -735,6 +774,50 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
       );
     return { bestMudilab, bestC0, bestSlmMudilab, bestCloudDirect };
   }, [batchAggregates]);
+
+  const batchDifficultyRows = useMemo(() => {
+    const taskDiffLookup = new Map<string, MudilabDifficulty>();
+    for (const t of suiteDetail?.tasks || []) {
+      if (t.difficulty) taskDiffLookup.set(t.taskId, t.difficulty);
+    }
+    const tiers: MudilabDifficulty[] = ['L1_easy', 'L2_medium', 'L3_hard'];
+    const grouped = new Map<
+      string,
+      {
+        groupKey: string;
+        model: string;
+        strategyId: MudilabStrategyId;
+        byTier: Record<MudilabDifficulty, { n: number; correct: number }>;
+      }
+    >();
+    let hasAnyDiff = false;
+    for (const r of batchRuns) {
+      const tier = r.difficulty || (r.taskId ? taskDiffLookup.get(r.taskId) : undefined);
+      if (!tier) continue;
+      hasAnyDiff = true;
+      const gk = makeRunGroupKey(r);
+      let row = grouped.get(gk);
+      if (!row) {
+        row = {
+          groupKey: gk,
+          model: r.model,
+          strategyId: r.strategyId,
+          byTier: {
+            L1_easy: { n: 0, correct: 0 },
+            L2_medium: { n: 0, correct: 0 },
+            L3_hard: { n: 0, correct: 0 }
+          }
+        };
+        grouped.set(gk, row);
+      }
+      if (r.verdict) {
+        row.byTier[tier].n += 1;
+        if (r.verdict.overallCorrect) row.byTier[tier].correct += 1;
+      }
+    }
+    if (!hasAnyDiff) return { tiers, rows: [] };
+    return { tiers, rows: Array.from(grouped.values()) };
+  }, [batchRuns, suiteDetail]);
 
   const filteredBatchRuns = useMemo(() => {
     if (runAuditFilter === 'wrong') return batchRuns.filter((r) => r.verdict && !r.verdict.overallCorrect);
@@ -1348,7 +1431,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
       {subView === 'ab_bench' && overview && (
         <div className="space-y-4">
           <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-4">
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
               <div>
                 <label className="block text-[11px] font-mono uppercase text-slate-400 mb-1">
                   {isIt ? 'Filtro Ramo Causale' : 'Causal Branch Filter'}
@@ -1358,10 +1441,11 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                   onChange={(e) => {
                     const next = e.target.value as 'all' | MudilabBranch;
                     setBranchFilter(next);
-                    const nextList =
-                      next === 'all'
-                        ? suiteDetail?.tasks || []
-                        : (suiteDetail?.tasks || []).filter((t) => t.ramo === next);
+                    const nextList = (suiteDetail?.tasks || []).filter((t) => {
+                      if (next !== 'all' && t.ramo !== next) return false;
+                      if (difficultyFilter !== 'all' && t.difficulty !== difficultyFilter) return false;
+                      return true;
+                    });
                     if (nextList.length > 0) handleSelectTask(nextList[0].taskId);
                   }}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100"
@@ -1375,19 +1459,48 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                 </select>
               </div>
 
+              <div>
+                <label className="block text-[11px] font-mono uppercase text-slate-400 mb-1">
+                  {isIt ? 'Livello Difficoltà' : 'Difficulty Tier'}
+                </label>
+                <select
+                  value={difficultyFilter}
+                  onChange={(e) => {
+                    const next = e.target.value as 'all' | MudilabDifficulty;
+                    setDifficultyFilter(next);
+                    const nextList = (suiteDetail?.tasks || []).filter((t) => {
+                      if (branchFilter !== 'all' && t.ramo !== branchFilter) return false;
+                      if (next !== 'all' && t.difficulty !== next) return false;
+                      return true;
+                    });
+                    if (nextList.length > 0) handleSelectTask(nextList[0].taskId);
+                  }}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100"
+                >
+                  <option value="all">
+                    {isIt ? 'Tutti i livelli' : 'All difficulty tiers'} ({suiteDetail?.tasks.length || 0})
+                  </option>
+                  {(['L1_easy', 'L2_medium', 'L3_hard'] as MudilabDifficulty[]).map((d) => (
+                    <option key={d} value={d}>
+                      {DIFFICULTY_LABELS[d][lang]} ({suiteDetail?.difficultyCounts?.[d] ?? (suiteDetail?.tasks.filter((t) => t.difficulty === d).length || 0)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="lg:col-span-2">
                 <label className="block text-[11px] font-mono uppercase text-slate-400 mb-1">
                   {isIt ? 'Query Certificata dal Benchmark' : 'Certified Benchmark Query'}{' '}
                   {loadingSuite && <span className="text-slate-500">(loading...)</span>}
                 </label>
                 <select
-                  value={selectedTaskId}
+                  value={selectedTask?.taskId || selectedTaskId}
                   onChange={(e) => handleSelectTask(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs font-mono text-slate-100"
                 >
                   {filteredTasks.map((t) => (
                     <option key={t.taskId} value={t.taskId}>
-                      [{t.taskId} · {t.ramo} · {t.networkVariant}] {t.query.slice(0, 105)}
+                      [{t.taskId} · {t.difficultyLabel || t.ramo} · {t.ramo} · {t.networkVariant}] {t.query.slice(0, 95)}
                     </option>
                   ))}
                 </select>
@@ -1401,7 +1514,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                 </label>
                 {selectedTask && !useCustomOnly && (
                   <span className="text-[11px] font-mono text-emerald-400">
-                    GT: {selectedTask.expectedLabel} · target {selectedTask.targetVariable}={selectedTask.targetState} ·{' '}
+                    {selectedTask.difficultyLabel ? `${selectedTask.difficultyLabel} · ` : ''}GT: {selectedTask.expectedLabel} · target {selectedTask.targetVariable}={selectedTask.targetState} ·{' '}
                     {selectedTask.expectedProbability != null
                       ? `P=${selectedTask.expectedProbability.toFixed(6)}`
                       : selectedTask.expectedLower != null
@@ -2199,10 +2312,31 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                     <option value="8">8 task (2 per ramo · rapido)</option>
                     <option value="16">16 task (4 per ramo)</option>
                     <option value="40">40 task (10 per ramo)</option>
+                    <option value="tiered_12">
+                      {isIt ? '12 task a livelli (4 L1 + 4 L2 + 4 L3)' : '12 tiered tasks (4 L1 + 4 L2 + 4 L3)'}
+                    </option>
+                    <option value="tiered_24">
+                      {isIt ? '24 task a livelli (8 L1 + 8 L2 + 8 L3)' : '24 tiered tasks (8 L1 + 8 L2 + 8 L3)'}
+                    </option>
+                    <option value="L1_easy">
+                      {isIt
+                        ? `Solo L1 Facile (${suiteDetail?.difficultyCounts?.L1_easy ?? (suiteDetail?.tasks.filter((t) => t.difficulty === 'L1_easy').length || 0)} task)`
+                        : `L1 Easy only (${suiteDetail?.difficultyCounts?.L1_easy ?? (suiteDetail?.tasks.filter((t) => t.difficulty === 'L1_easy').length || 0)} tasks)`}
+                    </option>
+                    <option value="L2_medium">
+                      {isIt
+                        ? `Solo L2 Medio (${suiteDetail?.difficultyCounts?.L2_medium ?? (suiteDetail?.tasks.filter((t) => t.difficulty === 'L2_medium').length || 0)} task)`
+                        : `L2 Medium only (${suiteDetail?.difficultyCounts?.L2_medium ?? (suiteDetail?.tasks.filter((t) => t.difficulty === 'L2_medium').length || 0)} tasks)`}
+                    </option>
+                    <option value="L3_hard">
+                      {isIt
+                        ? `Solo L3 Difficile (${suiteDetail?.difficultyCounts?.L3_hard ?? (suiteDetail?.tasks.filter((t) => t.difficulty === 'L3_hard').length || 0)} task)`
+                        : `L3 Hard only (${suiteDetail?.difficultyCounts?.L3_hard ?? (suiteDetail?.tasks.filter((t) => t.difficulty === 'L3_hard').length || 0)} tasks)`}
+                    </option>
                     {selectedSuiteId === 'insurance_161' && (
                       <>
-                        <option value="dev">Split dev (41 task)</option>
-                        <option value="held-out">Split held-out (120 task)</option>
+                        <option value="dev">Split dev (81 task · base)</option>
+                        <option value="held-out">Split held-out (80 task · perturbata)</option>
                       </>
                     )}
                     <option value="all">
@@ -2651,6 +2785,58 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                   </div>
                 </div>
               </div>
+
+              {batchDifficultyRows.rows.length > 0 && (
+                <div className="bg-slate-900/75 border border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-800">
+                    <h4 className="text-sm font-semibold text-white">
+                      {isIt
+                        ? 'Accuratezza per Livello di Difficoltà (L1 Facile → L2 Medio → L3 Difficile)'
+                        : 'Accuracy by Difficulty Tier (L1 Easy → L2 Medium → L3 Hard)'}
+                    </h4>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs font-mono tabular-nums text-left">
+                      <thead className="bg-slate-950/70 text-[10px] uppercase text-slate-400">
+                        <tr>
+                          <th className="px-3 py-2">{isIt ? 'Modello · Strategia' : 'Model · Strategy'}</th>
+                          <th className="px-3 py-2">{DIFFICULTY_LABELS.L1_easy[lang]}</th>
+                          <th className="px-3 py-2">{DIFFICULTY_LABELS.L2_medium[lang]}</th>
+                          <th className="px-3 py-2">{DIFFICULTY_LABELS.L3_hard[lang]}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {batchDifficultyRows.rows.map((row) => (
+                          <tr key={row.groupKey}>
+                            <td className="px-3 py-2 text-slate-200 whitespace-nowrap">
+                              {row.model} · <span className="text-slate-400">{row.strategyId}</span>
+                            </td>
+                            {batchDifficultyRows.tiers.map((tier) => {
+                              const cell = row.byTier[tier];
+                              if (cell.n === 0) {
+                                return (
+                                  <td key={tier} className="px-3 py-2 text-slate-600">
+                                    —
+                                  </td>
+                                );
+                              }
+                              const pct = (cell.correct / cell.n) * 100;
+                              return (
+                                <td key={tier} className="px-3 py-2 whitespace-nowrap text-slate-200">
+                                  <span className={pct >= 70 ? 'text-emerald-400 font-semibold' : pct >= 40 ? 'text-amber-300' : 'text-rose-300'}>
+                                    {pct.toFixed(1)}%
+                                  </span>{' '}
+                                  <span className="text-slate-500">({cell.correct}/{cell.n})</span>
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               {/* Per-Run Evaluator Verification Table */}
               <div className="bg-slate-900/75 border border-slate-800 rounded-xl p-4 space-y-3">

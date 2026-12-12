@@ -19,9 +19,9 @@ from typing import Any
 from .normalizer import canonicalize_label, strip_thinking_blocks
 
 
-ORACLE_VERSION = "mudilab-oracle/2.1.1"
+ORACLE_VERSION = "mudilab-oracle/2.2.0"
 DEFAULT_TOL = 0.0005
-DIRECT_TOL = 0.005  # 0.5 percentage points tolerance for direct prose/percentage answers without tools
+DIRECT_TOL = DEFAULT_TOL  # Strict unified tolerance across C0, Track A, and Track B (zero exceptions)
 
 
 @dataclass
@@ -68,12 +68,12 @@ def normalize_coherence_decision(text: str | bool | None) -> str | None:
         return "compatible"
     # Negated English/Italian phrasings checked FIRST so "NOT compatible" never matches "compatible"
     if re.search(
-        r"\b(not\s+(strongly\s+)?compatible|non\s+(e'|è\s+|sono\s+)?(fortemente\s+)?compatibil|incompatibil|conflicting|not\s+coherent|non\s+coerent)\b",
+        r"\b(not\s+(strongly\s+)?compatible|non\s+(?:e'|è\s+|sono\s+)?(?:fortemente\s+)?compatibil[ei]?|incompatib(?:le|il[ei]?)|conflicting|not\s+coherent|non\s+coerent[ei]?)\b",
         s,
     ):
         return "non_compatibile"
     if re.search(
-        r"\b(are\s+compatible|is\s+compatible|strongly\s+compatible|sono\s+compatibil|è\s+compatibil|e'\s+compatibil|compatibile|coherent|coerente)\b",
+        r"\b(are\s+compatible|is\s+compatible|strongly\s+compatible|sono\s+compatibil[ei]?|è\s+compatibil[ei]?|e'\s+compatibil[ei]?|compatibil[ei]?|coherent|coerent[ei]?)\b",
         s,
     ):
         return "compatible"
@@ -85,7 +85,7 @@ _NON_PROB_CONTEXT_RE = re.compile(
     r"certaint(?:y|ies)|threshold|soglia|tolerance|tolleranza|margin\s+of\s+error|"
     r"significance|alpha|p-value|z-score|ci|"
     r"version|ver\.?|step|section|table|figure|fig\.?|eq\.?|equation|"
-    r"line|col|column|char|position|index|offset|code|status|http|port|errno|exit)\b[^.!?;\n]{0,40}$",
+    r"line|col|column|char|position|index|offset|code|(?:http|exit)\s+status|status\s*(?:code|[:=])|http|port|errno|exit)\b[^.!?;\n]{0,40}$",
     flags=re.IGNORECASE,
 )
 
@@ -370,14 +370,24 @@ def evaluate_prediction(
     pred_lbl = canonicalize_label(predicted_label or "")
     label_ok: bool | None = None if not require_label else bool(pred_lbl and pred_lbl == exp_lbl)
 
-    # Case-insensitive exact mapping comparison
-    exp_in_norm = {k.lower(): v.lower() for k, v in expected_input.items()}
-    pred_in_norm = {k.lower(): v.lower() for k, v in (predicted_input or {}).items()}
+    # Case-insensitive exact mapping comparison (guard against malformed LLM tool-call argument types)
+    exp_in_norm = {str(k).lower(): str(v).lower() for k, v in expected_input.items()}
+    pred_in_valid = isinstance(predicted_input, dict)
+    pred_in_norm: dict[str, str] = {}
+    if pred_in_valid:
+        for k, v in predicted_input.items():  # type: ignore[union-attr]
+            if isinstance(v, (dict, list)):
+                pred_in_valid = False
+                break
+            pred_in_norm[str(k).lower()] = str(v).lower()
+    elif predicted_input is None:
+        pred_in_valid = True
     mapping_ok: bool | None = (
         None
         if not require_tool
         else (
-            pred_in_norm == exp_in_norm
+            pred_in_valid
+            and pred_in_norm == exp_in_norm
             and str(predicted_target_var or "").lower() == expected_target_var.lower()
             and str(predicted_target_state or "").lower() == expected_target_state.lower()
         )
@@ -481,12 +491,7 @@ def evaluate_prediction(
 
         if invalid_probability_reason is None and extracted_prob is not None and expected_probability is not None:
             abs_error = abs(extracted_prob - expected_probability)
-            # Coherence prints to 2 decimals in original_ref, 4 decimals in fixed_core
-            tolerance_used = (
-                max(eff_base_tol, 0.0055)
-                if (ramo == "coherence" and predicted_probability is None)
-                else eff_base_tol
-            )
+            tolerance_used = eff_base_tol
             number_ok = abs_error <= tolerance_used
             if not number_ok:
                 notes.append(
@@ -501,7 +506,7 @@ def evaluate_prediction(
             extracted_dec = normalize_coherence_decision(predicted_decision) or (
                 None if is_diagnostic_error_text else normalize_coherence_decision(predicted_text)
             )
-            if extracted_dec is None and extracted_prob is not None:
+            if require_tool and extracted_dec is None and extracted_prob is not None:
                 extracted_dec = "compatible" if extracted_prob >= 0.60 else "non_compatibile"
             decision_ok = bool(exp_dec is not None and extracted_dec == exp_dec)
             if not decision_ok:
@@ -671,7 +676,7 @@ def run_evaluator_golden_audit() -> dict[str, Any]:
                 predicted_input={"Age": "Senior", "RiskAversion": "Psychopath"},
                 predicted_target_var="Accident",
                 predicted_target_state="Severe",
-                predicted_text="The evidences are NOT strongly compatible with the target (probability 0.14).",
+                predicted_text="The evidences are NOT strongly compatible with the target (probability 0.1421).",
                 tool_invoked=True,
             ),
         },
@@ -972,6 +977,42 @@ def run_evaluator_golden_audit() -> dict[str, Any]:
                 pre_tool_failure_category="grounding_parse_error",
                 require_tool=True,
                 require_label=True,
+            ),
+        },
+        {
+            "id": "EV-22",
+            "title": "Unified 0.0005 tolerance rejects C0 zero-guess [0, 0] on small counterfactual [0.0008, 0.0014]",
+            "expectedCorrect": False,
+            "expectedCategory": "direct_numeric_hallucination",
+            "kwargs": dict(
+                ramo="counterfactual",
+                expected_label="counterfactual",
+                expected_input={"AntiTheft": "True"},
+                expected_target_var="Theft",
+                expected_target_state="True",
+                expected_lower=0.0008,
+                expected_upper=0.0014,
+                predicted_text="The probability interval for the counterfactual query is [0, 0].",
+                require_tool=False,
+                require_label=False,
+            ),
+        },
+        {
+            "id": "EV-23",
+            "title": "C0 coherence without explicit compatibility label is rejected even with exact probability",
+            "expectedCorrect": False,
+            "expectedCategory": "direct_coherence_mismatch",
+            "kwargs": dict(
+                ramo="coherence",
+                expected_label="coherence",
+                expected_input={"Age": "Senior"},
+                expected_target_var="Accident",
+                expected_target_state="None",
+                expected_probability=0.7200,
+                expected_decision="compatible",
+                predicted_text="The probability is 0.7200.",
+                require_tool=False,
+                require_label=False,
             ),
         },
     ]

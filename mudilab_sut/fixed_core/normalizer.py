@@ -87,8 +87,12 @@ def strip_thinking_blocks(text: str) -> str:
     return cleaned.strip()
 
 
-def canonicalize_label(raw_label: str) -> str:
-    no_think = strip_thinking_blocks(raw_label)
+def canonicalize_label(raw_label: Any) -> str:
+    if isinstance(raw_label, (dict, list)):
+        raw_label_str = json.dumps(raw_label, ensure_ascii=False)
+    else:
+        raw_label_str = str(raw_label or "")
+    no_think = strip_thinking_blocks(raw_label_str)
     # If the model returned a JSON/tool envelope, extract inner label before scanning tokens
     if "{" in no_think:
         try:
@@ -162,6 +166,8 @@ def match_variable_name(raw_name: str, net: BifNetwork) -> tuple[str | None, str
 
 
 def match_state_value(var_name: str, raw_val: Any, net: BifNetwork) -> tuple[str | None, str | None]:
+    if raw_val is None or isinstance(raw_val, (dict, list)):
+        return None, None
     states = net.nodes[var_name].states
     val_str = str(raw_val).strip()
     if val_str in states:
@@ -186,11 +192,16 @@ def match_state_value(var_name: str, raw_val: Any, net: BifNetwork) -> tuple[str
 def normalize_translation(
     raw_payload: dict[str, Any] | str,
     net: BifNetwork,
-    raw_label: str | None = None,
+    raw_label: Any = None,
 ) -> NormalizationTrace:
     trace = NormalizationTrace(ok=False)
     try:
-        data = extract_json_object(raw_payload) if isinstance(raw_payload, str) else dict(raw_payload)
+        if isinstance(raw_payload, str):
+            data = extract_json_object(raw_payload)
+        elif isinstance(raw_payload, dict):
+            data = dict(raw_payload)
+        else:
+            raise ValueError(f"Extracted payload must be a JSON string or dictionary, got {type(raw_payload).__name__}.")
     except Exception as exc:
         trace.errors.append(str(exc))
         trace.failure_category = "grounding_parse_error"
@@ -225,7 +236,11 @@ def normalize_translation(
             data = dict(inner_args)
             trace.adjustments.append("Unwrapped nested 'arguments' envelope")
 
-    label_in = raw_label if (raw_label is not None and str(raw_label).strip() != "") else str(data.get("label", ""))
+    if isinstance(raw_label, (dict, list)):
+        trace.errors.append("Field 'label' must be a scalar string.")
+        trace.failure_category = "grounding_parse_error"
+        return trace
+    label_in = raw_label if (raw_label is not None and str(raw_label).strip() != "") else data.get("label", "")
     trace.canonical_label = canonicalize_label(label_in)
     if (
         trace.canonical_label not in ("backward_reasoning", "intervention", "coherence", "counterfactual", "influence")
@@ -257,6 +272,10 @@ def normalize_translation(
         return trace
 
     # 1. Normalize output variable & state
+    if isinstance(raw_out_k, (dict, list)) or isinstance(raw_out_v, (dict, list)):
+        trace.errors.append("Target 'output_var' and 'output_val' must be scalar strings, not nested objects/lists.")
+        trace.failure_category = "grounding_parse_error"
+        return trace
     out_var, var_note = match_variable_name(str(raw_out_k), net)
     if out_var is None:
         trace.errors.append(f"Target variable '{raw_out_k}' is not in network '{net.name}'.")
@@ -281,6 +300,11 @@ def normalize_translation(
     # 2. Normalize input variables & states
     norm_input: dict[str, str] = {}
     for rk, rv in raw_input.items():
+        if isinstance(rk, (dict, list)) or isinstance(rv, (dict, list)):
+            trace.errors.append(f"Input '{rk}' must map to a scalar state string, got {type(rv).__name__}.")
+            if not trace.failure_category:
+                trace.failure_category = "grounding_parse_error"
+            continue
         if str(rv).strip().lower() in ("not necessary", "none_specified", "n/a", ""):
             trace.adjustments.append(f"Dropped placeholder input '{rk}={rv}'")
             continue

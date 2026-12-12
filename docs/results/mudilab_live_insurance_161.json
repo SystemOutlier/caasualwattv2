@@ -64,8 +64,8 @@
         }
       },
       "failures": {
-        "direct_no_number": 3,
-        "direct_numeric_hallucination": 10,
+        "direct_numeric_hallucination": 11,
+        "direct_no_number": 2,
         "direct_coherence_mismatch": 3
       }
     },
@@ -403,8 +403,8 @@
         }
       },
       "failures": {
-        "direct_numeric_hallucination": 9,
-        "direct_no_number": 6
+        "direct_numeric_hallucination": 10,
+        "direct_no_number": 5
       }
     },
     {
@@ -764,7 +764,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -831,8 +831,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.211749",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -843,7 +843,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -904,7 +904,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.45777783800000005,
         "notes": [
-          "numeric diff=0.457778 > tol=0.005 (got 0.679200, expected 0.221422)"
+          "numeric diff=0.457778 > tol=0.0005 (got 0.679200, expected 0.221422)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.6792,
@@ -912,8 +912,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.221422",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -924,7 +924,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -982,19 +982,19 @@
         "numberStatus": "FAIL",
         "decisionStatus": "NOT_APPLICABLE",
         "overallCorrect": false,
-        "failureCategory": "direct_no_number",
-        "absError": null,
+        "failureCategory": "direct_numeric_hallucination",
+        "absError": 0.7363603733,
         "notes": [
-          "no numeric probability extracted from output"
+          "numeric diff=0.736360 > tol=0.0005 (got 0.750000, expected 0.013640)"
         ],
         "evaluationMode": "direct_no_tool",
-        "extractedProbability": null,
+        "extractedProbability": 0.75,
         "extractedLower": null,
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.013640",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1005,7 +1005,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -1066,7 +1066,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.2597721436,
         "notes": [
-          "numeric diff=0.259772 > tol=0.005 (got 0.724600, expected 0.464828)"
+          "numeric diff=0.259772 > tol=0.0005 (got 0.724600, expected 0.464828)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.7246,
@@ -1074,8 +1074,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.464828",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1086,7 +1086,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -1147,7 +1147,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.0754999851,
         "notes": [
-          "numeric diff=0.075500 > tol=0.005 (got 0.423500, expected 0.348000)"
+          "numeric diff=0.075500 > tol=0.0005 (got 0.423500, expected 0.348000)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.4235,
@@ -1155,8 +1155,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.348000",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1167,7 +1167,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -1228,7 +1228,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.4082406467,
         "notes": [
-          "numeric diff=0.408241 > tol=0.005 (got 0.500000, expected 0.091759)"
+          "numeric diff=0.408241 > tol=0.0005 (got 0.500000, expected 0.091759)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.5,
@@ -1236,8 +1236,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.091759",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1248,7 +1248,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -1309,7 +1309,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.011945560200000038,
         "notes": [
-          "numeric diff=0.011946 > tol=0.0055 (got 0.999900, expected 0.987954)"
+          "numeric diff=0.011946 > tol=0.0005 (got 0.999900, expected 0.987954)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.9999,
@@ -1317,8 +1317,8 @@
         "extractedUpper": null,
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.9880)",
-        "toleranceUsed": 0.0055,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1329,7 +1329,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -1390,7 +1390,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.015293357199999913,
         "notes": [
-          "numeric diff=0.015293 > tol=0.0055 (got 0.718300, expected 0.733593)"
+          "numeric diff=0.015293 > tol=0.0005 (got 0.718300, expected 0.733593)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.7183,
@@ -1398,8 +1398,8 @@
         "extractedUpper": null,
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7336)",
-        "toleranceUsed": 0.0055,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1410,7 +1410,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -1471,16 +1471,16 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.9983310923,
         "notes": [
-          "numeric diff=0.998331 > tol=0.005 (got 1.000000, expected 0.001669)"
+          "numeric diff=0.998331 > tol=0.0005 (got 1.000000, expected 0.001669)"
         ],
         "evaluationMode": "direct_no_tool",
-        "extractedProbability": 1,
+        "extractedProbability": 1.0,
         "extractedLower": null,
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.001669",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1491,7 +1491,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -1552,7 +1552,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.26592345289999997,
         "notes": [
-          "numeric diff=0.265923 > tol=0.0055 (got 0.999900, expected 0.733977)"
+          "numeric diff=0.265923 > tol=0.0005 (got 0.999900, expected 0.733977)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.9999,
@@ -1560,8 +1560,8 @@
         "extractedUpper": null,
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7340)",
-        "toleranceUsed": 0.0055,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1572,7 +1572,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -1633,7 +1633,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.23191675489999997,
         "notes": [
-          "numeric diff=0.231917 > tol=0.0055 (got 0.999900, expected 0.767983)"
+          "numeric diff=0.231917 > tol=0.0005 (got 0.999900, expected 0.767983)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.9999,
@@ -1641,8 +1641,8 @@
         "extractedUpper": null,
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7680)",
-        "toleranceUsed": 0.0055,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1653,7 +1653,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -1722,8 +1722,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "[0.0000, 0.1827]",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1734,7 +1734,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -1803,8 +1803,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "[0.0008, 0.0014]",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1815,7 +1815,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -1884,8 +1884,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.311336",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1896,7 +1896,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -1965,8 +1965,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "[0.0964, 0.2221]",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -1977,7 +1977,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -2046,8 +2046,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "[0.0116, 0.2278]",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -2058,7 +2058,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -2196,7 +2196,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.211749",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -2207,7 +2207,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -2318,7 +2318,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.211749",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -2329,7 +2329,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -2445,7 +2445,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.013640",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -2456,7 +2456,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -2567,7 +2567,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.221422",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -2578,7 +2578,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -2692,7 +2692,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.348000",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -2703,7 +2703,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -2786,7 +2786,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.311336",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -2797,7 +2797,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -2909,7 +2909,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.464828",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -2920,7 +2920,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -3030,7 +3030,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.348000",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -3041,7 +3041,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -3146,7 +3146,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.091759",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -3157,7 +3157,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -3274,7 +3274,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.311336",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -3285,7 +3285,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -3389,7 +3389,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.9880)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -3400,7 +3400,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -3506,7 +3506,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7680)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -3517,7 +3517,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -3637,7 +3637,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0000, 0.1827]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -3648,7 +3648,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -3770,7 +3770,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0008, 0.0014]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -3781,7 +3781,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -3885,7 +3885,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7340)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -3896,7 +3896,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -4007,7 +4007,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7336)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -4018,7 +4018,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -4134,7 +4134,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0964, 0.2221]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -4145,7 +4145,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -4261,7 +4261,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0116, 0.2278]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -4272,7 +4272,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -4330,19 +4330,19 @@
         "numberStatus": "FAIL",
         "decisionStatus": "NOT_APPLICABLE",
         "overallCorrect": false,
-        "failureCategory": "direct_no_number",
-        "absError": null,
+        "failureCategory": "direct_numeric_hallucination",
+        "absError": 0.4363603733,
         "notes": [
-          "no numeric probability extracted from output"
+          "numeric diff=0.436360 > tol=0.0005 (got 0.450000, expected 0.013640)"
         ],
         "evaluationMode": "direct_no_tool",
-        "extractedProbability": null,
+        "extractedProbability": 0.45,
         "extractedLower": null,
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.013640",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -4353,7 +4353,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -4422,8 +4422,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.211749",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -4434,7 +4434,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -4495,7 +4495,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.064277838,
         "notes": [
-          "numeric diff=0.064278 > tol=0.005 (got 0.285700, expected 0.221422)"
+          "numeric diff=0.064278 > tol=0.0005 (got 0.285700, expected 0.221422)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.2857,
@@ -4503,8 +4503,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.221422",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -4515,7 +4515,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -4576,16 +4576,16 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.4648278564,
         "notes": [
-          "numeric diff=0.464828 > tol=0.005 (got 0.000000, expected 0.464828)"
+          "numeric diff=0.464828 > tol=0.0005 (got 0.000000, expected 0.464828)"
         ],
         "evaluationMode": "direct_no_tool",
-        "extractedProbability": 0,
+        "extractedProbability": 0.0,
         "extractedLower": null,
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.464828",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -4596,7 +4596,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -4657,7 +4657,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.2100310923,
         "notes": [
-          "numeric diff=0.210031 > tol=0.005 (got 0.211700, expected 0.001669)"
+          "numeric diff=0.210031 > tol=0.0005 (got 0.211700, expected 0.001669)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.2117,
@@ -4665,8 +4665,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.001669",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -4677,7 +4677,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -4784,7 +4784,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.211749",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -4795,7 +4795,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -4903,7 +4903,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.464828",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -4914,7 +4914,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -5022,7 +5022,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.013640",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -5033,7 +5033,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -5140,7 +5140,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.221422",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -5151,7 +5151,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -5257,7 +5257,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.001669",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -5268,7 +5268,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -5374,7 +5374,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.348000",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -5385,7 +5385,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -5493,7 +5493,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.311336",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -5504,7 +5504,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -5612,7 +5612,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.091759",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -5623,7 +5623,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -5730,7 +5730,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.9880)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -5741,7 +5741,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -5848,7 +5848,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7680)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -5859,7 +5859,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -5966,7 +5966,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7340)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -5977,7 +5977,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -6084,7 +6084,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7336)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -6095,7 +6095,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -6216,7 +6216,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0000, 0.1827]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -6227,7 +6227,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -6351,7 +6351,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0116, 0.2278]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -6362,7 +6362,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -6483,7 +6483,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0964, 0.2221]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -6494,7 +6494,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -6605,7 +6605,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.211749",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -6616,7 +6616,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -6728,7 +6728,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.013640",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -6739,7 +6739,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -6863,7 +6863,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0008, 0.0014]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -6874,7 +6874,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -7011,7 +7011,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0000, 0.1827]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -7022,7 +7022,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -7159,7 +7159,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0008, 0.0014]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -7170,7 +7170,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -7275,7 +7275,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.013640",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -7286,7 +7286,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -7390,7 +7390,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.211749",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -7401,7 +7401,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -7505,7 +7505,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.221422",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -7516,7 +7516,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -7621,7 +7621,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.464828",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -7632,7 +7632,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -7735,7 +7735,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.001669",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -7746,7 +7746,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -7849,7 +7849,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.348000",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -7860,7 +7860,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -7965,7 +7965,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.091759",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -7976,7 +7976,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -8081,7 +8081,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.311336",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -8092,7 +8092,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -8196,7 +8196,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.9880)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -8207,7 +8207,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -8344,7 +8344,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0116, 0.2278]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -8355,7 +8355,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -8493,7 +8493,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.013640",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -8504,7 +8504,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -8648,7 +8648,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.221422",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -8659,7 +8659,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -8797,7 +8797,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.464828",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -8808,7 +8808,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -8931,7 +8931,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.001669",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -8942,7 +8942,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -9095,7 +9095,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.348000",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -9106,7 +9106,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -9259,7 +9259,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.311336",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -9270,7 +9270,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -9423,7 +9423,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.091759",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -9434,7 +9434,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -9592,7 +9592,7 @@
         "extractedDecision": null,
         "expectedSummary": "compatible (P=0.9880)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -9603,7 +9603,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -9732,7 +9732,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7336)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -9743,7 +9743,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -9867,7 +9867,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7680)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -9878,7 +9878,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -10070,7 +10070,7 @@
         "extractedDecision": "non_compatibile",
         "expectedSummary": "compatible (P=0.7340)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -10081,7 +10081,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -10234,7 +10234,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0000, 0.1827]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -10245,7 +10245,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -10398,7 +10398,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0008, 0.0014]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -10409,7 +10409,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -10562,7 +10562,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0964, 0.2221]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -10573,7 +10573,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -10726,7 +10726,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0116, 0.2278]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -10737,7 +10737,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -10849,7 +10849,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.211749",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -10860,7 +10860,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -10968,7 +10968,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.013640",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -10979,7 +10979,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -11128,7 +11128,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.221422",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -11139,7 +11139,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -11260,7 +11260,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.464828",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -11271,7 +11271,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -11392,7 +11392,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.001669",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -11403,7 +11403,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -11514,7 +11514,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.348000",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -11525,7 +11525,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -11780,7 +11780,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.311336",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -11791,7 +11791,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -11915,7 +11915,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.091759",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -11926,7 +11926,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -12033,7 +12033,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.9880)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -12044,7 +12044,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -12205,7 +12205,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7336)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -12216,7 +12216,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -12328,7 +12328,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7680)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -12339,7 +12339,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -12475,7 +12475,7 @@
         "extractedDecision": "non_compatibile",
         "expectedSummary": "compatible (P=0.7340)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -12486,7 +12486,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -12612,7 +12612,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0000, 0.1827]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -12623,7 +12623,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -12749,7 +12749,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0008, 0.0014]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -12760,7 +12760,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -12884,7 +12884,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0964, 0.2221]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -12895,7 +12895,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -13048,7 +13048,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0116, 0.2278]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -13059,7 +13059,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -13169,7 +13169,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.001669",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -13180,7 +13180,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -13292,7 +13292,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.091759",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -13303,7 +13303,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -13416,7 +13416,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.9880)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -13427,7 +13427,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -13511,7 +13511,7 @@
         "extractedDecision": null,
         "expectedSummary": "compatible (P=0.7336)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -13522,7 +13522,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -13606,7 +13606,7 @@
         "extractedDecision": null,
         "expectedSummary": "compatible (P=0.7680)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -13617,7 +13617,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -13701,7 +13701,7 @@
         "extractedDecision": null,
         "expectedSummary": "compatible (P=0.7340)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -13712,7 +13712,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -13839,7 +13839,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0000, 0.1827]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -13850,7 +13850,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -13977,7 +13977,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0008, 0.0014]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -13988,7 +13988,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -14115,7 +14115,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0964, 0.2221]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -14126,7 +14126,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -14253,7 +14253,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0116, 0.2278]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -14264,7 +14264,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -14385,7 +14385,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.211749",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -14396,7 +14396,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -14522,7 +14522,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.013640",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -14533,7 +14533,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -14654,7 +14654,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.221422",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -14665,7 +14665,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -14787,7 +14787,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.464828",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -14798,7 +14798,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -14918,7 +14918,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.001669",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -14929,7 +14929,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -15053,7 +15053,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.348000",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -15064,7 +15064,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -15147,7 +15147,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.311336",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -15158,7 +15158,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -15280,7 +15280,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.091759",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -15291,7 +15291,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -15414,7 +15414,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.9880)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -15425,7 +15425,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -15509,7 +15509,7 @@
         "extractedDecision": null,
         "expectedSummary": "compatible (P=0.7336)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -15520,7 +15520,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -15604,7 +15604,7 @@
         "extractedDecision": null,
         "expectedSummary": "compatible (P=0.7680)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -15615,7 +15615,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -15699,7 +15699,7 @@
         "extractedDecision": null,
         "expectedSummary": "compatible (P=0.7340)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -15710,7 +15710,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -15847,7 +15847,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0000, 0.1827]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -15858,7 +15858,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -15995,7 +15995,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0008, 0.0014]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -16006,7 +16006,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -16143,7 +16143,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0964, 0.2221]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -16154,7 +16154,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -16291,7 +16291,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0116, 0.2278]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -16302,7 +16302,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -16406,7 +16406,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.211749",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -16417,7 +16417,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -16522,7 +16522,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.013640",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -16533,7 +16533,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -16637,7 +16637,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.221422",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -16648,7 +16648,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -16753,7 +16753,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.464828",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -16764,7 +16764,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -16867,7 +16867,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.001669",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -16878,7 +16878,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -16939,7 +16939,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.4019999851,
         "notes": [
-          "numeric diff=0.402000 > tol=0.005 (got 0.750000, expected 0.348000)"
+          "numeric diff=0.402000 > tol=0.0005 (got 0.750000, expected 0.348000)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.75,
@@ -16947,8 +16947,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.348000",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -16959,7 +16959,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -17020,7 +17020,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.06133613809999999,
         "notes": [
-          "numeric diff=0.061336 > tol=0.005 (got 0.250000, expected 0.311336)"
+          "numeric diff=0.061336 > tol=0.0005 (got 0.250000, expected 0.311336)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.25,
@@ -17028,8 +17028,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.311336",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -17040,7 +17040,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -17101,16 +17101,16 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.9082406467,
         "notes": [
-          "numeric diff=0.908241 > tol=0.005 (got 1.000000, expected 0.091759)"
+          "numeric diff=0.908241 > tol=0.0005 (got 1.000000, expected 0.091759)"
         ],
         "evaluationMode": "direct_no_tool",
-        "extractedProbability": 1,
+        "extractedProbability": 1.0,
         "extractedLower": null,
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "P=0.091759",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -17121,7 +17121,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -17182,7 +17182,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.8645544398,
         "notes": [
-          "numeric diff=0.864554 > tol=0.0055 (got 0.123400, expected 0.987954)"
+          "numeric diff=0.864554 > tol=0.0005 (got 0.123400, expected 0.987954)"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": 0.1234,
@@ -17190,8 +17190,8 @@
         "extractedUpper": null,
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.9880)",
-        "toleranceUsed": 0.0055,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -17202,7 +17202,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -17263,7 +17263,7 @@
         "failureCategory": "direct_coherence_mismatch",
         "absError": 0.40359335719999995,
         "notes": [
-          "numeric diff=0.403593 > tol=0.0055 (got 0.330000, expected 0.733593)",
+          "numeric diff=0.403593 > tol=0.0005 (got 0.330000, expected 0.733593)",
           "coherence decision mismatch: expected=compatible, got=non_compatibile"
         ],
         "evaluationMode": "direct_no_tool",
@@ -17272,8 +17272,8 @@
         "extractedUpper": null,
         "extractedDecision": "non_compatibile",
         "expectedSummary": "compatible (P=0.7336)",
-        "toleranceUsed": 0.0055,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -17284,7 +17284,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -17345,7 +17345,7 @@
         "failureCategory": "direct_coherence_mismatch",
         "absError": 0.33938324510000006,
         "notes": [
-          "numeric diff=0.339383 > tol=0.0055 (got 0.428600, expected 0.767983)",
+          "numeric diff=0.339383 > tol=0.0005 (got 0.428600, expected 0.767983)",
           "coherence decision mismatch: expected=compatible, got=non_compatibile"
         ],
         "evaluationMode": "direct_no_tool",
@@ -17354,8 +17354,8 @@
         "extractedUpper": null,
         "extractedDecision": "non_compatibile",
         "expectedSummary": "compatible (P=0.7680)",
-        "toleranceUsed": 0.0055,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -17366,7 +17366,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -17427,7 +17427,7 @@
         "failureCategory": "direct_coherence_mismatch",
         "absError": 0.7327765471000001,
         "notes": [
-          "numeric diff=0.732777 > tol=0.0055 (got 0.001200, expected 0.733977)",
+          "numeric diff=0.732777 > tol=0.0005 (got 0.001200, expected 0.733977)",
           "coherence decision mismatch: expected=compatible, got=non_compatibile"
         ],
         "evaluationMode": "direct_no_tool",
@@ -17436,8 +17436,8 @@
         "extractedUpper": null,
         "extractedDecision": "non_compatibile",
         "expectedSummary": "compatible (P=0.7340)",
-        "toleranceUsed": 0.0055,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -17448,7 +17448,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -17517,8 +17517,8 @@
         "extractedUpper": null,
         "extractedDecision": null,
         "expectedSummary": "[0.0000, 0.1827]",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -17529,7 +17529,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -17590,16 +17590,16 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.2986,
         "notes": [
-          "counterfactual bounds diff=0.298600 > tol=0.005 (got [0.0000, 0.3000], expected [0.0008, 0.0014])"
+          "counterfactual bounds diff=0.298600 > tol=0.0005 (got [0.0000, 0.3000], expected [0.0008, 0.0014])"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": null,
-        "extractedLower": 0,
+        "extractedLower": 0.0,
         "extractedUpper": 0.3,
         "extractedDecision": null,
         "expectedSummary": "[0.0008, 0.0014]",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -17610,7 +17610,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -17671,7 +17671,7 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.5279,
         "notes": [
-          "counterfactual bounds diff=0.527900 > tol=0.005 (got [0.2500, 0.7500], expected [0.0964, 0.2221])"
+          "counterfactual bounds diff=0.527900 > tol=0.0005 (got [0.2500, 0.7500], expected [0.0964, 0.2221])"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": null,
@@ -17679,8 +17679,8 @@
         "extractedUpper": 0.75,
         "extractedDecision": null,
         "expectedSummary": "[0.0964, 0.2221]",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -17691,7 +17691,7 @@
       "toolCaller": "none",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -17752,16 +17752,16 @@
         "failureCategory": "direct_numeric_hallucination",
         "absError": 0.7722,
         "notes": [
-          "counterfactual bounds diff=0.772200 > tol=0.005 (got [0.0000, 1.0000], expected [0.0116, 0.2278])"
+          "counterfactual bounds diff=0.772200 > tol=0.0005 (got [0.0000, 1.0000], expected [0.0116, 0.2278])"
         ],
         "evaluationMode": "direct_no_tool",
         "extractedProbability": null,
-        "extractedLower": 0,
-        "extractedUpper": 1,
+        "extractedLower": 0.0,
+        "extractedUpper": 1.0,
         "extractedDecision": null,
         "expectedSummary": "[0.0116, 0.2278]",
-        "toleranceUsed": 0.005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -17772,7 +17772,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -17860,7 +17860,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.211749",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -17871,7 +17871,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -17959,7 +17959,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.013640",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -17970,7 +17970,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -18094,7 +18094,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.221422",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -18105,7 +18105,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -18230,7 +18230,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.464828",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -18241,7 +18241,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -18389,7 +18389,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.001669",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -18400,7 +18400,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -18548,7 +18548,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.348000",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -18559,7 +18559,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -18711,7 +18711,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.311336",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -18722,7 +18722,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -18872,7 +18872,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.091759",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -18883,7 +18883,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -18972,7 +18972,7 @@
         "extractedDecision": null,
         "expectedSummary": "compatible (P=0.9880)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -18983,7 +18983,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -19107,7 +19107,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7336)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -19118,7 +19118,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -19268,7 +19268,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7680)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -19279,7 +19279,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "none",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -19350,7 +19350,7 @@
         "extractedDecision": null,
         "expectedSummary": "compatible (P=0.7340)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -19361,7 +19361,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -19486,7 +19486,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0000, 0.1827]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -19497,7 +19497,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -19660,7 +19660,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0008, 0.0014]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -19671,7 +19671,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -19796,7 +19796,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0964, 0.2221]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -19807,7 +19807,7 @@
       "toolCaller": "llm",
       "toolInvocationMode": "json_emulated_tool_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -19970,7 +19970,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0116, 0.2278]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -19981,7 +19981,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -20092,7 +20092,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.221422",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -20103,7 +20103,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -20215,7 +20215,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.464828",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -20226,7 +20226,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -20336,7 +20336,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.001669",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -20347,7 +20347,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -20457,7 +20457,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.348000",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -20468,7 +20468,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -20580,7 +20580,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.311336",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -20591,7 +20591,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -20703,7 +20703,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.091759",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -20714,7 +20714,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -20825,7 +20825,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.9880)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -20836,7 +20836,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -20947,7 +20947,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7336)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -20958,7 +20958,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -21069,7 +21069,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7680)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -21080,7 +21080,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -21191,7 +21191,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7340)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -21202,7 +21202,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -21329,7 +21329,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0000, 0.1827]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -21340,7 +21340,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -21467,7 +21467,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0008, 0.0014]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -21478,7 +21478,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -21605,7 +21605,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0964, 0.2221]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -21616,7 +21616,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -21743,7 +21743,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0116, 0.2278]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -21754,7 +21754,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -21875,7 +21875,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.211749",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -21886,7 +21886,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -22008,7 +22008,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.013640",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -22019,7 +22019,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -22140,7 +22140,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.221422",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -22151,7 +22151,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -22273,7 +22273,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.464828",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -22284,7 +22284,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -22404,7 +22404,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.001669",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -22415,7 +22415,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -22535,7 +22535,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.348000",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -22546,7 +22546,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -22668,7 +22668,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.311336",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -22679,7 +22679,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -22801,7 +22801,7 @@
         "extractedDecision": null,
         "expectedSummary": "P=0.091759",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -22812,7 +22812,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -22933,7 +22933,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.9880)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -22944,7 +22944,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -23065,7 +23065,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7336)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -23076,7 +23076,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -23197,7 +23197,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7680)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -23208,7 +23208,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -23329,7 +23329,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7340)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -23340,7 +23340,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -23477,7 +23477,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0964, 0.2221]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -23488,7 +23488,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -23592,7 +23592,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7336)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -23603,7 +23603,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -23707,7 +23707,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7680)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -23718,7 +23718,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -23822,7 +23822,7 @@
         "extractedDecision": "compatible",
         "expectedSummary": "compatible (P=0.7340)",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -23833,7 +23833,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -23953,7 +23953,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0000, 0.1827]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -23964,7 +23964,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "base",
@@ -24084,7 +24084,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0008, 0.0014]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -24095,7 +24095,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -24215,7 +24215,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0964, 0.2221]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     },
     {
@@ -24226,7 +24226,7 @@
       "toolCaller": "python",
       "toolInvocationMode": "python_orchestrated_call",
       "rawToolCalls": [],
-      "oracleVersion": "mudilab-oracle/2.1.1",
+      "oracleVersion": "mudilab-oracle/2.2.0",
       "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
       "suiteId": "insurance_161",
       "networkVariant": "perturbed",
@@ -24346,7 +24346,7 @@
         "extractedDecision": null,
         "expectedSummary": "[0.0116, 0.2278]",
         "toleranceUsed": 0.0005,
-        "oracleVersion": "mudilab-oracle/2.1.1"
+        "oracleVersion": "mudilab-oracle/2.2.0"
       }
     }
   ]

@@ -2003,10 +2003,12 @@ async function callCloudUpstream(params: {
   };
 
   let effectiveModel = model;
+  const effectiveMaxTokens =
+    provider === 'nvidia' ? Math.max(maxOutputTokens, 2048) : maxOutputTokens;
   const makeBodyJson = (modelName: string) =>
     JSON.stringify({
       model: modelName,
-      max_tokens: maxOutputTokens,
+      max_tokens: effectiveMaxTokens,
       temperature,
       messages: [{ role: 'user', content: prompt }]
     });
@@ -2021,7 +2023,7 @@ async function callCloudUpstream(params: {
   };
   let res = await fetch(targetEndpoint, {
     method: 'POST',
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(120_000),
     headers: reqHeaders,
     body: bodyJson
   });
@@ -2033,7 +2035,7 @@ async function callCloudUpstream(params: {
     const retryBodyJson = makeBodyJson(retryModel);
     const retryRes = await fetch(targetEndpoint, {
       method: 'POST',
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(120_000),
       headers: reqHeaders,
       body: retryBodyJson
     });
@@ -4216,13 +4218,18 @@ print(json.dumps({
     }
   });
 
+  // Never fall through unmatched /api/* routes into Vite middleware or the SPA fallback.
+  app.use('/api', (req: Request, res: Response) => {
+    res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.originalUrl}` });
+  });
+
   const skipVite = ['true', '1'].includes((process.env.CASUALWATT_SKIP_VITE ?? '').trim().toLowerCase());
   if (skipVite) {
     // Headless API-only mode (used by CI contract tests for fast, deterministic cross-platform boot)
   } else if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, proxy: undefined },
       appType: 'spa'
     });
     app.use(vite.middlewares);

@@ -22,18 +22,23 @@ export default defineConfig(({ mode }) => {
   const port = Number(env.VITE_PORT || env.PORT) || 3000;
   const backendPort = Number(env.PORT) || 3000;
 
+  const proxy =
+    port !== backendPort
+      ? {
+          '/api': {
+            target: `http://127.0.0.1:${backendPort}`,
+            changeOrigin: true
+          }
+        }
+      : undefined;
+
   return {
     plugins: [react(), tailwindcss()],
     server: {
       host,
       port,
       allowedHosts: true,
-      proxy: {
-        '/api': {
-          target: `http://127.0.0.1:${backendPort}`,
-          changeOrigin: true
-        }
-      }
+      ...(proxy ? { proxy } : {})
     }
   };
 });

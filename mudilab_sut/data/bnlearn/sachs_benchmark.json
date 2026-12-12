@@ -107,16 +107,16 @@
     },
     {
       "task_id": "SACHS_CND05",
-      "query": "Given that Mek phosphorylation is AVG, how likely is it that PKA activity is HIGH?",
+      "query": "Given that Jnk activity is AVG, how likely is it that PKA activity is HIGH?",
       "ramo": "cond_prob",
       "etichetta_attesa": "backward_reasoning",
       "evidence": {
-        "Mek": "AVG"
+        "Jnk": "AVG"
       },
       "intervention": {},
       "target_variable": "PKA",
       "target_state": "HIGH",
-      "expected_probability": 0.0061045161,
+      "expected_probability": 0.0092443318,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -127,16 +127,16 @@
     },
     {
       "task_id": "SACHS_CND06",
-      "query": "Given that Jnk activity is HIGH, how likely is it that PKA activity is LOW?",
+      "query": "Given that Erk phosphorylation is HIGH, how likely is it that PKA activity is LOW?",
       "ramo": "cond_prob",
       "etichetta_attesa": "backward_reasoning",
       "evidence": {
-        "Jnk": "HIGH"
+        "Erk": "HIGH"
       },
       "intervention": {},
       "target_variable": "PKA",
       "target_state": "LOW",
-      "expected_probability": 0.6785324501,
+      "expected_probability": 0.6583399445,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -227,16 +227,16 @@
     },
     {
       "task_id": "SACHS_INT05",
-      "query": "If we intervene so that PKA activity is AVG, what is the probability that Mek phosphorylation is LOW?",
+      "query": "If we intervene so that PKA activity is AVG, what is the probability that Jnk activity is LOW?",
       "ramo": "inter",
       "etichetta_attesa": "intervention",
       "evidence": {},
       "intervention": {
         "PKA": "AVG"
       },
-      "target_variable": "Mek",
+      "target_variable": "Jnk",
       "target_state": "LOW",
-      "expected_probability": 0.5966348666,
+      "expected_probability": 0.5434615361,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -247,16 +247,16 @@
     },
     {
       "task_id": "SACHS_INT06",
-      "query": "If we intervene so that PKA activity is HIGH, what is the probability that Jnk activity is LOW?",
+      "query": "If we intervene so that PKA activity is HIGH, what is the probability that Erk phosphorylation is LOW?",
       "ramo": "inter",
       "etichetta_attesa": "intervention",
       "evidence": {},
       "intervention": {
         "PKA": "HIGH"
       },
-      "target_variable": "Jnk",
+      "target_variable": "Erk",
       "target_state": "LOW",
-      "expected_probability": 0.3464276892,
+      "expected_probability": 0.3775110074,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": null,
@@ -347,16 +347,16 @@
     },
     {
       "task_id": "SACHS_COH05",
-      "query": "Are the conditions compatible when Mek phosphorylation is LOW and we test whether PKA activity is AVG?",
+      "query": "Are the conditions compatible when Jnk activity is LOW and we test whether PKA activity is AVG?",
       "ramo": "coherence",
       "etichetta_attesa": "coherence",
       "evidence": {
-        "Mek": "LOW"
+        "Jnk": "LOW"
       },
       "intervention": {},
       "target_variable": "PKA",
       "target_state": "AVG",
-      "expected_probability": 0.6946277921,
+      "expected_probability": 0.6841342568,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": "compatible",
@@ -367,16 +367,16 @@
     },
     {
       "task_id": "SACHS_COH06",
-      "query": "Are the conditions compatible when Jnk activity is LOW and we test whether PKA activity is LOW?",
+      "query": "Are the conditions compatible when Erk phosphorylation is LOW and we test whether PKA activity is LOW?",
       "ramo": "coherence",
       "etichetta_attesa": "coherence",
       "evidence": {
-        "Jnk": "LOW"
+        "Erk": "LOW"
       },
       "intervention": {},
       "target_variable": "PKA",
       "target_state": "LOW",
-      "expected_probability": 0.3532693043,
+      "expected_probability": 0.309084621,
       "expected_lower": null,
       "expected_upper": null,
       "expected_decision": "non_compatibile",
@@ -471,27 +471,6 @@
     },
     {
       "task_id": "SACHS_CF05",
-      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that PKA activity is LOW (rather than PKA activity is AVG) is both necessary and sufficient for Mek phosphorylation is LOW.",
-      "ramo": "counterfactual",
-      "etichetta_attesa": "counterfactual",
-      "evidence": {},
-      "intervention": {
-        "PKA": "LOW"
-      },
-      "target_variable": "Mek",
-      "target_state": "LOW",
-      "expected_probability": null,
-      "expected_lower": 0.0,
-      "expected_upper": 0.3597652309,
-      "expected_decision": null,
-      "network_variant": "base",
-      "network_sha256": "b7bd3931192f9e529f0f88bba15fca6cc61ba3c805d5c8ae57eba57ed3b332ec",
-      "split": "held-out",
-      "oracle_method": "tian_pearl_pns_bounds",
-      "estimand": "PNS"
-    },
-    {
-      "task_id": "SACHS_CF06",
       "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that PKA activity is LOW (rather than PKA activity is AVG) is both necessary and sufficient for Jnk activity is LOW.",
       "ramo": "counterfactual",
       "etichetta_attesa": "counterfactual",
@@ -503,7 +482,28 @@
       "target_state": "LOW",
       "expected_probability": null,
       "expected_lower": 0.0,
-      "expected_upper": 0.1832964429,
+      "expected_upper": 0.3950297279,
+      "expected_decision": null,
+      "network_variant": "base",
+      "network_sha256": "b7bd3931192f9e529f0f88bba15fca6cc61ba3c805d5c8ae57eba57ed3b332ec",
+      "split": "held-out",
+      "oracle_method": "tian_pearl_pns_bounds",
+      "estimand": "PNS"
+    },
+    {
+      "task_id": "SACHS_CF06",
+      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that PKA activity is LOW (rather than PKA activity is AVG) is both necessary and sufficient for Erk phosphorylation is LOW.",
+      "ramo": "counterfactual",
+      "etichetta_attesa": "counterfactual",
+      "evidence": {},
+      "intervention": {
+        "PKA": "LOW"
+      },
+      "target_variable": "Erk",
+      "target_state": "LOW",
+      "expected_probability": null,
+      "expected_lower": 0.0,
+      "expected_upper": 0.2062702804,
       "expected_decision": null,
       "network_variant": "perturbed",
       "network_sha256": "4159c0d819ea00ccd623ac98d1c2d8fb478a76f996833bf1b07f504d366a8d50",

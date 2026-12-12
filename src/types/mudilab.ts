@@ -58,6 +58,8 @@ export interface MudilabNetworkSpec {
   compactDescription: string;
 }
 
+export type MudilabDifficulty = 'L1_easy' | 'L2_medium' | 'L3_hard';
+
 export interface MudilabSuiteSummary {
   suiteId: string;
   title: string;
@@ -69,6 +71,7 @@ export interface MudilabSuiteSummary {
   baseNetwork: MudilabNetworkSpec;
   perturbedNetwork: MudilabNetworkSpec;
   branchCounts: Record<MudilabBranch, number>;
+  difficultyCounts?: Record<MudilabDifficulty, number>;
 }
 
 export interface MudilabBenchmarkTask {
@@ -88,6 +91,10 @@ export interface MudilabBenchmarkTask {
   networkSha256: string;
   split: 'dev' | 'held-out' | string;
   oracleMethod: string;
+  difficulty?: MudilabDifficulty;
+  difficultyLabel?: string;
+  difficultyScore?: number;
+  difficultyReasons?: string[];
 }
 
 export interface MudilabSuiteDetail {
@@ -95,6 +102,7 @@ export interface MudilabSuiteDetail {
   title: string;
   oracleVersion?: string;
   benchmarkSha256?: string;
+  difficultyCounts?: Record<MudilabDifficulty, number>;
   baseNetwork: MudilabNetworkSpec;
   perturbedNetwork: MudilabNetworkSpec;
   tasks: MudilabBenchmarkTask[];
@@ -278,6 +286,9 @@ export interface MudilabRunTrace {
   query: string;
   taskId: string | null;
   ramo: MudilabBranch | null;
+  difficulty?: MudilabDifficulty | null;
+  difficultyLabel?: string | null;
+  difficultyScore?: number | null;
   predictedLabel: string;
   predictedInput: Record<string, string>;
   predictedTarget: Record<string, string>;

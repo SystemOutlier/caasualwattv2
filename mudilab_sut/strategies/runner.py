@@ -300,10 +300,15 @@ def run_strategy(
                     })
                     messages.append({"role": "tool", "content": gtxt})
                 elif fname == "cau_inference":
-                    lbl = str(raw_args.get("label", ""))
-                    in_v = raw_args.get("input_vars") or raw_args.get("input") or {}
+                    if not isinstance(raw_args, dict):
+                        raw_args = {}
+                    raw_lbl = raw_args.get("label", "")
+                    lbl = "" if isinstance(raw_lbl, (dict, list)) else str(raw_lbl)
+                    in_v = raw_args.get("input_vars") if raw_args.get("input_vars") is not None else raw_args.get("input")
+                    if in_v is None:
+                        in_v = {}
                     out_obj = raw_args.get("output") if isinstance(raw_args.get("output"), dict) else {}
-                    out_v = raw_args.get("output_var") or (next(iter(out_obj.keys())) if out_obj else None)
+                    out_v = raw_args.get("output_var") if raw_args.get("output_var") is not None else (next(iter(out_obj.keys())) if out_obj else None)
                     raw_out_s = raw_args.get("output_val")
                     out_s = raw_out_s if raw_out_s is not None else (next(iter(out_obj.values())) if out_obj else None)
                     out = cau_inference(
@@ -314,12 +319,20 @@ def run_strategy(
                         network=net,
                     )
                     predicted_label = canonicalize_label(lbl)
-                    predicted_input = out.get("normalized_input") or (in_v if isinstance(in_v, dict) else {})
+                    if out.get("normalized_input"):
+                        predicted_input = out["normalized_input"]
+                    elif isinstance(in_v, dict):
+                        predicted_input = {
+                            str(k): (json.dumps(v) if isinstance(v, (dict, list)) else ("" if v is None else str(v)))
+                            for k, v in in_v.items()
+                        }
+                    else:
+                        predicted_input = {}
                     if out.get("normalized_output"):
                         predicted_target_var, predicted_target_state = next(iter(out["normalized_output"].items()))
                     else:
-                        predicted_target_var = str(out_v or "")
-                        predicted_target_state = str(out_s or "")
+                        predicted_target_var = "" if isinstance(out_v, (dict, list)) or out_v is None else str(out_v)
+                        predicted_target_state = "" if isinstance(out_s, (dict, list)) or out_s is None else str(out_s)
                     adjustments.extend(out.get("adjustments", []))
                     tool_result = out
                     tool_calls_log.append({
@@ -333,7 +346,10 @@ def run_strategy(
                     })
                     messages.append({"role": "tool", "content": json.dumps(out)})
                     if out.get("ok"):
+                        pre_tool_failure = ""
                         final_answer = out.get("answer", "")
+                    else:
+                        pre_tool_failure = str(out.get("failure_category") or "")
                 else:
                     tool_calls_log.append({
                         "caller": "llm",

@@ -1341,28 +1341,47 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                 });
                 messages.push({ role: 'tool', content: compactDesc });
               } else if (tc.name === 'cau_inference') {
-                const rawLbl = String(tc.arguments.label || '');
-                const rawInput = (tc.arguments.input_vars || tc.arguments.input || {}) as Record<string, unknown>;
+                const rawLblVal = tc.arguments.label;
+                const rawLbl = typeof rawLblVal === 'string' ? rawLblVal : '';
+                const rawInput = tc.arguments.input_vars ?? tc.arguments.input ?? {};
                 const outObj =
-                  tc.arguments.output && typeof tc.arguments.output === 'object'
+                  tc.arguments.output && typeof tc.arguments.output === 'object' && !Array.isArray(tc.arguments.output)
                     ? (tc.arguments.output as Record<string, unknown>)
                     : null;
                 const [outObjK, outObjV] = outObj ? Object.entries(outObj)[0] || ['', ''] : ['', ''];
-                const rawOutVar = String(tc.arguments.output_var || outObjK || '');
-                const rawOutVal = String(tc.arguments.output_val ?? outObjV ?? '');
+                const rawOutVarRaw = tc.arguments.output_var ?? outObjK;
+                const rawOutValRaw = tc.arguments.output_val ?? outObjV;
+                const rawOutVar = typeof rawOutVarRaw === 'string' ? rawOutVarRaw : '';
+                const rawOutVal =
+                  typeof rawOutValRaw === 'string' || typeof rawOutValRaw === 'number' || typeof rawOutValRaw === 'boolean'
+                    ? String(rawOutValRaw)
+                    : '';
+                const rawOutputPayload =
+                  typeof rawOutVarRaw === 'string' && rawOutVarRaw
+                    ? { [rawOutVarRaw]: rawOutValRaw ?? '' }
+                    : outObj ?? (rawOutVarRaw != null ? { __invalid_output_var__: rawOutVarRaw } : {});
                 const inf = await runPythonBridge<Record<string, unknown>>({
                   action: 'normalize_and_infer',
                   suiteId,
                   networkVariant,
-                  rawLabel: rawLbl,
+                  rawLabel: typeof rawLblVal === 'object' && rawLblVal !== null ? JSON.stringify(rawLblVal) : rawLbl,
                   rawPayload: {
                     input: rawInput,
-                    output: rawOutVar ? { [rawOutVar]: rawOutVal } : tc.arguments.output || {}
+                    output: rawOutputPayload
                   }
                 });
                 toolResult = inf;
                 predictedLabel = String(inf.canonicalLabel || rawLbl);
-                predictedInput = (inf.normalized_input || rawInput) as Record<string, string>;
+                const safeRawInput: Record<string, string> =
+                  rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+                    ? Object.fromEntries(
+                        Object.entries(rawInput as Record<string, unknown>).map(([k, v]) => [
+                          k,
+                          typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '')
+                        ])
+                      )
+                    : {};
+                predictedInput = (inf.normalized_input || safeRawInput) as Record<string, string>;
                 if (inf.normalized_output && typeof inf.normalized_output === 'object') {
                   const [k, v] = Object.entries(inf.normalized_output as Record<string, string>)[0] || ['', ''];
                   predictedTargetVar = k;
@@ -1692,6 +1711,9 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         query,
         taskId: taskMeta?.taskId || null,
         ramo: taskMeta?.ramo || null,
+        difficulty: taskMeta?.difficulty || null,
+        difficultyLabel: taskMeta?.difficultyLabel || null,
+        difficultyScore: typeof taskMeta?.difficultyScore === 'number' ? taskMeta.difficultyScore : null,
         predictedLabel,
         predictedInput,
         predictedTarget: predictedTargetVar ? { [predictedTargetVar]: predictedTargetState } : {},

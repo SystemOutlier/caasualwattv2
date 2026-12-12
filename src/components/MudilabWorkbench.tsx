@@ -1891,13 +1891,28 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
               };
 
               const applyPhase2B4Preset = () => {
-                if (selectedBatchModelKeys.length === 0) {
-                  const phase2Tags = ['qwen3.5:4b', 'qwen3-vl:8b'];
-                  const picked = phase2Tags
-                    .map((tag) => localOllamaTargets.find((t) => t.model === tag)?.key || `local_ollama::local::${tag}`);
-                  setSelectedBatchModelKeys(picked);
-                }
-                setBatchStrategies(['B3_py_single_pass', 'B4_py_pgmpy_codegen']);
+                const phase2LocalTags = ['qwen3.5:4b', 'qwen3:14b', 'nemotron-3-nano:4b'];
+                const pickedLocals = phase2LocalTags
+                  .map((tag) => localOllamaTargets.find((t) => t.model === tag)?.key || `local_ollama::local::${tag}`);
+                const nemotron120b =
+                  cloudModelTargets.find(
+                    (t) =>
+                      t.cloudProvider === 'nvidia' &&
+                      t.model === 'nvidia/nemotron-3.5-super-vl-120b-a12b' &&
+                      !t.label.includes('chiave mancante')
+                  ) ||
+                  cloudModelTargets.find(
+                    (t) =>
+                      t.cloudProvider === 'openrouter' &&
+                      t.model === 'nvidia/nemotron-3.5-super-vl:free' &&
+                      !t.label.includes('chiave mancante')
+                  ) ||
+                  cloudModelTargets.find(
+                    (t) => t.cloudProvider === 'nvidia' && t.model === 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+                  );
+                const nextKeys = nemotron120b ? [...pickedLocals, nemotron120b.key] : pickedLocals;
+                setSelectedBatchModelKeys(nextKeys);
+                setBatchStrategies(['B4_py_pgmpy_codegen']);
                 setBatchSubset('16');
               };
 
@@ -1934,8 +1949,8 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                         className="px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-950/30 hover:bg-emerald-900/40 text-[10px] font-mono text-emerald-300 cursor-pointer"
                       >
                         {isIt
-                          ? 'Fase 2: Confronto B3 vs B4 (pgmpy)'
-                          : 'Phase 2: Compare B3 vs B4 (pgmpy)'}
+                          ? 'Fase 2: Test B4 (Qwen3.5/14B + Nemotron 4B & 120B)'
+                          : 'Phase 2: Test B4 (Qwen3.5/14B + Nemotron 4B & 120B)'}
                       </button>
                     </div>
                     <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums">

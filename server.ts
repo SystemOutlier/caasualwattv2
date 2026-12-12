@@ -2004,7 +2004,7 @@ async function callCloudUpstream(params: {
 
   let effectiveModel = model;
   const effectiveMaxTokens =
-    provider === 'nvidia' ? Math.max(maxOutputTokens, 2048) : maxOutputTokens;
+    provider === 'nvidia' ? Math.max(maxOutputTokens, 4096) : maxOutputTokens;
   const makeBodyJson = (modelName: string) =>
     JSON.stringify({
       model: modelName,

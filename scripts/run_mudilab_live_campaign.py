@@ -137,10 +137,17 @@ def run_one(
         except urllib.error.HTTPError as exc:
             body = exc.read().decode("utf-8", errors="replace")[:300]
             last_err = f"HTTP {exc.code}: {body}"
-            is_rate_limit = exc.code == 429 or "429" in body or "rate" in body.lower()
-            if (is_rate_limit or exc.code in (502, 503, 504)) and attempt + 1 < retries:
-                wait_s = (12.0 * (attempt + 1)) if is_rate_limit else (2.5 * (attempt + 1))
-                print(f"    retry {attempt + 1}/{retries - 1} ({task['taskId']} {strategy_id}) after {last_err[:90]} (sleep {wait_s:.0f}s)", flush=True)
+            body_l = body.lower()
+            is_rate_limit = exc.code == 429 or "429" in body_l or "rate" in body_l
+            is_transient_overload = (
+                exc.code in (502, 503, 504)
+                or "503" in body_l
+                or "overload" in body_l
+                or "queue max_wait_ms" in body_l
+            )
+            if (is_rate_limit or is_transient_overload) and attempt + 1 < retries:
+                wait_s = (15.0 * (attempt + 1)) if (is_rate_limit or "queue max_wait_ms" in body_l or "overload" in body_l) else (3.0 * (attempt + 1))
+                print(f"    retry {attempt + 1}/{retries - 1} ({task['taskId']} {strategy_id}) after {last_err[:95]} (sleep {wait_s:.0f}s)", flush=True)
                 time.sleep(wait_s)
                 continue
             break

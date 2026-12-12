@@ -1,0 +1,1931 @@
+{
+  "title": "MUDILab 5-Version Live Experimental Campaign (Insurance + Asia + Sachs)",
+  "provider": "nvidia",
+  "models": [
+    "moonshotai/kimi-k3.1-pro"
+  ],
+  "suites": {
+    "insurance_161": 16,
+    "asia_bnlearn": 8,
+    "sachs_bnlearn": 8
+  },
+  "elapsedS": 2122.14,
+  "summaries": [
+    {
+      "model": "moonshotai/kimi-k3.1-pro",
+      "strategyId": "C0_direct_llm",
+      "attempts": 16,
+      "scored": 11,
+      "failedBeforeInference": 5,
+      "correct": 0,
+      "accuracy": 0.0,
+      "ci95": [
+        0.0,
+        0.2588
+      ],
+      "labelAccuracy": null,
+      "mappingAccuracy": null,
+      "toolInvokeRate": 0.0,
+      "meanEnergyJ": 620.93,
+      "ecpcJ": null,
+      "ecpcIncrementalJ": null,
+      "meanLatencyMs": 34496.2,
+      "byBranch": {
+        "cond_prob": {
+          "n": 3,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "inter": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "coherence": {
+          "n": 3,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "counterfactual": {
+          "n": 3,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "byVariant": {
+        "base": {
+          "n": 4,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "perturbed": {
+          "n": 7,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "failures": {
+        "direct_no_number": 8,
+        "direct_coherence_mismatch": 3
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k3.1-pro",
+      "strategyId": "A1_llm_tools_fixed",
+      "attempts": 12,
+      "scored": 5,
+      "failedBeforeInference": 7,
+      "correct": 5,
+      "accuracy": 1.0,
+      "ci95": [
+        0.5655,
+        1.0
+      ],
+      "labelAccuracy": 1.0,
+      "mappingAccuracy": 1.0,
+      "toolInvokeRate": 1.0,
+      "meanEnergyJ": 815.46,
+      "ecpcJ": 815.46,
+      "ecpcIncrementalJ": 181.21,
+      "meanLatencyMs": 45303.4,
+      "byBranch": {
+        "cond_prob": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1.0
+        },
+        "inter": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1.0
+        },
+        "coherence": {
+          "n": 1,
+          "correct": 1,
+          "accuracy": 1.0
+        },
+        "counterfactual": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "byVariant": {
+        "base": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1.0
+        },
+        "perturbed": {
+          "n": 3,
+          "correct": 3,
+          "accuracy": 1.0
+        }
+      },
+      "failures": {}
+    }
+  ],
+  "pairedMcNemar": {
+    "moonshotai/kimi-k3.1-pro": {
+      "B3_py_single_pass_vs_A2_llm_tools_typed": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B1_py_number_only_vs_A2_llm_tools_typed": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B3_py_single_pass_vs_C0_direct_llm": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B1_py_number_only_vs_B2_py_explained": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      }
+    }
+  },
+  "runs": [
+    {
+      "runId": "err_CP1_C0_direct_llm",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15002, limit=15000)\"}",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "CP1",
+      "ramo": "cond_prob",
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "mudi_1797075106017_rim8o",
+      "timestampUtc": "2026-12-12T11:31:46.017Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Given that the household owns another car, how likely is it that the socio-economic status is wealthy?",
+      "taskId": "CND01",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 40383,
+          "promptTokens": 819,
+          "completionTokens": 512,
+          "evalCount": 512,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 40383.57,
+      "totalPromptTokens": 819,
+      "totalCompletionTokens": 512,
+      "energy": {
+        "grossJ": 726.9,
+        "incrementalJ": 161.53,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.013640",
+        "toleranceUsed": 0.005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "mudi_1797075144241_7xk9d",
+      "timestampUtc": "2026-12-12T11:32:24.241Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Given that the customer has a cautious risk aversion, how likely is it that the driver is senior?",
+      "taskId": "CND02",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 18114,
+          "promptTokens": 822,
+          "completionTokens": 512,
+          "evalCount": 512,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 18114.51,
+      "totalPromptTokens": 822,
+      "totalCompletionTokens": 512,
+      "energy": {
+        "grossJ": 326.06,
+        "incrementalJ": 72.46,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.221422",
+        "toleranceUsed": 0.005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "mudi_1797075205124_o05v1",
+      "timestampUtc": "2026-12-12T11:33:25.124Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Given that the injury liability cost is ten thousand dollars, how likely is it that there was no accident?",
+      "taskId": "CND04",
+      "ramo": "cond_prob",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 35691,
+          "promptTokens": 822,
+          "completionTokens": 512,
+          "evalCount": 512,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 35691.43,
+      "totalPromptTokens": 822,
+      "totalCompletionTokens": 512,
+      "energy": {
+        "grossJ": 642.45,
+        "incrementalJ": 142.77,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.464828",
+        "toleranceUsed": 0.005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "err_INT01_C0_direct_llm",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15001, limit=15000)\"}",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "INT01",
+      "ramo": "inter",
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "err_INT03_C0_direct_llm",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15001, limit=15000)\"}",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "INT03",
+      "ramo": "inter",
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "mudi_1797075436961_nksor",
+      "timestampUtc": "2026-12-12T11:37:16.961Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the total property cost is ten thousand dollars if we intervene to make it so that the repair cost for the other car is one thousand dollars?",
+      "taskId": "INT02",
+      "ramo": "inter",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 42419,
+          "promptTokens": 834,
+          "completionTokens": 512,
+          "evalCount": 512,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 42419.18,
+      "totalPromptTokens": 834,
+      "totalCompletionTokens": 512,
+      "energy": {
+        "grossJ": 763.55,
+        "incrementalJ": 169.68,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.311336",
+        "toleranceUsed": 0.005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "mudi_1797075484233_lzt1x",
+      "timestampUtc": "2026-12-12T11:38:04.233Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the total property cost is a hundred thousand dollars if we intervene to make it so that the repair cost for this car is ten thousand dollars?",
+      "taskId": "INT04",
+      "ramo": "inter",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 44898,
+          "promptTokens": 834,
+          "completionTokens": 512,
+          "evalCount": 512,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 44898.71,
+      "totalPromptTokens": 834,
+      "totalCompletionTokens": 512,
+      "energy": {
+        "grossJ": 808.18,
+        "incrementalJ": 179.59,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.091759",
+        "toleranceUsed": 0.005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "mudi_1797075527066_he776",
+      "timestampUtc": "2026-12-12T11:38:47.066Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Is it coherent that the medical cost is one thousand dollars given that the car is an older model and that the repair cost for this car is one thousand dollars?",
+      "taskId": "COH01",
+      "ramo": "coherence",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 22708,
+          "promptTokens": 831,
+          "completionTokens": 512,
+          "evalCount": 512,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 22708.28,
+      "totalPromptTokens": 831,
+      "totalCompletionTokens": 512,
+      "energy": {
+        "grossJ": 408.75,
+        "incrementalJ": 90.83,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": false,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "FAIL",
+        "overallCorrect": false,
+        "failureCategory": "direct_coherence_mismatch",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output",
+          "coherence decision mismatch: expected=compatible, got=None"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "compatible (P=0.9880)",
+        "toleranceUsed": 0.005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "err_COH03_C0_direct_llm",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15000, limit=15000)\"}",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "COH03",
+      "ramo": "coherence",
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "mudi_1797075637141_io7oo",
+      "timestampUtc": "2026-12-12T11:40:37.141Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Is it coherent that the car has an antilock braking system given that the driver is senior and that the customer is not a good student?",
+      "taskId": "COH02",
+      "ramo": "coherence",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 27744,
+          "promptTokens": 830,
+          "completionTokens": 512,
+          "evalCount": 512,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 27744.25,
+      "totalPromptTokens": 830,
+      "totalCompletionTokens": 512,
+      "energy": {
+        "grossJ": 499.4,
+        "incrementalJ": 110.98,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": false,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "FAIL",
+        "overallCorrect": false,
+        "failureCategory": "direct_coherence_mismatch",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output",
+          "coherence decision mismatch: expected=compatible, got=None"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "compatible (P=0.7680)",
+        "toleranceUsed": 0.005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "mudi_1797075681041_yg8a3",
+      "timestampUtc": "2026-12-12T11:41:21.041Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Is it coherent that the household owns another car given that the repair cost for this car is a hundred thousand dollars and that the cushioning is excellent?",
+      "taskId": "COH04",
+      "ramo": "coherence",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 41578,
+          "promptTokens": 830,
+          "completionTokens": 512,
+          "evalCount": 512,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 41578.23,
+      "totalPromptTokens": 830,
+      "totalCompletionTokens": 512,
+      "energy": {
+        "grossJ": 748.41,
+        "incrementalJ": 166.31,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": false,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "FAIL",
+        "overallCorrect": false,
+        "failureCategory": "direct_coherence_mismatch",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output",
+          "coherence decision mismatch: expected=compatible, got=None"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "compatible (P=0.7340)",
+        "toleranceUsed": 0.005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "mudi_1797075726574_d5my5",
+      "timestampUtc": "2026-12-12T11:42:06.574Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "We observed that the car has an airbag and that the cushioning is fair. What would the probability that the cushioning is fair be if the world had been such that the car has no airbag?",
+      "taskId": "CF01",
+      "ramo": "counterfactual",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 43206,
+          "promptTokens": 839,
+          "completionTokens": 512,
+          "evalCount": 512,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 43206.63,
+      "totalPromptTokens": 839,
+      "totalCompletionTokens": 512,
+      "energy": {
+        "grossJ": 777.72,
+        "incrementalJ": 172.83,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "missing counterfactual [lower, upper] interval in output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0000, 0.1827]",
+        "toleranceUsed": 0.005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "mudi_1797075778516_zc5y8",
+      "timestampUtc": "2026-12-12T11:42:58.516Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "We observed that the car has no anti-theft device and that the car has been stolen. What would the probability that the car has been stolen be if the world had been such that the car has an anti-theft device?",
+      "taskId": "CF03",
+      "ramo": "counterfactual",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 31939,
+          "promptTokens": 845,
+          "completionTokens": 512,
+          "evalCount": 512,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 31939.84,
+      "totalPromptTokens": 845,
+      "totalCompletionTokens": 512,
+      "energy": {
+        "grossJ": 574.92,
+        "incrementalJ": 127.76,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "missing counterfactual [lower, upper] interval in output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0008, 0.0014]",
+        "toleranceUsed": 0.005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "err_CF02_C0_direct_llm",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15000, limit=15000)\"}",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "CF02",
+      "ramo": "counterfactual",
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "mudi_1797075937412_teggo",
+      "timestampUtc": "2026-12-12T11:45:37.412Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "We observed that the car is a current-year model and that the damage to this car is mild. What would the probability that the damage to this car is mild be if the world had been such that the car is an older model?",
+      "taskId": "CF04",
+      "ramo": "counterfactual",
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 30773,
+          "promptTokens": 848,
+          "completionTokens": 512,
+          "evalCount": 512,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 30773.49,
+      "totalPromptTokens": 848,
+      "totalCompletionTokens": 512,
+      "energy": {
+        "grossJ": 553.92,
+        "incrementalJ": 123.09,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "missing counterfactual [lower, upper] interval in output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0116, 0.2278]",
+        "toleranceUsed": 0.005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "mudi_1797076099564_23iv0",
+      "timestampUtc": "2026-12-12T11:48:19.564Z",
+      "strategyId": "A1_llm_tools_fixed",
+      "track": "A",
+      "toolCaller": "llm",
+      "toolInvocationMode": "json_emulated_tool_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Given that the driving quality is normal, how likely is it that the age of the driver is senior?",
+      "taskId": "CP1",
+      "ramo": "cond_prob",
+      "predictedLabel": "backward_reasoning",
+      "predictedInput": {
+        "DrivQuality": "Normal"
+      },
+      "predictedTarget": {
+        "Age": "Senior"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "invocationMode": "json_emulated_tool_call",
+          "name": "read_graph",
+          "args": {},
+          "ok": true
+        },
+        {
+          "caller": "llm",
+          "invocationMode": "json_emulated_tool_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "backward_reasoning",
+            "input_vars": {
+              "DrivQuality": "Normal"
+            },
+            "output_var": "Age",
+            "output_val": "Senior"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "backward_reasoning",
+        "probability": 0.21174941897009797,
+        "posterior": {
+          "Adolescent": 0.1372976755731881,
+          "Adult": 0.650952905456714,
+          "Senior": 0.21174941897009797
+        },
+        "answer": "The probability of Age is Senior given the provided conditions is 0.2117",
+        "normalized_input": {
+          "DrivQuality": "Normal"
+        },
+        "normalized_output": {
+          "Age": "Senior"
+        },
+        "adjustments": [],
+        "backend": "pyagrum",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "backward_reasoning"
+      },
+      "finalAnswer": "The probability of Age is Senior given the provided conditions is 0.2117",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 14321,
+          "promptTokens": 290,
+          "completionTokens": 179,
+          "evalCount": 179,
+          "doneReason": "stop",
+          "toolInvocationMode": "json_emulated_tool_call",
+          "outputPreview": "read_graph({})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 23167,
+          "promptTokens": 907,
+          "completionTokens": 242,
+          "evalCount": 242,
+          "doneReason": "stop",
+          "toolInvocationMode": "json_emulated_tool_call",
+          "outputPreview": "cau_inference({\"label\":\"backward_reasoning\",\"input_vars\":{\"DrivQuality\":\"Normal\"},\"output_var\":\"Age\",\"output_val\":\"Senior\"})"
+        }
+      ],
+      "totalLatencyMs": 37498.96,
+      "totalPromptTokens": 1197,
+      "totalCompletionTokens": 421,
+      "energy": {
+        "grossJ": 674.98,
+        "incrementalJ": 150,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 2.990202530028796e-11,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.21174941897009797,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.211749",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "err_CND01_A1_llm_tools_fixed",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15001, limit=15000)\"}",
+      "strategyId": "A1_llm_tools_fixed",
+      "track": "A",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "CND01",
+      "ramo": "cond_prob",
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "mudi_1797076261989_3ocst",
+      "timestampUtc": "2026-12-12T11:51:01.989Z",
+      "strategyId": "A1_llm_tools_fixed",
+      "track": "A",
+      "toolCaller": "llm",
+      "toolInvocationMode": "json_emulated_tool_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Given that the customer has a cautious risk aversion, how likely is it that the driver is senior?",
+      "taskId": "CND02",
+      "ramo": "cond_prob",
+      "predictedLabel": "backward_reasoning",
+      "predictedInput": {
+        "RiskAversion": "Cautious"
+      },
+      "predictedTarget": {
+        "Age": "Senior"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "invocationMode": "json_emulated_tool_call",
+          "name": "read_graph",
+          "args": {},
+          "ok": true
+        },
+        {
+          "caller": "llm",
+          "invocationMode": "json_emulated_tool_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "backward_reasoning",
+            "input_vars": {
+              "RiskAversion": "Cautious"
+            },
+            "output_var": "Age",
+            "output_val": "Senior"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "backward_reasoning",
+        "probability": 0.22142216199555373,
+        "posterior": {
+          "Adolescent": 0.45183315099710053,
+          "Adult": 0.3267446870073457,
+          "Senior": 0.22142216199555373
+        },
+        "answer": "The probability of Age is Senior given the provided conditions is 0.2214",
+        "normalized_input": {
+          "RiskAversion": "Cautious"
+        },
+        "normalized_output": {
+          "Age": "Senior"
+        },
+        "adjustments": [],
+        "backend": "pyagrum",
+        "network_sha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+        "canonicalLabel": "backward_reasoning"
+      },
+      "finalAnswer": "The probability of Age is Senior given the provided conditions is 0.2214",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 35980,
+          "promptTokens": 290,
+          "completionTokens": 184,
+          "evalCount": 184,
+          "doneReason": "stop",
+          "toolInvocationMode": "json_emulated_tool_call",
+          "outputPreview": "read_graph({})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 20627,
+          "promptTokens": 909,
+          "completionTokens": 261,
+          "evalCount": 261,
+          "doneReason": "stop",
+          "toolInvocationMode": "json_emulated_tool_call",
+          "outputPreview": "cau_inference({\"label\":\"backward_reasoning\",\"input_vars\":{\"RiskAversion\":\"Cautious\"},\"output_var\":\"Age\",\"output_val\":\"Senior\"})"
+        }
+      ],
+      "totalLatencyMs": 56621.11,
+      "totalPromptTokens": 1199,
+      "totalCompletionTokens": 445,
+      "energy": {
+        "grossJ": 1019.18,
+        "incrementalJ": 226.48,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 4.446276680170058e-12,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.22142216199555373,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.221422",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "err_CND04_A1_llm_tools_fixed",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15001, limit=15000)\"}",
+      "strategyId": "A1_llm_tools_fixed",
+      "track": "A",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "CND04",
+      "ramo": "cond_prob",
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "mudi_1797076490004_axk3j",
+      "timestampUtc": "2026-12-12T11:54:50.004Z",
+      "strategyId": "A1_llm_tools_fixed",
+      "track": "A",
+      "toolCaller": "llm",
+      "toolInvocationMode": "json_emulated_tool_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the car has been stolen if we intervene to make it so that the car is worth ten thousand dollars?",
+      "taskId": "INT01",
+      "ramo": "inter",
+      "predictedLabel": "intervention",
+      "predictedInput": {
+        "CarValue": "TenThou"
+      },
+      "predictedTarget": {
+        "Theft": "True"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "invocationMode": "json_emulated_tool_call",
+          "name": "read_graph",
+          "args": {},
+          "ok": true
+        },
+        {
+          "caller": "llm",
+          "invocationMode": "json_emulated_tool_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "intervention",
+            "input_vars": {
+              "CarValue": "TenThou"
+            },
+            "output_var": "Theft",
+            "output_val": "True"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "intervention",
+        "probability": 0.0016689077788560826,
+        "posterior": {
+          "True": 0.0016689077788560826,
+          "False": 0.9983310922211439
+        },
+        "answer": "The probability of Theft equal to True given the current intervention is 0.0017",
+        "normalized_input": {
+          "CarValue": "TenThou"
+        },
+        "normalized_output": {
+          "Theft": "True"
+        },
+        "adjustments": [],
+        "backend": "pyagrum",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "intervention"
+      },
+      "finalAnswer": "The probability of Theft equal to True given the current intervention is 0.0017",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 10995,
+          "promptTokens": 295,
+          "completionTokens": 148,
+          "evalCount": 148,
+          "doneReason": "stop",
+          "toolInvocationMode": "json_emulated_tool_call",
+          "outputPreview": "read_graph({})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 44905,
+          "promptTokens": 912,
+          "completionTokens": 245,
+          "evalCount": 245,
+          "doneReason": "stop",
+          "toolInvocationMode": "json_emulated_tool_call",
+          "outputPreview": "cau_inference({\"label\":\"intervention\",\"input_vars\":{\"CarValue\":\"TenThou\"},\"output_var\":\"Theft\",\"output_val\":\"True\"})"
+        }
+      ],
+      "totalLatencyMs": 55901.71,
+      "totalPromptTokens": 1207,
+      "totalCompletionTokens": 393,
+      "energy": {
+        "grossJ": 1006.23,
+        "incrementalJ": 223.61,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 7.885608247111542e-11,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.0016689077788560826,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.001669",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "err_INT03_A1_llm_tools_fixed",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15000, limit=15000)\"}",
+      "strategyId": "A1_llm_tools_fixed",
+      "track": "A",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "INT03",
+      "ramo": "inter",
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "mudi_1797076634885_p8oct",
+      "timestampUtc": "2026-12-12T11:57:14.885Z",
+      "strategyId": "A1_llm_tools_fixed",
+      "track": "A",
+      "toolCaller": "llm",
+      "toolInvocationMode": "json_emulated_tool_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the total property cost is ten thousand dollars if we intervene to make it so that the repair cost for the other car is one thousand dollars?",
+      "taskId": "INT02",
+      "ramo": "inter",
+      "predictedLabel": "intervention",
+      "predictedInput": {
+        "OtherCarCost": "Thousand"
+      },
+      "predictedTarget": {
+        "PropCost": "TenThou"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "invocationMode": "json_emulated_tool_call",
+          "name": "read_graph",
+          "args": {},
+          "ok": true
+        },
+        {
+          "caller": "llm",
+          "invocationMode": "json_emulated_tool_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "intervention",
+            "input_vars": {
+              "OtherCarCost": "Thousand"
+            },
+            "output_var": "PropCost",
+            "output_val": "TenThou"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "intervention",
+        "probability": 0.3113361299434103,
+        "posterior": {
+          "Thousand": 0.2742464859546964,
+          "TenThou": 0.3113361299434103,
+          "HundredThou": 0.17191295056503894,
+          "Million": 0.24250443353685427
+        },
+        "answer": "The probability of PropCost equal to TenThou given the current intervention is 0.3113",
+        "normalized_input": {
+          "OtherCarCost": "Thousand"
+        },
+        "normalized_output": {
+          "PropCost": "TenThou"
+        },
+        "adjustments": [],
+        "backend": "pyagrum",
+        "network_sha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+        "canonicalLabel": "intervention"
+      },
+      "finalAnswer": "The probability of PropCost equal to TenThou given the current intervention is 0.3113",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 20976,
+          "promptTokens": 302,
+          "completionTokens": 152,
+          "evalCount": 152,
+          "doneReason": "stop",
+          "toolInvocationMode": "json_emulated_tool_call",
+          "outputPreview": "read_graph({})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 21299,
+          "promptTokens": 921,
+          "completionTokens": 248,
+          "evalCount": 248,
+          "doneReason": "stop",
+          "toolInvocationMode": "json_emulated_tool_call",
+          "outputPreview": "cau_inference({\"label\":\"intervention\",\"input_vars\":{\"OtherCarCost\":\"Thousand\"},\"output_var\":\"PropCost\",\"output_val\":\"TenThou\"})"
+        }
+      ],
+      "totalLatencyMs": 42291.63,
+      "totalPromptTokens": 1223,
+      "totalCompletionTokens": 400,
+      "energy": {
+        "grossJ": 761.25,
+        "incrementalJ": 169.17,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 8.15658968145172e-09,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.3113361299434103,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.311336",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "err_INT04_A1_llm_tools_fixed",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15001, limit=15000)\"}",
+      "strategyId": "A1_llm_tools_fixed",
+      "track": "A",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "INT04",
+      "ramo": "inter",
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "err_COH01_A1_llm_tools_fixed",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: Service temporarily overloaded\"}",
+      "strategyId": "A1_llm_tools_fixed",
+      "track": "A",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "COH01",
+      "ramo": "coherence",
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "err_COH03_A1_llm_tools_fixed",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: Service temporarily overloaded\"}",
+      "strategyId": "A1_llm_tools_fixed",
+      "track": "A",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "COH03",
+      "ramo": "coherence",
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "mudi_1797077009041_tvie4",
+      "timestampUtc": "2026-12-12T12:03:29.041Z",
+      "strategyId": "A1_llm_tools_fixed",
+      "track": "A",
+      "toolCaller": "llm",
+      "toolInvocationMode": "json_emulated_tool_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.1.1",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Is it coherent that the car has an antilock braking system given that the driver is senior and that the customer is not a good student?",
+      "taskId": "COH02",
+      "ramo": "coherence",
+      "predictedLabel": "coherence",
+      "predictedInput": {
+        "Age": "Senior",
+        "GoodStudent": "False"
+      },
+      "predictedTarget": {
+        "Antilock": "True"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "invocationMode": "json_emulated_tool_call",
+          "name": "read_graph",
+          "args": {},
+          "ok": true
+        },
+        {
+          "caller": "llm",
+          "invocationMode": "json_emulated_tool_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "coherence",
+            "input_vars": {
+              "Age": "Senior",
+              "GoodStudent": "False"
+            },
+            "output_var": "Antilock",
+            "output_val": "True"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "coherence",
+        "probability": 0.7679832450544299,
+        "compatible": true,
+        "decision": "compatible",
+        "answer": "Evidences are compatible with a single Antilock of True with a probability of 0.7680",
+        "normalized_input": {
+          "Age": "Senior",
+          "GoodStudent": "False"
+        },
+        "normalized_output": {
+          "Antilock": "True"
+        },
+        "adjustments": [],
+        "backend": "pyagrum",
+        "network_sha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+        "canonicalLabel": "coherence"
+      },
+      "finalAnswer": "Evidences are compatible with a single Antilock of True with a probability of 0.7680",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 22744,
+          "promptTokens": 298,
+          "completionTokens": 152,
+          "evalCount": 152,
+          "doneReason": "stop",
+          "toolInvocationMode": "json_emulated_tool_call",
+          "outputPreview": "read_graph({})"
+        },
+        {
+          "name": "llm_tool_turn_2",
+          "latencyMs": 11451,
+          "promptTokens": 917,
+          "completionTokens": 168,
+          "evalCount": 168,
+          "doneReason": "stop",
+          "toolInvocationMode": "json_emulated_tool_call",
+          "outputPreview": "cau_inference({\"label\":\"coherence\",\"input_vars\":{\"Age\":\"Senior\",\"GoodStudent\":\"False\"},\"output_var\":\"Antilock\",\"output_val\":\"True\"})"
+        }
+      ],
+      "totalLatencyMs": 34203.73,
+      "totalPromptTokens": 1215,
+      "totalCompletionTokens": 320,
+      "energy": {
+        "grossJ": 615.67,
+        "incrementalJ": 136.81,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": true,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "PASS",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 4.557010324646171e-11,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.7679832450544299,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": "compatible",
+        "expectedSummary": "compatible (P=0.7680)",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.1.1"
+      }
+    },
+    {
+      "runId": "err_COH04_A1_llm_tools_fixed",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: Service temporarily overloaded\"}",
+      "strategyId": "A1_llm_tools_fixed",
+      "track": "A",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "COH04",
+      "ramo": "coherence",
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    }
+  ]
+}

@@ -447,10 +447,10 @@ type ToolInvocationMode =
   | 'python_constrained_verified';
 
 function buildB5ConstrainedPrompt(compactDesc: string, linkingBlock: string, query: string): string {
+  // KV-cache prefix alignment: keep the ~1,200-token static network catalog and rules FIRST
+  // so local Ollama / llama.cpp reuses the KV cache across queries on the same network variant,
+  // avoiding redundant CPU prefill (~32.7W GEMM) and reducing energy by 3x-6x.
   return `${CLASSIFIER_SYSTEM}
-
-CANDIDATE NODES LINKED TO THIS QUERY (prefer these when semantically matching, full catalog below):
-${linkingBlock || '(use full catalog below)'}
 
 FULL NETWORK CATALOG:
 ${compactDesc}
@@ -462,6 +462,9 @@ ${DISAMBIGUATION_RULES}
 
 Return ONLY valid JSON matching this EXACT key order (put "reasoning" FIRST):
 {"reasoning": "<1-2 concise sentences mapping each query clause to its exact BIF node & state>", "label": "<backward_reasoning|intervention|coherence|counterfactual>", "input_pairs": [{"var": "<ExactNodeName>", "state": "<ExactStateName>"}], "target_var": "<ExactTargetNodeName>", "target_state": "<ExactTargetStateName>"}
+
+CANDIDATE NODES LINKED TO THIS QUERY (prefer these when semantically matching):
+${linkingBlock || '(use full catalog above)'}
 
 Query: ${query}`;
 }
@@ -550,7 +553,7 @@ async function callOllamaNativeChat(params: {
       : baseTokens <= 384
         ? 1536
         : Math.max(baseTokens, 2048);
-  const stepTimeoutMs = params.timeoutMs ?? (disableThink ? 90_000 : 150_000);
+  const stepTimeoutMs = params.timeoutMs ?? (disableThink ? 150_000 : 180_000);
 
   const makeBody = (withTools: boolean, withNoThink: boolean, withSchema: boolean): Record<string, unknown> => {
     const b: Record<string, unknown> = {

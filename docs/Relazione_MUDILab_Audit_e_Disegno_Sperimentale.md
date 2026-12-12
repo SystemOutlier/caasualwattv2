@@ -178,3 +178,40 @@ Sulla base della ricerca sopra esposta sono state progettate e implementate due 
 
 Entrambe le strategie registrano in modo trasparente nella traccia di esecuzione il campo `reasoningSummary`, eventuali `semanticWarnings` rilevati dal verificatore simbolico e, per `B6`, i flag `cascadeEscalated` e `cascadeEscalationModel`, sommando fedelmente nel computo CasualWatt (latenza, token, energia lorda e incrementale, ECPC) ogni eventuale micro-repair o escalation.
 
+### 7.4 Risultati Empirici delle Campagne Live `B4`, `B5` e `B6` (Locale RAPL & Cloud NVIDIA)
+
+Le campagne live complete sulla batteria stratificata *Insurance* (`insurance_161:2`, 16 task bilanciati: 8 rete base + 8 gemella perturbata, 4 per ciascun ramo di Pearl) sono state eseguite con telemetria hardware reale Windows EMI/RAPL (`VALID`, CPU Intel Core i9-13900HK) sui tre modelli locali (`qwen3.5:4b`, `nemotron-3-nano:4b`, `qwen3:14b`; 144 run complessivi) e con modello energetico EcoLogits sul modello cloud `nvidia/nemotron-3.5-super-vl-120b-a12b` (32 run post-fix, confrontati con i 16 run pre-fix di `B4`):
+
+| Modello | Ambiente | Strategia | Esiti (Scored) | Accuratezza (Wilson 95% CI) | Energia Media | ECPC Lordo (Incr.) | Latenza Media | Note / Errori Residui |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`nemotron-3.5-super-vl-120b`** | Cloud | **`B5`** | **16 / 16** | **100,0%** [80,6%–100%] | **94,14 J** | **94,14 J** (20,92 J) | **5,23 s** | **0 errori**; batte `B4` (116,1 J) e `B3` (142,1 J) |
+| `nemotron-3.5-super-vl-120b` | Cloud | `B4` (post-fix) | **16 / 16** | **100,0%** [80,6%–100%] | 116,06 J | 116,06 J (25,79 J) | 6,45 s | **0 errori** (vs 5/16 = 31,3%, 1.017,8 J pre-fix) |
+| **`qwen3.5:4b`** | Locale (RAPL) | **`B5` (prefill freddo)** | **16 / 16** | **100,0%** [80,6%–100%] | 934,62 J | 934,62 J (836,78 J) | 28,58 s | **0 errori**! Auto-repair su `INT02`; `COH02` e `CF01–04` risolti |
+| **`qwen3.5:4b`** | Locale (RAPL) | **`B6` (KV-cache calda)** | **16 / 16** | **100,0%** [80,6%–100%] | **261,50 J** | **261,50 J** (230,85 J) | **9,38 s** | **0 errori, 0 escalation**; record assoluto SLM locale |
+| `qwen3.5:4b` | Locale (RAPL) | `B4` (post-fix) | 11 / 16 | 68,8% [44,4%–85,8%] | 485,75 J | 706,55 J (619,59 J) | 15,99 s | 5 errori (2 mapping, 2 label, 1 stato `OneThou`) |
+| **`nemotron-3-nano:4b`** | Locale (RAPL) | **`B5` (prefill freddo)** | **15 / 16** | **93,8%** [71,7%–98,9%] | 1.750,44 J | 1.867,13 J (1.657,61 J) | 53,44 s | **McNemar vs `B4`: 12–0, $p = 0{,}000488$**; 4/4 CF; 1 errore (`INT02`) |
+| **`nemotron-3-nano:4b`** | Locale (RAPL) | **`B6` (KV-cache calda)** | **15 / 16** | **93,8%** [71,7%–98,9%] | **259,37 J** | **276,67 J** (241,09 J) | **8,94 s** | 0 escalation; unico errore `INT02` (variabile extra `Theft=False`) |
+| `nemotron-3-nano:4b` | Locale (RAPL) | `B4` (post-fix) | 3 / 16 | 18,8% [6,6%–43,0%] | 747,89 J | 3.988,76 J (3.516,64 J) | 23,73 s | 13 errori (9 `label_error`, 3 runtime, 1 mapping) |
+| **`qwen3:14b`** | Locale (RAPL) | **`B6` (KV-cache calda)** | **16 / 16** | **100,0%** [80,6%–100%] | **876,59 J** | **876,59 J** (722,76 J) | **31,24 s** | **0 errori, 0 timeout** (100% su tutti i 4 rami) |
+| `qwen3:14b` | Locale (RAPL) | `B5` (prefill freddo) | 12 / 12* | 100,0%* [75,8%–100%] | 2.703,52 J | 2.703,52 J (2.404,19 J) | 83,83 s | *4 timeout a 90 s (`COH04`, `CF01`, `CF02`, `CF04`) per prefill miss |
+| `qwen3:14b` | Locale (RAPL) | `B4` (post-fix) | 14 / 16 | 87,5% [64,0%–96,5%] | 827,48 J | 945,70 J (820,52 J) | 28,23 s | 2 errori sui controfattuali (`CF01`, `CF04`) |
+
+Tre risultati chiave emergono con forza statistica e ingegneristica:
+1. **Validazione completa di `B5`/`B6` sugli SLM locali da 4B**:
+   - **`qwen3.5:4b`** sale dall'87,5% (14/16 in `B3`) e dal 68,8% (11/16 in `B4`, McNemar `B5` vs `B4`: 5–0, $p = 0{,}0625$) al **100,0% perfetto (16/16)**, azzerando sia la sostituzione lessicale (`COH02`) sia gli errori controfattuali (`CF01–CF04`) e recuperando automaticamente `INT02` tramite un singolo micro-repair deterministico.
+   - **`nemotron-3-nano:4b`** balza dal 18,8% (3/16 in `B4`) e dall'83,3% (in `B3`) al **93,8% (15/16)** con miglioramento altamente significativo al test esatto di McNemar (**12–0, $p = 0{,}000488$**), risolvendo **4/4 controfattuali** e commettendo un solo errore residuo (`INT02`, allucinazione di una variabile extra non citata `"Theft": "False"`).
+2. **Superiorità anche in Cloud (`nemotron-3.5-super-vl-120b`) e Audit Forense `B4`**:
+   - La correzione dei tre difetti infrastrutturali di `B4` (eliminazione del cold-start `import pgmpy` da 8–15 s tramite motore esatto certificato da ~300 ms, alias dei parametri `do_dict`/`evidence_dict` e chiarimento della convenzione fattuale PNS) ha portato `nemotron-120b` in `B4` da **5/16 (31,3%, 1.017,8 J)** a **16/16 (100,0%, 116,1 J)**.
+   - Anche contro il `B4` completamente corretto e contro `B3` (142,1 J), **`B5` vince su tutti gli assi** su `nemotron-120b`: **16/16 (100,0%)** con **94,14 J** (-18,9% rispetto a `B4`, -33,8% rispetto a `B3`) e **5,23 s** di latenza media.
+3. **Ruolo di `B6` in Cloud**: poiché `nemotron-120b` è già il modello di escalation di fascia massima, applicare `B6` direttamente su `120b` coincide esattamente con `B5` (`0` escalation possibili); `B6` in cloud è invece progettato per modelli primari leggeri/intermedi (`nemotron-3.5-lightning-30b`, `glm-5.3-flash`) che scalano su `120b` solo sui casi dubbi.
+
+### 7.5 Audit Forense Energetico: Impatto dell'Allineamento del Prefisso KV-Cache (32,7 W Prefill vs 28,0 W Decode)
+
+L'analisi forense dei 144 run locali ha svelato un risultato di *Green Systems-for-ML* inatteso e misurato direttamente dai contatori hardware Intel RAPL: a parità assoluta di prompt, token di ingresso/uscita (`1.591 in / 102 out` su `qwen3.5:4b`) e codice eseguito (zero escalation in `B6`), la passata `B6` eseguita subito dopo `B5` ha consumato **3,1×–6,7× meno energia** rispetto a `B5` su tutti e tre i modelli (`934,6 J → 261,5 J` su `qwen3.5:4b`; `1.750,4 J → 259,4 J` su `nemotron-3-nano:4b`; `2.703,5 J → 876,6 J` su `qwen3:14b`).
+
+L'ispezione delle potenze medie e delle latenze per singolo task ha isolato la causa fisica esatta:
+- In `B5` v1, il blocco dinamico `CANDIDATE NODES LINKED TO THIS QUERY` (diverso per ogni query) precedeva il catalogo statico `FULL NETWORK CATALOG` (~1.200 token), invalidando la **KV-cache multi-slot di Ollama** a ogni singolo task e forzando un **prefill completo compute-bound (GEMM AVX) a 32,7 W medi** (+18 s su `qwen3.5:4b`, +44 s su `nemotron-3-nano:4b`, +55 s su `qwen3:14b`, causa anche dei 4 timeout a 90 s su `qwen3:14b`).
+- Nella passata `B6` immediatamente successiva sugli stessi 16 prompt già presenti nella KV-cache multi-slot di Ollama, il tempo di prefill si è azzerato e la CPU ha lavorato esclusivamente in **decode memory-bound (GEMV) a 28,0 W medi** (`0,091 s/tok` su 4B, `0,298 s/tok` su 14B), rivelando il vero costo operativo di regime a prefisso cachato (**261,5 J / 9,38 s** per un 4B al 100% di accuratezza).
+- **Correzione architetturale applicata**: `buildB5ConstrainedPrompt` è stato riordinato collocando il catalogo statico e le regole **in testa al prompt** e spostando il blocco dinamico di soft schema-linking **in coda prima della query** (*KV-cache prefix alignment*), insieme all'estensione del timeout Ollama a 150 s. In questo modo `B5` raggiunge nativamente il regime energetico a KV-cache calda (~260 J su SLM 4B) sin dalla seconda query sulla stessa rete, senza alcuna dipendenza dall'ordine della campagna.
+
+

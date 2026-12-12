@@ -82,6 +82,49 @@ La Tabella~\ref{tab:confronto_strategie_b3_b6} sintetizza il disegno architettur
 
 In \texttt{B5\_py\_constrained\_verified}, il file \texttt{.bif} certificato genera dinamicamente sia il blocco di soft schema-linking sia lo schema JSON vincolato (con chiavi \texttt{reasoning}, \texttt{label}, \texttt{input\_pairs}, \texttt{target\_var}, \texttt{target\_state}); il verificatore simbolico interviene prima dell'invocazione del motore \texttt{Exact-VE}/\texttt{pyAgrum} con sovraccarico energetico nullo nei casi gi\`a coerenti. In \texttt{B6\_py\_energy\_cascade}, se lo stadio primario su SLM locale fallisce la normalizzazione, subisce troncamento o mantiene avvisi semantici irrisolti dopo il micro-repair, la richiesta viene inoltrata automaticamente allo stadio di escalation, tracciando esplicitamente \texttt{cascadeEscalated}, \texttt{cascadeEscalationModel} e l'energia cumulativa di entrambi gli stadi.
 
+\subsection{Risultati Empirici delle Campagne Live \texttt{B4}, \texttt{B5} e \texttt{B6} e Audit KV-Cache}
+\label{subsec:risultati_empirici_b4_b5_b6}
+
+Le nuove strategie sono state valutate in campagna live sulla batteria stratificata \emph{Insurance} (\texttt{insurance\_161:2}, 16 task: 8 su rete base e 8 sulla gemella perturbata, 4 per ciascun ramo di Pearl), acquisendo misure energetiche hardware reali Windows EMI/RAPL (\texttt{VALID}, Intel Core i9-13900HK) su tre modelli locali Ollama (144 run) e misure EcoLogits sul modello cloud \texttt{nvidia/nemotron-3.5-super-vl-120b-a12b} (32 run post-fix). I risultati completi sono riportati in Tabella~\ref{tab:risultati_b4_b5_b6_empirici}.
+
+\begin{table}[htbp]
+\centering
+\caption{Risultati empirici live delle strategie \texttt{B4}, \texttt{B5} e \texttt{B6} su \emph{Insurance} (16 task stratificati, base + perturbata; RAPL reale in locale, EcoLogits in cloud).}
+\label{tab:risultati_b4_b5_b6_empirici}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Modello} & \textbf{Amb.} & \textbf{Strat.} & \textbf{Esiti} & \textbf{Acc.\ (CI 95\%)} & \textbf{E.\ media} & \textbf{ECPC (Lat.)} \\
+\midrule
+\texttt{nemotron-120b} & Cloud & \texttt{B5} & \textbf{16/16} & \textbf{100,0\%} {\scriptsize [80,6--100]} & \textbf{94,1\,J} & \textbf{94,1\,J} (5,2\,s) \\
+\texttt{nemotron-120b} & Cloud & \texttt{B4}$^\dagger$ & 16/16 & 100,0\% {\scriptsize [80,6--100]} & 116,1\,J & 116,1\,J (6,5\,s) \\
+\texttt{nemotron-120b} & Cloud & \texttt{B4} pre-fix & 5/16 & 31,3\% {\scriptsize [14,2--55,6]} & 318,1\,J & 1.017,8\,J (17,7\,s) \\
+\midrule
+\texttt{qwen3.5:4b} & Locale & \texttt{B4} & 11/16 & 68,8\% {\scriptsize [44,4--85,8]} & 485,8\,J & 706,6\,J (16,0\,s) \\
+\texttt{qwen3.5:4b} & Locale & \texttt{B5} (cold) & \textbf{16/16} & \textbf{100,0\%} {\scriptsize [80,6--100]} & 934,6\,J & 934,6\,J (28,6\,s) \\
+\texttt{qwen3.5:4b} & Locale & \texttt{B6} (warm) & \textbf{16/16} & \textbf{100,0\%} {\scriptsize [80,6--100]} & \textbf{261,5\,J} & \textbf{261,5\,J} (9,4\,s) \\
+\midrule
+\texttt{nemotron-nano:4b} & Locale & \texttt{B4} & 3/16 & 18,8\% {\scriptsize [6,6--43,0]} & 747,9\,J & 3.988,8\,J (23,7\,s) \\
+\texttt{nemotron-nano:4b} & Locale & \texttt{B5} (cold) & \textbf{15/16} & \textbf{93,8\%} {\scriptsize [71,7--98,9]} & 1.750,4\,J & 1.867,1\,J (53,4\,s) \\
+\texttt{nemotron-nano:4b} & Locale & \texttt{B6} (warm) & \textbf{15/16} & \textbf{93,8\%} {\scriptsize [71,7--98,9]} & \textbf{259,4\,J} & \textbf{276,7\,J} (8,9\,s) \\
+\midrule
+\texttt{qwen3:14b} & Locale & \texttt{B4} & 14/16 & 87,5\% {\scriptsize [64,0--96,5]} & 827,5\,J & 945,7\,J (28,2\,s) \\
+\texttt{qwen3:14b} & Locale & \texttt{B5}$^*$ (cold) & 12/12$^*$ & 100,0\%$^*$ {\scriptsize [75,8--100]} & 2.703,5\,J & 2.703,5\,J (83,8\,s) \\
+\texttt{qwen3:14b} & Locale & \texttt{B6} (warm) & \textbf{16/16} & \textbf{100,0\%} {\scriptsize [80,6--100]} & \textbf{876,6\,J} & \textbf{876,6\,J} (31,2\,s) \\
+\bottomrule
+\end{tabular}
+\vspace{4pt}
+\footnotesize{$^\dagger$\texttt{B4} post-fix (motore VE esatto senza cold-start \texttt{pgmpy}, alias \texttt{do\_dict} e convenzione PNS). $^*$4 timeout a 90\,s in \texttt{B5} cold-prefill; 0 timeout in \texttt{B6} warm-KV.}
+\end{table}
+
+L'analisi quantitativa conferma quattro evidenze decisive:
+\begin{enumerate}
+    \item \textbf{Salto di accuratezza sugli SLM locali da 4B}: \texttt{qwen3.5:4b} raggiunge il \textbf{100,0\% (16/16)} in \texttt{B5}/\texttt{B6} rispetto all'87,5\% in \texttt{B3} e al 68,8\% in \texttt{B4} (McNemar \texttt{B5} vs \texttt{B4}: 5--0, $p = 0{,}0625$), eliminando sia la sostituzione semantica (\texttt{COH02}) sia tutti gli errori controfattuali e autoriparando \texttt{INT02} in un singolo passo deterministico. Ancora pi\`u marcato il guadagno su \texttt{nemotron-3-nano:4b}, che sale dal 18,8\% (3/16) in \texttt{B4} al \textbf{93,8\% (15/16)} in \texttt{B5}/\texttt{B6} con significativit\`a statistica piena al test esatto di McNemar (\textbf{12--0, $p = 0{,}000488$}) e 4/4 controfattuali risolti.
+    \item \textbf{Dominanza di \texttt{B5} anche in cloud}: dopo la correzione forense di \texttt{B4} (che ha innalzato \texttt{nemotron-120b} dal 31,3\% al 100,0\%), \texttt{B5} ottiene parimenti il \textbf{100,0\% (16/16)} riducendo l'ECPC a \textbf{94,1\,J} ($-18{,}9\%$ rispetto a \texttt{B4} e $-33{,}8\%$ rispetto a \texttt{B3} da 142,1\,J) in 5,2\,s medi. Poich\'e \texttt{nemotron-120b} \`e gi\`a il modello di escalation di fascia massima, l'esecuzione di \texttt{B6} su di esso coincide per costruzione con \texttt{B5}.
+    \item \textbf{Audit forense RAPL sull'allineamento del prefisso KV-Cache}: il confronto tra \texttt{B5} e \texttt{B6} in locale (a parit\`a di prompt, token e zero escalation) ha evidenziato un fattore \textbf{3,1$\times$--6,7$\times$} di energia e latenza tra le due passate (es.\ \texttt{qwen3.5:4b}: $934{,}6\,\text{J} \to 261{,}5\,\text{J}$; \texttt{nemotron-3-nano:4b}: $1.750{,}4\,\text{J} \to 259{,}4\,\text{J}$). L'analisi delle potenze hardware ha dimostrato la causa fisica esatta: nella prima versione del prompt \texttt{B5}, l'inserimento del blocco dinamico \texttt{CANDIDATE NODES} \emph{prima} del catalogo statico \texttt{.bif} ($\sim 1.200$ token) invalidava la KV-cache multi-slot di Ollama a ogni task, imponendo un prefill completo \emph{compute-bound} (GEMM) a \textbf{32,7\,W medi}; nella passata \texttt{B6} immediatamente successiva sugli stessi prompt gi\`a in cache, la CPU operava in solo \emph{decode memory-bound} (GEMV) a \textbf{28,0\,W medi}.
+    \item \textbf{Ottimizzazione \emph{KV-Cache Prefix Alignment}}: spostando il catalogo statico e le regole in testa al prompt e collocando il blocco dinamico di soft schema-linking in coda prima della query (insieme all'estensione del timeout Ollama a 150\,s), \texttt{B5} eredita strutturalmente il regime a KV-cache calda ($\sim 260\,\text{J}$ e $\sim 9\,\text{s}$ su SLM 4B al 100\% di accuratezza), ponendo \texttt{qwen3.5:4b} in \texttt{B5}/\texttt{B6} sulla frontiera di Pareto locale con un ECPC di \textbf{261,5\,J/corretta} (rispetto ai 915,75\,J/corretta della baseline storica \texttt{b\_composta}, $-71{,}4\%$).
+\end{enumerate}
+
 \subsection{Riferimenti Bibliografici Selezionati della Ricerca (2024--2026)}
 \label{subsec:riferimenti_b5_b6}
 

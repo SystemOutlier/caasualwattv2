@@ -1,0 +1,2064 @@
+{
+  "title": "MUDILab 5-Version Live Experimental Campaign (Insurance + Asia + Sachs)",
+  "provider": "nvidia",
+  "models": [
+    "moonshotai/kimi-k3.1-pro"
+  ],
+  "suites": {
+    "insurance_161": 12
+  },
+  "elapsedS": 169.33,
+  "summaries": [
+    {
+      "model": "moonshotai/kimi-k3.1-pro",
+      "strategyId": "C0_direct_llm",
+      "attempts": 2,
+      "scored": 2,
+      "failedBeforeInference": 0,
+      "correct": 0,
+      "accuracy": 0.0,
+      "ci95": [
+        0.0,
+        0.6576
+      ],
+      "labelAccuracy": null,
+      "mappingAccuracy": null,
+      "toolInvokeRate": 0.0,
+      "meanEnergyJ": 1344.49,
+      "ecpcJ": null,
+      "ecpcIncrementalJ": null,
+      "meanLatencyMs": 74693.8,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "inter": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "coherence": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "counterfactual": {
+          "n": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "byVariant": {
+        "base": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "perturbed": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "byDifficulty": {
+        "L1_easy": {
+          "n": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "L3_hard": {
+          "n": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "failures": {
+        "direct_numeric_hallucination": 2
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k3.1-pro",
+      "strategyId": "A2_llm_tools_typed",
+      "attempts": 6,
+      "scored": 2,
+      "failedBeforeInference": 4,
+      "correct": 2,
+      "accuracy": 1.0,
+      "ci95": [
+        0.3424,
+        1.0
+      ],
+      "labelAccuracy": 1.0,
+      "mappingAccuracy": 1.0,
+      "toolInvokeRate": 1.0,
+      "meanEnergyJ": 306.89,
+      "ecpcJ": 306.89,
+      "ecpcIncrementalJ": 68.2,
+      "meanLatencyMs": 17049.9,
+      "byBranch": {
+        "cond_prob": {
+          "n": 1,
+          "correct": 1,
+          "accuracy": 1.0
+        },
+        "inter": {
+          "n": 1,
+          "correct": 1,
+          "accuracy": 1.0
+        },
+        "coherence": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "counterfactual": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "byVariant": {
+        "base": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1.0
+        },
+        "perturbed": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "byDifficulty": {
+        "L1_easy": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1.0
+        }
+      },
+      "failures": {}
+    },
+    {
+      "model": "moonshotai/kimi-k3.1-pro",
+      "strategyId": "B3_py_single_pass",
+      "attempts": 11,
+      "scored": 11,
+      "failedBeforeInference": 0,
+      "correct": 9,
+      "accuracy": 0.8182,
+      "ci95": [
+        0.523,
+        0.9486
+      ],
+      "labelAccuracy": 1.0,
+      "mappingAccuracy": 0.8182,
+      "toolInvokeRate": 1.0,
+      "meanEnergyJ": 611.26,
+      "ecpcJ": 747.1,
+      "ecpcIncrementalJ": 166.02,
+      "meanLatencyMs": 33959.2,
+      "byBranch": {
+        "cond_prob": {
+          "n": 3,
+          "correct": 3,
+          "accuracy": 1.0
+        },
+        "inter": {
+          "n": 4,
+          "correct": 4,
+          "accuracy": 1.0
+        },
+        "coherence": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1.0
+        },
+        "counterfactual": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "byVariant": {
+        "base": {
+          "n": 9,
+          "correct": 7,
+          "accuracy": 0.7778
+        },
+        "perturbed": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1.0
+        }
+      },
+      "byDifficulty": {
+        "L1_easy": {
+          "n": 4,
+          "correct": 4,
+          "accuracy": 1.0
+        },
+        "L2_medium": {
+          "n": 4,
+          "correct": 3,
+          "accuracy": 0.75
+        },
+        "L3_hard": {
+          "n": 3,
+          "correct": 2,
+          "accuracy": 0.6667
+        }
+      },
+      "failures": {
+        "grounding_wrong_mapping": 2
+      }
+    }
+  ],
+  "pairedMcNemar": {
+    "moonshotai/kimi-k3.1-pro": {
+      "B3_py_single_pass_vs_A2_llm_tools_typed": {
+        "n_pairs": 2,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B1_py_number_only_vs_A2_llm_tools_typed": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B3_py_single_pass_vs_C0_direct_llm": {
+        "n_pairs": 2,
+        "a_only": 1,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B1_py_number_only_vs_B2_py_explained": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      }
+    }
+  },
+  "runs": [
+    {
+      "runId": "mudi_1797082558834_sy0y9",
+      "timestampUtc": "2026-12-12T13:35:58.834Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Given that the household owns another car, how likely is it that the socio-economic status is wealthy?",
+      "taskId": "CND01",
+      "ramo": "cond_prob",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "\\(P(\\text{SocioEcon}=\\text{Wealthy}\\mid \\text{OtherCar}=\\text{True}) \\approx \\mathbf{0.1625}\\), or about 16.25%.",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 75284,
+          "promptTokens": 819,
+          "completionTokens": 1543,
+          "evalCount": 1543,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": "\\(P(\\text{SocioEcon}=\\text{Wealthy}\\mid \\text{OtherCar}=\\text{True}) \\approx \\mathbf{0.1625}\\), or about 16.25%."
+        }
+      ],
+      "totalLatencyMs": 75284.41,
+      "totalPromptTokens": 819,
+      "totalCompletionTokens": 1543,
+      "energy": {
+        "grossJ": 1355.12,
+        "incrementalJ": 301.14,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "direct_numeric_hallucination",
+        "absError": 0.14886037330000002,
+        "notes": [
+          "numeric diff=0.148860 > tol=0.0005 (got 0.162500, expected 0.013640)"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": 0.1625,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.013640",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797083535941_e7wyd",
+      "timestampUtc": "2026-12-12T13:52:15.941Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "We observed that the car has no anti-theft device and that the repair cost for this car is a hundred thousand dollars. What would the probability that the repair cost for this car is a hundred thousand dollars be if the world had been such that the car has an anti-theft device?",
+      "taskId": "CF17",
+      "ramo": "counterfactual",
+      "difficulty": "L3_hard",
+      "difficultyLabel": "L3 Difficile",
+      "difficultyScore": 4,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "The counterfactual probability is not identifiable from the network structure and evidence alone; its exact interval is **[0, 1]**.",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 74103,
+          "promptTokens": 857,
+          "completionTokens": 982,
+          "evalCount": 982,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": "The counterfactual probability is not identifiable from the network structure and evidence alone; its exact interval is **[0, 1]**."
+        }
+      ],
+      "totalLatencyMs": 74103.19,
+      "totalPromptTokens": 857,
+      "totalCompletionTokens": 982,
+      "energy": {
+        "grossJ": 1333.86,
+        "incrementalJ": 296.41,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "direct_numeric_hallucination",
+        "absError": 0.9499,
+        "notes": [
+          "counterfactual bounds diff=0.949900 > tol=0.0005 (got [0.0000, 1.0000], expected [0.0003, 0.0501])"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": 0,
+        "extractedUpper": 1,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0003, 0.0501]",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797084283596_4mc5l",
+      "timestampUtc": "2026-12-12T14:04:43.596Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_orchestrated_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Given that the driving quality is normal, how likely is it that the age of the driver is senior?",
+      "taskId": "CP1",
+      "ramo": "cond_prob",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "backward_reasoning",
+      "predictedInput": {
+        "DrivQuality": "Normal"
+      },
+      "predictedTarget": {
+        "Age": "Senior"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_orchestrated_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "backward_reasoning",
+            "input_vars": {
+              "DrivQuality": "Normal"
+            },
+            "output_var": "Age",
+            "output_val": "Senior"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "backward_reasoning",
+        "probability": 0.21174942869627064,
+        "posterior": {
+          "Adolescent": 0.13729768425567598,
+          "Adult": 0.6509528870480535,
+          "Senior": 0.21174942869627064
+        },
+        "answer": "The probability of Age is Senior given the provided conditions is 0.2117",
+        "normalized_input": {
+          "DrivQuality": "Normal"
+        },
+        "normalized_output": {
+          "Age": "Senior"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "backward_reasoning"
+      },
+      "finalAnswer": "The probability of Age is Senior given the provided conditions is 0.2117",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 13683,
+          "promptTokens": 1086,
+          "completionTokens": 91,
+          "outputPreview": "{\"label\":\"backward_reasoning\",\"input\":{\"DrivQuality\":\"Normal\"},\"output\":{\"Age\":\"Senior\"}}"
+        }
+      ],
+      "totalLatencyMs": 13684.57,
+      "totalPromptTokens": 1086,
+      "totalCompletionTokens": 91,
+      "energy": {
+        "grossJ": 246.32,
+        "incrementalJ": 54.74,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 9.696270647507887e-09,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.21174942869627064,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.211749",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797084318990_0g4oo",
+      "timestampUtc": "2026-12-12T14:05:18.990Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_orchestrated_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the car is a current-year model if we intervene to make it so that the customer has an adventurous risk aversion?",
+      "taskId": "INT03",
+      "ramo": "inter",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "intervention",
+      "predictedInput": {
+        "RiskAversion": "Adventurous"
+      },
+      "predictedTarget": {
+        "VehicleYear": "Current"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_orchestrated_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "intervention",
+            "input_vars": {
+              "RiskAversion": "Adventurous"
+            },
+            "output_var": "VehicleYear",
+            "output_val": "Current"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "intervention",
+        "probability": 0.348,
+        "posterior": {
+          "Current": 0.348,
+          "Older": 0.652
+        },
+        "answer": "The probability of VehicleYear equal to Current given the current intervention is 0.3480",
+        "normalized_input": {
+          "RiskAversion": "Adventurous"
+        },
+        "normalized_output": {
+          "VehicleYear": "Current"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "intervention"
+      },
+      "finalAnswer": "The probability of VehicleYear equal to Current given the current intervention is 0.3480",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 18900,
+          "promptTokens": 1094,
+          "completionTokens": 124,
+          "outputPreview": "{\"label\":\"intervention\",\"input\":{\"RiskAversion\":\"Adventurous\"},\"output\":{\"VehicleYear\":\"Current\"}}"
+        }
+      ],
+      "totalLatencyMs": 18901.81,
+      "totalPromptTokens": 1094,
+      "totalCompletionTokens": 124,
+      "energy": {
+        "grossJ": 340.23,
+        "incrementalJ": 75.61,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 1.49000000115862e-08,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.348,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.348000",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797084328595_n4uup",
+      "timestampUtc": "2026-12-12T14:05:28.595Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_orchestrated_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Given that the household owns another car, how likely is it that the socio-economic status is wealthy?",
+      "taskId": "CND01",
+      "ramo": "cond_prob",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "backward_reasoning",
+      "predictedInput": {
+        "OtherCar": "True"
+      },
+      "predictedTarget": {
+        "SocioEcon": "Wealthy"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_orchestrated_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "backward_reasoning",
+            "input_vars": {
+              "OtherCar": "True"
+            },
+            "output_var": "SocioEcon",
+            "output_val": "Wealthy"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "backward_reasoning",
+        "probability": 0.013639626704953337,
+        "posterior": {
+          "Prole": 0.30150753768844224,
+          "Middle": 0.4134960516870064,
+          "UpperMiddle": 0.271356783919598,
+          "Wealthy": 0.013639626704953337
+        },
+        "answer": "The probability of SocioEcon is Wealthy given the provided conditions is 0.0136",
+        "normalized_input": {
+          "OtherCar": "True"
+        },
+        "normalized_output": {
+          "SocioEcon": "Wealthy"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "backward_reasoning"
+      },
+      "finalAnswer": "The probability of SocioEcon is Wealthy given the provided conditions is 0.0136",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 8196,
+          "promptTokens": 1085,
+          "completionTokens": 126,
+          "outputPreview": "{\"label\":\"backward_reasoning\",\"input\":{\"OtherCar\":\"True\"},\"output\":{\"SocioEcon\":\"Wealthy\"}}"
+        }
+      ],
+      "totalLatencyMs": 8197.49,
+      "totalPromptTokens": 1085,
+      "totalCompletionTokens": 126,
+      "energy": {
+        "grossJ": 147.55,
+        "incrementalJ": 32.79,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 4.953336352198079e-12,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.013639626704953337,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.013640",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797084381100_gr0e7",
+      "timestampUtc": "2026-12-12T14:06:21.100Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_orchestrated_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the damage to this car is mild if we intervene to make it so that the customer has not completed the senior driver training?",
+      "taskId": "INT05",
+      "ramo": "inter",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "intervention",
+      "predictedInput": {
+        "SeniorTrain": "False"
+      },
+      "predictedTarget": {
+        "ThisCarDam": "Mild"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_orchestrated_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "intervention",
+            "input_vars": {
+              "SeniorTrain": "False"
+            },
+            "output_var": "ThisCarDam",
+            "output_val": "Mild"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "intervention",
+        "probability": 0.08671867823757892,
+        "posterior": {
+          "None": 0.7109154729197456,
+          "Mild": 0.08671867823757892,
+          "Moderate": 0.06919342894877997,
+          "Severe": 0.1331724198938955
+        },
+        "answer": "The probability of ThisCarDam equal to Mild given the current intervention is 0.0867",
+        "normalized_input": {
+          "SeniorTrain": "False"
+        },
+        "normalized_output": {
+          "ThisCarDam": "Mild"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "intervention"
+      },
+      "finalAnswer": "The probability of ThisCarDam equal to Mild given the current intervention is 0.0867",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 14591,
+          "promptTokens": 1095,
+          "completionTokens": 91,
+          "outputPreview": "{\"label\":\"intervention\",\"input\":{\"SeniorTrain\":\"False\"},\"output\":{\"ThisCarDam\":\"Mild\"}}"
+        }
+      ],
+      "totalLatencyMs": 14593.81,
+      "totalPromptTokens": 1095,
+      "totalCompletionTokens": 91,
+      "energy": {
+        "grossJ": 262.69,
+        "incrementalJ": 58.38,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 3.7578926082026953e-11,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.08671867823757892,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.086719",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797084406862_pxhnl",
+      "timestampUtc": "2026-12-12T14:06:46.862Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_orchestrated_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Given that the injury liability cost is ten thousand dollars, how likely is it that there was no accident?",
+      "taskId": "CND04",
+      "ramo": "cond_prob",
+      "difficulty": "L2_medium",
+      "difficultyLabel": "L2 Medio",
+      "difficultyScore": 2,
+      "predictedLabel": "backward_reasoning",
+      "predictedInput": {
+        "ILiCost": "TenThou"
+      },
+      "predictedTarget": {
+        "Accident": "None"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_orchestrated_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "backward_reasoning",
+            "input_vars": {
+              "ILiCost": "TenThou"
+            },
+            "output_var": "Accident",
+            "output_val": "None"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "backward_reasoning",
+        "probability": 0.4648278638364197,
+        "posterior": {
+          "None": 0.4648278638364197,
+          "Mild": 0.11244353518716797,
+          "Moderate": 0.16074075223168446,
+          "Severe": 0.2619878487447278
+        },
+        "answer": "The probability of Accident is None given the provided conditions is 0.4648",
+        "normalized_input": {
+          "ILiCost": "TenThou"
+        },
+        "normalized_output": {
+          "Accident": "None"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+        "canonicalLabel": "backward_reasoning"
+      },
+      "finalAnswer": "The probability of Accident is None given the provided conditions is 0.4648",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 23879,
+          "promptTokens": 1088,
+          "completionTokens": 112,
+          "outputPreview": "{\"label\":\"backward_reasoning\",\"input\":{\"ILiCost\":\"TenThou\"},\"output\":{\"Accident\":\"None\"}}"
+        }
+      ],
+      "totalLatencyMs": 23880.51,
+      "totalPromptTokens": 1088,
+      "totalCompletionTokens": 112,
+      "energy": {
+        "grossJ": 429.85,
+        "incrementalJ": 95.52,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 7.436419702244734e-09,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.4648278638364197,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.464828",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797084468758_qlfye",
+      "timestampUtc": "2026-12-12T14:07:48.758Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_orchestrated_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Is it coherent that the household owns another car given that the neighbourhood is in the suburbs and that the customer has completed the senior driver training?",
+      "taskId": "COH03",
+      "ramo": "coherence",
+      "difficulty": "L2_medium",
+      "difficultyLabel": "L2 Medio",
+      "difficultyScore": 2,
+      "predictedLabel": "coherence",
+      "predictedInput": {
+        "HomeBase": "Suburb",
+        "SeniorTrain": "True"
+      },
+      "predictedTarget": {
+        "OtherCar": "True"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_orchestrated_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "coherence",
+            "input_vars": {
+              "HomeBase": "Suburb",
+              "SeniorTrain": "True"
+            },
+            "output_var": "OtherCar",
+            "output_val": "True"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "coherence",
+        "probability": 0.7335933523294902,
+        "compatible": true,
+        "decision": "compatible",
+        "answer": "Evidences are compatible with a single OtherCar of True with a probability of 0.7336",
+        "normalized_input": {
+          "HomeBase": "Suburb",
+          "SeniorTrain": "True"
+        },
+        "normalized_output": {
+          "OtherCar": "True"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "coherence"
+      },
+      "finalAnswer": "Evidences are compatible with a single OtherCar of True with a probability of 0.7336",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 29653,
+          "promptTokens": 1093,
+          "completionTokens": 171,
+          "outputPreview": "{\"label\":\"coherence\",\"input\":{\"HomeBase\":\"Suburb\",\"SeniorTrain\":\"True\"},\"output\":{\"OtherCar\":\"True\"}}"
+        }
+      ],
+      "totalLatencyMs": 29654.3,
+      "totalPromptTokens": 1093,
+      "totalCompletionTokens": 171,
+      "energy": {
+        "grossJ": 533.78,
+        "incrementalJ": 118.62,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": true,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "PASS",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 4.870509773269305e-09,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.7335933523294902,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": "compatible",
+        "expectedSummary": "compatible (P=0.7336)",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797084502475_ygcsn",
+      "timestampUtc": "2026-12-12T14:08:22.475Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_orchestrated_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the car has been stolen if we intervene to make it so that the car is worth ten thousand dollars?",
+      "taskId": "INT01",
+      "ramo": "inter",
+      "difficulty": "L2_medium",
+      "difficultyLabel": "L2 Medio",
+      "difficultyScore": 2,
+      "predictedLabel": "intervention",
+      "predictedInput": {
+        "CarValue": "TenThou"
+      },
+      "predictedTarget": {
+        "Theft": "True"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_orchestrated_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "intervention",
+            "input_vars": {
+              "CarValue": "TenThou"
+            },
+            "output_var": "Theft",
+            "output_val": "True"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "intervention",
+        "probability": 0.0016689077788560821,
+        "posterior": {
+          "True": 0.0016689077788560821,
+          "False": 0.9983310922211439
+        },
+        "answer": "The probability of Theft equal to True given the current intervention is 0.0017",
+        "normalized_input": {
+          "CarValue": "TenThou"
+        },
+        "normalized_output": {
+          "Theft": "True"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "intervention"
+      },
+      "finalAnswer": "The probability of Theft equal to True given the current intervention is 0.0017",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 25044,
+          "promptTokens": 1091,
+          "completionTokens": 99,
+          "outputPreview": "{\"label\":\"intervention\",\"input\":{\"CarValue\":\"TenThou\"},\"output\":{\"Theft\":\"True\"}}"
+        }
+      ],
+      "totalLatencyMs": 25045.7,
+      "totalPromptTokens": 1091,
+      "totalCompletionTokens": 99,
+      "energy": {
+        "grossJ": 450.82,
+        "incrementalJ": 100.18,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 7.885608203743455e-11,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.0016689077788560821,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.001669",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797084576524_8hon4",
+      "timestampUtc": "2026-12-12T14:09:36.524Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_orchestrated_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "We observed that the car has an airbag and that the cushioning is fair. What would the probability that the cushioning is fair be if the world had been such that the car has no airbag?",
+      "taskId": "CF01",
+      "ramo": "counterfactual",
+      "difficulty": "L2_medium",
+      "difficultyLabel": "L2 Medio",
+      "difficultyScore": 3,
+      "predictedLabel": "counterfactual",
+      "predictedInput": {
+        "Airbag": "False"
+      },
+      "predictedTarget": {
+        "Cushioning": "Fair"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_orchestrated_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "counterfactual",
+            "input_vars": {
+              "Airbag": "False"
+            },
+            "output_var": "Cushioning",
+            "output_val": "Fair"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "counterfactual",
+        "estimand": "PNS",
+        "estimand_formula": "P(Y_x = y, Y_{x'} = y')",
+        "lower": 0.17496075000000005,
+        "upper": 0.35766105000000004,
+        "bounds": {
+          "lower": 0.17496075000000005,
+          "upper": 0.35766105000000004,
+          "estimand": "PNS",
+          "estimand_formula": "P(Y_x = y, Y_{x'} = y')",
+          "reference": "Tian & Pearl (2000), Theorem 1 / Eq. 17",
+          "p_yx": 0.35766105000000004,
+          "p_y_nox": 0.18270029999999998,
+          "p_y": 0.25544567500000004,
+          "p_xy": 0.189155895,
+          "p_x_noy": 0.378325605,
+          "p_nox_y": 0.06628978000000002,
+          "p_nox_noy": 0.36622872000000006
+        },
+        "answer": "The PNS (P(Y_x = y, Y_{x'} = y')) bounds are between 0.1750 and 0.3577",
+        "normalized_input": {
+          "Airbag": "False"
+        },
+        "normalized_output": {
+          "Cushioning": "Fair"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "counterfactual"
+      },
+      "finalAnswer": "The PNS (P(Y_x = y, Y_{x'} = y')) bounds are between 0.1750 and 0.3577",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 72193,
+          "promptTokens": 1105,
+          "completionTokens": 1971,
+          "outputPreview": "{\"label\":\"counterfactual\",\"input\":{\"Airbag\":\"False\"},\"output\":{\"Cushioning\":\"Fair\"}}"
+        }
+      ],
+      "totalLatencyMs": 72195.23,
+      "totalPromptTokens": 1105,
+      "totalCompletionTokens": 1971,
+      "energy": {
+        "grossJ": 1299.51,
+        "incrementalJ": 288.78,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": false,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "FAIL",
+        "toolStatus": "PASS",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "grounding_wrong_mapping",
+        "absError": 0.17496105000000003,
+        "notes": [
+          "counterfactual bounds diff=0.174961 > tol=0.0005 (got [0.1750, 0.3577], expected [0.0000, 0.1827])"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": 0.17496075000000005,
+        "extractedUpper": 0.35766105000000004,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0000, 0.1827]",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797084702976_nnen0",
+      "timestampUtc": "2026-12-12T14:11:42.976Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_orchestrated_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Is it coherent that the medical cost is one thousand dollars given that the car is an older model and that the repair cost for this car is one thousand dollars?",
+      "taskId": "COH01",
+      "ramo": "coherence",
+      "difficulty": "L3_hard",
+      "difficultyLabel": "L3 Difficile",
+      "difficultyScore": 4,
+      "predictedLabel": "coherence",
+      "predictedInput": {
+        "VehicleYear": "Older",
+        "ThisCarCost": "Thousand"
+      },
+      "predictedTarget": {
+        "MedCost": "Thousand"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_orchestrated_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "coherence",
+            "input_vars": {
+              "VehicleYear": "Older",
+              "ThisCarCost": "Thousand"
+            },
+            "output_var": "MedCost",
+            "output_val": "Thousand"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "coherence",
+        "probability": 0.9879544399344016,
+        "compatible": true,
+        "decision": "compatible",
+        "answer": "Evidences are compatible with a single MedCost of Thousand with a probability of 0.9880",
+        "normalized_input": {
+          "VehicleYear": "Older",
+          "ThisCarCost": "Thousand"
+        },
+        "normalized_output": {
+          "MedCost": "Thousand"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "coherence"
+      },
+      "finalAnswer": "Evidences are compatible with a single MedCost of Thousand with a probability of 0.9880",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 49074,
+          "promptTokens": 1097,
+          "completionTokens": 161,
+          "outputPreview": "{\"label\":\"coherence\",\"input\":{\"VehicleYear\":\"Older\",\"ThisCarCost\":\"Thousand\"},\"output\":{\"MedCost\":\"Thousand\"}}"
+        }
+      ],
+      "totalLatencyMs": 49084.97,
+      "totalPromptTokens": 1097,
+      "totalCompletionTokens": 161,
+      "energy": {
+        "grossJ": 883.53,
+        "incrementalJ": 196.34,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": true,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "PASS",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 1.3440160095967713e-10,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.9879544399344016,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": "compatible",
+        "expectedSummary": "compatible (P=0.9880)",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797084777356_l99c0",
+      "timestampUtc": "2026-12-12T14:12:57.356Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_orchestrated_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the total property cost is a hundred thousand dollars if we intervene to make it so that the repair cost for this car is ten thousand dollars?",
+      "taskId": "INT04",
+      "ramo": "inter",
+      "difficulty": "L3_hard",
+      "difficultyLabel": "L3 Difficile",
+      "difficultyScore": 4,
+      "predictedLabel": "intervention",
+      "predictedInput": {
+        "ThisCarCost": "TenThou"
+      },
+      "predictedTarget": {
+        "PropCost": "HundredThou"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_orchestrated_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "intervention",
+            "input_vars": {
+              "ThisCarCost": "TenThou"
+            },
+            "output_var": "PropCost",
+            "output_val": "HundredThou"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "intervention",
+        "probability": 0.09175935537028881,
+        "posterior": {
+          "Thousand": 0.3199662797865624,
+          "TenThou": 0.24671973134140512,
+          "HundredThou": 0.09175935537028881,
+          "Million": 0.34155463350174364
+        },
+        "answer": "The probability of PropCost equal to HundredThou given the current intervention is 0.0918",
+        "normalized_input": {
+          "ThisCarCost": "TenThou"
+        },
+        "normalized_output": {
+          "PropCost": "HundredThou"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+        "canonicalLabel": "intervention"
+      },
+      "finalAnswer": "The probability of PropCost equal to HundredThou given the current intervention is 0.0918",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 12069,
+          "promptTokens": 1100,
+          "completionTokens": 141,
+          "outputPreview": "{\"label\":\"intervention\",\"input\":{\"ThisCarCost\":\"TenThou\"},\"output\":{\"PropCost\":\"HundredThou\"}}"
+        }
+      ],
+      "totalLatencyMs": 12071.43,
+      "totalPromptTokens": 1100,
+      "totalCompletionTokens": 141,
+      "energy": {
+        "grossJ": 217.29,
+        "incrementalJ": 48.29,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 2.0702888153811827e-09,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.09175935537028881,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.091759",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797084974512_pawu7",
+      "timestampUtc": "2026-12-12T14:16:14.512Z",
+      "strategyId": "B3_py_single_pass",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_orchestrated_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "We observed that the car has no anti-theft device and that the repair cost for this car is a hundred thousand dollars. What would the probability that the repair cost for this car is a hundred thousand dollars be if the world had been such that the car has an anti-theft device?",
+      "taskId": "CF17",
+      "ramo": "counterfactual",
+      "difficulty": "L3_hard",
+      "difficultyLabel": "L3 Difficile",
+      "difficultyScore": 4,
+      "predictedLabel": "counterfactual",
+      "predictedInput": {
+        "AntiTheft": "True"
+      },
+      "predictedTarget": {
+        "ThisCarCost": "HundredThou"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_orchestrated_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "counterfactual",
+            "input_vars": {
+              "AntiTheft": "True"
+            },
+            "output_var": "ThisCarCost",
+            "output_val": "HundredThou"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "counterfactual",
+        "estimand": "PNS",
+        "estimand_formula": "P(Y_x = y, Y_{x'} = y')",
+        "lower": 0,
+        "upper": 0.04987417498120035,
+        "bounds": {
+          "lower": 0,
+          "upper": 0.04987417498120035,
+          "estimand": "PNS",
+          "estimand_formula": "P(Y_x = y, Y_{x'} = y')",
+          "reference": "Tian & Pearl (2000), Theorem 1 / Eq. 17",
+          "p_yx": 0.04987417498120035,
+          "p_y_nox": 0.050135688616055926,
+          "p_y": 0.050071022341959856,
+          "p_xy": 0.02249224956598144,
+          "p_x_noy": 0.3964503238340186,
+          "p_nox_y": 0.02757877277597842,
+          "p_nox_noy": 0.5534786538240215
+        },
+        "answer": "The PNS (P(Y_x = y, Y_{x'} = y')) bounds are between 0.0000 and 0.0499",
+        "normalized_input": {
+          "AntiTheft": "True"
+        },
+        "normalized_output": {
+          "ThisCarCost": "HundredThou"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "counterfactual"
+      },
+      "finalAnswer": "The PNS (P(Y_x = y, Y_{x'} = y')) bounds are between 0.0000 and 0.0499",
+      "steps": [
+        {
+          "name": "single_pass_extract",
+          "latencyMs": 106220,
+          "promptTokens": 1123,
+          "completionTokens": 2353,
+          "outputPreview": "{\"label\":\"counterfactual\",\"input\":{\"AntiTheft\":\"True\"},\"output\":{\"ThisCarCost\":\"HundredThou\"}}"
+        }
+      ],
+      "totalLatencyMs": 106241.33,
+      "totalPromptTokens": 1123,
+      "totalCompletionTokens": 2353,
+      "energy": {
+        "grossJ": 1912.34,
+        "incrementalJ": 424.97,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": false,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "FAIL",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "grounding_wrong_mapping",
+        "absError": 0.0003,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": 0,
+        "extractedUpper": 0.04987417498120035,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0003, 0.0501]",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "err_CP1_A2_llm_tools_typed",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: Service temporarily overloaded\"}",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "CP1",
+      "ramo": "cond_prob",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "mudi_1797085082472_3wyr3",
+      "timestampUtc": "2026-12-12T14:18:02.472Z",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "toolCaller": "llm",
+      "toolInvocationMode": "json_emulated_tool_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the car is a current-year model if we intervene to make it so that the customer has an adventurous risk aversion?",
+      "taskId": "INT03",
+      "ramo": "inter",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "intervention",
+      "predictedInput": {
+        "RiskAversion": "Adventurous"
+      },
+      "predictedTarget": {
+        "VehicleYear": "Current"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "invocationMode": "json_emulated_tool_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "intervention",
+            "input_vars": {
+              "RiskAversion": "Adventurous"
+            },
+            "output_var": "VehicleYear",
+            "output_val": "Current"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "intervention",
+        "probability": 0.348,
+        "posterior": {
+          "Current": 0.348,
+          "Older": 0.652
+        },
+        "answer": "The probability of VehicleYear equal to Current given the current intervention is 0.3480",
+        "normalized_input": {
+          "RiskAversion": "Adventurous"
+        },
+        "normalized_output": {
+          "VehicleYear": "Current"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "intervention"
+      },
+      "finalAnswer": "The probability of VehicleYear equal to Current given the current intervention is 0.3480",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 24582,
+          "promptTokens": 1039,
+          "completionTokens": 124,
+          "evalCount": 124,
+          "doneReason": "stop",
+          "toolInvocationMode": "json_emulated_tool_call",
+          "outputPreview": "cau_inference({\"label\":\"intervention\",\"input_vars\":{\"RiskAversion\":\"Adventurous\"},\"output_var\":\"VehicleYear\",\"output_val\":\"Current\"})"
+        }
+      ],
+      "totalLatencyMs": 24584.09,
+      "totalPromptTokens": 1039,
+      "totalCompletionTokens": 124,
+      "energy": {
+        "grossJ": 442.51,
+        "incrementalJ": 98.34,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 1.49000000115862e-08,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.348,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.348000",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797085093855_u17d4",
+      "timestampUtc": "2026-12-12T14:18:13.855Z",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "toolCaller": "llm",
+      "toolInvocationMode": "json_emulated_tool_call",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Given that the household owns another car, how likely is it that the socio-economic status is wealthy?",
+      "taskId": "CND01",
+      "ramo": "cond_prob",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "backward_reasoning",
+      "predictedInput": {
+        "OtherCar": "True"
+      },
+      "predictedTarget": {
+        "SocioEcon": "Wealthy"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "llm",
+          "invocationMode": "json_emulated_tool_call",
+          "name": "cau_inference",
+          "args": {
+            "label": "backward_reasoning",
+            "input_vars": {
+              "OtherCar": "True"
+            },
+            "output_var": "SocioEcon",
+            "output_val": "Wealthy"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "label": "backward_reasoning",
+        "probability": 0.013639626704953337,
+        "posterior": {
+          "Prole": 0.30150753768844224,
+          "Middle": 0.4134960516870064,
+          "UpperMiddle": 0.271356783919598,
+          "Wealthy": 0.013639626704953337
+        },
+        "answer": "The probability of SocioEcon is Wealthy given the provided conditions is 0.0136",
+        "normalized_input": {
+          "OtherCar": "True"
+        },
+        "normalized_output": {
+          "SocioEcon": "Wealthy"
+        },
+        "adjustments": [],
+        "backend": "exact_ve",
+        "network_sha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+        "canonicalLabel": "backward_reasoning"
+      },
+      "finalAnswer": "The probability of SocioEcon is Wealthy given the provided conditions is 0.0136",
+      "steps": [
+        {
+          "name": "llm_tool_turn_1",
+          "latencyMs": 9514,
+          "promptTokens": 1030,
+          "completionTokens": 132,
+          "evalCount": 132,
+          "doneReason": "stop",
+          "toolInvocationMode": "json_emulated_tool_call",
+          "outputPreview": "cau_inference({\"label\":\"backward_reasoning\",\"input_vars\":{\"OtherCar\":\"True\"},\"output_var\":\"SocioEcon\",\"output_val\":\"Wealthy\"})"
+        }
+      ],
+      "totalLatencyMs": 9515.71,
+      "totalPromptTokens": 1030,
+      "totalCompletionTokens": 132,
+      "energy": {
+        "grossJ": 171.28,
+        "incrementalJ": 38.06,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 4.953336352198079e-12,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.013639626704953337,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.013640",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "err_INT05_A2_llm_tools_typed",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 503: router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15001, limit=15000)\"}",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "INT05",
+      "ramo": "inter",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "err_CND04_A2_llm_tools_typed",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 429\"}",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "CND04",
+      "ramo": "cond_prob",
+      "difficulty": "L2_medium",
+      "difficultyLabel": "L2 Medio",
+      "difficultyScore": 2,
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "err_INT01_A2_llm_tools_typed",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "HTTP 500: {\"error\":\"nvidia upstream HTTP 429\"}",
+      "strategyId": "A2_llm_tools_typed",
+      "track": "A",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "INT01",
+      "ramo": "inter",
+      "difficulty": "L2_medium",
+      "difficultyLabel": "L2 Medio",
+      "difficultyScore": 2,
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    }
+  ]
+}

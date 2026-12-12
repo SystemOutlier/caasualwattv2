@@ -1,0 +1,316 @@
+{
+  "title": "MUDILab 5-Version Live Experimental Campaign (Insurance + Asia + Sachs)",
+  "provider": "nvidia",
+  "models": [
+    "moonshotai/kimi-k3.1-pro"
+  ],
+  "suites": {
+    "insurance_161": 24
+  },
+  "elapsedS": 476.0,
+  "summaries": [
+    {
+      "model": "moonshotai/kimi-k3.1-pro",
+      "strategyId": "C0_direct_llm",
+      "attempts": 4,
+      "scored": 2,
+      "failedBeforeInference": 2,
+      "correct": 0,
+      "accuracy": 0.0,
+      "ci95": [
+        0.0,
+        0.6576
+      ],
+      "labelAccuracy": null,
+      "mappingAccuracy": null,
+      "toolInvokeRate": 0.0,
+      "meanEnergyJ": 1801.6,
+      "ecpcJ": null,
+      "ecpcIncrementalJ": null,
+      "meanLatencyMs": 100088.9,
+      "byBranch": {
+        "cond_prob": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "inter": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "coherence": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "counterfactual": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "byVariant": {
+        "base": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "perturbed": {
+          "n": 0,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "byDifficulty": {
+        "L1_easy": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "failures": {
+        "direct_no_number": 1,
+        "direct_numeric_hallucination": 1
+      }
+    }
+  ],
+  "pairedMcNemar": {
+    "moonshotai/kimi-k3.1-pro": {
+      "B3_py_single_pass_vs_A2_llm_tools_typed": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B1_py_number_only_vs_A2_llm_tools_typed": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B3_py_single_pass_vs_C0_direct_llm": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B1_py_number_only_vs_B2_py_explained": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      }
+    }
+  },
+  "runs": [
+    {
+      "runId": "mudi_1797079456239_haa7w",
+      "timestampUtc": "2026-12-12T12:44:16.239Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Given that the driving quality is normal, how likely is it that the age of the driver is senior?",
+      "taskId": "CP1",
+      "ramo": "cond_prob",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 104707,
+          "promptTokens": 820,
+          "completionTokens": 4096,
+          "evalCount": 4096,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": ""
+        }
+      ],
+      "totalLatencyMs": 104710.13,
+      "totalPromptTokens": 820,
+      "totalCompletionTokens": 4096,
+      "energy": {
+        "grossJ": 1884.78,
+        "incrementalJ": 418.84,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "direct_no_number",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.211749",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "err_INT03_C0_direct_llm",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "timed out",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "INT03",
+      "ramo": "inter",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    },
+    {
+      "runId": "mudi_1797079704537_z2pov",
+      "timestampUtc": "2026-12-12T12:48:24.537Z",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "toolCaller": "none",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "query": "Given that the household owns another car, how likely is it that the socio-economic status is wealthy?",
+      "taskId": "CND01",
+      "ramo": "cond_prob",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": null,
+      "finalAnswer": "The probability is \\(P(\\text{SocioEcon}=\\text{Wealthy}\\mid \\text{OtherCar}=\\text{True}) \\approx \\mathbf{0.0535}\\).",
+      "steps": [
+        {
+          "name": "direct_zero_tool_llm",
+          "latencyMs": 95467,
+          "promptTokens": 819,
+          "completionTokens": 2220,
+          "evalCount": 2220,
+          "doneReason": "stop",
+          "toolInvocationMode": "none",
+          "outputPreview": "The probability is \\(P(\\text{SocioEcon}=\\text{Wealthy}\\mid \\text{OtherCar}=\\text{True}) \\approx \\mathbf{0.0535}\\)."
+        }
+      ],
+      "totalLatencyMs": 95467.71,
+      "totalPromptTokens": 819,
+      "totalCompletionTokens": 2220,
+      "energy": {
+        "grossJ": 1718.42,
+        "incrementalJ": 381.87,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": null,
+        "mappingOk": null,
+        "toolOk": null,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "NOT_APPLICABLE",
+        "mappingStatus": "NOT_APPLICABLE",
+        "toolStatus": "NOT_APPLICABLE",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "direct_numeric_hallucination",
+        "absError": 0.0398603733,
+        "notes": [
+          "numeric diff=0.039860 > tol=0.0005 (got 0.053500, expected 0.013640)"
+        ],
+        "evaluationMode": "direct_no_tool",
+        "extractedProbability": 0.0535,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.013640",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "err_INT05_C0_direct_llm",
+      "executionStatus": "FAILED_BEFORE_INFERENCE",
+      "scoringStatus": "NOT_SCORED",
+      "errorReason": "timed out",
+      "strategyId": "C0_direct_llm",
+      "track": "C0",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "cloudProvider": "nvidia",
+      "taskId": "INT05",
+      "ramo": "inter",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "verdict": null,
+      "energy": null,
+      "totalLatencyMs": null
+    }
+  ]
+}

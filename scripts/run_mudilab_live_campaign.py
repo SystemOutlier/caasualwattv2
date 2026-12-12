@@ -331,6 +331,7 @@ def main() -> None:
     parser.add_argument("--target", choices=["auto", "cloud_model", "local_ollama"], default="auto")
     parser.add_argument("--ollama-host", default="http://localhost:11434")
     parser.add_argument("--models", nargs="+", default=["command-r7b-12-2024", "command-a-03-2025"])
+    parser.add_argument("--strategies", nargs="+", default=STRATEGIES, choices=STRATEGIES, help="Subset of strategies to execute")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--delay", type=float, default=3.0)
     parser.add_argument("--retries", type=int, default=2, help="Max attempts per run on transient errors (default 2)")
@@ -369,7 +370,7 @@ def main() -> None:
         )
         suite_tasks[sid] = tasks
         for model in args.models:
-            for strat in STRATEGIES:
+            for strat in args.strategies:
                 for t in tasks:
                     k = (sid, t["taskId"], strat, model)
                     if k not in existing_ok:
@@ -437,8 +438,7 @@ def main() -> None:
             ok_flag = res.get("verdict") is not None
             corr_flag = bool(res.get("verdict", {}).get("overallCorrect")) if ok_flag else False
             print(f"  [{idx}/{len(jobs)}] {sid} {task['taskId']} {strat} {model} -> ok={ok_flag} corr={corr_flag} ({time.perf_counter() - t0:.1f}s)", flush=True)
-            if idx % 2 == 0 or idx == len(jobs):
-                save_checkpoint(list(existing_ok.values()) + new_runs, time.perf_counter() - t0)
+            save_checkpoint(list(existing_ok.values()) + new_runs, time.perf_counter() - t0)
     else:
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             futs = {

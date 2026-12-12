@@ -2101,13 +2101,23 @@ Return ONLY corrected JSON with "reasoning" FIRST:
           if (jVal > 0) {
             energyPayload = {
               grossJ: Math.round(jVal * 1000) / 1000,
-              incrementalJ: null,
+              incrementalJ: est?.it_energy_j != null ? Math.round(Number(est.it_energy_j) * 1000) / 1000 : null,
               domain: 'cloud_server',
               qualityBadge: mapBridgeQualityBadge(est, 'cloud_server'),
-              method: typeof est?.tier === 'string' ? est.tier : 'cloud_analytical_estimate',
+              method: typeof est?.method === 'string' ? est.method : typeof est?.tier === 'string' ? est.tier : 'cloud_analytical_estimate',
               counterId: null,
               rawStatus: typeof est?.status === 'string' ? est.status : 'QUALIFIED',
-              qualityVerdict: 'uncertain'
+              qualityVerdict: 'uncertain',
+              provenance: {
+                tier: est?.tier ?? null,
+                pue: est?.pue ?? null,
+                it_energy_j: est?.it_energy_j ?? null,
+                prefill_energy_j: est?.prefill_energy_j ?? null,
+                decode_energy_j: est?.decode_energy_j ?? null,
+                range_min_j: est?.range_min_j ?? null,
+                range_max_j: est?.range_max_j ?? null,
+                provenance_summary: est?.provenance_summary ?? null
+              }
             };
           }
         } catch {

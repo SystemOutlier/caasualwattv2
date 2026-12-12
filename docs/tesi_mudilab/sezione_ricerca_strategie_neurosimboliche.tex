@@ -17,25 +17,27 @@ La Tabella~\ref{tab:classifica_b3_empirica} riassume i risultati ottenuti in cam
 
 \begin{table}[htbp]
 \centering
-\caption{Riepilogo empirico delle campagne live su \texttt{B3\_py\_single\_pass} (\emph{Insurance}, rete base + perturbata) e classificazione degli errori residui.}
+\caption{Riepilogo empirico delle campagne live su \texttt{B3\_py\_single\_pass} (\emph{Insurance}, rete base + perturbata): misure hardware RAPL (\texttt{VALID}) in locale e stime analitiche Roofline Tier-2 (\texttt{UNCERTAIN}, H100 SXM5, $\text{PUE}=1{,}20$) in cloud.}
 \label{tab:classifica_b3_empirica}
 \small
-\begin{tabular}{@{}lcccccp{4.4cm}@{}}
+\begin{tabular}{@{}lccccp{4.3cm}@{}}
 \toprule
-\textbf{Modello} & \textbf{Amb.} & \textbf{Esiti} & \textbf{Acc.} & \textbf{E.\ media} & \textbf{ECPC} & \textbf{Causa errori residui} \\
+\textbf{Modello} & \textbf{Regime} & \textbf{Esiti} & \textbf{Acc.} & \textbf{ECPC} & \textbf{Causa errori residui} \\
 \midrule
-\texttt{command-a-03-2025} & Cloud & 16/16 & 100,0\% & 19,4\,J & 19,4\,J & Nessuno \\
-\texttt{nemotron-3.5-super-vl-120b} & Cloud & 12/12 & 100,0\% & 142,1\,J & 142,1\,J & Nessuno \\
-\texttt{qwen3:14b} & Locale & 12/12 & 100,0\% & 620,2\,J & 620,2\,J & Nessuno \\
-\texttt{nemotron-3.5-lightning-30b} & Cloud & 11/12 & 91,7\% & 87,4\,J & 95,3\,J & 1 errore (\texttt{CF01}: flip fattuale/ipotetico) \\
-\texttt{glm-5.3-flash} & Cloud & 11/12 & 91,7\% & 93,8\,J & 102,3\,J & 1 errore (\texttt{CF17}: flip fattuale/ipotetico) \\
-\texttt{qwen3.5:4b} & Locale & 14/16 & 87,5\% & 383,3\,J & 438,0\,J & 2 errori (\texttt{COH02} sost.\ lessicale; \texttt{CF02} flip) \\
-\texttt{nemotron-3-nano:4b} & Locale & 10/12 & 83,3\% & 701,3\,J & 841,6\,J & 2 errori (\texttt{CF01}, \texttt{CF17}: entrambi flip) \\
-\texttt{qwen3-vl:8b} & Locale & 0/3* & 0,0\% & 4.411\,J & --- & Esaurimento token in \texttt{<think>} (\texttt{length}) \\
+\texttt{qwen3:14b} & RAPL \texttt{VALID} & 12/12 & 100,0\% & 620,2\,J & Nessuno \\
+\texttt{qwen3.5:4b} & RAPL \texttt{VALID} & 14/16 & 87,5\% & 438,0\,J & 2 errori (\texttt{COH02} sost.\ less.; \texttt{CF02} flip) \\
+\texttt{nemotron-3-nano:4b} & RAPL \texttt{VALID} & 10/12 & 83,3\% & 841,6\,J & 2 errori (\texttt{CF01}, \texttt{CF17}: flip) \\
+\texttt{qwen3-vl:8b} & RAPL \texttt{VALID} & 0/3* & 0,0\% & --- & Esaurimento token in \texttt{<think>} (\texttt{length}) \\
+\midrule
+\texttt{command-a-03-2025} & Roofline ($b\!=\!16/1$) & 16/16 & 100,0\% & 601 / 3.076\,J & Nessuno (111B denso; 50 tok out) \\
+\texttt{nemotron-120b-a12b} & Roofline ($b\!=\!16/1$) & 12/12 & 100,0\% & 865 / 2.574\,J & Nessuno (MoE 12,7B att.; 830 tok out) \\
+\texttt{nemotron-30b-a3b} & Roofline ($b\!=\!16/1$) & 11/12 & 91,7\% & 818 / 2.322\,J & 1 errore (\texttt{CF01}: flip; 2.452 tok out) \\
+\texttt{glm-5.3-flash} & Cloud (\emph{fail-closed}) & 11/12 & 91,7\% & n.d. & 1 errore (\texttt{CF17}: flip); arch.\ non divulgata \\
+\texttt{command-r7b-12-2024} & Roofline ($b\!=\!16/1$) & 13/16 & 81,3\% & 64,5 / 292\,J & 3 errori grounding/controfattuale (8B denso) \\
 \bottomrule
 \end{tabular}
 \vspace{4pt}
-\footnotesize{*Interrotto dopo 3 errori e 1 timeout a 180\,s per evidente spreco energetico senza output JSON valido.}
+\footnotesize{*Interrotto dopo 3 errori e 1 timeout a 180\,s. Le misure locali provengono da contatori hardware RAPL (\texttt{VALID}); le stime cloud derivano dal modello analitico Roofline Tier-2 (\texttt{UNCERTAIN}, non confrontabili 1:1 con RAPL) sui token effettivamente generati, da \texttt{config.json} ufficiali e datasheet H100 SXM5.}
 \end{table}
 
 L'analisi dei log evidenzia tre fenomeni chiave:
@@ -85,44 +87,63 @@ In \texttt{B5\_py\_constrained\_verified}, il file \texttt{.bif} certificato gen
 \subsection{Risultati Empirici delle Campagne Live \texttt{B4}, \texttt{B5} e \texttt{B6} e Audit KV-Cache}
 \label{subsec:risultati_empirici_b4_b5_b6}
 
-Le nuove strategie sono state valutate in campagna live sulla batteria stratificata \emph{Insurance} (\texttt{insurance\_161:2}, 16 task: 8 su rete base e 8 sulla gemella perturbata, 4 per ciascun ramo di Pearl), acquisendo misure energetiche hardware reali Windows EMI/RAPL (\texttt{VALID}, Intel Core i9-13900HK) su tre modelli locali Ollama (144 run) e misure EcoLogits sul modello cloud \texttt{nvidia/nemotron-3.5-super-vl-120b-a12b} (32 run post-fix). I risultati completi sono riportati in Tabella~\ref{tab:risultati_b4_b5_b6_empirici}.
+Le nuove strategie sono state valutate in campagna live sulla batteria stratificata \emph{Insurance} (\texttt{insurance\_161:2}, 16 task: 8 su rete base e 8 sulla gemella perturbata, 4 per ciascun ramo di Pearl), mantenendo una rigorosa separazione metrologica tra \textbf{misure hardware dirette} (Windows EMI/RAPL \texttt{VALID} su Intel Core i9-13900HK per i 144 run locali, Tabella~\ref{tab:risultati_b4_b5_b6_locali}) e \textbf{stime analitiche fisiche Roofline Tier-2} (\texttt{UNCERTAIN}, H100 SXM5, $\text{PUE}=1{,}20$, calcolate sui token effettivi di ciascun run dai \texttt{config.json} ufficiali open-weight, Tabella~\ref{tab:risultati_b4_b5_b6_cloud}).
 
 \begin{table}[htbp]
 \centering
-\caption{Risultati empirici live delle strategie \texttt{B4}, \texttt{B5} e \texttt{B6} su \emph{Insurance} (16 task stratificati, base + perturbata; RAPL reale in locale, EcoLogits in cloud).}
-\label{tab:risultati_b4_b5_b6_empirici}
+\caption{Risultati empirici live in locale (\emph{Insurance}, 16 task stratificati; misure hardware dirette Windows EMI/RAPL \texttt{VALID} su Intel Core i9-13900HK).}
+\label{tab:risultati_b4_b5_b6_locali}
 \small
-\begin{tabular}{@{}lcccccc@{}}
+\begin{tabular}{@{}lccccc@{}}
 \toprule
-\textbf{Modello} & \textbf{Amb.} & \textbf{Strat.} & \textbf{Esiti} & \textbf{Acc.\ (CI 95\%)} & \textbf{E.\ media} & \textbf{ECPC (Lat.)} \\
+\textbf{Modello Locale} & \textbf{Strat.} & \textbf{Esiti} & \textbf{Acc.\ (CI 95\%)} & \textbf{E.\ media} & \textbf{ECPC (Lat.)} \\
 \midrule
-\texttt{nemotron-120b} & Cloud & \texttt{B5} & \textbf{16/16} & \textbf{100,0\%} {\scriptsize [80,6--100]} & \textbf{94,1\,J} & \textbf{94,1\,J} (5,2\,s) \\
-\texttt{nemotron-120b} & Cloud & \texttt{B4}$^\dagger$ & 16/16 & 100,0\% {\scriptsize [80,6--100]} & 116,1\,J & 116,1\,J (6,5\,s) \\
-\texttt{nemotron-120b} & Cloud & \texttt{B4} pre-fix & 5/16 & 31,3\% {\scriptsize [14,2--55,6]} & 318,1\,J & 1.017,8\,J (17,7\,s) \\
+\texttt{qwen3.5:4b} & \texttt{B4} & 11/16 & 68,8\% {\scriptsize [44,4--85,8]} & 485,8\,J & 706,6\,J (16,0\,s) \\
+\texttt{qwen3.5:4b} & \texttt{B5} (cold) & \textbf{16/16} & \textbf{100,0\%} {\scriptsize [80,6--100]} & 934,6\,J & 934,6\,J (28,6\,s) \\
+\texttt{qwen3.5:4b} & \texttt{B6} (warm) & \textbf{16/16} & \textbf{100,0\%} {\scriptsize [80,6--100]} & \textbf{261,5\,J} & \textbf{261,5\,J} (9,4\,s) \\
 \midrule
-\texttt{qwen3.5:4b} & Locale & \texttt{B4} & 11/16 & 68,8\% {\scriptsize [44,4--85,8]} & 485,8\,J & 706,6\,J (16,0\,s) \\
-\texttt{qwen3.5:4b} & Locale & \texttt{B5} (cold) & \textbf{16/16} & \textbf{100,0\%} {\scriptsize [80,6--100]} & 934,6\,J & 934,6\,J (28,6\,s) \\
-\texttt{qwen3.5:4b} & Locale & \texttt{B6} (warm) & \textbf{16/16} & \textbf{100,0\%} {\scriptsize [80,6--100]} & \textbf{261,5\,J} & \textbf{261,5\,J} (9,4\,s) \\
+\texttt{nemotron-nano:4b} & \texttt{B4} & 3/16 & 18,8\% {\scriptsize [6,6--43,0]} & 747,9\,J & 3.988,8\,J (23,7\,s) \\
+\texttt{nemotron-nano:4b} & \texttt{B5} (cold) & \textbf{15/16} & \textbf{93,8\%} {\scriptsize [71,7--98,9]} & 1.750,4\,J & 1.867,1\,J (53,4\,s) \\
+\texttt{nemotron-nano:4b} & \texttt{B6} (warm) & \textbf{15/16} & \textbf{93,8\%} {\scriptsize [71,7--98,9]} & \textbf{259,4\,J} & \textbf{276,7\,J} (8,9\,s) \\
 \midrule
-\texttt{nemotron-nano:4b} & Locale & \texttt{B4} & 3/16 & 18,8\% {\scriptsize [6,6--43,0]} & 747,9\,J & 3.988,8\,J (23,7\,s) \\
-\texttt{nemotron-nano:4b} & Locale & \texttt{B5} (cold) & \textbf{15/16} & \textbf{93,8\%} {\scriptsize [71,7--98,9]} & 1.750,4\,J & 1.867,1\,J (53,4\,s) \\
-\texttt{nemotron-nano:4b} & Locale & \texttt{B6} (warm) & \textbf{15/16} & \textbf{93,8\%} {\scriptsize [71,7--98,9]} & \textbf{259,4\,J} & \textbf{276,7\,J} (8,9\,s) \\
-\midrule
-\texttt{qwen3:14b} & Locale & \texttt{B4} & 14/16 & 87,5\% {\scriptsize [64,0--96,5]} & 827,5\,J & 945,7\,J (28,2\,s) \\
-\texttt{qwen3:14b} & Locale & \texttt{B5}$^*$ (cold) & 12/12$^*$ & 100,0\%$^*$ {\scriptsize [75,8--100]} & 2.703,5\,J & 2.703,5\,J (83,8\,s) \\
-\texttt{qwen3:14b} & Locale & \texttt{B6} (warm) & \textbf{16/16} & \textbf{100,0\%} {\scriptsize [80,6--100]} & \textbf{876,6\,J} & \textbf{876,6\,J} (31,2\,s) \\
+\texttt{qwen3:14b} & \texttt{B4} & 14/16 & 87,5\% {\scriptsize [64,0--96,5]} & 827,5\,J & 945,7\,J (28,2\,s) \\
+\texttt{qwen3:14b} & \texttt{B5}$^*$ (cold) & 12/12$^*$ & 100,0\%$^*$ {\scriptsize [75,8--100]} & 2.703,5\,J & 2.703,5\,J (83,8\,s) \\
+\texttt{qwen3:14b} & \texttt{B6} (warm) & \textbf{16/16} & \textbf{100,0\%} {\scriptsize [80,6--100]} & \textbf{876,6\,J} & \textbf{876,6\,J} (31,2\,s) \\
 \bottomrule
 \end{tabular}
 \vspace{4pt}
-\footnotesize{$^\dagger$\texttt{B4} post-fix (motore VE esatto senza cold-start \texttt{pgmpy}, alias \texttt{do\_dict} e convenzione PNS). $^*$4 timeout a 90\,s in \texttt{B5} cold-prefill; 0 timeout in \texttt{B6} warm-KV.}
+\footnotesize{$^*$4 timeout a 90\,s in \texttt{B5} cold-prefill; 0 timeout in \texttt{B6} warm-KV.}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Risultati empirici live in cloud (\emph{Insurance}; stime analitiche fisiche \textbf{Roofline Tier-2} \texttt{UNCERTAIN} su H100 SXM5, $\text{PUE}=1{,}20$, calcolate sui token effettivi di ogni run).}
+\label{tab:risultati_b4_b5_b6_cloud}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Modello Cloud} & \textbf{Strat.} & \textbf{Esiti} & \textbf{Tok.\ (in/out)} & \textbf{ECPC ($b\!=\!16$)} & \textbf{ECPC ($b\!=\!1$)} & \textbf{Lat.} \\
+\midrule
+\texttt{nemotron-120b-a12b} & \texttt{B5} & \textbf{16/16} & 1.540 / 658 & \textbf{694,6\,J} {\scriptsize [482--1.173]} & \textbf{2.047,1\,J} {\scriptsize [1.459--3.411]} & \textbf{5,2\,s} \\
+\texttt{nemotron-120b-a12b} & \texttt{B4}$^\dagger$ & 16/16 & 1.257 / 724 & 756,6\,J {\scriptsize [525--1.277]} & 2.246,4\,J {\scriptsize [1.601--3.744]} & 6,5\,s \\
+\texttt{nemotron-120b-a12b} & \texttt{B3} & 12/12 & 1.061 / 830 & 865,3\,J {\scriptsize [601--1.460]} & 2.574,2\,J {\scriptsize [1.834--4.291]} & 7,9\,s \\
+\texttt{nemotron-120b-a12b} & \texttt{B4} pre-fix & 5/16 & 1.227 / 978 & 3.264,1\,J & 9.687,8\,J & 17,7\,s \\
+\midrule
+\texttt{command-a-03-2025} & \texttt{B3} & \textbf{16/16} & 1.533 / 50 & \textbf{601,3\,J} {\scriptsize [402--1.043]} & \textbf{3.075,5\,J} {\scriptsize [2.167--5.162]} & \textbf{1,1\,s} \\
+\texttt{command-r7b-12-2024} & \texttt{B3} & 13/16 & 1.772 / 51 & \textbf{64,5\,J} {\scriptsize [35--91]} & \textbf{292,3\,J} {\scriptsize [167--399]} & 1,5\,s \\
+\texttt{nemotron-30b-a3b} & \texttt{B3} & 11/12 & 1.195 / 2.452 & 817,7\,J {\scriptsize [518--1.266]} & 2.322,4\,J {\scriptsize [1.511--3.558]} & 28,4\,s \\
+\bottomrule
+\end{tabular}
+\vspace{4pt}
+\footnotesize{$^\dagger$\texttt{B4} post-fix (motore VE esatto senza cold-start \texttt{pgmpy}, alias \texttt{do\_dict} e convenzione PNS). Intervalli tra quadre: inviluppo di scenario analitico $[E_{\min}, E_{\max}]$ (non incertezza metrologica GUM).}
 \end{table}
 
 L'analisi quantitativa conferma quattro evidenze decisive:
 \begin{enumerate}
-    \item \textbf{Salto di accuratezza sugli SLM locali da 4B}: \texttt{qwen3.5:4b} raggiunge il \textbf{100,0\% (16/16)} in \texttt{B5}/\texttt{B6} rispetto all'87,5\% in \texttt{B3} e al 68,8\% in \texttt{B4} (McNemar \texttt{B5} vs \texttt{B4}: 5--0, $p = 0{,}0625$), eliminando sia la sostituzione semantica (\texttt{COH02}) sia tutti gli errori controfattuali e autoriparando \texttt{INT02} in un singolo passo deterministico. Ancora pi\`u marcato il guadagno su \texttt{nemotron-3-nano:4b}, che sale dal 18,8\% (3/16) in \texttt{B4} al \textbf{93,8\% (15/16)} in \texttt{B5}/\texttt{B6} con significativit\`a statistica piena al test esatto di McNemar (\textbf{12--0, $p = 0{,}000488$}) e 4/4 controfattuali risolti.
-    \item \textbf{Dominanza di \texttt{B5} anche in cloud}: dopo la correzione forense di \texttt{B4} (che ha innalzato \texttt{nemotron-120b} dal 31,3\% al 100,0\%), \texttt{B5} ottiene parimenti il \textbf{100,0\% (16/16)} riducendo l'ECPC a \textbf{94,1\,J} ($-18{,}9\%$ rispetto a \texttt{B4} e $-33{,}8\%$ rispetto a \texttt{B3} da 142,1\,J) in 5,2\,s medi. Poich\'e \texttt{nemotron-120b} \`e gi\`a il modello di escalation di fascia massima, l'esecuzione di \texttt{B6} su di esso coincide per costruzione con \texttt{B5}.
-    \item \textbf{Audit forense RAPL sull'allineamento del prefisso KV-Cache}: il confronto tra \texttt{B5} e \texttt{B6} in locale (a parit\`a di prompt, token e zero escalation) ha evidenziato un fattore \textbf{3,1$\times$--6,7$\times$} di energia e latenza tra le due passate (es.\ \texttt{qwen3.5:4b}: $934{,}6\,\text{J} \to 261{,}5\,\text{J}$; \texttt{nemotron-3-nano:4b}: $1.750{,}4\,\text{J} \to 259{,}4\,\text{J}$). L'analisi delle potenze hardware ha dimostrato la causa fisica esatta: nella prima versione del prompt \texttt{B5}, l'inserimento del blocco dinamico \texttt{CANDIDATE NODES} \emph{prima} del catalogo statico \texttt{.bif} ($\sim 1.200$ token) invalidava la KV-cache multi-slot di Ollama a ogni task, imponendo un prefill completo \emph{compute-bound} (GEMM) a \textbf{32,7\,W medi}; nella passata \texttt{B6} immediatamente successiva sugli stessi prompt gi\`a in cache, la CPU operava in solo \emph{decode memory-bound} (GEMV) a \textbf{28,0\,W medi}.
-    \item \textbf{Ottimizzazione \emph{KV-Cache Prefix Alignment}}: spostando il catalogo statico e le regole in testa al prompt e collocando il blocco dinamico di soft schema-linking in coda prima della query (insieme all'estensione del timeout Ollama a 150\,s), \texttt{B5} eredita strutturalmente il regime a KV-cache calda ($\sim 260\,\text{J}$ e $\sim 9\,\text{s}$ su SLM 4B al 100\% di accuratezza), ponendo \texttt{qwen3.5:4b} in \texttt{B5}/\texttt{B6} sulla frontiera di Pareto locale con un ECPC di \textbf{261,5\,J/corretta} (rispetto ai 915,75\,J/corretta della baseline storica \texttt{b\_composta}, $-71{,}4\%$).
+    \item \textbf{Salto di accuratezza sugli SLM locali da 4B}: \texttt{qwen3.5:4b} raggiunge il \textbf{100,0\% (16/16)} in \texttt{B5}/\texttt{B6} rispetto all'87,5\% in \texttt{B3} e al 68,8\% in \texttt{B4} (McNemar \texttt{B5} vs \texttt{B4}: 5--0, $p = 0{,}0625$), eliminando sia la sostituzione semantica (\texttt{COH02}) sia tutti gli errori controfattuali e autoriparando \texttt{INT02} in un singolo passo deterministico. Su \texttt{nemotron-3-nano:4b} il guadagno passa dal 18,8\% (3/16) in \texttt{B4} al \textbf{93,8\% (15/16)} in \texttt{B5}/\texttt{B6} con piena significativit\`a statistica al test esatto di McNemar (\textbf{12--0, $p = 0{,}000488$}) e 4/4 controfattuali risolti.
+    \item \textbf{Dominanza di \texttt{B5} anche in cloud}: dopo la correzione forense di \texttt{B4} (che ha innalzato \texttt{nemotron-120b} dal 31,3\% al 100,0\%), \texttt{B5} ottiene parimenti il \textbf{100,0\% (16/16)} riducendo sia la latenza media (\textbf{5,2\,s}) sia l'ECPC Roofline a \textbf{694,6\,J} ($b=16$) / \textbf{2.047,1\,J} ($b=1$), con un risparmio dell'8,2\% rispetto a \texttt{B4} e del 19,7\% rispetto a \texttt{B3}. Poich\'e \texttt{nemotron-120b} e \texttt{command-a-03-2025} sono gi\`a i modelli di escalation di fascia massima, la cascata \texttt{B6} in cloud \`e progettata per modelli primari compatti (\texttt{command-r7b-12-2024}, \texttt{nemotron-30b-a3b}).
+    \item \textbf{Audit forense RAPL sull'allineamento del prefisso KV-Cache}: il confronto tra \texttt{B5} e \texttt{B6} in locale (a parit\`a di prompt, token e zero escalation) ha rivelato un fattore \textbf{3,1$\times$--6,7$\times$} di energia e latenza tra le due passate (\texttt{qwen3.5:4b}: $934{,}6\,\text{J} \to 261{,}5\,\text{J}$; \texttt{nemotron-3-nano:4b}: $1.750{,}4\,\text{J} \to 259{,}4\,\text{J}$). Nella prima versione del prompt \texttt{B5}, collocare il blocco dinamico \texttt{CANDIDATE NODES} \emph{prima} del catalogo statico \texttt{.bif} ($\sim 1.200$ token) invalidava la KV-cache multi-slot di Ollama a ogni task, imponendo un prefill completo \emph{compute-bound} (GEMM) a \textbf{32,7\,W medi}; nella passata \texttt{B6} immediatamente successiva sugli stessi prompt gi\`a in cache, la CPU operava in solo \emph{decode memory-bound} (GEMV) a \textbf{28,0\,W medi}. Il riordino del prompt (\emph{KV-Cache Prefix Alignment}: catalogo statico in testa, schema-linking in coda) e l'estensione del timeout a 150\,s trasferiscono strutturalmente questo guadagno a \texttt{B5} fin dalla seconda query, abbattendo l'ECPC locale a \textbf{261,5\,J/corretta} ($-71{,}4\%$ rispetto ai 915,75\,J/corretta della baseline storica \texttt{b\_composta}).
+    \item \textbf{Vantaggio energetico dello SLM locale rispetto ai grandi modelli cloud}: a parit\`a di accuratezza perfetta (\textbf{16/16 = 100\%}), lo SLM locale da 4B (\texttt{qwen3.5:4b} in \texttt{B5}/\texttt{B6}, \textbf{261,5\,J} misurati direttamente via RAPL su CPU) consuma \textbf{2,3$\times$--11,8$\times$ meno energia} rispetto ai modelli cloud di fascia alta al 100\% (\texttt{command-a-03-2025} 111B denso: $601{,}3$--$3.075{,}5\,\text{J}$; \texttt{nemotron-120b} \texttt{B5}: $694{,}6$--$2.047{,}1\,\text{J}$), preservando al contempo la piena privacy locale e la tracciabilit\`a metrologica diretta (\texttt{VALID}).
 \end{enumerate}
 
 \subsection{Riferimenti Bibliografici Selezionati della Ricerca (2024--2026)}

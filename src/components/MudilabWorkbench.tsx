@@ -1275,6 +1275,19 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
               </div>
             </div>
 
+            {/* B4 Generated Python Code */}
+            {trace.generatedCode && (
+              <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase text-slate-400">
+                  <span>{isIt ? 'Codice Python Generato (B4 · pgmpy)' : 'Generated Python Code (B4 · pgmpy)'}</span>
+                  <span className="text-cyan-400">{trace.codegenEngine || 'sandbox'}</span>
+                </div>
+                <pre className="text-[11px] font-mono text-cyan-200 overflow-x-auto whitespace-pre-wrap leading-relaxed">
+                  {trace.generatedCode}
+                </pre>
+              </div>
+            )}
+
             {/* Final Answer */}
             <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
               <div className="text-[10px] font-mono uppercase text-slate-500 mb-1">
@@ -1868,6 +1881,26 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                 setBatchSubset('16');
               };
 
+              const applyPhase1B3Preset = () => {
+                const phase1Tags = ['qwen3.5:4b', 'qwen3-vl:8b'];
+                const picked = phase1Tags
+                  .map((tag) => localOllamaTargets.find((t) => t.model === tag)?.key || `local_ollama::local::${tag}`);
+                setSelectedBatchModelKeys(picked);
+                setBatchStrategies(['B3_py_single_pass']);
+                setBatchSubset('16');
+              };
+
+              const applyPhase2B4Preset = () => {
+                if (selectedBatchModelKeys.length === 0) {
+                  const phase2Tags = ['qwen3.5:4b', 'qwen3-vl:8b'];
+                  const picked = phase2Tags
+                    .map((tag) => localOllamaTargets.find((t) => t.model === tag)?.key || `local_ollama::local::${tag}`);
+                  setSelectedBatchModelKeys(picked);
+                }
+                setBatchStrategies(['B3_py_single_pass', 'B4_py_pgmpy_codegen']);
+                setBatchSubset('16');
+              };
+
               return (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1885,6 +1918,24 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                         {isIt
                           ? 'Preset PC Locale (6 SLM) + Cloud (16 task)'
                           : 'Local PC Preset (6 SLMs) + Cloud (16 tasks)'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={applyPhase1B3Preset}
+                        className="px-2 py-0.5 rounded border border-amber-500/40 bg-amber-950/30 hover:bg-amber-900/40 text-[10px] font-mono text-amber-300 cursor-pointer"
+                      >
+                        {isIt
+                          ? 'Fase 1: qwen3.5:4b & qwen3-vl:8b su B3'
+                          : 'Phase 1: qwen3.5:4b & qwen3-vl:8b on B3'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={applyPhase2B4Preset}
+                        className="px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-950/30 hover:bg-emerald-900/40 text-[10px] font-mono text-emerald-300 cursor-pointer"
+                      >
+                        {isIt
+                          ? 'Fase 2: Confronto B3 vs B4 (pgmpy)'
+                          : 'Phase 2: Compare B3 vs B4 (pgmpy)'}
                       </button>
                     </div>
                     <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums">
@@ -2941,6 +2992,17 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                                   <div className="text-slate-400">
                                     Risposta SUT: <span className="text-slate-100 whitespace-pre-wrap">{r.finalAnswer}</span>
                                   </div>
+                                  {r.generatedCode && (
+                                    <div className="bg-slate-900/90 border border-slate-800 rounded p-2.5 space-y-1">
+                                      <div className="text-[10px] font-mono uppercase text-slate-400">
+                                        {isIt ? 'Script Python B4' : 'B4 Python Script'} ·{' '}
+                                        <span className="text-cyan-400">{r.codegenEngine || 'sandbox'}</span>
+                                      </div>
+                                      <pre className="text-[11px] font-mono text-cyan-200 overflow-x-auto whitespace-pre-wrap">
+                                        {r.generatedCode}
+                                      </pre>
+                                    </div>
+                                  )}
                                   {r.verdict && (
                                     <div className="text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
                                       <span>mode={r.verdict.evaluationMode}</span>

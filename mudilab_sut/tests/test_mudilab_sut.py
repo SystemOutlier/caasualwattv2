@@ -626,6 +626,146 @@ class MudilabSutRegressionTests(unittest.TestCase):
             self.assertIsInstance(t["difficultyScore"], int)
             self.assertTrue(t["difficultyReasons"])
 
+    def test_b4_pgmpy_sandbox_security_and_syntax_errors(self) -> None:
+        from mudilab_sut.fixed_core.pgmpy_sandbox import (
+            execute_b4_pgmpy_script,
+            extract_python_code_from_llm,
+        )
+
+        # 1. Strips <think> blocks and markdown code fences cleanly
+        raw_wrapped = (
+            "<think>Let me write pgmpy code first.</think>\n"
+            "```python\n"
+            "from pgmpy.readwrite import BIFReader\n"
+            "print('ok')\n"
+            "```"
+        )
+        self.assertEqual(
+            extract_python_code_from_llm(raw_wrapped),
+            "from pgmpy.readwrite import BIFReader\nprint('ok')",
+        )
+
+        # 2. Disallowed imports and builtins must be blocked before execution
+        dangerous_snippets = [
+            "import os\nprint(os.listdir('.'))",
+            "from subprocess import run\nrun(['ls'])",
+            "f = open('/etc/passwd', 'r')",
+            "x = eval('1 + 1')",
+            "x = ().__class__.__mro__",
+        ]
+        for snippet in dangerous_snippets:
+            res = execute_b4_pgmpy_script(raw_code=snippet, bif_path=DEFAULT_BIF_PATH)
+            self.assertFalse(res["ok"], f"Dangerous snippet unexpectedly succeeded: {snippet}")
+            self.assertEqual(res["securityCheck"], "REJECTED")
+            self.assertEqual(res["failureCategory"], "codegen_security_rejected")
+
+        # 3. Syntax errors and empty scripts return codegen_syntax_error
+        for bad_syntax in ["", "def broken("]:
+            res = execute_b4_pgmpy_script(raw_code=bad_syntax, bif_path=DEFAULT_BIF_PATH)
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["failureCategory"], "codegen_syntax_error")
+
+        # 4. Runtime errors (invalid node/state) return codegen_runtime_error
+        bad_runtime = (
+            "from mudilab_pgmpy_helper import load_certified_model, compute_cond_prob, emit_result\n"
+            "m = load_certified_model()\n"
+            "r = compute_cond_prob(m, 'UnknownNode', 'Senior', {'DrivQuality': 'Normal'})\n"
+            "emit_result(r)\n"
+        )
+        res_rt = execute_b4_pgmpy_script(raw_code=bad_runtime, bif_path=DEFAULT_BIF_PATH)
+        self.assertFalse(res_rt["ok"])
+        self.assertEqual(res_rt["failureCategory"], "codegen_runtime_error")
+
+    def test_b4_pgmpy_sandbox_all_4_branches_and_bif_confinement(self) -> None:
+        from mudilab_sut.fixed_core.api_bridge import handle_execute_pgmpy_script
+        from mudilab_sut.fixed_core.pgmpy_sandbox import execute_b4_pgmpy_script
+
+        # 1. Branch 1 (cond_prob) using vanilla pgmpy VariableElimination + get_value
+        code_cond_vanilla = (
+            "from pgmpy.readwrite import BIFReader\n"
+            "from pgmpy.inference import VariableElimination\n"
+            "reader = BIFReader('insurance_grafo.bif')\n"
+            "model = reader.get_model()\n"
+            "infer = VariableElimination(model)\n"
+            "q = infer.query(variables=['Age'], evidence={'DrivQuality': 'Normal'})\n"
+            "p = q.get_value(Age='Senior')\n"
+            "print(f'P(Age=Senior | DrivQuality=Normal) = {p:.6f}')\n"
+        )
+        res_cond = execute_b4_pgmpy_script(raw_code=code_cond_vanilla, bif_path=DEFAULT_BIF_PATH)
+        self.assertTrue(res_cond["ok"], f"Vanilla cond_prob failed: {res_cond}")
+        self.assertEqual(res_cond["predictedLabel"], "backward_reasoning")
+        self.assertEqual(res_cond["predictedTargetVar"], "Age")
+        self.assertEqual(res_cond["predictedTargetState"], "Senior")
+        self.assertAlmostEqual(float(res_cond["probability"]), 0.211749419, places=5)
+
+        # 2. Branch 2 (inter) via helper and vanilla CausalInference
+        code_inter = (
+            "from mudilab_pgmpy_helper import load_certified_model, compute_intervention, emit_result\n"
+            "m = load_certified_model()\n"
+            "r = compute_intervention(m, 'Theft', 'True', {'CarValue': 'TenThou'})\n"
+            "emit_result(r)\n"
+        )
+        res_inter = execute_b4_pgmpy_script(raw_code=code_inter, bif_path=DEFAULT_BIF_PATH)
+        self.assertTrue(res_inter["ok"], f"Intervention failed: {res_inter}")
+        self.assertEqual(res_inter["predictedLabel"], "intervention")
+        self.assertAlmostEqual(float(res_inter["probability"]), 0.001669, places=4)
+
+        code_inter_vanilla = (
+            "from pgmpy.readwrite import BIFReader\n"
+            "from pgmpy.inference import CausalInference\n"
+            "model = BIFReader('insurance_grafo.bif').get_model()\n"
+            "q = CausalInference(model).query(variables=['Theft'], do={'CarValue': 'TenThou'})\n"
+            "print(q.get_value(Theft='True'))\n"
+        )
+        res_inter_v = execute_b4_pgmpy_script(raw_code=code_inter_vanilla, bif_path=DEFAULT_BIF_PATH)
+        self.assertTrue(res_inter_v["ok"], f"Vanilla CausalInference failed: {res_inter_v}")
+        self.assertEqual(res_inter_v["predictedLabel"], "intervention")
+        self.assertAlmostEqual(float(res_inter_v["probability"]), 0.001669, places=4)
+
+        # 3. Branch 3 (coherence)
+        code_coh = (
+            "from mudilab_pgmpy_helper import load_certified_model, compute_coherence, emit_result\n"
+            "m = load_certified_model()\n"
+            "r = compute_coherence(m, 'CarValue', 'FiveThou', {'ThisCarCost': 'TenThou'})\n"
+            "emit_result(r)\n"
+        )
+        res_coh = execute_b4_pgmpy_script(raw_code=code_coh, bif_path=DEFAULT_BIF_PATH)
+        self.assertTrue(res_coh["ok"], f"Coherence failed: {res_coh}")
+        self.assertEqual(res_coh["predictedLabel"], "coherence")
+        self.assertEqual(res_coh["decision"], "compatible")
+        self.assertAlmostEqual(float(res_coh["probability"]), 0.668778, places=4)
+
+        # 4. Branch 4 (counterfactual Tian-Pearl bounds)
+        code_cf = (
+            "from mudilab_pgmpy_helper import load_certified_model, compute_counterfactual_pns, emit_result\n"
+            "m = load_certified_model()\n"
+            "r = compute_counterfactual_pns(m, 'MedCost', 'Thousand', 'Airbag', 'True')\n"
+            "emit_result(r)\n"
+        )
+        res_cf = execute_b4_pgmpy_script(raw_code=code_cf, bif_path=DEFAULT_BIF_PATH)
+        self.assertTrue(res_cf["ok"], f"Counterfactual failed: {res_cf}")
+        self.assertEqual(res_cf["predictedLabel"], "counterfactual")
+        expected_pns = CausalEngine(load_bif_file(DEFAULT_BIF_PATH), prefer_pyagrum=False).pns_bounds(
+            "MedCost", "Thousand", "Airbag", "True"
+        )
+        self.assertAlmostEqual(float(res_cf["lower"]), expected_pns["lower"], places=5)
+        self.assertAlmostEqual(float(res_cf["upper"]), expected_pns["upper"], places=5)
+
+        # 5. Path confinement anti-memorization test: requesting 'insurance_grafo.bif' on PERTURBED variant
+        # MUST read the perturbed .bif and match perturbed CausalEngine posterior
+        res_pert = handle_execute_pgmpy_script({
+            "suiteId": "insurance_161",
+            "networkVariant": "perturbed",
+            "code": code_cond_vanilla,
+        })
+        self.assertTrue(res_pert["ok"], f"Perturbed confinement execution failed: {res_pert}")
+        pert_net = load_bif_file(DATA_ROOT / "insurance" / "insurance_grafo_perturbato.bif")
+        pert_prob = CausalEngine(pert_net, prefer_pyagrum=False).posterior(
+            "Age", {"DrivQuality": "Normal"}
+        )["Senior"]
+        self.assertAlmostEqual(float(res_pert["probability"]), pert_prob, places=5)
+        self.assertNotEqual(round(float(res_pert["probability"]), 4), round(float(res_cond["probability"]), 4))
+
 
 if __name__ == "__main__":
     unittest.main()

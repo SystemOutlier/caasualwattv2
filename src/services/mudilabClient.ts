@@ -89,6 +89,44 @@ const BROWSER_DISAMBIGUATION_RULES = `Mapping rules:
 - Never invent natural-language numbers like "fifty thousand dollars"; use the exact canonical state (e.g. "FiftyThou").
 - For Insurance network: distinguish Age vs VehicleYear, ThisCarCost vs CarValue vs OtherCarCost, MedCost vs ILiCost vs PropCost, MakeModel vs DrivingSkill vs DrivQuality.`;
 
+function buildBrowserB4CodegenPrompt(compactDesc: string, query: string): string {
+  return `You are a Python causal inference code generator working with certified Bayesian Network (.bif) files.
+Write a short, self-contained Python script using \`mudilab_pgmpy_helper\` (or \`pgmpy.readwrite.BIFReader\`, \`pgmpy.inference.VariableElimination\`, \`pgmpy.inference.CausalInference\`) to answer the causal query EXACTLY.
+
+Network catalog:
+${compactDesc}
+
+${BROWSER_DISAMBIGUATION_RULES}
+
+Choose the EXACT helper function matching the Pearl causal branch of the query:
+1. Conditional probability P(Y=y | X=x) -> \`compute_cond_prob(model, target_var, target_state, evidence_dict)\`
+2. Intervention P(Y=y | do(X=x)) -> \`compute_intervention(model, target_var, target_state, do_dict)\`
+3. Coherence check (evidence compatibility >= 0.60) -> \`compute_coherence(model, target_var, target_state, evidence_dict)\`
+4. Counterfactual Tian-Pearl PNS bounds -> \`compute_counterfactual_pns(model, target_var, target_state, cause_var, cause_state)\` (or pass \`factual_cause_state=..., factual_target_state=...\` only if both factual X and factual Y are observed).
+
+Template (adapt variables/states/branch strictly to the query):
+\`\`\`python
+from mudilab_pgmpy_helper import (
+    load_certified_model,
+    compute_cond_prob,
+    compute_intervention,
+    compute_coherence,
+    compute_counterfactual_pns,
+)
+
+model = load_certified_model()
+res = compute_cond_prob(model, "TargetVar", "TargetState", {"EvidenceVar": "EvidenceState"})
+print(res["answer"])
+\`\`\`
+
+Rules:
+- Use ONLY exact variable names and exact state names from the catalog above.
+- Output ONLY valid Python code inside a single \`\`\`python ... \`\`\` block (no extra explanation).
+- Allowed imports: \`mudilab_pgmpy_helper\`, \`pgmpy.readwrite\`, \`pgmpy.inference\`, \`math\`, \`json\`.
+
+Query: ${query}`;
+}
+
 function buildBrowserTypedTools(): Array<Record<string, unknown>> {
   return [
     {
@@ -410,6 +448,24 @@ async function normalizeAndInferViaServer(params: {
   return (await resp.json()) as Record<string, unknown>;
 }
 
+async function executePgmpyCodeViaServer(params: {
+  suiteId: string;
+  networkVariant: 'base' | 'perturbed';
+  code: string;
+  timeoutSec?: number;
+}): Promise<Record<string, unknown>> {
+  const resp = await fetch('/api/mudilab/execute-pgmpy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params)
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
+  }
+  return (await resp.json()) as Record<string, unknown>;
+}
+
 async function evaluateViaServer(payload: Record<string, unknown>): Promise<MudilabVerdict> {
   const resp = await fetch('/api/mudilab/evaluate', {
     method: 'POST',
@@ -629,6 +685,8 @@ async function runLocalOllamaMudilabStrategy(
   let toolResult: Record<string, unknown> | null = null;
   let finalAnswer = '';
   let preToolFailure = '';
+  let generatedCode: string | undefined;
+  let codegenEngine: string | undefined;
   let totalPromptTokens = 0;
   let totalCompletionTokens = 0;
   let totalEvalS = 0;
@@ -793,8 +851,84 @@ async function runLocalOllamaMudilabStrategy(
       }
       if (toolResult && toolResult.ok) break;
     }
+  } else if (strategyId === 'B4_py_pgmpy_codegen') {
+    const b4Prompt = buildBrowserB4CodegenPrompt(compactDesc, query);
+    const sCode = await callBrowserOllamaChat({
+      host: ollamaHost,
+      model,
+      messages: [{ role: 'user', content: b4Prompt }],
+      jsonMode: false,
+      noThink,
+      numPredict: 768,
+      signal
+    });
+    totalPromptTokens += sCode.promptTokens;
+    totalCompletionTokens += sCode.completionTokens;
+    totalEvalS += sCode.evalDurationS;
+    steps.push({
+      name: 'pgmpy_python_codegen',
+      latencyMs: sCode.latencyMs,
+      promptTokens: sCode.promptTokens,
+      completionTokens: sCode.completionTokens,
+      evalCount: sCode.evalCount,
+      doneReason: sCode.doneReason,
+      toolInvocationMode: 'python_codegen_sandbox',
+      outputPreview: (sCode.content || sCode.thinkingTruncatedNote || '').slice(0, 260)
+    });
+
+    const tExec0 = performance.now();
+    const execOut = await executePgmpyCodeViaServer({
+      suiteId,
+      networkVariant,
+      code: sCode.content,
+      timeoutSec: 12
+    });
+    const execLatMs = Math.round((performance.now() - tExec0) * 100) / 100;
+    generatedCode = String(execOut.codeExtracted || sCode.content);
+    codegenEngine = String(execOut.engineBackend || '');
+    toolResult = execOut;
+    predictedLabel = String(execOut.predictedLabel || '');
+    predictedInput = (execOut.predictedInput || {}) as Record<string, string>;
+    predictedTargetVar = String(execOut.predictedTargetVar || '');
+    predictedTargetState = String(execOut.predictedTargetState || '');
+    const isAstBlocked =
+      execOut.failureCategory === 'codegen_syntax_error' ||
+      execOut.failureCategory === 'codegen_security_rejected';
+
+    if (!isAstBlocked) {
+      toolCalls.push({
+        caller: 'python',
+        invocationMode: 'python_codegen_sandbox',
+        name: 'pgmpy_sandbox',
+        args: {
+          label: predictedLabel,
+          input_vars: predictedInput,
+          output_var: predictedTargetVar,
+          output_val: predictedTargetState,
+          codegenEngine
+        },
+        ok: Boolean(execOut.ok),
+        error: execOut.ok ? undefined : String(execOut.error || 'sandbox error')
+      });
+    }
+    steps.push({
+      name: 'pgmpy_sandbox_exec',
+      latencyMs: execLatMs,
+      promptTokens: 0,
+      completionTokens: 0,
+      toolInvocationMode: 'python_codegen_sandbox',
+      outputPreview: String(execOut.answer || execOut.error || '').slice(0, 260)
+    });
+
+    if (execOut.ok) {
+      finalAnswer = String(execOut.answer || '');
+      preToolFailure = '';
+    } else {
+      preToolFailure = String(execOut.failureCategory || 'codegen_runtime_error');
+      finalAnswer = `Pre-tool validation failed: ${String(execOut.error || 'pgmpy codegen execution failed')}`;
+    }
   } else {
-    // Track B: Python-orchestrated tool calling via Ollama JSON extraction
+    // Track B: Python-orchestrated tool calling via Ollama JSON extraction (B1 / B2 / B3)
     if (strategyId === 'B3_py_single_pass') {
       const p1 = `${BROWSER_CLASSIFIER_SYSTEM}\n\n${compactDesc}\n${BROWSER_DISAMBIGUATION_RULES}\n\nIMPORTANT: In "input" and "output", use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\n"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\nReturn ONLY valid JSON: {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nQuery: ${query}`;
       const s1 = await callBrowserOllamaChat({
@@ -1038,7 +1172,7 @@ async function runLocalOllamaMudilabStrategy(
       predictedUpper: toolResult?.upper ?? null,
       predictedDecision: toolResult?.decision ?? null,
       predictedText: finalAnswer,
-      toolInvoked: toolCalls.some((tc) => tc.name === 'cau_inference'),
+      toolInvoked: toolCalls.some((tc) => tc.name === 'cau_inference' || tc.name === 'pgmpy_sandbox'),
       toolError:
         toolResult?.ok === false
           ? String(toolResult.error || (Array.isArray(toolResult.errors) ? toolResult.errors.join('; ') : 'error'))
@@ -1049,7 +1183,7 @@ async function runLocalOllamaMudilabStrategy(
     });
   }
 
-  const cauCalls = toolCalls.filter((tc) => tc.name === 'cau_inference');
+  const cauCalls = toolCalls.filter((tc) => tc.name === 'cau_inference' || tc.name === 'pgmpy_sandbox');
   const toolInvocationMode: MudilabToolInvocationMode =
     track === 'C0' || cauCalls.length === 0
       ? 'none'
@@ -1084,6 +1218,8 @@ async function runLocalOllamaMudilabStrategy(
     toolResult,
     finalAnswer,
     steps,
+    ...(generatedCode !== undefined ? { generatedCode } : {}),
+    ...(codegenEngine !== undefined ? { codegenEngine } : {}),
     totalLatencyMs,
     totalPromptTokens,
     totalCompletionTokens,
@@ -1389,13 +1525,15 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
     const mappingPass = mappingEvaluated.filter((r) => resolveRunTriState(r, 'mapping') === 'PASS').length;
 
     const inferredRuns = arr.filter((r) => resolveMudilabExecutionStatus(r) !== 'FAILED_BEFORE_INFERENCE');
-    const toolAttempted = inferredRuns.filter((r) => r.toolCalls.some((tc) => tc.name === 'cau_inference')).length;
-    const toolSucceeded = inferredRuns.filter((r) => r.toolCalls.some((tc) => tc.name === 'cau_inference' && tc.ok)).length;
+    const isToolCallEntry = (tc: MudilabRunTrace['toolCalls'][number]) =>
+      tc.name === 'cau_inference' || tc.name === 'pgmpy_sandbox';
+    const toolAttempted = inferredRuns.filter((r) => r.toolCalls.some(isToolCallEntry)).length;
+    const toolSucceeded = inferredRuns.filter((r) => r.toolCalls.some((tc) => isToolCallEntry(tc) && tc.ok)).length;
     const nativeAttempted = inferredRuns.filter((r) =>
-      r.toolCalls.some((tc) => tc.name === 'cau_inference' && tc.invocationMode === 'native_tool_call')
+      r.toolCalls.some((tc) => isToolCallEntry(tc) && tc.invocationMode === 'native_tool_call')
     ).length;
     const emulatedAttempted = inferredRuns.filter((r) =>
-      r.toolCalls.some((tc) => tc.name === 'cau_inference' && tc.invocationMode === 'json_emulated_tool_call')
+      r.toolCalls.some((tc) => isToolCallEntry(tc) && tc.invocationMode === 'json_emulated_tool_call')
     ).length;
 
     // Exclude FAILED_BEFORE_INFERENCE and unavailable 0J placeholders from energy averages

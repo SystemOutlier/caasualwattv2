@@ -9,7 +9,8 @@ export type MudilabStrategyId =
   | 'A2_llm_tools_typed'
   | 'B1_py_number_only'
   | 'B2_py_explained'
-  | 'B3_py_single_pass';
+  | 'B3_py_single_pass'
+  | 'B4_py_pgmpy_codegen';
 
 export interface MudilabCloudAdapter {
   generateText: (params: {
@@ -95,6 +96,16 @@ export const MUDILAB_STRATEGIES = [
     description:
       'Una sola chiamata JSON produce label, input e output insieme; Python normalizza e tenta 1 riparazione tracciata solo se necessaria.',
     llmSteps: '1 passo (+ max 1 repair)'
+  },
+  {
+    id: 'B4_py_pgmpy_codegen' as MudilabStrategyId,
+    track: 'B' as const,
+    toolCaller: 'python' as const,
+    shortLabel: 'B4 · Python Code-Gen (pgmpy)',
+    title: 'B4 · Python Code-Gen Sandbox (pgmpy · Tutti i 4 rami)',
+    description:
+      'Il modello genera codice Python eseguibile su reti BIF (pgmpy + mudilab_pgmpy_helper per cond_prob, do(), coerenza e controfattuali PNS); la sandbox AST-validata esegue il calcolo esatto.',
+    llmSteps: '1 passo code-gen + sandbox AST'
   }
 ];
 
@@ -405,7 +416,50 @@ const DISAMBIGUATION_RULES = `Disambiguation rules:
 - Distinguish closely related variables carefully (e.g. for Insurance: "damage to this car" -> ThisCarDam, "accident severity / no accident" -> Accident; "driving quality" -> DrivQuality, "driving skill" -> DrivingSkill; "repair cost for this car" -> ThisCarCost, "other car cost" -> OtherCarCost, "injury liability cost" -> ILiCost, "medical cost" -> MedCost, "total property cost" -> PropCost).
 - Use ONLY exact variable names and exact state names listed in the network catalog.`;
 
-type ToolInvocationMode = 'none' | 'native_tool_call' | 'json_emulated_tool_call' | 'python_orchestrated_call';
+type ToolInvocationMode =
+  | 'none'
+  | 'native_tool_call'
+  | 'json_emulated_tool_call'
+  | 'python_orchestrated_call'
+  | 'python_codegen_sandbox';
+
+function buildB4CodegenPrompt(compactDesc: string, query: string): string {
+  return `You are a Python causal inference code generator working with certified Bayesian Network (.bif) files.
+Write a short, self-contained Python script using \`mudilab_pgmpy_helper\` (or \`pgmpy.readwrite.BIFReader\`, \`pgmpy.inference.VariableElimination\`, \`pgmpy.inference.CausalInference\`) to answer the causal query EXACTLY.
+
+Network catalog:
+${compactDesc}
+
+${DISAMBIGUATION_RULES}
+
+Choose the EXACT helper function matching the Pearl causal branch of the query:
+1. Conditional probability P(Y=y | X=x) -> \`compute_cond_prob(model, target_var, target_state, evidence_dict)\`
+2. Intervention P(Y=y | do(X=x)) -> \`compute_intervention(model, target_var, target_state, do_dict)\`
+3. Coherence check (evidence compatibility >= 0.60) -> \`compute_coherence(model, target_var, target_state, evidence_dict)\`
+4. Counterfactual Tian-Pearl PNS bounds -> \`compute_counterfactual_pns(model, target_var, target_state, cause_var, cause_state)\` (or pass \`factual_cause_state=..., factual_target_state=...\` only if both factual X and factual Y are observed).
+
+Template (adapt variables/states/branch strictly to the query):
+\`\`\`python
+from mudilab_pgmpy_helper import (
+    load_certified_model,
+    compute_cond_prob,
+    compute_intervention,
+    compute_coherence,
+    compute_counterfactual_pns,
+)
+
+model = load_certified_model()
+res = compute_cond_prob(model, "TargetVar", "TargetState", {"EvidenceVar": "EvidenceState"})
+print(res["answer"])
+\`\`\`
+
+Rules:
+- Use ONLY exact variable names and exact state names from the catalog above.
+- Output ONLY valid Python code inside a single \`\`\`python ... \`\`\` block (no extra explanation).
+- Allowed imports: \`mudilab_pgmpy_helper\`, \`pgmpy.readwrite\`, \`pgmpy.inference\`, \`math\`, \`json\`.
+
+Query: ${query}`;
+}
 
 interface ChatStepResult {
   content: string;
@@ -792,6 +846,25 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
     }
   });
 
+  app.post('/api/mudilab/execute-pgmpy', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const out = await runPythonBridge<Record<string, unknown>>(
+        {
+          action: 'execute_pgmpy_script',
+          suiteId: String(body.suiteId || 'insurance_161'),
+          networkVariant: String(body.networkVariant || 'base'),
+          code: String(body.code || ''),
+          timeoutSec: Number(body.timeoutSec || 12)
+        },
+        30000
+      );
+      res.json(out);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'pgmpy sandbox execution failed' });
+    }
+  });
+
   app.post('/api/mudilab/evaluate', async (req: Request, res: Response) => {
     try {
       const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
@@ -955,6 +1028,8 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
       let toolResult: Record<string, unknown> | null = null;
       let finalAnswer = '';
       let preToolFailure = '';
+      let generatedCode: string | undefined;
+      let codegenEngine: string | undefined;
       let totalPromptTokens = 0;
       let totalCompletionTokens = 0;
 
@@ -1003,9 +1078,13 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                     ? isCloudProfile
                       ? 0.95
                       : 0.89
-                    : isCloudProfile
-                      ? 0.93
-                      : 0.85;
+                    : strategyId === 'B3_py_single_pass'
+                      ? isCloudProfile
+                        ? 0.93
+                        : 0.85
+                      : isCloudProfile
+                        ? 0.94
+                        : 0.88;
 
         if (strategyMeta.track === 'C0') {
           const pTok = 420;
@@ -1126,8 +1205,76 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             predictedTargetState = expTargetState;
             finalAnswer = String(out.answer || '');
           }
+        } else if (strategyId === 'B4_py_pgmpy_codegen') {
+          const ramo = String(taskMeta?.ramo || 'cond_prob');
+          const nodes = (netSummary.nodes as Array<{ name: string; states: string[] }>) || [];
+          const wrongNode = nodes.find((n) => n.name !== expTargetVar && !Object.keys(expInput).includes(n.name));
+          const targetVarUse = r > successThreshold && wrongNode ? wrongNode.name : expTargetVar;
+          const targetStateUse = r > successThreshold && wrongNode ? wrongNode.states[0] : expTargetState;
+          const fnName =
+            ramo === 'inter'
+              ? 'compute_intervention'
+              : ramo === 'coherence'
+                ? 'compute_coherence'
+                : ramo === 'counterfactual'
+                  ? 'compute_counterfactual_pns'
+                  : 'compute_cond_prob';
+          const simScript =
+            ramo === 'counterfactual'
+              ? `from mudilab_pgmpy_helper import load_certified_model, compute_counterfactual_pns\nmodel = load_certified_model()\nres = compute_counterfactual_pns(model, ${JSON.stringify(targetVarUse)}, ${JSON.stringify(targetStateUse)}, ${JSON.stringify(Object.keys(expInput)[0] || '')}, ${JSON.stringify(Object.values(expInput)[0] || '')})\nprint(res["answer"])`
+              : `from mudilab_pgmpy_helper import load_certified_model, ${fnName}\nmodel = load_certified_model()\nres = ${fnName}(model, ${JSON.stringify(targetVarUse)}, ${JSON.stringify(targetStateUse)}, ${JSON.stringify(expInput)})\nprint(res["answer"])`;
+          steps.push({
+            name: 'pgmpy_python_codegen',
+            latencyMs: 420,
+            promptTokens: 690,
+            completionTokens: 86,
+            toolInvocationMode: 'python_codegen_sandbox',
+            outputPreview: simScript.slice(0, 260)
+          });
+          totalPromptTokens += 690;
+          totalCompletionTokens += 86;
+
+          const execOut = await runPythonBridge<Record<string, unknown>>({
+            action: 'execute_pgmpy_script',
+            suiteId,
+            networkVariant,
+            code: simScript
+          });
+          generatedCode = String(execOut.codeExtracted || simScript);
+          codegenEngine = String(execOut.engineBackend || '');
+          toolResult = execOut;
+          predictedLabel = String(execOut.predictedLabel || expLabel);
+          predictedInput = (execOut.predictedInput || {}) as Record<string, string>;
+          predictedTargetVar = String(execOut.predictedTargetVar || '');
+          predictedTargetState = String(execOut.predictedTargetState || '');
+          toolCalls.push({
+            caller: 'python',
+            name: 'pgmpy_sandbox',
+            args: {
+              label: predictedLabel,
+              input_vars: predictedInput,
+              output_var: predictedTargetVar,
+              output_val: predictedTargetState,
+              codegenEngine
+            },
+            ok: Boolean(execOut.ok),
+            error: execOut.ok ? undefined : String(execOut.error || 'sandbox error'),
+            invocationMode: 'python_codegen_sandbox'
+          });
+          steps.push({
+            name: 'pgmpy_sandbox_exec',
+            latencyMs: 45,
+            promptTokens: 0,
+            completionTokens: 0,
+            toolInvocationMode: 'python_codegen_sandbox',
+            outputPreview: String(execOut.answer || execOut.error || '').slice(0, 260)
+          });
+          finalAnswer = execOut.ok ? String(execOut.answer || '') : `Sandbox error: ${String(execOut.error || 'failed')}`;
+          if (!execOut.ok) {
+            preToolFailure = String(execOut.failureCategory || 'codegen_runtime_error');
+          }
         } else {
-          // Track B simulated dry-run
+          // Track B simulated dry-run (B1 / B2 / B3)
           const singlePass = strategyId === 'B3_py_single_pass';
           if (singlePass) {
             steps.push({
@@ -1422,8 +1569,79 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             }
             if (toolResult && toolResult.ok) break;
           }
+        } else if (strategyId === 'B4_py_pgmpy_codegen') {
+          const b4Prompt = buildB4CodegenPrompt(compactDesc, query);
+          const sCode = await runTextStep(b4Prompt, { jsonMode: false, numPredict: 768 });
+          totalPromptTokens += sCode.promptTokens;
+          totalCompletionTokens += sCode.completionTokens;
+          steps.push({
+            name: 'pgmpy_python_codegen',
+            latencyMs: sCode.latencyMs,
+            promptTokens: sCode.promptTokens,
+            completionTokens: sCode.completionTokens,
+            evalCount: sCode.evalCount,
+            doneReason: sCode.doneReason,
+            toolInvocationMode: 'python_codegen_sandbox',
+            outputPreview: sCode.content.slice(0, 260)
+          });
+
+          const tExec0 = performance.now();
+          const execOut = await runPythonBridge<Record<string, unknown>>(
+            {
+              action: 'execute_pgmpy_script',
+              suiteId,
+              networkVariant,
+              code: sCode.content,
+              timeoutSec: 12
+            },
+            25000
+          );
+          const execLatMs = Math.round((performance.now() - tExec0) * 100) / 100;
+          generatedCode = String(execOut.codeExtracted || sCode.content);
+          codegenEngine = String(execOut.engineBackend || '');
+          toolResult = execOut;
+          predictedLabel = String(execOut.predictedLabel || '');
+          predictedInput = (execOut.predictedInput || {}) as Record<string, string>;
+          predictedTargetVar = String(execOut.predictedTargetVar || '');
+          predictedTargetState = String(execOut.predictedTargetState || '');
+          const isAstBlocked =
+            execOut.failureCategory === 'codegen_syntax_error' ||
+            execOut.failureCategory === 'codegen_security_rejected';
+
+          if (!isAstBlocked) {
+            toolCalls.push({
+              caller: 'python',
+              invocationMode: 'python_codegen_sandbox',
+              name: 'pgmpy_sandbox',
+              args: {
+                label: predictedLabel,
+                input_vars: predictedInput,
+                output_var: predictedTargetVar,
+                output_val: predictedTargetState,
+                codegenEngine
+              },
+              ok: Boolean(execOut.ok),
+              error: execOut.ok ? undefined : String(execOut.error || 'sandbox error')
+            });
+          }
+          steps.push({
+            name: 'pgmpy_sandbox_exec',
+            latencyMs: execLatMs,
+            promptTokens: 0,
+            completionTokens: 0,
+            toolInvocationMode: 'python_codegen_sandbox',
+            outputPreview: String(execOut.answer || execOut.error || '').slice(0, 260)
+          });
+
+          if (execOut.ok) {
+            finalAnswer = String(execOut.answer || '');
+            preToolFailure = '';
+          } else {
+            preToolFailure = String(execOut.failureCategory || 'codegen_runtime_error');
+            finalAnswer = `Pre-tool validation failed: ${String(execOut.error || 'pgmpy codegen execution failed')}`;
+          }
         } else {
-          // Track B: Python-orchestrated tool calling
+          // Track B: Python-orchestrated tool calling (B1 / B2 / B3)
           let rawPayloadText = '';
           if (strategyId === 'B3_py_single_pass') {
             const p1 = `${CLASSIFIER_SYSTEM}\n\n${compactDesc}\n${DISAMBIGUATION_RULES}\n\nIMPORTANT: In "input" and "output", use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\n"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\nReturn ONLY valid JSON: {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nQuery: ${query}`;
@@ -1675,7 +1893,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           predictedUpper: toolResult?.upper ?? null,
           predictedDecision: toolResult?.decision ?? null,
           predictedText: finalAnswer,
-          toolInvoked: toolCalls.some((tc) => tc.name === 'cau_inference'),
+          toolInvoked: toolCalls.some((tc) => tc.name === 'cau_inference' || tc.name === 'pgmpy_sandbox'),
           toolError: toolResult?.ok === false ? String(toolResult.error || (Array.isArray(toolResult.errors) ? toolResult.errors.join('; ') : 'error')) : null,
           preToolFailureCategory: preToolFailure,
           requireTool: !isDirectNoTool,
@@ -1683,7 +1901,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         });
       }
 
-      const cauCalls = toolCalls.filter((tc) => tc.name === 'cau_inference');
+      const cauCalls = toolCalls.filter((tc) => tc.name === 'cau_inference' || tc.name === 'pgmpy_sandbox');
       const toolInvocationMode: ToolInvocationMode =
         strategyMeta.track === 'C0' || cauCalls.length === 0
           ? 'none'
@@ -1722,6 +1940,8 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         toolResult,
         finalAnswer,
         steps,
+        ...(generatedCode !== undefined ? { generatedCode } : {}),
+        ...(codegenEngine !== undefined ? { codegenEngine } : {}),
         totalLatencyMs,
         totalPromptTokens,
         totalCompletionTokens,

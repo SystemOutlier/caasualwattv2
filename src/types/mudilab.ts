@@ -4,7 +4,8 @@ export type MudilabStrategyId =
   | 'A2_llm_tools_typed'
   | 'B1_py_number_only'
   | 'B2_py_explained'
-  | 'B3_py_single_pass';
+  | 'B3_py_single_pass'
+  | 'B4_py_pgmpy_codegen';
 
 export type MudilabBranch = 'cond_prob' | 'inter' | 'coherence' | 'counterfactual';
 
@@ -39,7 +40,8 @@ export type MudilabToolInvocationMode =
   | 'none'
   | 'native_tool_call'
   | 'json_emulated_tool_call'
-  | 'python_orchestrated_call';
+  | 'python_orchestrated_call'
+  | 'python_codegen_sandbox';
 
 export interface MudilabNetworkSpec {
   name: string;
@@ -297,6 +299,8 @@ export interface MudilabRunTrace {
   toolResult: Record<string, unknown> | null;
   finalAnswer: string;
   steps: MudilabRunStep[];
+  generatedCode?: string;
+  codegenEngine?: string;
   totalLatencyMs: number;
   totalPromptTokens: number;
   totalCompletionTokens: number;

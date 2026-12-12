@@ -274,6 +274,58 @@ export const OLLAMA_MODELS: OllamaModelInfo[] = [
     contextLength: 16384,
     description: 'Microsoft synthetic data champion, high mathematical and scientific density.',
     category: 'reasoning'
+  },
+  {
+    id: 'qwen3.5:4b',
+    name: 'Qwen 3.5 4B',
+    tag: 'qwen3.5:4b',
+    family: 'Qwen',
+    parameterSizeB: 4.0,
+    parameterLabel: '4B',
+    defaultQuantization: 'Q4_K_M',
+    memorySizeGB: 2.7,
+    contextLength: 32768,
+    description: 'Compact text/coding Qwen 3.5 4B model with strong structured reasoning and Python code generation.',
+    category: 'small'
+  },
+  {
+    id: 'qwen3-vl:8b',
+    name: 'Qwen3-VL 8B',
+    tag: 'qwen3-vl:8b',
+    family: 'Qwen',
+    parameterSizeB: 8.8,
+    parameterLabel: '8B (VL)',
+    defaultQuantization: 'Q4_K_M',
+    memorySizeGB: 5.5,
+    contextLength: 32768,
+    description: 'Vision-Language 8B Qwen3 model tested to compare text+vision overhead vs compact text-only SLMs on BIF graphs.',
+    category: 'general'
+  },
+  {
+    id: 'nemotron-3-nano:4b',
+    name: 'Nemotron 3 Nano 4B',
+    tag: 'nemotron-3-nano:4b',
+    family: 'Nemotron',
+    parameterSizeB: 4.0,
+    parameterLabel: '4B',
+    defaultQuantization: 'Q4_K_M',
+    memorySizeGB: 2.8,
+    contextLength: 32768,
+    description: 'Compact NVIDIA Nemotron 3 Nano 4B local reasoning SLM for low-energy causal tool benchmarks.',
+    category: 'reasoning'
+  },
+  {
+    id: 'qwen3:14b',
+    name: 'Qwen 3 14B',
+    tag: 'qwen3:14b',
+    family: 'Qwen',
+    parameterSizeB: 14.8,
+    parameterLabel: '14B',
+    defaultQuantization: 'Q4_K_M',
+    memorySizeGB: 9.3,
+    contextLength: 40960,
+    description: '14.8B Qwen 3 reasoning and coding model for high-accuracy local baseline comparison.',
+    category: 'reasoning'
   }
 ];
 

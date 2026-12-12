@@ -20,6 +20,7 @@ STRATEGIES = [
     "B1_py_number_only",
     "B2_py_explained",
     "B3_py_single_pass",
+    "B4_py_pgmpy_codegen",
 ]
 
 BRANCHES = ["cond_prob", "inter", "coherence", "counterfactual"]
@@ -244,7 +245,10 @@ def summarize_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         groups[(r["model"], r["strategyId"])].append(r)
 
     summaries: list[dict[str, Any]] = []
-    for (model, strat), items in sorted(groups.items(), key=lambda kv: (kv[0][0], STRATEGIES.index(kv[0][1]))):
+    for (model, strat), items in sorted(
+        groups.items(),
+        key=lambda kv: (kv[0][0], STRATEGIES.index(kv[0][1]) if kv[0][1] in STRATEGIES else 99),
+    ):
         scored = [x for x in items if x.get("verdict") is not None]
         n = len(scored)
         correct = sum(1 for x in scored if x["verdict"].get("overallCorrect"))
@@ -270,7 +274,11 @@ def summarize_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         tool_eval = [x for x in scored if x["verdict"].get("toolOk") is not None]
         lbl_ok = sum(1 for x in lbl_eval if x["verdict"]["labelOk"])
         map_ok = sum(1 for x in map_eval if x["verdict"]["mappingOk"])
-        tool_inv = sum(1 for x in scored if any(tc.get("name") == "cau_inference" for tc in (x.get("toolCalls") or [])))
+        tool_inv = sum(
+            1
+            for x in scored
+            if any(tc.get("name") in ("cau_inference", "pgmpy_sandbox") for tc in (x.get("toolCalls") or []))
+        )
 
         by_branch: dict[str, Any] = {}
         for br in BRANCHES:
@@ -390,7 +398,14 @@ def main() -> None:
             for r in current_runs:
                 if r.get("model") == model and r.get("verdict") is not None:
                     by_strat_task[(r["strategyId"], r.get("suiteId", ""), r.get("taskId", ""))] = bool(r["verdict"].get("overallCorrect"))
-            for s_a, s_b in [("B3_py_single_pass", "A2_llm_tools_typed"), ("B1_py_number_only", "A2_llm_tools_typed"), ("B3_py_single_pass", "C0_direct_llm"), ("B1_py_number_only", "B2_py_explained")]:
+            for s_a, s_b in [
+                ("B3_py_single_pass", "A2_llm_tools_typed"),
+                ("B1_py_number_only", "A2_llm_tools_typed"),
+                ("B3_py_single_pass", "C0_direct_llm"),
+                ("B1_py_number_only", "B2_py_explained"),
+                ("B4_py_pgmpy_codegen", "B3_py_single_pass"),
+                ("B4_py_pgmpy_codegen", "C0_direct_llm"),
+            ]:
                 b_cnt = 0
                 c_cnt = 0
                 n_pairs = 0

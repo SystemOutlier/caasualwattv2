@@ -33,6 +33,7 @@ from mudilab_sut.fixed_core.evaluator import (
     run_evaluator_golden_audit,
 )
 from mudilab_sut.fixed_core.normalizer import canonicalize_label, normalize_translation
+from mudilab_sut.fixed_core.pgmpy_sandbox import execute_b4_pgmpy_script
 from mudilab_sut.fixed_core.tools_fixed import cau_inference
 
 CUSTOM_DIR = DATA_ROOT / "custom"
@@ -651,6 +652,16 @@ def handle_evaluate(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def handle_execute_pgmpy_script(payload: dict[str, Any]) -> dict[str, Any]:
+    suite_id = str(payload.get("suiteId") or "insurance_161")
+    variant = str(payload.get("networkVariant") or "base")
+    base_p, pert_p, _ = _resolve_suite_paths(suite_id)
+    bif_p = pert_p if variant == "perturbed" else base_p
+    raw_code = str(payload.get("code") or "")
+    timeout_s = float(payload.get("timeoutSec") or 12.0)
+    return execute_b4_pgmpy_script(raw_code=raw_code, bif_path=bif_p, timeout_s=min(max(timeout_s, 2.0), 30.0))
+
+
 def _dispatch(req: dict[str, Any]) -> dict[str, Any]:
     action = req.get("action")
     if action == "catalog":
@@ -663,6 +674,8 @@ def _dispatch(req: dict[str, Any]) -> dict[str, Any]:
         return handle_certify(req)
     if action == "normalize_and_infer":
         return handle_normalize_and_infer(req)
+    if action == "execute_pgmpy_script":
+        return handle_execute_pgmpy_script(req)
     if action == "evaluate":
         return handle_evaluate(req)
     if action == "audit_evaluator":

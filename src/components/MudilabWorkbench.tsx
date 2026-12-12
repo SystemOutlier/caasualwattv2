@@ -1288,6 +1288,39 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
               </div>
             )}
 
+            {/* B5 / B6 Reasoning-First, Semantic Verifier & Cascade Telemetry */}
+            {(trace.reasoningSummary || (trace.semanticWarnings && trace.semanticWarnings.length > 0) || trace.cascadeEscalated) && (
+              <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono uppercase text-slate-400">
+                  <span>
+                    {isIt ? 'Verifica Simbolica & Cascade (B5/B6)' : 'Symbolic Verifier & Cascade (B5/B6)'}
+                  </span>
+                  {trace.cascadeEscalated && (
+                    <span className="text-amber-300 tabular-nums">
+                      {isIt ? 'Escalation Cascade →' : 'Cascade Escalated →'} {trace.cascadeEscalationModel || 'fallback'}
+                    </span>
+                  )}
+                </div>
+                {trace.reasoningSummary && (
+                  <p className="text-[11px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed">
+                    {trace.reasoningSummary}
+                  </p>
+                )}
+                {trace.semanticWarnings && trace.semanticWarnings.length > 0 && (
+                  <div className="border-t border-slate-800 pt-2 space-y-1">
+                    <div className="text-[10px] font-mono uppercase text-amber-400">
+                      {isIt ? 'Segnalazioni Verificatore Semantico' : 'Semantic Verifier Warnings'}
+                    </div>
+                    {trace.semanticWarnings.map((w, idx) => (
+                      <div key={idx} className="text-[11px] font-mono text-amber-300/90 leading-snug">
+                        • {w}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Final Answer */}
             <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
               <div className="text-[10px] font-mono uppercase text-slate-500 mb-1">
@@ -1916,6 +1949,15 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                 setBatchSubset('16');
               };
 
+              const applyPhase3B5B6Preset = () => {
+                const phase3LocalTags = ['qwen3.5:4b', 'nemotron-3-nano:4b'];
+                const pickedLocals = phase3LocalTags
+                  .map((tag) => localOllamaTargets.find((t) => t.model === tag)?.key || `local_ollama::local::${tag}`);
+                setSelectedBatchModelKeys(pickedLocals);
+                setBatchStrategies(['B3_py_single_pass', 'B5_py_constrained_verified', 'B6_py_energy_cascade']);
+                setBatchSubset('16');
+              };
+
               return (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1951,6 +1993,15 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                         {isIt
                           ? 'Fase 2: Test B4 (Qwen3.5/14B + Nemotron 4B & 120B)'
                           : 'Phase 2: Test B4 (Qwen3.5/14B + Nemotron 4B & 120B)'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={applyPhase3B5B6Preset}
+                        className="px-2 py-0.5 rounded border border-violet-500/40 bg-violet-950/30 hover:bg-violet-900/40 text-[10px] font-mono text-violet-300 cursor-pointer"
+                      >
+                        {isIt
+                          ? 'Fase 3: Test B5 & B6 (Constrained + Cascade)'
+                          : 'Phase 3: Test B5 & B6 (Constrained + Cascade)'}
                       </button>
                     </div>
                     <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums">
@@ -3016,6 +3067,28 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                                       <pre className="text-[11px] font-mono text-cyan-200 overflow-x-auto whitespace-pre-wrap">
                                         {r.generatedCode}
                                       </pre>
+                                    </div>
+                                  )}
+                                  {(r.reasoningSummary || (r.semanticWarnings && r.semanticWarnings.length > 0) || r.cascadeEscalated) && (
+                                    <div className="bg-slate-900/90 border border-slate-800 rounded p-2.5 space-y-1.5">
+                                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono uppercase text-slate-400">
+                                        <span>{isIt ? 'B5/B6 Verifica & Cascade' : 'B5/B6 Verifier & Cascade'}</span>
+                                        {r.cascadeEscalated && (
+                                          <span className="text-amber-300">
+                                            {isIt ? 'Escalation →' : 'Escalated →'} {r.cascadeEscalationModel || 'fallback'}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {r.reasoningSummary && (
+                                        <div className="text-slate-300 whitespace-pre-wrap">{r.reasoningSummary}</div>
+                                      )}
+                                      {r.semanticWarnings && r.semanticWarnings.length > 0 && (
+                                        <div className="space-y-0.5 text-amber-300">
+                                          {r.semanticWarnings.map((w, idx) => (
+                                            <div key={idx}>• {w}</div>
+                                          ))}
+                                        </div>
+                                      )}
                                     </div>
                                   )}
                                   {r.verdict && (

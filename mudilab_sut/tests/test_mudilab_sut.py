@@ -766,6 +766,156 @@ class MudilabSutRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(float(res_pert["probability"]), pert_prob, places=5)
         self.assertNotEqual(round(float(res_pert["probability"]), 4), round(float(res_cond["probability"]), 4))
 
+    def test_b5_schema_linking_and_symbolic_semantic_verifier(self) -> None:
+        import csv
+        from mudilab_sut.fixed_core.api_bridge import (
+            handle_normalize_and_infer,
+            handle_prepare_b5_context,
+        )
+        from mudilab_sut.fixed_core.semantic_verifier import (
+            prepare_b5_context,
+            verify_semantic_invariants,
+        )
+
+        net = load_bif_file(DEFAULT_BIF_PATH)
+
+        # 1. Flat GBNF schema: reasoning FIRST, exact node enum, no anyOf/oneOf/$ref
+        coh02_query = (
+            "Given that the driver is not a good student, that the car has an antilock braking system, "
+            "and that the driver is an adult, is it coherent that the driving skill is normal?"
+        )
+        ctx = prepare_b5_context(coh02_query, net)
+        self.assertTrue(ctx["ok"])
+        schema = ctx["jsonSchema"]
+        schema_str = json.dumps(schema)
+        self.assertNotIn("anyOf", schema_str)
+        self.assertNotIn("oneOf", schema_str)
+        self.assertNotIn("$ref", schema_str)
+        self.assertEqual(schema["required"][0], "reasoning")
+        self.assertEqual(schema["properties"]["target_var"]["enum"], list(net.node_order))
+        self.assertEqual(
+            schema["properties"]["input_pairs"]["items"]["properties"]["var"]["enum"],
+            list(net.node_order),
+        )
+        linked_names = [n["name"] for n in ctx["linkedNodes"]]
+        self.assertIn("GoodStudent", linked_names)
+        self.assertIn("Antilock", linked_names)
+
+        # 2. normalize_translation supports flat B5 payload (input_pairs + target_var/target_state)
+        raw_b5 = json.dumps({
+            "reasoning": "Good student -> GoodStudent=False, antilock -> Antilock=True, adult -> Age=Adult.",
+            "label": "coherence",
+            "input_pairs": [
+                {"var": "GoodStudent", "state": "False"},
+                {"var": "Antilock", "state": "True"},
+                {"var": "Age", "state": "Adult"},
+            ],
+            "target_var": "DrivingSkill",
+            "target_state": "Normal",
+        })
+        tr = normalize_translation(raw_b5, net)
+        self.assertTrue(tr.ok, f"B5 flat payload failed normalization: {tr.errors}")
+        self.assertEqual(tr.canonical_label, "coherence")
+        self.assertEqual(tr.input_vars, {"GoodStudent": "False", "Antilock": "True", "Age": "Adult"})
+        self.assertEqual(tr.output_var, "DrivingSkill")
+        self.assertEqual(tr.output_val, "Normal")
+
+        # 3. Symbolic verifier catches COH02 lexical substitution & evidence arity shortfall
+        chk_sub = verify_semantic_invariants(
+            query=coh02_query,
+            canonical_label="coherence",
+            input_vars={"DrivingSkill": "SubStandard", "Antilock": "True", "Age": "Adult"},
+            output_var="DrivingSkill",
+            output_val="Normal",
+            net=net,
+        )
+        self.assertFalse(chk_sub["ok"])
+        self.assertTrue(any("lexical_anchor_missing" in w for w in chk_sub["warnings"]))
+
+        chk_arity = verify_semantic_invariants(
+            query="Given that the car has an airbag and that the car has an antilock braking system, what is the probability that the accident is severe?",
+            canonical_label="backward_reasoning",
+            input_vars={"Airbag": "True"},
+            output_var="Accident",
+            output_val="Severe",
+            net=net,
+        )
+        self.assertFalse(chk_arity["ok"])
+        self.assertTrue(any("evidence_arity_shortfall" in w for w in chk_arity["warnings"]))
+
+        # 4. Zero false positives across ALL 161 Insurance ground-truth rows & 40/40 CF flip recall
+        label_map = {
+            "cond_prob": "backward_reasoning",
+            "inter": "intervention",
+            "coherence": "coherence",
+            "counterfactual": "counterfactual",
+        }
+        with (DATA_ROOT / "insurance" / "benchmark_161.csv").open(encoding="utf-8") as fh:
+            rows = list(csv.DictReader(fh))
+        self.assertEqual(len(rows), 161)
+        cf_count = 0
+        for row in rows:
+            ramo = row["ramo"]
+            inp = json.loads(row["intervention_json"] or "{}") if ramo in ("inter", "counterfactual") else json.loads(row["evidence_json"] or "{}")
+            chk_gt = verify_semantic_invariants(
+                query=row["query"],
+                canonical_label=label_map[ramo],
+                input_vars=inp,
+                output_var=row["target_variable"],
+                output_val=row["target_state"],
+                net=net,
+            )
+            self.assertTrue(chk_gt["ok"], f"Unexpected false positive on {row['task_id']}: {chk_gt['warnings']}")
+            if ramo == "counterfactual" and len(inp) == 1:
+                cf_count += 1
+                k, v = next(iter(inp.items()))
+                flipped = next(s for s in net.nodes[k].states if s != v)
+                chk_flip = verify_semantic_invariants(
+                    query=row["query"],
+                    canonical_label="counterfactual",
+                    input_vars={k: flipped},
+                    output_var=row["target_variable"],
+                    output_val=row["target_state"],
+                    net=net,
+                )
+                self.assertTrue(
+                    any("counterfactual_hypothetical_flip" in w for w in chk_flip["warnings"]),
+                    f"Missed counterfactual flip on {row['task_id']} ({k}: {v} -> {flipped})",
+                )
+        self.assertEqual(cf_count, 40)
+
+        # 5. API bridge handlers: prepare_b5_context & normalize_and_infer with runSemanticVerify=True
+        bridge_ctx = handle_prepare_b5_context({
+            "suiteId": "insurance_161",
+            "networkVariant": "base",
+            "query": coh02_query,
+        })
+        self.assertTrue(bridge_ctx["ok"])
+        self.assertIn("GoodStudent", bridge_ctx["linkingBlock"])
+
+        cf02_query = (
+            "We observed that the car has an airbag and that the cushioning is good. "
+            "What would the probability that the cushioning is good be if the world had been such that the car has no airbag?"
+        )
+        bridge_bad_cf = handle_normalize_and_infer({
+            "suiteId": "insurance_161",
+            "networkVariant": "base",
+            "query": cf02_query,
+            "runSemanticVerify": True,
+            "rawPayload": json.dumps({
+                "reasoning": "Airbag counterfactual flipped accidentally.",
+                "label": "counterfactual",
+                "input_pairs": [{"var": "Airbag", "state": "False"}],
+                "target_var": "Cushioning",
+                "target_state": "Good",
+            }),
+        })
+        self.assertTrue(bridge_bad_cf["ok"])
+        self.assertEqual(bridge_bad_cf["reasoningSummary"], "Airbag counterfactual flipped accidentally.")
+        self.assertFalse(bridge_bad_cf["semanticCheck"]["ok"])
+        self.assertTrue(any("counterfactual_hypothetical_flip" in w for w in bridge_bad_cf["semanticCheck"]["warnings"]))
+
 
 if __name__ == "__main__":
     unittest.main()
+

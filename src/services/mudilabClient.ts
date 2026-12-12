@@ -89,6 +89,26 @@ const BROWSER_DISAMBIGUATION_RULES = `Mapping rules:
 - Never invent natural-language numbers like "fifty thousand dollars"; use the exact canonical state (e.g. "FiftyThou").
 - For Insurance network: distinguish Age vs VehicleYear, ThisCarCost vs CarValue vs OtherCarCost, MedCost vs ILiCost vs PropCost, MakeModel vs DrivingSkill vs DrivQuality.`;
 
+function buildBrowserB5ConstrainedPrompt(compactDesc: string, linkingBlock: string, query: string): string {
+  return `${BROWSER_CLASSIFIER_SYSTEM}
+
+CANDIDATE NODES LINKED TO THIS QUERY (prefer these when semantically matching, full catalog below):
+${linkingBlock || '(use full catalog below)'}
+
+FULL NETWORK CATALOG:
+${compactDesc}
+
+${BROWSER_DISAMBIGUATION_RULES}
+- COUNTERFACTUAL CONVENTION (Tian-Pearl PNS): For queries like "We observed that X=x and Y=y. What would P(Y=y) be if the world had been such that X=x'?", put the OBSERVED/FACTUAL state X=x in "input_pairs" (NEVER the hypothetical flipped state x').
+- Include ALL observed/intervened clauses from the query in "input_pairs" (e.g. "given that A and that B" -> 2 entries).
+- Map "good student" / "not a good student" strictly to GoodStudent ("True"/"False"), NOT DrivingSkill.
+
+Return ONLY valid JSON matching this EXACT key order (put "reasoning" FIRST):
+{"reasoning": "<1-2 concise sentences mapping each query clause to its exact BIF node & state>", "label": "<backward_reasoning|intervention|coherence|counterfactual>", "input_pairs": [{"var": "<ExactNodeName>", "state": "<ExactStateName>"}], "target_var": "<ExactTargetNodeName>", "target_state": "<ExactTargetStateName>"}
+
+Query: ${query}`;
+}
+
 function buildBrowserB4CodegenPrompt(compactDesc: string, query: string): string {
   return `You are a Python causal inference code generator working with certified Bayesian Network (.bif) files.
 Write a short, self-contained Python script using \`mudilab_pgmpy_helper\` (or \`pgmpy.readwrite.BIFReader\`, \`pgmpy.inference.VariableElimination\`, \`pgmpy.inference.CausalInference\`) to answer the causal query EXACTLY.
@@ -102,7 +122,7 @@ Choose the EXACT helper function matching the Pearl causal branch of the query:
 1. Conditional probability P(Y=y | X=x) -> \`compute_cond_prob(model, target_var, target_state, evidence_dict)\`
 2. Intervention P(Y=y | do(X=x)) -> \`compute_intervention(model, target_var, target_state, do_dict)\`
 3. Coherence check (evidence compatibility >= 0.60) -> \`compute_coherence(model, target_var, target_state, evidence_dict)\`
-4. Counterfactual Tian-Pearl PNS bounds -> \`compute_counterfactual_pns(model, target_var, target_state, cause_var, cause_state)\` (or pass \`factual_cause_state=..., factual_target_state=...\` only if both factual X and factual Y are observed).
+4. Counterfactual Tian-Pearl PNS bounds -> \`compute_counterfactual_pns(model, target_var, target_state, cause_var, cause_state)\` — IMPORTANT: ALWAYS pass the OBSERVED/FACTUAL state from "We observed that ..." as \`cause_state\` (NEVER the hypothetical flipped state), and do NOT pass \`factual_cause_state\` or \`factual_target_state\`.
 
 Template (adapt variables/states/branch strictly to the query):
 \`\`\`python
@@ -224,6 +244,7 @@ async function callBrowserOllamaChat(params: {
   messages: Array<Record<string, unknown>>;
   tools?: Array<Record<string, unknown>>;
   jsonMode?: boolean;
+  jsonSchema?: Record<string, unknown>;
   noThink?: boolean;
   numPredict?: number;
   timeoutMs?: number;
@@ -265,7 +286,7 @@ async function callBrowserOllamaChat(params: {
   const stepTimeoutMs = params.timeoutMs ?? (disableThink ? 90000 : 150000);
   const hasToolsRequested = Boolean(params.tools && params.tools.length > 0);
 
-  const buildPayload = (withTools: boolean, withNoThink: boolean): Record<string, unknown> => {
+  const buildPayload = (withTools: boolean, withNoThink: boolean, withSchema: boolean): Record<string, unknown> => {
     const p: Record<string, unknown> = {
       model: params.model,
       messages:
@@ -285,7 +306,8 @@ async function callBrowserOllamaChat(params: {
     };
     if (withNoThink) p.think = false;
     if (withTools && params.tools && params.tools.length > 0) p.tools = params.tools;
-    if (params.jsonMode) p.format = 'json';
+    if (withSchema && params.jsonSchema) p.format = params.jsonSchema;
+    else if (params.jsonMode || params.jsonSchema) p.format = 'json';
     return p;
   };
 
@@ -306,20 +328,24 @@ async function callBrowserOllamaChat(params: {
   let usedToolsFallback = false;
   let tryTools = Boolean(params.tools && params.tools.length > 0);
   let tryNoThink = canSendThinkFalse;
+  let trySchema = Boolean(params.jsonSchema);
 
   try {
     let resp = await fetch(`${cleanHost}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildPayload(tryTools, tryNoThink)),
+      body: JSON.stringify(buildPayload(tryTools, tryNoThink, trySchema)),
       signal: stepController.signal
     });
 
-    // Retry gracefully if Ollama rejects `think` or `tools` on this model/version (HTTP 400)
-    for (let retry = 0; retry < 2 && resp.status === 400; retry++) {
+    // Retry gracefully if Ollama rejects `format` schema, `think`, or `tools` on this model/version (HTTP 400)
+    for (let retry = 0; retry < 3 && resp.status === 400; retry++) {
       const errTxt = await resp.clone().text().catch(() => '');
       let changed = false;
-      if (tryNoThink && /think|unknown field|invalid option/i.test(errTxt)) {
+      if (trySchema && /format|schema|grammar|invalid/i.test(errTxt)) {
+        trySchema = false;
+        changed = true;
+      } else if (tryNoThink && /think|unknown field|invalid option/i.test(errTxt)) {
         ollamaThinkSupportCache.set(cacheKey, false);
         tryNoThink = false;
         changed = true;
@@ -332,7 +358,7 @@ async function callBrowserOllamaChat(params: {
       resp = await fetch(`${cleanHost}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildPayload(tryTools, tryNoThink)),
+        body: JSON.stringify(buildPayload(tryTools, tryNoThink, trySchema)),
         signal: stepController.signal
       });
     }
@@ -435,8 +461,27 @@ async function normalizeAndInferViaServer(params: {
   networkVariant: 'base' | 'perturbed';
   rawLabel?: string | null;
   rawPayload: unknown;
+  query?: string;
+  runSemanticVerify?: boolean;
 }): Promise<Record<string, unknown>> {
   const resp = await fetch('/api/mudilab/normalize-infer', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params)
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(String((err as Record<string, unknown>).error || `HTTP ${resp.status}`));
+  }
+  return (await resp.json()) as Record<string, unknown>;
+}
+
+async function prepareB5ContextViaServer(params: {
+  suiteId: string;
+  networkVariant: 'base' | 'perturbed';
+  query: string;
+}): Promise<Record<string, unknown>> {
+  const resp = await fetch('/api/mudilab/prepare-b5', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params)
@@ -687,6 +732,10 @@ async function runLocalOllamaMudilabStrategy(
   let preToolFailure = '';
   let generatedCode: string | undefined;
   let codegenEngine: string | undefined;
+  let reasoningSummary: string | undefined;
+  let semanticWarnings: string[] | undefined;
+  let cascadeEscalated: boolean | undefined;
+  let cascadeEscalationModel: string | undefined;
   let totalPromptTokens = 0;
   let totalCompletionTokens = 0;
   let totalEvalS = 0;
@@ -928,8 +977,154 @@ async function runLocalOllamaMudilabStrategy(
       finalAnswer = `Pre-tool validation failed: ${String(execOut.error || 'pgmpy codegen execution failed')}`;
     }
   } else {
-    // Track B: Python-orchestrated tool calling via Ollama JSON extraction (B1 / B2 / B3)
-    if (strategyId === 'B3_py_single_pass') {
+    // Track B: Python-orchestrated tool calling via Ollama JSON extraction (B1 / B2 / B3 / B5 / B6)
+    const isB5OrB6 = strategyId === 'B5_py_constrained_verified' || strategyId === 'B6_py_energy_cascade';
+    if (isB5OrB6) {
+      const b5Ctx = await prepareB5ContextViaServer({ suiteId, networkVariant, query });
+      const b5Schema = (b5Ctx.jsonSchema && typeof b5Ctx.jsonSchema === 'object'
+        ? b5Ctx.jsonSchema
+        : undefined) as Record<string, unknown> | undefined;
+      const linkingBlock = String(b5Ctx.linkingBlock || '');
+      const b5Prompt = buildBrowserB5ConstrainedPrompt(compactDesc, linkingBlock, query);
+
+      const executeBrowserB5Pass = async (
+        stepPrefix: string,
+        activeModel: string
+      ): Promise<{ inf: Record<string, unknown>; lastDoneReason: string | null }> => {
+        const s1 = await callBrowserOllamaChat({
+          host: ollamaHost,
+          model: activeModel,
+          messages: [{ role: 'user', content: b5Prompt }],
+          jsonMode: true,
+          jsonSchema: b5Schema,
+          noThink,
+          numPredict: 512,
+          signal
+        });
+        totalPromptTokens += s1.promptTokens;
+        totalCompletionTokens += s1.completionTokens;
+        totalEvalS += s1.evalDurationS;
+        steps.push({
+          name: `${stepPrefix}_extract`,
+          latencyMs: s1.latencyMs,
+          promptTokens: s1.promptTokens,
+          completionTokens: s1.completionTokens,
+          evalCount: s1.evalCount,
+          doneReason: s1.doneReason,
+          toolInvocationMode: 'python_constrained_verified',
+          outputPreview: (s1.content || s1.thinkingTruncatedNote || '').slice(0, 260)
+        });
+
+        let inf = await normalizeAndInferViaServer({
+          suiteId,
+          networkVariant,
+          rawPayload: s1.content,
+          query,
+          runSemanticVerify: true
+        });
+        const semCheck1 = (inf.semanticCheck && typeof inf.semanticCheck === 'object'
+          ? inf.semanticCheck
+          : null) as { warnings?: string[]; repairHints?: string[]; needsRepair?: boolean } | null;
+
+        let lastDoneReason = s1.doneReason;
+        if (!inf.ok || Boolean(semCheck1?.needsRepair)) {
+          const issues: string[] = [];
+          if (Array.isArray(inf.errors)) issues.push(...inf.errors.map(String));
+          else if (!inf.ok && inf.error) issues.push(String(inf.error));
+          if (Array.isArray(semCheck1?.warnings)) issues.push(...semCheck1.warnings.map(String));
+          const hints = Array.isArray(semCheck1?.repairHints) ? semCheck1.repairHints.map(String) : [];
+
+          const repPrompt = `Your previous structured extraction triggered deterministic verification diagnostics:
+DIAGNOSTICS:
+- ${issues.join('\n- ')}
+${hints.length > 0 ? `\nCORRECTION RULES:\n- ${hints.join('\n- ')}\n` : ''}
+CANDIDATE NODES:
+${linkingBlock}
+
+FULL NETWORK CATALOG:
+${compactDesc}
+
+Query: ${query}
+Return ONLY corrected JSON with "reasoning" FIRST:
+{"reasoning": "<brief fix explanation>", "label": "<backward_reasoning|intervention|coherence|counterfactual>", "input_pairs": [{"var": "<ExactNodeName>", "state": "<ExactStateName>"}], "target_var": "<ExactTargetNodeName>", "target_state": "<ExactTargetStateName>"}`;
+
+          const sRep = await callBrowserOllamaChat({
+            host: ollamaHost,
+            model: activeModel,
+            messages: [{ role: 'user', content: repPrompt }],
+            jsonMode: true,
+            jsonSchema: b5Schema,
+            noThink,
+            numPredict: 512,
+            signal
+          });
+          totalPromptTokens += sRep.promptTokens;
+          totalCompletionTokens += sRep.completionTokens;
+          totalEvalS += sRep.evalDurationS;
+          lastDoneReason = sRep.doneReason;
+          steps.push({
+            name: `${stepPrefix}_semantic_repair`,
+            latencyMs: sRep.latencyMs,
+            promptTokens: sRep.promptTokens,
+            completionTokens: sRep.completionTokens,
+            evalCount: sRep.evalCount,
+            doneReason: sRep.doneReason,
+            toolInvocationMode: 'python_constrained_verified',
+            outputPreview: (sRep.content || sRep.thinkingTruncatedNote || '').slice(0, 260)
+          });
+          const infRep = await normalizeAndInferViaServer({
+            suiteId,
+            networkVariant,
+            rawPayload: sRep.content,
+            query,
+            runSemanticVerify: true
+          });
+          if (infRep.ok || !inf.ok) {
+            inf = infRep;
+          }
+        }
+        return { inf, lastDoneReason };
+      };
+
+      const primaryOut = await executeBrowserB5Pass('b5_constrained', model);
+      let finalInf = primaryOut.inf;
+
+      if (strategyId === 'B6_py_energy_cascade') {
+        const semAfter = (finalInf.semanticCheck && typeof finalInf.semanticCheck === 'object'
+          ? finalInf.semanticCheck
+          : null) as { needsCascade?: boolean } | null;
+        const targetEscModel = 'qwen3:14b';
+        const shouldEscalate =
+          targetEscModel !== model &&
+          (!finalInf.ok || Boolean(semAfter?.needsCascade) || primaryOut.lastDoneReason === 'length');
+        if (shouldEscalate) {
+          try {
+            const escOut = await executeBrowserB5Pass('b6_cascade', targetEscModel);
+            cascadeEscalated = true;
+            cascadeEscalationModel = targetEscModel;
+            if (escOut.inf.ok || !finalInf.ok) {
+              finalInf = escOut.inf;
+            }
+          } catch {
+            cascadeEscalated = false;
+          }
+        } else {
+          cascadeEscalated = false;
+        }
+      }
+
+      toolResult = finalInf;
+      predictedLabel = String(finalInf.canonicalLabel || '');
+      if (typeof finalInf.reasoningSummary === 'string' && finalInf.reasoningSummary) {
+        reasoningSummary = finalInf.reasoningSummary;
+      }
+      const finalSem = (finalInf.semanticCheck && typeof finalInf.semanticCheck === 'object'
+        ? finalInf.semanticCheck
+        : null) as { warnings?: string[] } | null;
+      if (Array.isArray(finalSem?.warnings) && finalSem.warnings.length > 0) {
+        semanticWarnings = finalSem.warnings.map(String);
+      }
+    } else if (strategyId === 'B3_py_single_pass') {
       const p1 = `${BROWSER_CLASSIFIER_SYSTEM}\n\n${compactDesc}\n${BROWSER_DISAMBIGUATION_RULES}\n\nIMPORTANT: In "input" and "output", use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\n"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\nReturn ONLY valid JSON: {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nQuery: ${query}`;
       const s1 = await callBrowserOllamaChat({
         host: ollamaHost,
@@ -1053,7 +1248,7 @@ async function runLocalOllamaMudilabStrategy(
       predictedTargetState = os;
       toolCalls.push({
         caller: 'python',
-        invocationMode: 'python_orchestrated_call',
+        invocationMode: isB5OrB6 ? 'python_constrained_verified' : 'python_orchestrated_call',
         name: 'cau_inference',
         args: { label: predictedLabel, input_vars: predictedInput, output_var: ov, output_val: os },
         ok: true
@@ -1220,6 +1415,10 @@ async function runLocalOllamaMudilabStrategy(
     steps,
     ...(generatedCode !== undefined ? { generatedCode } : {}),
     ...(codegenEngine !== undefined ? { codegenEngine } : {}),
+    ...(reasoningSummary !== undefined ? { reasoningSummary } : {}),
+    ...(semanticWarnings !== undefined ? { semanticWarnings } : {}),
+    ...(cascadeEscalated !== undefined ? { cascadeEscalated } : {}),
+    ...(cascadeEscalationModel !== undefined ? { cascadeEscalationModel } : {}),
     totalLatencyMs,
     totalPromptTokens,
     totalCompletionTokens,

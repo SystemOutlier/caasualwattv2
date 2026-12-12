@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run paired live MUDILab campaigns via /api/mudilab/run across all 5 versions + C0 control."""
+"""Run paired live MUDILab campaigns via /api/mudilab/run across all 9 strategies (C0, A1-A2, B1-B6)."""
 from __future__ import annotations
 
 import argparse
@@ -21,6 +21,8 @@ STRATEGIES = [
     "B2_py_explained",
     "B3_py_single_pass",
     "B4_py_pgmpy_codegen",
+    "B5_py_constrained_verified",
+    "B6_py_energy_cascade",
 ]
 
 BRANCHES = ["cond_prob", "inter", "coherence", "counterfactual"]
@@ -161,6 +163,7 @@ def run_one(
     execution_target: str = "cloud_model",
     ollama_host: str = "http://localhost:11434",
     timeout_s: int = 60,
+    cascade_model: str = "",
 ) -> dict[str, Any]:
     body_obj: dict[str, Any] = {
         "strategyId": strategy_id,
@@ -171,6 +174,8 @@ def run_one(
         "model": model,
         "taskMeta": task,
     }
+    if cascade_model:
+        body_obj["cascadeModel"] = cascade_model
     if execution_target == "local_ollama":
         body_obj["ollamaHost"] = ollama_host
     else:
@@ -339,6 +344,7 @@ def main() -> None:
     parser.add_argument("--target", choices=["auto", "cloud_model", "local_ollama"], default="auto")
     parser.add_argument("--ollama-host", default="http://localhost:11434")
     parser.add_argument("--models", nargs="+", default=["command-r7b-12-2024", "command-a-03-2025"])
+    parser.add_argument("--cascade-model", default="", help="Optional fallback model for B6_py_energy_cascade (e.g. qwen3:14b)")
     parser.add_argument("--strategies", nargs="+", default=STRATEGIES, choices=STRATEGIES, help="Subset of strategies to execute")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--delay", type=float, default=3.0)
@@ -405,6 +411,10 @@ def main() -> None:
                 ("B1_py_number_only", "B2_py_explained"),
                 ("B4_py_pgmpy_codegen", "B3_py_single_pass"),
                 ("B4_py_pgmpy_codegen", "C0_direct_llm"),
+                ("B5_py_constrained_verified", "B3_py_single_pass"),
+                ("B5_py_constrained_verified", "B4_py_pgmpy_codegen"),
+                ("B6_py_energy_cascade", "B3_py_single_pass"),
+                ("B6_py_energy_cascade", "B5_py_constrained_verified"),
             ]:
                 b_cnt = 0
                 c_cnt = 0
@@ -427,9 +437,10 @@ def main() -> None:
                 }
         out_path.parent.mkdir(parents=True, exist_ok=True)
         doc = {
-            "title": "MUDILab 5-Version Live Experimental Campaign (Insurance + Asia + Sachs)",
+            "title": "MUDILab Live Experimental Campaign — C0, A1-A2, B1-B6 (Insurance + Asia + Sachs)",
             "provider": args.provider,
             "models": all_models,
+            "cascadeModel": args.cascade_model or None,
             "suites": {k: len(v) for k, v in suite_tasks.items()},
             "elapsedS": round(elapsed_s, 2),
             "summaries": summaries,
@@ -448,18 +459,21 @@ def main() -> None:
                 args.base_url, sid, task, strat, args.provider, model,
                 retries=args.retries, delay_s=args.delay, execution_target=execution_target,
                 ollama_host=args.ollama_host, timeout_s=timeout_s,
+                cascade_model=args.cascade_model,
             )
             new_runs.append(res)
             ok_flag = res.get("verdict") is not None
             corr_flag = bool(res.get("verdict", {}).get("overallCorrect")) if ok_flag else False
-            print(f"  [{idx}/{len(jobs)}] {sid} {task['taskId']} {strat} {model} -> ok={ok_flag} corr={corr_flag} ({time.perf_counter() - t0:.1f}s)", flush=True)
+            esc_flag = " [CASCADE->ESC]" if res.get("cascadeEscalated") else ""
+            print(f"  [{idx}/{len(jobs)}] {sid} {task['taskId']} {strat} {model} -> ok={ok_flag} corr={corr_flag}{esc_flag} ({time.perf_counter() - t0:.1f}s)", flush=True)
             save_checkpoint(list(existing_ok.values()) + new_runs, time.perf_counter() - t0)
     else:
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             futs = {
                 pool.submit(
                     run_one, args.base_url, sid, task, strat, args.provider, model,
-                    args.retries, args.delay, execution_target, args.ollama_host, timeout_s
+                    args.retries, args.delay, execution_target, args.ollama_host, timeout_s,
+                    args.cascade_model,
                 ): (sid, task["taskId"], strat, model)
                 for sid, task, strat, model in jobs
             }

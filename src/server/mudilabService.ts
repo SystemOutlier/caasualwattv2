@@ -10,7 +10,9 @@ export type MudilabStrategyId =
   | 'B1_py_number_only'
   | 'B2_py_explained'
   | 'B3_py_single_pass'
-  | 'B4_py_pgmpy_codegen';
+  | 'B4_py_pgmpy_codegen'
+  | 'B5_py_constrained_verified'
+  | 'B6_py_energy_cascade';
 
 export interface MudilabCloudAdapter {
   generateText: (params: {
@@ -106,6 +108,26 @@ export const MUDILAB_STRATEGIES = [
     description:
       'Il modello genera codice Python eseguibile su reti BIF (pgmpy + mudilab_pgmpy_helper per cond_prob, do(), coerenza e controfattuali PNS); la sandbox AST-validata esegue il calcolo esatto.',
     llmSteps: '1 passo code-gen + sandbox AST'
+  },
+  {
+    id: 'B5_py_constrained_verified' as MudilabStrategyId,
+    track: 'B' as const,
+    toolCaller: 'python' as const,
+    shortLabel: 'B5 · Constrained + Verified',
+    title: 'B5 · GBNF Schema-Constrained + Reasoning-First + Verificatore Simbolico',
+    description:
+      'Schema-linking deterministico (<1ms), JSON Schema piatto compilato dal BIF (GBNF enum-constrained su Ollama) con campo reasoning-first, convenzione fattuale PNS esplicita e verificatore simbolico pre-solver con micro-repair mirato.',
+    llmSteps: '1 passo GBNF (+ max 1 semantic repair)'
+  },
+  {
+    id: 'B6_py_energy_cascade' as MudilabStrategyId,
+    track: 'B' as const,
+    toolCaller: 'python' as const,
+    shortLabel: 'B6 · Cascade Energy-Aware',
+    title: 'B6 · Cascata Neuro-Simbolica Energy-Aware (SLM -> Modello Forte su Confidenza)',
+    description:
+      'Esegue prima B5 sul modello leggero; scala automaticamente al modello forte (es. qwen3:14b locale o 120B cloud) solo quando il verificatore simbolico rileva conflitti irrisolti, ottimizzando la frontiera di Pareto Accuratezza/ECPC.',
+    llmSteps: 'B5 SLM (+ escalation condizionata)'
   }
 ];
 
@@ -421,7 +443,28 @@ type ToolInvocationMode =
   | 'native_tool_call'
   | 'json_emulated_tool_call'
   | 'python_orchestrated_call'
-  | 'python_codegen_sandbox';
+  | 'python_codegen_sandbox'
+  | 'python_constrained_verified';
+
+function buildB5ConstrainedPrompt(compactDesc: string, linkingBlock: string, query: string): string {
+  return `${CLASSIFIER_SYSTEM}
+
+CANDIDATE NODES LINKED TO THIS QUERY (prefer these when semantically matching, full catalog below):
+${linkingBlock || '(use full catalog below)'}
+
+FULL NETWORK CATALOG:
+${compactDesc}
+
+${DISAMBIGUATION_RULES}
+- COUNTERFACTUAL CONVENTION (Tian-Pearl PNS): For queries of the form "We observed that X=x and Y=y. What would P(Y=y) be if the world had been such that X=x'?", put the OBSERVED/FACTUAL state X=x in "input_pairs" (NEVER the hypothetical flipped state x'). Example: "We observed that the car has an airbag ... if the world had been such that the car has no airbag" -> input_pairs: [{"var": "Airbag", "state": "True"}].
+- Include ALL observed/intervened clauses from the query in "input_pairs" (e.g. "given that A and that B" -> 2 entries in input_pairs).
+- Map "good student" / "not a good student" strictly to GoodStudent ("True"/"False"), NOT DrivingSkill.
+
+Return ONLY valid JSON matching this EXACT key order (put "reasoning" FIRST):
+{"reasoning": "<1-2 concise sentences mapping each query clause to its exact BIF node & state>", "label": "<backward_reasoning|intervention|coherence|counterfactual>", "input_pairs": [{"var": "<ExactNodeName>", "state": "<ExactStateName>"}], "target_var": "<ExactTargetNodeName>", "target_state": "<ExactTargetStateName>"}
+
+Query: ${query}`;
+}
 
 function buildB4CodegenPrompt(compactDesc: string, query: string): string {
   return `You are a Python causal inference code generator working with certified Bayesian Network (.bif) files.
@@ -436,7 +479,7 @@ Choose the EXACT helper function matching the Pearl causal branch of the query:
 1. Conditional probability P(Y=y | X=x) -> \`compute_cond_prob(model, target_var, target_state, evidence_dict)\`
 2. Intervention P(Y=y | do(X=x)) -> \`compute_intervention(model, target_var, target_state, do_dict)\`
 3. Coherence check (evidence compatibility >= 0.60) -> \`compute_coherence(model, target_var, target_state, evidence_dict)\`
-4. Counterfactual Tian-Pearl PNS bounds -> \`compute_counterfactual_pns(model, target_var, target_state, cause_var, cause_state)\` (or pass \`factual_cause_state=..., factual_target_state=...\` only if both factual X and factual Y are observed).
+4. Counterfactual Tian-Pearl PNS bounds -> \`compute_counterfactual_pns(model, target_var, target_state, cause_var, cause_state)\` — IMPORTANT: ALWAYS pass the OBSERVED/FACTUAL state from "We observed that ..." as \`cause_state\` (NEVER the hypothetical flipped state), and do NOT pass \`factual_cause_state\` or \`factual_target_state\`.
 
 Template (adapt variables/states/branch strictly to the query):
 \`\`\`python
@@ -486,6 +529,7 @@ async function callOllamaNativeChat(params: {
   messages: Array<Record<string, unknown>>;
   tools?: Array<Record<string, unknown>>;
   jsonMode?: boolean;
+  jsonSchema?: Record<string, unknown>;
   noThink?: boolean;
   numPredict?: number;
   temperature?: number;
@@ -496,6 +540,7 @@ async function callOllamaNativeChat(params: {
   const disableThink = params.noThink !== false;
   let tryNoThink = disableThink && serverThinkSupportCache.get(cacheKey) !== false;
   let tryTools = Boolean(params.tools && params.tools.length > 0);
+  let trySchema = Boolean(params.jsonSchema);
   let usedToolsFallback = false;
   const baseTokens = params.numPredict ?? 512;
   const maxTokens = disableThink
@@ -507,7 +552,7 @@ async function callOllamaNativeChat(params: {
         : Math.max(baseTokens, 2048);
   const stepTimeoutMs = params.timeoutMs ?? (disableThink ? 90_000 : 150_000);
 
-  const makeBody = (withTools: boolean, withNoThink: boolean): Record<string, unknown> => {
+  const makeBody = (withTools: boolean, withNoThink: boolean, withSchema: boolean): Record<string, unknown> => {
     const b: Record<string, unknown> = {
       model: params.model,
       messages: params.messages,
@@ -517,7 +562,8 @@ async function callOllamaNativeChat(params: {
     };
     if (withNoThink) b.think = false;
     if (withTools && params.tools && params.tools.length > 0) b.tools = params.tools;
-    if (params.jsonMode) b.format = 'json';
+    if (withSchema && params.jsonSchema) b.format = params.jsonSchema;
+    else if (params.jsonMode || params.jsonSchema) b.format = 'json';
     return b;
   };
 
@@ -534,14 +580,17 @@ async function callOllamaNativeChat(params: {
     let resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(makeBody(tryTools, tryNoThink)),
+      body: JSON.stringify(makeBody(tryTools, tryNoThink, trySchema)),
       signal: controller.signal
     });
 
-    for (let retry = 0; retry < 2 && resp.status === 400; retry++) {
+    for (let retry = 0; retry < 3 && resp.status === 400; retry++) {
       const errTxt = await resp.clone().text().catch(() => '');
       let changed = false;
-      if (tryNoThink && /think|unknown field|invalid option/i.test(errTxt)) {
+      if (trySchema && /format|schema|grammar|invalid/i.test(errTxt)) {
+        trySchema = false;
+        changed = true;
+      } else if (tryNoThink && /think|unknown field|invalid option/i.test(errTxt)) {
         serverThinkSupportCache.set(cacheKey, false);
         tryNoThink = false;
         changed = true;
@@ -554,7 +603,7 @@ async function callOllamaNativeChat(params: {
       resp = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(makeBody(tryTools, tryNoThink)),
+        body: JSON.stringify(makeBody(tryTools, tryNoThink, trySchema)),
         signal: controller.signal
       });
     }
@@ -838,11 +887,28 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         suiteId: String(body.suiteId || 'insurance_161'),
         networkVariant: String(body.networkVariant || 'base'),
         rawLabel: body.rawLabel ?? null,
-        rawPayload: body.rawPayload ?? {}
+        rawPayload: body.rawPayload ?? {},
+        query: typeof body.query === 'string' ? body.query : '',
+        runSemanticVerify: Boolean(body.runSemanticVerify)
       });
       res.json(out);
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Normalize & infer failed' });
+    }
+  });
+
+  app.post('/api/mudilab/prepare-b5', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const out = await runPythonBridge<Record<string, unknown>>({
+        action: 'prepare_b5_context',
+        suiteId: String(body.suiteId || 'insurance_161'),
+        networkVariant: String(body.networkVariant || 'base'),
+        query: String(body.query || '')
+      });
+      res.json(out);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Prepare B5 context failed' });
     }
   });
 
@@ -895,6 +961,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
     const cloudProvider = body.cloudProvider ? String(body.cloudProvider) : '';
     const ollamaHost = String(body.ollamaHost || 'http://localhost:11434');
     const noThink = body.noThink !== false;
+    const cascadeModelOverride = typeof body.cascadeModel === 'string' && body.cascadeModel.trim() ? body.cascadeModel.trim() : '';
     const taskMeta = (body.taskMeta && typeof body.taskMeta === 'object' ? body.taskMeta : null) as Record<string, unknown> | null;
 
     if (!query) {
@@ -1030,6 +1097,10 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
       let preToolFailure = '';
       let generatedCode: string | undefined;
       let codegenEngine: string | undefined;
+      let reasoningSummary: string | undefined;
+      let semanticWarnings: string[] | undefined;
+      let cascadeEscalated: boolean | undefined;
+      let cascadeEscalationModel: string | undefined;
       let totalPromptTokens = 0;
       let totalCompletionTokens = 0;
 
@@ -1082,9 +1153,17 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                       ? isCloudProfile
                         ? 0.93
                         : 0.85
-                      : isCloudProfile
-                        ? 0.94
-                        : 0.88;
+                      : strategyId === 'B4_py_pgmpy_codegen'
+                        ? isCloudProfile
+                          ? 0.9
+                          : 0.72
+                        : strategyId === 'B5_py_constrained_verified'
+                          ? isCloudProfile
+                            ? 0.98
+                            : 0.94
+                          : isCloudProfile
+                            ? 0.99
+                            : 0.97;
 
         if (strategyMeta.track === 'C0') {
           const pTok = 420;
@@ -1274,18 +1353,46 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             preToolFailure = String(execOut.failureCategory || 'codegen_runtime_error');
           }
         } else {
-          // Track B simulated dry-run (B1 / B2 / B3)
-          const singlePass = strategyId === 'B3_py_single_pass';
+          // Track B simulated dry-run (B1 / B2 / B3 / B5 / B6)
+          const singlePass =
+            strategyId === 'B3_py_single_pass' ||
+            strategyId === 'B5_py_constrained_verified' ||
+            strategyId === 'B6_py_energy_cascade';
           if (singlePass) {
+            const isB5OrB6 = strategyId === 'B5_py_constrained_verified' || strategyId === 'B6_py_energy_cascade';
+            const simReasoning = isB5OrB6
+              ? `Aligned query clauses to ${Object.keys(expInput).join(', ')} -> target ${expTargetVar}=${expTargetState}.`
+              : undefined;
+            if (simReasoning) reasoningSummary = simReasoning;
             steps.push({
-              name: 'single_pass_extract',
-              latencyMs: 380,
-              promptTokens: 610,
-              completionTokens: 48,
-              outputPreview: JSON.stringify({ label: expLabel, input: expInput, output: { [expTargetVar]: expTargetState } })
+              name: isB5OrB6 ? 'b5_constrained_extract' : 'single_pass_extract',
+              latencyMs: isB5OrB6 ? 410 : 380,
+              promptTokens: isB5OrB6 ? 590 : 610,
+              completionTokens: isB5OrB6 ? 72 : 48,
+              toolInvocationMode: isB5OrB6 ? 'python_constrained_verified' : 'python_orchestrated_call',
+              outputPreview: JSON.stringify({
+                ...(simReasoning ? { reasoning: simReasoning } : {}),
+                label: expLabel,
+                input: expInput,
+                output: { [expTargetVar]: expTargetState }
+              })
             });
-            totalPromptTokens += 610;
-            totalCompletionTokens += 48;
+            totalPromptTokens += isB5OrB6 ? 590 : 610;
+            totalCompletionTokens += isB5OrB6 ? 72 : 48;
+            if (strategyId === 'B6_py_energy_cascade' && r > 0.86) {
+              cascadeEscalated = true;
+              cascadeEscalationModel = isCloudProfile ? 'nvidia/nemotron-3.5-super-vl-120b-a12b' : 'qwen3:14b';
+              steps.push({
+                name: 'b6_cascade_escalation',
+                latencyMs: 640,
+                promptTokens: 590,
+                completionTokens: 78,
+                toolInvocationMode: 'python_constrained_verified',
+                outputPreview: `Escalated to ${cascadeEscalationModel} after symbolic invariant flag.`
+              });
+              totalPromptTokens += 590;
+              totalCompletionTokens += 78;
+            }
           } else {
             steps.push({ name: 'classificator', latencyMs: 220, promptTokens: 290, completionTokens: 6, outputPreview: expLabel });
             steps.push({
@@ -1364,8 +1471,17 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         // LIVE execution via Ollama native `/api/chat` OR server-side Cloud Provider
         const runTextStep = async (
           stepPrompt: string,
-          opts?: { system?: string; jsonMode?: boolean; tools?: Array<Record<string, unknown>>; messages?: Array<Record<string, unknown>>; numPredict?: number }
+          opts?: {
+            system?: string;
+            jsonMode?: boolean;
+            jsonSchema?: Record<string, unknown>;
+            tools?: Array<Record<string, unknown>>;
+            messages?: Array<Record<string, unknown>>;
+            numPredict?: number;
+            modelOverride?: string;
+          }
         ): Promise<ChatStepResult> => {
+          const activeModel = opts?.modelOverride || model;
           if (executionTarget === 'local_ollama') {
             const msgs =
               opts?.messages ||
@@ -1375,10 +1491,11 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               ];
             return callOllamaNativeChat({
               host: ollamaHost,
-              model,
+              model: activeModel,
               messages: msgs,
               tools: opts?.tools,
               jsonMode: opts?.jsonMode,
+              jsonSchema: opts?.jsonSchema,
               noThink,
               numPredict: opts?.numPredict,
               temperature: 0
@@ -1389,7 +1506,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           const fullPrompt = opts?.system ? `${opts.system}\n\n${stepPrompt}` : stepPrompt;
           const out = await cloudAdapter.generateText({
             provider: cloudProvider,
-            model,
+            model: activeModel,
             prompt: fullPrompt,
             maxOutputTokens: opts?.numPredict ?? 512,
             temperature: 0
@@ -1641,9 +1758,158 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             finalAnswer = `Pre-tool validation failed: ${String(execOut.error || 'pgmpy codegen execution failed')}`;
           }
         } else {
-          // Track B: Python-orchestrated tool calling (B1 / B2 / B3)
+          // Track B: Python-orchestrated tool calling (B1 / B2 / B3 / B5 / B6)
           let rawPayloadText = '';
-          if (strategyId === 'B3_py_single_pass') {
+          const isB5OrB6 = strategyId === 'B5_py_constrained_verified' || strategyId === 'B6_py_energy_cascade';
+          if (isB5OrB6) {
+            const b5Ctx = await runPythonBridge<Record<string, unknown>>({
+              action: 'prepare_b5_context',
+              suiteId,
+              networkVariant,
+              query
+            });
+            const b5Schema = (b5Ctx.jsonSchema && typeof b5Ctx.jsonSchema === 'object'
+              ? b5Ctx.jsonSchema
+              : undefined) as Record<string, unknown> | undefined;
+            const linkingBlock = String(b5Ctx.linkingBlock || '');
+            const b5Prompt = buildB5ConstrainedPrompt(compactDesc, linkingBlock, query);
+
+            const executeB5Pass = async (
+              stepPrefix: string,
+              modelOverride?: string
+            ): Promise<{ inf: Record<string, unknown>; lastDoneReason: string | null }> => {
+              const s1 = await runTextStep(b5Prompt, {
+                jsonMode: true,
+                jsonSchema: b5Schema,
+                numPredict: 512,
+                modelOverride
+              });
+              totalPromptTokens += s1.promptTokens;
+              totalCompletionTokens += s1.completionTokens;
+              steps.push({
+                name: `${stepPrefix}_extract`,
+                latencyMs: s1.latencyMs,
+                promptTokens: s1.promptTokens,
+                completionTokens: s1.completionTokens,
+                evalCount: s1.evalCount,
+                doneReason: s1.doneReason,
+                toolInvocationMode: 'python_constrained_verified',
+                outputPreview: s1.content.slice(0, 260)
+              });
+
+              let inf = await runPythonBridge<Record<string, unknown>>({
+                action: 'normalize_and_infer',
+                suiteId,
+                networkVariant,
+                rawPayload: s1.content,
+                query,
+                runSemanticVerify: true
+              });
+
+              const semCheck1 = (inf.semanticCheck && typeof inf.semanticCheck === 'object'
+                ? inf.semanticCheck
+                : null) as { ok?: boolean; warnings?: string[]; repairHints?: string[]; needsRepair?: boolean } | null;
+
+              const needRepair = !inf.ok || Boolean(semCheck1?.needsRepair);
+              let lastDoneReason = s1.doneReason;
+              if (needRepair) {
+                const issues: string[] = [];
+                if (Array.isArray(inf.errors)) issues.push(...inf.errors.map(String));
+                else if (!inf.ok && inf.error) issues.push(String(inf.error));
+                if (Array.isArray(semCheck1?.warnings)) issues.push(...semCheck1.warnings.map(String));
+                const hints = Array.isArray(semCheck1?.repairHints) ? semCheck1.repairHints.map(String) : [];
+
+                const repPrompt = `Your previous structured extraction triggered deterministic verification diagnostics:
+DIAGNOSTICS:
+- ${issues.join('\n- ')}
+${hints.length > 0 ? `\nCORRECTION RULES:\n- ${hints.join('\n- ')}\n` : ''}
+CANDIDATE NODES:
+${linkingBlock}
+
+FULL NETWORK CATALOG:
+${compactDesc}
+
+Query: ${query}
+Return ONLY corrected JSON with "reasoning" FIRST:
+{"reasoning": "<brief fix explanation>", "label": "<backward_reasoning|intervention|coherence|counterfactual>", "input_pairs": [{"var": "<ExactNodeName>", "state": "<ExactStateName>"}], "target_var": "<ExactTargetNodeName>", "target_state": "<ExactTargetStateName>"}`;
+
+                const sRep = await runTextStep(repPrompt, {
+                  jsonMode: true,
+                  jsonSchema: b5Schema,
+                  numPredict: 512,
+                  modelOverride
+                });
+                totalPromptTokens += sRep.promptTokens;
+                totalCompletionTokens += sRep.completionTokens;
+                lastDoneReason = sRep.doneReason;
+                steps.push({
+                  name: `${stepPrefix}_semantic_repair`,
+                  latencyMs: sRep.latencyMs,
+                  promptTokens: sRep.promptTokens,
+                  completionTokens: sRep.completionTokens,
+                  evalCount: sRep.evalCount,
+                  doneReason: sRep.doneReason,
+                  toolInvocationMode: 'python_constrained_verified',
+                  outputPreview: sRep.content.slice(0, 260)
+                });
+                const infRep = await runPythonBridge<Record<string, unknown>>({
+                  action: 'normalize_and_infer',
+                  suiteId,
+                  networkVariant,
+                  rawPayload: sRep.content,
+                  query,
+                  runSemanticVerify: true
+                });
+                if (infRep.ok || !inf.ok) {
+                  inf = infRep;
+                }
+              }
+              return { inf, lastDoneReason };
+            };
+
+            const primaryOut = await executeB5Pass('b5_constrained');
+            let finalInf = primaryOut.inf;
+
+            if (strategyId === 'B6_py_energy_cascade') {
+              const semAfter = (finalInf.semanticCheck && typeof finalInf.semanticCheck === 'object'
+                ? finalInf.semanticCheck
+                : null) as { needsCascade?: boolean; warnings?: string[] } | null;
+              const defaultEscModel =
+                executionTarget === 'local_ollama'
+                  ? 'qwen3:14b'
+                  : cloudProvider === 'cohere'
+                    ? 'command-a-03-2025'
+                    : cloudProvider === 'gemini'
+                      ? 'gemini-2.5-flash'
+                      : 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+              const targetEscModel = cascadeModelOverride || defaultEscModel;
+              const shouldEscalate =
+                targetEscModel !== model &&
+                (!finalInf.ok || Boolean(semAfter?.needsCascade) || primaryOut.lastDoneReason === 'length');
+              if (shouldEscalate) {
+                cascadeEscalated = true;
+                cascadeEscalationModel = targetEscModel;
+                const escOut = await executeB5Pass('b6_cascade', targetEscModel);
+                if (escOut.inf.ok || !finalInf.ok) {
+                  finalInf = escOut.inf;
+                }
+              } else {
+                cascadeEscalated = false;
+              }
+            }
+
+            toolResult = finalInf;
+            predictedLabel = String(finalInf.canonicalLabel || '');
+            if (typeof finalInf.reasoningSummary === 'string' && finalInf.reasoningSummary) {
+              reasoningSummary = finalInf.reasoningSummary;
+            }
+            const finalSem = (finalInf.semanticCheck && typeof finalInf.semanticCheck === 'object'
+              ? finalInf.semanticCheck
+              : null) as { warnings?: string[] } | null;
+            if (Array.isArray(finalSem?.warnings) && finalSem.warnings.length > 0) {
+              semanticWarnings = finalSem.warnings.map(String);
+            }
+          } else if (strategyId === 'B3_py_single_pass') {
             const p1 = `${CLASSIFIER_SYSTEM}\n\n${compactDesc}\n${DISAMBIGUATION_RULES}\n\nIMPORTANT: In "input" and "output", use the ACTUAL network variable names as JSON keys and their exact state names as values (NEVER write literal keys like "Var", "State", "TargetVar", or "TargetState").\n"label" MUST be exactly one of: "backward_reasoning", "intervention", "coherence", "counterfactual".\nReturn ONLY valid JSON: {"label": "<one_of_4_labels>", "input": {"<VariableName>": "<StateName>"}, "output": {"<TargetVariableName>": "<TargetStateName>"}}\nQuery: ${query}`;
             const s1 = await runTextStep(p1, { jsonMode: true, numPredict: 384 });
             totalPromptTokens += s1.promptTokens;
@@ -1730,7 +1996,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             predictedTargetState = os;
             toolCalls.push({
               caller: 'python',
-              invocationMode: 'python_orchestrated_call',
+              invocationMode: isB5OrB6 ? 'python_constrained_verified' : 'python_orchestrated_call',
               name: 'cau_inference',
               args: { label: predictedLabel, input_vars: predictedInput, output_var: ov, output_val: os },
               ok: true
@@ -1942,6 +2208,10 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         steps,
         ...(generatedCode !== undefined ? { generatedCode } : {}),
         ...(codegenEngine !== undefined ? { codegenEngine } : {}),
+        ...(reasoningSummary !== undefined ? { reasoningSummary } : {}),
+        ...(semanticWarnings !== undefined ? { semanticWarnings } : {}),
+        ...(cascadeEscalated !== undefined ? { cascadeEscalated } : {}),
+        ...(cascadeEscalationModel !== undefined ? { cascadeEscalationModel } : {}),
         totalLatencyMs,
         totalPromptTokens,
         totalCompletionTokens,

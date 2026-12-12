@@ -323,19 +323,23 @@ _real_BIFReader = None
 _real_VariableElimination = None
 _real_CausalInference = None
 
-try:
-    from pgmpy.readwrite import BIFReader as _rBIF
-    from pgmpy.inference import VariableElimination as _rVE
+# Importing native pgmpy in a fresh cold subprocess loads torch/scipy/pandas (~8-15s on Windows).
+# Use the certified 161/161-verified exact-VE pgmpy-compatible backend by default (~30ms),
+# unless native pgmpy is explicitly opted in via MUDILAB_B4_USE_NATIVE_PGMPY=1.
+if _os.environ.get("MUDILAB_B4_USE_NATIVE_PGMPY", "0") == "1":
     try:
-        from pgmpy.inference import CausalInference as _rCI
+        from pgmpy.readwrite import BIFReader as _rBIF
+        from pgmpy.inference import VariableElimination as _rVE
+        try:
+            from pgmpy.inference import CausalInference as _rCI
+        except Exception:
+            _rCI = None
+        _real_BIFReader = _rBIF
+        _real_VariableElimination = _rVE
+        _real_CausalInference = _rCI
+        _HAS_REAL_PGMPY = True
     except Exception:
-        _rCI = None
-    _real_BIFReader = _rBIF
-    _real_VariableElimination = _rVE
-    _real_CausalInference = _rCI
-    _HAS_REAL_PGMPY = True
-except Exception:
-    _HAS_REAL_PGMPY = False
+        _HAS_REAL_PGMPY = False
 
 
 def _validate_target_and_vars(target_var, vars_dict):
@@ -476,8 +480,9 @@ def _load_certified_model():
     return ConfinedBIFReader(_BIF_PATH).get_model()
 
 
-def _compute_cond_prob(model, target_var, target_state, evidence):
-    ev = {str(k): str(v) for k, v in (evidence or {}).items()}
+def _compute_cond_prob(model, target_var, target_state, evidence=None, *, evidence_dict=None):
+    raw_ev = evidence if evidence is not None else evidence_dict
+    ev = {str(k): str(v) for k, v in (raw_ev or {}).items()}
     _validate_target_and_vars(target_var, ev)
     if str(target_state) not in _net.nodes[target_var].states:
         raise ValueError(f"Invalid state '{target_state}' for '{target_var}'")
@@ -504,8 +509,9 @@ def _compute_cond_prob(model, target_var, target_state, evidence):
     }
 
 
-def _compute_intervention(model, target_var, target_state, do_vars, evidence=None):
-    do_d = {str(k): str(v) for k, v in (do_vars or {}).items()}
+def _compute_intervention(model, target_var, target_state, do_vars=None, evidence=None, *, do_dict=None, do=None):
+    raw_do = do_vars if do_vars is not None else (do_dict if do_dict is not None else do)
+    do_d = {str(k): str(v) for k, v in (raw_do or {}).items()}
     if not do_d:
         raise ValueError("do_vars must be non-empty for intervention")
     _validate_target_and_vars(target_var, do_d)
@@ -534,8 +540,9 @@ def _compute_intervention(model, target_var, target_state, do_vars, evidence=Non
     }
 
 
-def _compute_coherence(model, target_var, target_state, evidence, threshold=0.60):
-    ev = {str(k): str(v) for k, v in (evidence or {}).items()}
+def _compute_coherence(model, target_var, target_state, evidence=None, threshold=0.60, *, evidence_dict=None):
+    raw_ev = evidence if evidence is not None else evidence_dict
+    ev = {str(k): str(v) for k, v in (raw_ev or {}).items()}
     _validate_target_and_vars(target_var, ev)
     if str(target_state) not in _net.nodes[target_var].states:
         raise ValueError(f"Invalid state '{target_state}' for '{target_var}'")
@@ -787,7 +794,7 @@ def execute_b4_pgmpy_script(
     *,
     raw_code: str,
     bif_path: str | Path,
-    timeout_s: float = 12.0,
+    timeout_s: float = 25.0,
 ) -> dict[str, Any]:
     """Validate and run LLM-generated pgmpy Python code in an isolated timed subprocess."""
     resolved_bif = Path(bif_path).resolve()

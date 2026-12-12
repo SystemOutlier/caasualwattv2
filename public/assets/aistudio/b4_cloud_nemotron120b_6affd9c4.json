@@ -1,0 +1,2211 @@
+{
+  "title": "MUDILab 5-Version Live Experimental Campaign (Insurance + Asia + Sachs)",
+  "provider": "nvidia",
+  "models": [
+    "nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "suites": {
+    "insurance_161": 16
+  },
+  "elapsedS": 365.83,
+  "summaries": [
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "attempts": 16,
+      "scored": 16,
+      "failedBeforeInference": 0,
+      "correct": 5,
+      "accuracy": 0.3125,
+      "ci95": [
+        0.1416,
+        0.556
+      ],
+      "labelAccuracy": 0.4375,
+      "mappingAccuracy": 0.3125,
+      "toolInvokeRate": 0.9375,
+      "meanEnergyJ": 318.07,
+      "ecpcJ": 1017.82,
+      "ecpcIncrementalJ": 226.18,
+      "meanLatencyMs": 17670.4,
+      "byBranch": {
+        "cond_prob": {
+          "n": 4,
+          "correct": 1,
+          "accuracy": 0.25
+        },
+        "inter": {
+          "n": 4,
+          "correct": 2,
+          "accuracy": 0.5
+        },
+        "coherence": {
+          "n": 4,
+          "correct": 2,
+          "accuracy": 0.5
+        },
+        "counterfactual": {
+          "n": 4,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "byVariant": {
+        "base": {
+          "n": 8,
+          "correct": 3,
+          "accuracy": 0.375
+        },
+        "perturbed": {
+          "n": 8,
+          "correct": 2,
+          "accuracy": 0.25
+        }
+      },
+      "byDifficulty": {
+        "L1_easy": {
+          "n": 4,
+          "correct": 1,
+          "accuracy": 0.25
+        },
+        "L2_medium": {
+          "n": 6,
+          "correct": 2,
+          "accuracy": 0.3333
+        },
+        "L3_hard": {
+          "n": 6,
+          "correct": 2,
+          "accuracy": 0.3333
+        }
+      },
+      "failures": {
+        "codegen_runtime_error": 8,
+        "grounding_wrong_mapping": 2,
+        "codegen_syntax_error": 1
+      }
+    }
+  ],
+  "pairedMcNemar": {
+    "nvidia/nemotron-3.5-super-vl-120b-a12b": {
+      "B3_py_single_pass_vs_A2_llm_tools_typed": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B1_py_number_only_vs_A2_llm_tools_typed": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B3_py_single_pass_vs_C0_direct_llm": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B1_py_number_only_vs_B2_py_explained": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B4_py_pgmpy_codegen_vs_B3_py_single_pass": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      },
+      "B4_py_pgmpy_codegen_vs_C0_direct_llm": {
+        "n_pairs": 0,
+        "a_only": 0,
+        "b_only": 0,
+        "p_exact": 1.0
+      }
+    }
+  },
+  "runs": [
+    {
+      "runId": "mudi_1797092362282_3zf57",
+      "timestampUtc": "2026-12-12T16:19:22.282Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "Given that the driving quality is normal, how likely is it that the age of the driver is senior?",
+      "taskId": "CP1",
+      "ramo": "cond_prob",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "",
+            "input_vars": {},
+            "output_var": "",
+            "output_val": "",
+            "codegenEngine": "timeout"
+          },
+          "ok": false,
+          "error": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n)\n\nmodel = load_certified_model()\nres = compute_cond_prob(model, \"Age\", \"Senior\", {\"DrivQuality\": \"Normal\"})\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "timeout",
+        "predictedLabel": "",
+        "predictedInput": {},
+        "predictedTargetVar": "",
+        "predictedTargetState": "",
+        "probability": null,
+        "lower": null,
+        "upper": null,
+        "decision": null,
+        "answer": "",
+        "stdout": "",
+        "stderr": "",
+        "failureCategory": "codegen_runtime_error",
+        "error": "Sandbox execution timed out after 12.0s.",
+        "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4"
+      },
+      "finalAnswer": "Pre-tool validation failed: Sandbox execution timed out after 12.0s.",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 3104,
+          "promptTokens": 1216,
+          "completionTokens": 295,
+          "evalCount": 295,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n)\n\nmodel = load_certified_model()\nres = compute_cond_prob(model, \"Age\", \"Senior\", {\"DrivQuality\": \"Normal\"})\nprint(res[\"answer\"])\n```"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 12105.92,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n)\n\nmodel = load_certified_model()\nres = compute_cond_prob(model, \"Age\", \"Senior\", {\"DrivQuality\": \"Normal\"})\nprint(res[\"answer\"])",
+      "codegenEngine": "timeout",
+      "totalLatencyMs": 15211.61,
+      "totalPromptTokens": 1216,
+      "totalCompletionTokens": 295,
+      "energy": {
+        "grossJ": 273.81,
+        "incrementalJ": 60.85,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "FAIL",
+        "mappingStatus": "FAIL",
+        "toolStatus": "FAIL",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "codegen_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.211749",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092379724_3xy6i",
+      "timestampUtc": "2026-12-12T16:19:39.724Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "Given that the household owns another car, how likely is it that the socio-economic status is wealthy?",
+      "taskId": "CND01",
+      "ramo": "cond_prob",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "backward_reasoning",
+      "predictedInput": {
+        "OtherCar": "True"
+      },
+      "predictedTarget": {
+        "SocioEcon": "Wealthy"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "backward_reasoning",
+            "input_vars": {
+              "OtherCar": "True"
+            },
+            "output_var": "SocioEcon",
+            "output_val": "Wealthy",
+            "codegenEngine": "pgmpy"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n)\n\nmodel = load_certified_model()\nres = compute_cond_prob(model, \"SocioEcon\", \"Wealthy\", {\"OtherCar\": \"True\"})\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "pgmpy",
+        "predictedLabel": "backward_reasoning",
+        "predictedInput": {
+          "OtherCar": "True"
+        },
+        "predictedTargetVar": "SocioEcon",
+        "predictedTargetState": "Wealthy",
+        "probability": 0.013639626704953337,
+        "lower": null,
+        "upper": null,
+        "decision": null,
+        "answer": "P(SocioEcon=Wealthy | {'OtherCar': 'True'}) = 0.013640",
+        "stdout": "P(SocioEcon=Wealthy | {'OtherCar': 'True'}) = 0.013640",
+        "stderr": "",
+        "failureCategory": "none",
+        "error": null,
+        "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4"
+      },
+      "finalAnswer": "P(SocioEcon=Wealthy | {'OtherCar': 'True'}) = 0.013640",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 3946,
+          "promptTokens": 1215,
+          "completionTokens": 354,
+          "evalCount": 354,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n)\n\nmodel = load_certified_model()\nres = compute_cond_prob(model, \"SocioEcon\", \"Wealthy\", {\"OtherCar\": \"True\"})\nprint(res[\"answer\"])\n```"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 5808.18,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "P(SocioEcon=Wealthy | {'OtherCar': 'True'}) = 0.013640"
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n)\n\nmodel = load_certified_model()\nres = compute_cond_prob(model, \"SocioEcon\", \"Wealthy\", {\"OtherCar\": \"True\"})\nprint(res[\"answer\"])",
+      "codegenEngine": "pgmpy",
+      "totalLatencyMs": 9755.16,
+      "totalPromptTokens": 1215,
+      "totalCompletionTokens": 354,
+      "energy": {
+        "grossJ": 175.59,
+        "incrementalJ": 39.02,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 4.953336352198079e-12,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.013639626704953337,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.013640",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092401652_jxn44",
+      "timestampUtc": "2026-12-12T16:20:01.652Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "Given that the customer has a cautious risk aversion, how likely is it that the driver is senior?",
+      "taskId": "CND02",
+      "ramo": "cond_prob",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "",
+            "input_vars": {},
+            "output_var": "",
+            "output_val": "",
+            "codegenEngine": "timeout"
+          },
+          "ok": false,
+          "error": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n)\n\nmodel = load_certified_model()\nres = compute_cond_prob(model, \"Age\", \"Senior\", {\"RiskAversion\": \"Cautious\"})\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "timeout",
+        "predictedLabel": "",
+        "predictedInput": {},
+        "predictedTargetVar": "",
+        "predictedTargetState": "",
+        "probability": null,
+        "lower": null,
+        "upper": null,
+        "decision": null,
+        "answer": "",
+        "stdout": "",
+        "stderr": "",
+        "failureCategory": "codegen_runtime_error",
+        "error": "Sandbox execution timed out after 12.0s.",
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "Pre-tool validation failed: Sandbox execution timed out after 12.0s.",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 2145,
+          "promptTokens": 1217,
+          "completionTokens": 256,
+          "evalCount": 256,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n)\n\nmodel = load_certified_model()\nres = compute_cond_prob(model, \"Age\", \"Senior\", {\"RiskAversion\": \"Cautious\"})\nprint(res[\"answer\"])\n```"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 12098.59,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n)\n\nmodel = load_certified_model()\nres = compute_cond_prob(model, \"Age\", \"Senior\", {\"RiskAversion\": \"Cautious\"})\nprint(res[\"answer\"])",
+      "codegenEngine": "timeout",
+      "totalLatencyMs": 14243.93,
+      "totalPromptTokens": 1217,
+      "totalCompletionTokens": 256,
+      "energy": {
+        "grossJ": 256.39,
+        "incrementalJ": 56.98,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "FAIL",
+        "mappingStatus": "FAIL",
+        "toolStatus": "FAIL",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "codegen_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.221422",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092421570_jisdp",
+      "timestampUtc": "2026-12-12T16:20:21.570Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "Given that the injury liability cost is ten thousand dollars, how likely is it that there was no accident?",
+      "taskId": "CND04",
+      "ramo": "cond_prob",
+      "difficulty": "L2_medium",
+      "difficultyLabel": "L2 Medio",
+      "difficultyScore": 2,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "",
+            "input_vars": {},
+            "output_var": "",
+            "output_val": "",
+            "codegenEngine": "timeout"
+          },
+          "ok": false,
+          "error": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n)\n\nmodel = load_certified_model()\nres = compute_cond_prob(model, \"Accident\", \"None\", {\"ILiCost\": \"TenThou\"})\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "timeout",
+        "predictedLabel": "",
+        "predictedInput": {},
+        "predictedTargetVar": "",
+        "predictedTargetState": "",
+        "probability": null,
+        "lower": null,
+        "upper": null,
+        "decision": null,
+        "answer": "",
+        "stdout": "P(Accident=None | {'ILiCost': 'TenThou'}) = 0.464828\n<<<MUDILAB_B4_JSON>>>{\"ok\": true, \"error\": null, \"engineBackend\": \"pgmpy\", \"captured\": {\"label\": \"backward_reasoning\", \"input_vars\": {\"ILiCost\": \"TenThou\"}, \"target_var\": \"Accident\", \"target_state\": \"None\", \"probability\": 0.4648278638364197, \"lower\": null, \"upper\": null, \"decision\": null, \"answer\": \"P(Accident=None | {'ILiCost': 'TenThou'}) = 0.464828\", \"last_query\": {\"mode\": \"cond_prob\", \"target_var\": \"Accident\", \"input_vars\": {\"ILiCost\": \"TenThou\"}, \"dist\": {\"None\": 0.4648278638364197, \"Mild\": 0.112443535187168, \"Moderate\": 0.16074075223168455, \"Severe\": 0.2619878487447279}}}}\n",
+        "stderr": "",
+        "failureCategory": "codegen_runtime_error",
+        "error": "Sandbox execution timed out after 12.0s.",
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "Pre-tool validation failed: Sandbox execution timed out after 12.0s.",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 4143,
+          "promptTokens": 1218,
+          "completionTokens": 410,
+          "evalCount": 410,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n)\n\nmodel = load_certified_model()\nres = compute_cond_prob(model, \"Accident\", \"None\", {\"ILiCost\": \"TenThou\"})\nprint(res[\"answer\"])\n```"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 12010.01,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n)\n\nmodel = load_certified_model()\nres = compute_cond_prob(model, \"Accident\", \"None\", {\"ILiCost\": \"TenThou\"})\nprint(res[\"answer\"])",
+      "codegenEngine": "timeout",
+      "totalLatencyMs": 16153.45,
+      "totalPromptTokens": 1218,
+      "totalCompletionTokens": 410,
+      "energy": {
+        "grossJ": 290.76,
+        "incrementalJ": 64.61,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "FAIL",
+        "mappingStatus": "FAIL",
+        "toolStatus": "FAIL",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "codegen_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.464828",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092437740_tk1mx",
+      "timestampUtc": "2026-12-12T16:20:37.740Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the car has been stolen if we intervene to make it so that the car is worth ten thousand dollars?",
+      "taskId": "INT01",
+      "ramo": "inter",
+      "difficulty": "L2_medium",
+      "difficultyLabel": "L2 Medio",
+      "difficultyScore": 2,
+      "predictedLabel": "intervention",
+      "predictedInput": {
+        "CarValue": "TenThou"
+      },
+      "predictedTarget": {
+        "Theft": "True"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "intervention",
+            "input_vars": {
+              "CarValue": "TenThou"
+            },
+            "output_var": "Theft",
+            "output_val": "True",
+            "codegenEngine": "pgmpy"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n    compute_intervention,\n    compute_coherence,\n    compute_counterfactual_pns,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(model, \"Theft\", \"True\", {\"CarValue\": \"TenThou\"})\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "pgmpy",
+        "predictedLabel": "intervention",
+        "predictedInput": {
+          "CarValue": "TenThou"
+        },
+        "predictedTargetVar": "Theft",
+        "predictedTargetState": "True",
+        "probability": 0.0016689077788560821,
+        "lower": null,
+        "upper": null,
+        "decision": null,
+        "answer": "P(Theft=True | do({'CarValue': 'TenThou'})) = 0.001669",
+        "stdout": "P(Theft=True | do({'CarValue': 'TenThou'})) = 0.001669",
+        "stderr": "",
+        "failureCategory": "none",
+        "error": null,
+        "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4"
+      },
+      "finalAnswer": "P(Theft=True | do({'CarValue': 'TenThou'})) = 0.001669",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 3949,
+          "promptTokens": 1221,
+          "completionTokens": 413,
+          "evalCount": 413,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n    compute_intervention,\n    compute_coherence,\n    compute_counterfactual_pns,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(model, \"Theft\", \"True\", "
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 8940.33,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "P(Theft=True | do({'CarValue': 'TenThou'})) = 0.001669"
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n    compute_intervention,\n    compute_coherence,\n    compute_counterfactual_pns,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(model, \"Theft\", \"True\", {\"CarValue\": \"TenThou\"})\nprint(res[\"answer\"])",
+      "codegenEngine": "pgmpy",
+      "totalLatencyMs": 12889.96,
+      "totalPromptTokens": 1221,
+      "totalCompletionTokens": 413,
+      "energy": {
+        "grossJ": 232.02,
+        "incrementalJ": 51.56,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 7.885608203743455e-11,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.0016689077788560821,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.001669",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092465372_rijrn",
+      "timestampUtc": "2026-12-12T16:21:05.372Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the car is a current-year model if we intervene to make it so that the customer has an adventurous risk aversion?",
+      "taskId": "INT03",
+      "ramo": "inter",
+      "difficulty": "L1_easy",
+      "difficultyLabel": "L1 Facile",
+      "difficultyScore": 1,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "",
+            "input_vars": {},
+            "output_var": "",
+            "output_val": "",
+            "codegenEngine": "timeout"
+          },
+          "ok": false,
+          "error": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_intervention,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(\n    model,\n    target_var=\"VehicleYear\",\n    target_state=\"Current\",\n    do_dict={\"RiskAversion\": \"Adventurous\"},\n)\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "timeout",
+        "predictedLabel": "",
+        "predictedInput": {},
+        "predictedTargetVar": "",
+        "predictedTargetState": "",
+        "probability": null,
+        "lower": null,
+        "upper": null,
+        "decision": null,
+        "answer": "",
+        "stdout": "",
+        "stderr": "",
+        "failureCategory": "codegen_runtime_error",
+        "error": "Sandbox execution timed out after 12.0s.",
+        "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4"
+      },
+      "finalAnswer": "Pre-tool validation failed: Sandbox execution timed out after 12.0s.",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 2475,
+          "promptTokens": 1225,
+          "completionTokens": 313,
+          "evalCount": 313,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_intervention,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(\n    model,\n    target_var=\"VehicleYear\",\n    target_state=\"Current\",\n    do_dict={\"RiskAversion\": \"Ad"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 12154.28,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_intervention,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(\n    model,\n    target_var=\"VehicleYear\",\n    target_state=\"Current\",\n    do_dict={\"RiskAversion\": \"Adventurous\"},\n)\nprint(res[\"answer\"])",
+      "codegenEngine": "timeout",
+      "totalLatencyMs": 14630.13,
+      "totalPromptTokens": 1225,
+      "totalCompletionTokens": 313,
+      "energy": {
+        "grossJ": 263.34,
+        "incrementalJ": 58.52,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "FAIL",
+        "mappingStatus": "FAIL",
+        "toolStatus": "FAIL",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "codegen_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.348000",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092485449_tc029",
+      "timestampUtc": "2026-12-12T16:21:25.449Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the total property cost is ten thousand dollars if we intervene to make it so that the repair cost for the other car is one thousand dollars?",
+      "taskId": "INT02",
+      "ramo": "inter",
+      "difficulty": "L3_hard",
+      "difficultyLabel": "L3 Difficile",
+      "difficultyScore": 4,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "",
+            "input_vars": {},
+            "output_var": "",
+            "output_val": "",
+            "codegenEngine": "timeout"
+          },
+          "ok": false,
+          "error": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_intervention,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(model, \"PropCost\", \"TenThou\", {\"OtherCarCost\": \"Thousand\"})\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "timeout",
+        "predictedLabel": "",
+        "predictedInput": {},
+        "predictedTargetVar": "",
+        "predictedTargetState": "",
+        "probability": null,
+        "lower": null,
+        "upper": null,
+        "decision": null,
+        "answer": "",
+        "stdout": "",
+        "stderr": "",
+        "failureCategory": "codegen_runtime_error",
+        "error": "Sandbox execution timed out after 12.0s.",
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "Pre-tool validation failed: Sandbox execution timed out after 12.0s.",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 3687,
+          "promptTokens": 1230,
+          "completionTokens": 508,
+          "evalCount": 508,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_intervention,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(model, \"PropCost\", \"TenThou\", {\"OtherCarCost\": \"Thousand\"})\nprint(res[\"answer\"])\n```"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 12141.19,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_intervention,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(model, \"PropCost\", \"TenThou\", {\"OtherCarCost\": \"Thousand\"})\nprint(res[\"answer\"])",
+      "codegenEngine": "timeout",
+      "totalLatencyMs": 15828.23,
+      "totalPromptTokens": 1230,
+      "totalCompletionTokens": 508,
+      "energy": {
+        "grossJ": 284.91,
+        "incrementalJ": 63.31,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "FAIL",
+        "mappingStatus": "FAIL",
+        "toolStatus": "FAIL",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "codegen_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.311336",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092503566_8aut9",
+      "timestampUtc": "2026-12-12T16:21:43.566Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "What is the probability that the total property cost is a hundred thousand dollars if we intervene to make it so that the repair cost for this car is ten thousand dollars?",
+      "taskId": "INT04",
+      "ramo": "inter",
+      "difficulty": "L3_hard",
+      "difficultyLabel": "L3 Difficile",
+      "difficultyScore": 4,
+      "predictedLabel": "intervention",
+      "predictedInput": {
+        "ThisCarCost": "TenThou"
+      },
+      "predictedTarget": {
+        "PropCost": "HundredThou"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "intervention",
+            "input_vars": {
+              "ThisCarCost": "TenThou"
+            },
+            "output_var": "PropCost",
+            "output_val": "HundredThou",
+            "codegenEngine": "pgmpy"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_intervention,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(model, \"PropCost\", \"HundredThou\", {\"ThisCarCost\": \"TenThou\"})\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "pgmpy",
+        "predictedLabel": "intervention",
+        "predictedInput": {
+          "ThisCarCost": "TenThou"
+        },
+        "predictedTargetVar": "PropCost",
+        "predictedTargetState": "HundredThou",
+        "probability": 0.09175935537028883,
+        "lower": null,
+        "upper": null,
+        "decision": null,
+        "answer": "P(PropCost=HundredThou | do({'ThisCarCost': 'TenThou'})) = 0.091759",
+        "stdout": "P(PropCost=HundredThou | do({'ThisCarCost': 'TenThou'})) = 0.091759",
+        "stderr": "",
+        "failureCategory": "none",
+        "error": null,
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "P(PropCost=HundredThou | do({'ThisCarCost': 'TenThou'})) = 0.091759",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 3818,
+          "promptTokens": 1230,
+          "completionTokens": 421,
+          "evalCount": 421,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_intervention,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(model, \"PropCost\", \"HundredThou\", {\"ThisCarCost\": \"TenThou\"})\nprint(res[\"answer\"])\n```"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 10916.52,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "P(PropCost=HundredThou | do({'ThisCarCost': 'TenThou'})) = 0.091759"
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_intervention,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(model, \"PropCost\", \"HundredThou\", {\"ThisCarCost\": \"TenThou\"})\nprint(res[\"answer\"])",
+      "codegenEngine": "pgmpy",
+      "totalLatencyMs": 14734.48,
+      "totalPromptTokens": 1230,
+      "totalCompletionTokens": 421,
+      "energy": {
+        "grossJ": 265.22,
+        "incrementalJ": 58.94,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 2.0702888292589705e-09,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.09175935537028883,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "P=0.091759",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092523367_4ajo2",
+      "timestampUtc": "2026-12-12T16:22:03.367Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "Is it coherent that the medical cost is one thousand dollars given that the car is an older model and that the repair cost for this car is one thousand dollars?",
+      "taskId": "COH01",
+      "ramo": "coherence",
+      "difficulty": "L3_hard",
+      "difficultyLabel": "L3 Difficile",
+      "difficultyScore": 4,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "",
+            "input_vars": {},
+            "output_var": "",
+            "output_val": "",
+            "codegenEngine": "timeout"
+          },
+          "ok": false,
+          "error": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_coherence,\n)\n\nmodel = load_certified_model()\nres = compute_coherence(model, \"MedCost\", \"Thousand\", {\"VehicleYear\": \"Older\", \"ThisCarCost\": \"Thousand\"})\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "timeout",
+        "predictedLabel": "",
+        "predictedInput": {},
+        "predictedTargetVar": "",
+        "predictedTargetState": "",
+        "probability": null,
+        "lower": null,
+        "upper": null,
+        "decision": null,
+        "answer": "",
+        "stdout": "",
+        "stderr": "",
+        "failureCategory": "codegen_runtime_error",
+        "error": "Sandbox execution timed out after 12.0s.",
+        "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4"
+      },
+      "finalAnswer": "Pre-tool validation failed: Sandbox execution timed out after 12.0s.",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 3358,
+          "promptTokens": 1227,
+          "completionTokens": 566,
+          "evalCount": 566,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_coherence,\n)\n\nmodel = load_certified_model()\nres = compute_coherence(model, \"MedCost\", \"Thousand\", {\"VehicleYear\": \"Older\", \"ThisCarCost\": \"Thousand\"})\nprint(res[\"answer\"])\n```"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 12151.58,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_coherence,\n)\n\nmodel = load_certified_model()\nres = compute_coherence(model, \"MedCost\", \"Thousand\", {\"VehicleYear\": \"Older\", \"ThisCarCost\": \"Thousand\"})\nprint(res[\"answer\"])",
+      "codegenEngine": "timeout",
+      "totalLatencyMs": 15510.28,
+      "totalPromptTokens": 1227,
+      "totalCompletionTokens": 566,
+      "energy": {
+        "grossJ": 279.19,
+        "incrementalJ": 62.04,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": false,
+        "labelStatus": "FAIL",
+        "mappingStatus": "FAIL",
+        "toolStatus": "FAIL",
+        "numberStatus": "FAIL",
+        "decisionStatus": "FAIL",
+        "overallCorrect": false,
+        "failureCategory": "codegen_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output",
+          "coherence decision mismatch: expected=compatible, got=None"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "compatible (P=0.9880)",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092538883_xq4eh",
+      "timestampUtc": "2026-12-12T16:22:18.883Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "Is it coherent that the household owns another car given that the neighbourhood is in the suburbs and that the customer has completed the senior driver training?",
+      "taskId": "COH03",
+      "ramo": "coherence",
+      "difficulty": "L2_medium",
+      "difficultyLabel": "L2 Medio",
+      "difficultyScore": 2,
+      "predictedLabel": "coherence",
+      "predictedInput": {
+        "HomeBase": "Suburb",
+        "SeniorTrain": "True"
+      },
+      "predictedTarget": {
+        "OtherCar": "True"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "coherence",
+            "input_vars": {
+              "HomeBase": "Suburb",
+              "SeniorTrain": "True"
+            },
+            "output_var": "OtherCar",
+            "output_val": "True",
+            "codegenEngine": "pgmpy"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n    compute_intervention,\n    compute_coherence,\n    compute_counterfactual_pns,\n)\n\nmodel = load_certified_model()\nres = compute_coherence(model, \"OtherCar\", \"True\", {\"HomeBase\": \"Suburb\", \"SeniorTrain\": \"True\"})\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "pgmpy",
+        "predictedLabel": "coherence",
+        "predictedInput": {
+          "HomeBase": "Suburb",
+          "SeniorTrain": "True"
+        },
+        "predictedTargetVar": "OtherCar",
+        "predictedTargetState": "True",
+        "probability": 0.7335933523294901,
+        "lower": null,
+        "upper": null,
+        "decision": "compatible",
+        "answer": "Evidences are strongly compatible with OtherCar=True (probability=0.733593).",
+        "stdout": "Evidences are strongly compatible with OtherCar=True (probability=0.733593).",
+        "stderr": "",
+        "failureCategory": "none",
+        "error": null,
+        "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4"
+      },
+      "finalAnswer": "Evidences are strongly compatible with OtherCar=True (probability=0.733593).",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 4408,
+          "promptTokens": 1223,
+          "completionTokens": 547,
+          "evalCount": 547,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n    compute_intervention,\n    compute_coherence,\n    compute_counterfactual_pns,\n)\n\nmodel = load_certified_model()\nres = compute_coherence(model, \"OtherCar\", \"True\", "
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 7694.57,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Evidences are strongly compatible with OtherCar=True (probability=0.733593)."
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n    compute_intervention,\n    compute_coherence,\n    compute_counterfactual_pns,\n)\n\nmodel = load_certified_model()\nres = compute_coherence(model, \"OtherCar\", \"True\", {\"HomeBase\": \"Suburb\", \"SeniorTrain\": \"True\"})\nprint(res[\"answer\"])",
+      "codegenEngine": "pgmpy",
+      "totalLatencyMs": 12102.5,
+      "totalPromptTokens": 1223,
+      "totalCompletionTokens": 547,
+      "energy": {
+        "grossJ": 217.84,
+        "incrementalJ": 48.41,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": true,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "PASS",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 4.870509884291607e-09,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.7335933523294901,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": "compatible",
+        "expectedSummary": "compatible (P=0.7336)",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092558381_db358",
+      "timestampUtc": "2026-12-12T16:22:38.381Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "Is it coherent that the car has an antilock braking system given that the driver is senior and that the customer is not a good student?",
+      "taskId": "COH02",
+      "ramo": "coherence",
+      "difficulty": "L2_medium",
+      "difficultyLabel": "L2 Medio",
+      "difficultyScore": 3,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "",
+            "input_vars": {},
+            "output_var": "",
+            "output_val": "",
+            "codegenEngine": "timeout"
+          },
+          "ok": false,
+          "error": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_coherence,\n)\n\nmodel = load_certified_model()\nres = compute_coherence(model, \"Antilock\", \"True\", {\"Age\": \"Senior\", \"GoodStudent\": \"False\"})\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "timeout",
+        "predictedLabel": "",
+        "predictedInput": {},
+        "predictedTargetVar": "",
+        "predictedTargetState": "",
+        "probability": null,
+        "lower": null,
+        "upper": null,
+        "decision": null,
+        "answer": "",
+        "stdout": "",
+        "stderr": "",
+        "failureCategory": "codegen_runtime_error",
+        "error": "Sandbox execution timed out after 12.0s.",
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "Pre-tool validation failed: Sandbox execution timed out after 12.0s.",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 2955,
+          "promptTokens": 1226,
+          "completionTokens": 403,
+          "evalCount": 403,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_coherence,\n)\n\nmodel = load_certified_model()\nres = compute_coherence(model, \"Antilock\", \"True\", {\"Age\": \"Senior\", \"GoodStudent\": \"False\"})\nprint(res[\"answer\"])\n```"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 12159.11,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_coherence,\n)\n\nmodel = load_certified_model()\nres = compute_coherence(model, \"Antilock\", \"True\", {\"Age\": \"Senior\", \"GoodStudent\": \"False\"})\nprint(res[\"answer\"])",
+      "codegenEngine": "timeout",
+      "totalLatencyMs": 15114.26,
+      "totalPromptTokens": 1226,
+      "totalCompletionTokens": 403,
+      "energy": {
+        "grossJ": 272.06,
+        "incrementalJ": 60.46,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": false,
+        "labelStatus": "FAIL",
+        "mappingStatus": "FAIL",
+        "toolStatus": "FAIL",
+        "numberStatus": "FAIL",
+        "decisionStatus": "FAIL",
+        "overallCorrect": false,
+        "failureCategory": "codegen_runtime_error",
+        "absError": null,
+        "notes": [
+          "no numeric probability extracted from output",
+          "coherence decision mismatch: expected=compatible, got=None"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "compatible (P=0.7680)",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092575052_ht6oo",
+      "timestampUtc": "2026-12-12T16:22:55.052Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "Is it coherent that the household owns another car given that the repair cost for this car is a hundred thousand dollars and that the cushioning is excellent?",
+      "taskId": "COH04",
+      "ramo": "coherence",
+      "difficulty": "L3_hard",
+      "difficultyLabel": "L3 Difficile",
+      "difficultyScore": 4,
+      "predictedLabel": "coherence",
+      "predictedInput": {
+        "ThisCarCost": "HundredThou",
+        "Cushioning": "Excellent"
+      },
+      "predictedTarget": {
+        "OtherCar": "True"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "coherence",
+            "input_vars": {
+              "ThisCarCost": "HundredThou",
+              "Cushioning": "Excellent"
+            },
+            "output_var": "OtherCar",
+            "output_val": "True",
+            "codegenEngine": "pgmpy"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_coherence,\n)\n\nmodel = load_certified_model()\nres = compute_coherence(model, \"OtherCar\", \"True\", {\"ThisCarCost\": \"HundredThou\", \"Cushioning\": \"Excellent\"})\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "pgmpy",
+        "predictedLabel": "coherence",
+        "predictedInput": {
+          "ThisCarCost": "HundredThou",
+          "Cushioning": "Excellent"
+        },
+        "predictedTargetVar": "OtherCar",
+        "predictedTargetState": "True",
+        "probability": 0.7339765525652463,
+        "lower": null,
+        "upper": null,
+        "decision": "compatible",
+        "answer": "Evidences are strongly compatible with OtherCar=True (probability=0.733977).",
+        "stdout": "Evidences are strongly compatible with OtherCar=True (probability=0.733977).",
+        "stderr": "",
+        "failureCategory": "none",
+        "error": null,
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "Evidences are strongly compatible with OtherCar=True (probability=0.733977).",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 5931,
+          "promptTokens": 1227,
+          "completionTokens": 873,
+          "evalCount": 873,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_coherence,\n)\n\nmodel = load_certified_model()\nres = compute_coherence(model, \"OtherCar\", \"True\", {\"ThisCarCost\": \"HundredThou\", \"Cushioning\": \"Excellent\"})\nprint(res[\"answer\"])\n`"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 7356.23,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Evidences are strongly compatible with OtherCar=True (probability=0.733977)."
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_coherence,\n)\n\nmodel = load_certified_model()\nres = compute_coherence(model, \"OtherCar\", \"True\", {\"ThisCarCost\": \"HundredThou\", \"Cushioning\": \"Excellent\"})\nprint(res[\"answer\"])",
+      "codegenEngine": "pgmpy",
+      "totalLatencyMs": 13287.8,
+      "totalPromptTokens": 1227,
+      "totalCompletionTokens": 873,
+      "energy": {
+        "grossJ": 239.18,
+        "incrementalJ": 53.15,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": true,
+        "toolOk": true,
+        "numberOk": true,
+        "decisionOk": true,
+        "labelStatus": "PASS",
+        "mappingStatus": "PASS",
+        "toolStatus": "PASS",
+        "numberStatus": "PASS",
+        "decisionStatus": "PASS",
+        "overallCorrect": true,
+        "failureCategory": "none",
+        "absError": 5.4652462555537795e-09,
+        "notes": [],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": 0.7339765525652463,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": "compatible",
+        "expectedSummary": "compatible (P=0.7340)",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092614611_1dwxf",
+      "timestampUtc": "2026-12-12T16:23:34.611Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "We observed that the car has an airbag and that the cushioning is fair. What would the probability that the cushioning is fair be if the world had been such that the car has no airbag?",
+      "taskId": "CF01",
+      "ramo": "counterfactual",
+      "difficulty": "L2_medium",
+      "difficultyLabel": "L2 Medio",
+      "difficultyScore": 3,
+      "predictedLabel": "counterfactual",
+      "predictedInput": {
+        "Airbag": "False"
+      },
+      "predictedTarget": {
+        "Cushioning": "Fair"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "counterfactual",
+            "input_vars": {
+              "Airbag": "False"
+            },
+            "output_var": "Cushioning",
+            "output_val": "Fair",
+            "codegenEngine": "pgmpy"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_counterfactual_pns,\n)\n\nmodel = load_certified_model()\nres = compute_counterfactual_pns(\n    model,\n    target_var=\"Cushioning\",\n    target_state=\"Fair\",\n    cause_var=\"Airbag\",\n    cause_state=\"False\",\n    factual_cause_state=\"True\",\n    factual_target_state=\"Fair\",\n)\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "pgmpy",
+        "predictedLabel": "counterfactual",
+        "predictedInput": {
+          "Airbag": "False"
+        },
+        "predictedTargetVar": "Cushioning",
+        "predictedTargetState": "Fair",
+        "probability": null,
+        "lower": 0,
+        "upper": 1,
+        "decision": null,
+        "answer": "Counterfactual conditional_counterfactual bounds for Cushioning=Fair given {'Airbag': 'False'}: [0.000000, 1.000000].",
+        "stdout": "Counterfactual conditional_counterfactual bounds for Cushioning=Fair given {'Airbag': 'False'}: [0.000000, 1.000000].",
+        "stderr": "",
+        "failureCategory": "none",
+        "error": null,
+        "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4"
+      },
+      "finalAnswer": "Counterfactual conditional_counterfactual bounds for Cushioning=Fair given {'Airbag': 'False'}: [0.000000, 1.000000].",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 21118,
+          "promptTokens": 1237,
+          "completionTokens": 2938,
+          "evalCount": 2938,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_counterfactual_pns,\n)\n\nmodel = load_certified_model()\nres = compute_counterfactual_pns(\n    model,\n    target_var=\"Cushioning\",\n    target_state=\"Fair\",\n    cause_var=\"Airbag\",\n"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 14974.08,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Counterfactual conditional_counterfactual bounds for Cushioning=Fair given {'Airbag': 'False'}: [0.000000, 1.000000]."
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_counterfactual_pns,\n)\n\nmodel = load_certified_model()\nres = compute_counterfactual_pns(\n    model,\n    target_var=\"Cushioning\",\n    target_state=\"Fair\",\n    cause_var=\"Airbag\",\n    cause_state=\"False\",\n    factual_cause_state=\"True\",\n    factual_target_state=\"Fair\",\n)\nprint(res[\"answer\"])",
+      "codegenEngine": "pgmpy",
+      "totalLatencyMs": 36091.95,
+      "totalPromptTokens": 1237,
+      "totalCompletionTokens": 2938,
+      "energy": {
+        "grossJ": 649.66,
+        "incrementalJ": 144.37,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": false,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "FAIL",
+        "toolStatus": "PASS",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "grounding_wrong_mapping",
+        "absError": 0.8173,
+        "notes": [
+          "counterfactual bounds diff=0.817300 > tol=0.0005 (got [0.0000, 1.0000], expected [0.0000, 0.1827])"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": 0,
+        "extractedUpper": 1,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0000, 0.1827]",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092644641_mpvd7",
+      "timestampUtc": "2026-12-12T16:24:04.641Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "base",
+      "networkName": "Insurance",
+      "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "We observed that the car has no anti-theft device and that the car has been stolen. What would the probability that the car has been stolen be if the world had been such that the car has an anti-theft device?",
+      "taskId": "CF03",
+      "ramo": "counterfactual",
+      "difficulty": "L2_medium",
+      "difficultyLabel": "L2 Medio",
+      "difficultyScore": 3,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "",
+            "input_vars": {},
+            "output_var": "",
+            "output_val": "",
+            "codegenEngine": "timeout"
+          },
+          "ok": false,
+          "error": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "toolResult": {
+        "ok": false,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_intervention,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(model, \"Theft\", \"True\", {\"AntiTheft\": \"True\"})\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "timeout",
+        "predictedLabel": "",
+        "predictedInput": {},
+        "predictedTargetVar": "",
+        "predictedTargetState": "",
+        "probability": null,
+        "lower": null,
+        "upper": null,
+        "decision": null,
+        "answer": "",
+        "stdout": "",
+        "stderr": "",
+        "failureCategory": "codegen_runtime_error",
+        "error": "Sandbox execution timed out after 12.0s.",
+        "networkSha256": "39f9e706e9208e720a55a98b6811188b33a7292335a53373a9343a0c7065dab4"
+      },
+      "finalAnswer": "Pre-tool validation failed: Sandbox execution timed out after 12.0s.",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 7959,
+          "promptTokens": 1241,
+          "completionTokens": 1285,
+          "evalCount": 1285,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_intervention,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(model, \"Theft\", \"True\", {\"AntiTheft\": \"True\"})\nprint(res[\"answer\"])\n```"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 12066.02,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Sandbox execution timed out after 12.0s."
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_intervention,\n)\n\nmodel = load_certified_model()\nres = compute_intervention(model, \"Theft\", \"True\", {\"AntiTheft\": \"True\"})\nprint(res[\"answer\"])",
+      "codegenEngine": "timeout",
+      "totalLatencyMs": 20025.05,
+      "totalPromptTokens": 1241,
+      "totalCompletionTokens": 1285,
+      "energy": {
+        "grossJ": 360.45,
+        "incrementalJ": 80.1,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "FAIL",
+        "mappingStatus": "FAIL",
+        "toolStatus": "FAIL",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "codegen_runtime_error",
+        "absError": null,
+        "notes": [
+          "missing counterfactual [lower, upper] interval in output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0008, 0.0014]",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092679872_zbuu3",
+      "timestampUtc": "2026-12-12T16:24:39.872Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "none",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "We observed that the car has an airbag and that the cushioning is good. What would the probability that the cushioning is good be if the world had been such that the car has no airbag?",
+      "taskId": "CF02",
+      "ramo": "counterfactual",
+      "difficulty": "L3_hard",
+      "difficultyLabel": "L3 Difficile",
+      "difficultyScore": 4,
+      "predictedLabel": "",
+      "predictedInput": {},
+      "predictedTarget": {},
+      "adjustments": [],
+      "toolCalls": [],
+      "toolResult": {
+        "ok": false,
+        "codeExtracted": "",
+        "securityCheck": "SYNTAX_ERROR",
+        "engineBackend": "none",
+        "predictedLabel": "",
+        "predictedInput": {},
+        "predictedTargetVar": "",
+        "predictedTargetState": "",
+        "probability": null,
+        "lower": null,
+        "upper": null,
+        "decision": null,
+        "answer": "",
+        "stdout": "",
+        "stderr": "",
+        "failureCategory": "codegen_syntax_error",
+        "error": "Generated Python script is empty.",
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "Pre-tool validation failed: Generated Python script is empty.",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 31231,
+          "promptTokens": 1239,
+          "completionTokens": 4096,
+          "evalCount": 4096,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": ""
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 1.78,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Generated Python script is empty."
+        }
+      ],
+      "generatedCode": "",
+      "codegenEngine": "none",
+      "totalLatencyMs": 31233.52,
+      "totalPromptTokens": 1239,
+      "totalCompletionTokens": 4096,
+      "energy": {
+        "grossJ": 562.2,
+        "incrementalJ": 124.93,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": false,
+        "mappingOk": false,
+        "toolOk": false,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "FAIL",
+        "mappingStatus": "FAIL",
+        "toolStatus": "FAIL",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "codegen_syntax_error",
+        "absError": null,
+        "notes": [
+          "missing counterfactual [lower, upper] interval in output"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": null,
+        "extractedUpper": null,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0964, 0.2221]",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    },
+    {
+      "runId": "mudi_1797092709200_eukkp",
+      "timestampUtc": "2026-12-12T16:25:09.200Z",
+      "strategyId": "B4_py_pgmpy_codegen",
+      "track": "B",
+      "toolCaller": "python",
+      "toolInvocationMode": "python_codegen_sandbox",
+      "rawToolCalls": [],
+      "oracleVersion": "mudilab-oracle/2.2.0",
+      "benchmarkSha256": "91a5a809d1262a7347bbc4d5d83f8a3135d01a26bab2d5cb02defcc643cbffe1",
+      "suiteId": "insurance_161",
+      "networkVariant": "perturbed",
+      "networkName": "\"unknown\"",
+      "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443",
+      "executionTarget": "cloud_model",
+      "isSimulated": false,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cloudProvider": "nvidia",
+      "query": "We observed that the car is a current-year model and that the damage to this car is mild. What would the probability that the damage to this car is mild be if the world had been such that the car is an older model?",
+      "taskId": "CF04",
+      "ramo": "counterfactual",
+      "difficulty": "L3_hard",
+      "difficultyLabel": "L3 Difficile",
+      "difficultyScore": 4,
+      "predictedLabel": "counterfactual",
+      "predictedInput": {
+        "VehicleYear": "Older"
+      },
+      "predictedTarget": {
+        "ThisCarDam": "Mild"
+      },
+      "adjustments": [],
+      "toolCalls": [
+        {
+          "caller": "python",
+          "invocationMode": "python_codegen_sandbox",
+          "name": "pgmpy_sandbox",
+          "args": {
+            "label": "counterfactual",
+            "input_vars": {
+              "VehicleYear": "Older"
+            },
+            "output_var": "ThisCarDam",
+            "output_val": "Mild",
+            "codegenEngine": "pgmpy"
+          },
+          "ok": true
+        }
+      ],
+      "toolResult": {
+        "ok": true,
+        "codeExtracted": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n    compute_intervention,\n    compute_coherence,\n    compute_counterfactual_pns,\n)\n\nmodel = load_certified_model()\nres = compute_counterfactual_pns(\n    model,\n    \"ThisCarDam\",\n    \"Mild\",\n    \"VehicleYear\",\n    \"Older\",\n    factual_cause_state=\"Current\",\n    factual_target_state=\"Mild\",\n)\nprint(res[\"answer\"])",
+        "securityCheck": "PASSED",
+        "engineBackend": "pgmpy",
+        "predictedLabel": "counterfactual",
+        "predictedInput": {
+          "VehicleYear": "Older"
+        },
+        "predictedTargetVar": "ThisCarDam",
+        "predictedTargetState": "Mild",
+        "probability": null,
+        "lower": 0,
+        "upper": 0.9543768195823,
+        "decision": null,
+        "answer": "Counterfactual conditional_counterfactual bounds for ThisCarDam=Mild given {'VehicleYear': 'Older'}: [0.000000, 0.954377].",
+        "stdout": "Counterfactual conditional_counterfactual bounds for ThisCarDam=Mild given {'VehicleYear': 'Older'}: [0.000000, 0.954377].",
+        "stderr": "",
+        "failureCategory": "none",
+        "error": null,
+        "networkSha256": "8b572235b98da1c3716b68a7ad20bd17d80a12bcb8f92c8aee15ec1e5e780443"
+      },
+      "finalAnswer": "Counterfactual conditional_counterfactual bounds for ThisCarDam=Mild given {'VehicleYear': 'Older'}: [0.000000, 0.954377].",
+      "steps": [
+        {
+          "name": "pgmpy_python_codegen",
+          "latencyMs": 12665,
+          "promptTokens": 1244,
+          "completionTokens": 1974,
+          "evalCount": 1974,
+          "doneReason": "stop",
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "```python\nfrom mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n    compute_intervention,\n    compute_coherence,\n    compute_counterfactual_pns,\n)\n\nmodel = load_certified_model()\nres = compute_counterfactual_pns(\n    model,\n    \"T"
+        },
+        {
+          "name": "pgmpy_sandbox_exec",
+          "latencyMs": 13249.92,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "toolInvocationMode": "python_codegen_sandbox",
+          "outputPreview": "Counterfactual conditional_counterfactual bounds for ThisCarDam=Mild given {'VehicleYear': 'Older'}: [0.000000, 0.954377]."
+        }
+      ],
+      "generatedCode": "from mudilab_pgmpy_helper import (\n    load_certified_model,\n    compute_cond_prob,\n    compute_intervention,\n    compute_coherence,\n    compute_counterfactual_pns,\n)\n\nmodel = load_certified_model()\nres = compute_counterfactual_pns(\n    model,\n    \"ThisCarDam\",\n    \"Mild\",\n    \"VehicleYear\",\n    \"Older\",\n    factual_cause_state=\"Current\",\n    factual_target_state=\"Mild\",\n)\nprint(res[\"answer\"])",
+      "codegenEngine": "pgmpy",
+      "totalLatencyMs": 25914.79,
+      "totalPromptTokens": 1244,
+      "totalCompletionTokens": 1974,
+      "energy": {
+        "grossJ": 466.47,
+        "incrementalJ": 103.66,
+        "domain": "cloud_server",
+        "qualityBadge": "UNCERTAIN",
+        "sessionId": null,
+        "method": "physics_power_time_fallback",
+        "counterId": null,
+        "rawStatus": "ESTIMATED",
+        "qualityVerdict": "uncertain"
+      },
+      "verdict": {
+        "labelOk": true,
+        "mappingOk": false,
+        "toolOk": true,
+        "numberOk": false,
+        "decisionOk": null,
+        "labelStatus": "PASS",
+        "mappingStatus": "FAIL",
+        "toolStatus": "PASS",
+        "numberStatus": "FAIL",
+        "decisionStatus": "NOT_APPLICABLE",
+        "overallCorrect": false,
+        "failureCategory": "grounding_wrong_mapping",
+        "absError": 0.7265768195823,
+        "notes": [
+          "counterfactual bounds diff=0.726577 > tol=0.0005 (got [0.0000, 0.9544], expected [0.0116, 0.2278])"
+        ],
+        "evaluationMode": "tool_assisted",
+        "extractedProbability": null,
+        "extractedLower": 0,
+        "extractedUpper": 0.9543768195823,
+        "extractedDecision": null,
+        "expectedSummary": "[0.0116, 0.2278]",
+        "toleranceUsed": 0.0005,
+        "oracleVersion": "mudilab-oracle/2.2.0"
+      }
+    }
+  ]
+}

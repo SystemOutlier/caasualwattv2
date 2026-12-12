@@ -124,3 +124,57 @@ Le campagne lanciate dalla vista **MUDILab SUT** di CasualWatt o tramite CLI (`p
 | *Nuova Campagna 2* | `B1_py_number_only` | Insurance / Asia / Sachs | *(da acquisire)* | *(da acquisire)* | *(da acquisire)* | *(da acquisire)* | *(da calcolare)* |
 | *Nuova Campagna 3* | `B2_py_explained` | Insurance / Asia / Sachs | *(da acquisire)* | *(da acquisire)* | *(da acquisire)* | *(da acquisire)* | *(da calcolare)* |
 | *Nuova Campagna 4* | `B3_py_single_pass` | Insurance / Asia / Sachs | *(da acquisire)* | *(da acquisire)* | *(da acquisire)* | *(da acquisire)* | *(da calcolare)* |
+
+---
+
+## 7. Deep Research Neuro-Simbolica (2024–2026), Analisi Empirica degli Errori Residui e Strategie Evolute (`B4`, `B5`, `B6`)
+
+Le prime campagne live multi-modello su *Insurance* (base + perturbata) eseguite con `B3_py_single_pass` e con la strategia di code-generation `B4_py_pgmpy_codegen` hanno fornito un riscontro empirico cruciale: il problema della sintassi di chiamata ai tool è ormai risolto, mentre il collo di bottiglia residuo su modelli piccoli e medi è **puramente semantico-strutturale** e **dipendente dal budget di decodifica**.
+
+### 7.1 Classifica Empirica Attuale su `B3_py_single_pass` e Diagnostica degli Errori Residui
+
+| Modello | Ambiente | Strategia | Esiti (`B3`) | Accuratezza | Energia Media | ECPC (J/corretta) | Errori Residui Osservati |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `command-a-03-2025` | Cloud (Cohere) | `B3` | 16 / 16 | **100,0%** | 19,4 J | **19,4 J** | Nessuno |
+| `nemotron-3.5-super-vl-120b` | Cloud (NVIDIA) | `B3` | 12 / 12 | **100,0%** | 142,1 J | **142,1 J** | Nessuno |
+| `qwen3:14b` | Locale (Ollama) | `B3` | 12 / 12 | **100,0%** | 620,2 J | **620,2 J** | Nessuno |
+| `nemotron-3.5-lightning-30b` | Cloud (NVIDIA) | `B3` | 11 / 12 | **91,7%** | 87,4 J | **95,3 J** | 1 solo errore (`CF01`: inversione fattuale/ipotetico) |
+| `glm-5.3-flash` | Cloud (NVIDIA) | `B3` | 11 / 12 | **91,7%** | 93,8 J | **102,3 J** | 1 solo errore (`CF17`: inversione fattuale/ipotetico) |
+| `qwen3.5:4b` | Locale (Ollama) | `B3` | 14 / 16 | **87,5%** | 383,3 J | **438,0 J** | 2 errori (`COH02` sostituzione lessicale; `CF02` inversione fattuale/ipotetico) |
+| `nemotron-3-nano:4b` | Locale (Ollama) | `B3` | 10 / 12 | **83,3%** | 701,3 J | **841,6 J** | 2 errori (`CF01`, `CF17`: entrambi inversione fattuale/ipotetico) |
+| `qwen3-vl:8b` | Locale (Ollama) | `B3` | 0 / 3 (+1 timeout) | **0,0%** | 4.411 J | — | Esaurimento token in `<think>` (`done_reason=length`, output JSON vuoto) |
+
+Dall'analisi forense dei log JSON emergono **tre evidenze strutturali nette**:
+
+1. **Dominanza dell'errore controfattuale (inversione fattuale vs ipotetico)**: il **100% degli errori residui** di `nemotron-3.5-lightning-30b` (`CF01`), `glm-5.3-flash` (`CF17`) e `nemotron-3-nano:4b` (`CF01`, `CF17`), e il 50% di quelli di `qwen3.5:4b` (`CF02`), condivide la stessa causa radice: nella convenzione Tian–Pearl PNS adottata da MUDILab, il campo `input` deve contenere lo **stato fattuale osservato** (es. *"We observed that the car has an airbag (`Airbag=True`). Would the outcome have differed if it did not?"*), ma i modelli piccoli e medi estraggono spesso lo **stato ipotetico negato** (`Airbag=False`).
+2. **Sostituzione semantica su nodi lessicalmente espliciti (`COH02`)**: in query con 3 clausole di evidenza (es. *"not a good student, antilock braking system, adult"*), gli SLM tendono a sostituire un nodo diretto (`GoodStudent=False`) con un nodo concettualmente vicino (`DrivingSkill=SubStandard`), superando i controlli sintattici ma producendo un `grounding_wrong_mapping` silenzioso.
+3. **Limiti della Code-Generation libera (`B4_py_pgmpy_codegen`) su SLM locali**: nei test preliminari, chiedere a un SLM da 4B di generare codice Python `pgmpy` libero aumenta lo spazio d'azione sintattico (import, nomi metodi, parametri `VariableElimination`/`CausalInference`), incrementa la lunghezza del completamento (peggiorando latenza ed energia) e introduce errori di esecuzione (`codegen_syntax_error`, `codegen_runtime_error`) assenti nelle strategie a estrazione strutturata compatta. Il confronto sperimentale tra `B3` e `B4` resta comunque prezioso in tesi come prova empirica del principio *Minimal-Interface Neuro-Symbolic Offloading*: più stretta e deterministica è l'interfaccia tra LLM e solver simbolico, minore è la varianza di errore e minore è l'ECPC.
+
+### 7.2 Sintesi della Letteratura Neuro-Simbolica ed Energy-Aware (2024–2026)
+
+Una revisione mirata della letteratura recente su *structured extraction*, *schema-linking*, *constrained decoding* e *green LLM routing* identifica cinque tecniche complementari direttamente applicabili a MUDILab senza violare il perimetro black-box:
+
+1. **Constrained Decoding via Grammatiche GBNF / JSON Schema piatti** (*JSONSchemaBench*, Geng et al. 2025; motore `llama.cpp` / Ollama `format: <json_schema>`): vincolare la distribuzione logit in decodifica mediante FSM/GBNF porta la validità sintattica prossima al 100% ed elimina l'allucinazione dei nomi di variabili. La letteratura mette tuttavia in guardia contro due insidie implementative: (a) schemi ricorsivi o con `anyOf`/`oneOf`/`$ref` degradano compilazione e accuratezza su motori GBNF; occorrono **schemi piatti con `enum` omogenei di stringhe** compilati dinamicamente dal `.bif`; (b) forzare direttamente i token di etichetta prima del ragionamento degrada l'accuratezza semantica (*Let Me Speak Freely*, Tam et al. 2024).
+2. **Reasoning-First Key Ordering nello Schema Vincolato**: posizionare un breve campo `"reasoning"` **come prima chiave obbligatoria** dello schema JSON (prima di `label`, `input_pairs`, `target_var`, `target_state`) restituisce al modello la capacità autoregressiva di allineare le clausole testuali ai nodi del grafo prima di campionare i token vincolati dell'`enum`, evitando al contempo il costo energetico esplosivo delle lunghe tracce `<think>` non vincolate (come i 4.411 J/task osservati su `qwen3-vl:8b`).
+3. **Soft Schema-Linking Deterministico** (*DTS-SQL*, Pourreza & Rafiei 2024; *Magneto*, 2025; *X-Linking* / *LLMAEL*, 2025): anziché potare rigidamente il grafo (che rischia di escludere il nodo corretto — *over-filtering trap*), un linker lessicale/semantico deterministico a costo energetico nullo (`<1 ms`) evidenzia nel prompt i **top-k nodi candidati con ancore lessicali esplicite** (es. `"good student" -> GoodStudent`), mantenendo comunque disponibile il catalogo completo dei nodi BIF.
+4. **Verifica Simbolica Pre-Solver & Micro-Repair Mirato** (*SHARE*, 2025; *ErrorLLM*, 2025): prima di accettare l'output del solver, un **verificatore simbolico deterministico a zero energia** controlla invarianti semantici puramente black-box tra query naturale e mappatura estratta:
+   - *Invariante Controfattuale Fattuale*: verifica che il valore estratto per la causa binaria coincida con la clausola osservata (*"We observed that..."*) e non con la clausola ipotetica (*"what if ... had not..."*).
+   - *Invariante di Arità delle Evidenze*: verifica che il numero di coppie estratte non sia inferiore al numero di clausole congiunte rilevate nella query.
+   - *Invariante di Ancoraggio Lessicale*: segnala se una locuzione inequivocabile della query (es. `"good student"`, `"antilock"`, `"airbag"`, `"theft"`, `"senior"`) non compare tra le variabili mappate.
+   - *Invariante di Marcatore di Ramo*: controlla coerenza tra marcatori linguistici (`"suppose we intervene/force"`, `"are these evidences compatible"`, `"would ... have been different"`) e `label` scelta.
+   Solo se scatta un warning (o errore di schema) viene eseguito **al più 1 micro-repair mirato** con il feedback simbolico esatto; sulle query corrette al primo colpo il sovraccarico energetico è **0 J**.
+5. **Cascade Energy-Aware SLM → Modello Forte** (*GreenServ*, 2025; *AutoMix*, Aggarwal et al. 2024; *ScoutRoute* / *CP-Router*, 2025): eseguire sempre un SLM leggero locale (`qwen3.5:4b` o `nemotron-3-nano:4b`) come primo stadio e scalare verso un modello più capace (`qwen3:14b` locale o modello cloud) **esclusivamente** sui pochi casi in cui il verificatore simbolico rileva un conflitto non risolto o un troncamento (`done_reason="length"`). In letteratura questo paradigma abbatte l'energia media del 38–75% raggiungendo l'accuratezza del modello più grande sulla frontiera di Pareto.
+
+### 7.3 Architettura delle Nuove Strategie `B5` e `B6` in CasualWatt × MUDILab
+
+Sulla base della ricerca sopra esposta sono state progettate e implementate due nuove strategie in Track B, lasciando inalterata `B3_py_single_pass` per preservare la comparabilità longitudinale:
+
+| Strategia | Interfaccia LLM → Solver | Decodifica Vincolata | Schema-Linking | Verifica Simbolica Pre-Solver | Cascade / Escalation | Obiettivo sulla Frontiera di Pareto |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **`B3_py_single_pass`** | JSON compatto (1-pass) | JSON generico | No (catalogo piatto) | Solo sintattica (nomi/stati BIF) | No | Baseline single-pass veloce |
+| **`B4_py_pgmpy_codegen`** | Script Python `pgmpy` sandbox | No (codice libero) | No | AST security + esecuzione sandbox | No | Controllo *Program-of-Thought* / codegen |
+| **`B5_py_constrained_verified`** | JSON piatto Reasoning-First | **Sì (GBNF JSON Schema dinamico da `.bif`)** | **Sì (Soft top-k `<1 ms`)** | **Sì (4 invarianti semantici + max 1 micro-repair)** | No | Massima accuratezza da singolo SLM locale (~95–100%) con minimo sovraccarico energetico |
+| **`B6_py_energy_cascade`** | Pipeline `B5` + routing selettivo | **Sì (stadio 1 e 2)** | **Sì** | **Sì (gate di escalation deterministico)** | **Sì (SLM → Fallback solo se conflitto/troncamento)** | Accuratezza da modello 14B/120B con profilo energetico da modello 4B (ECPC minimo globale) |
+
+Entrambe le strategie registrano in modo trasparente nella traccia di esecuzione il campo `reasoningSummary`, eventuali `semanticWarnings` rilevati dal verificatore simbolico e, per `B6`, i flag `cascadeEscalated` e `cascadeEscalationModel`, sommando fedelmente nel computo CasualWatt (latenza, token, energia lorda e incrementale, ECPC) ogni eventuale micro-repair o escalation.
+

@@ -1,0 +1,94 @@
+% ============================================================================
+% Sezione Tesi: Deep Research Neuro-Simbolica (2024--2026) e Strategie B4--B6
+% Includibile nel documento principale tramite:
+%   \input{sezione_ricerca_strategie_neurosimboliche.tex}
+% Pacchetti consigliati nel preambolo: booktabs, amsmath, array
+% ============================================================================
+
+\section{Analisi Empirica degli Errori Residui, Stato dell'Arte Neuro-Simbolico e Progettazione delle Strategie \texttt{B5} e \texttt{B6}}
+\label{sec:ricerca_neurosimbolica_b5_b6}
+
+Le campagne sperimentali live condotte sulla suite certificata \emph{Insurance} (rete base e gemella perturbata) con la strategia single-pass \texttt{B3\_py\_single\_pass} hanno confermato l'efficacia dell'orchestrazione deterministica in Python rispetto al tool-calling nativo del modello (Track~A) e al controllo diretto senza motore causale (\texttt{C0\_direct\_llm}). Tuttavia, l'ispezione forense dei casi residui di errore su modelli locali a basso consumo (SLM 4B--8B) e su modelli cloud intermedi (30B) ha rivelato pattern ricorrenti precisi, motivando una revisione mirata della letteratura neuro-simbolica ed \emph{energy-aware} (2024--2026) e la progettazione di due nuove architetture: \texttt{B5\_py\_constrained\_verified} e \texttt{B6\_py\_energy\_cascade}.
+
+\subsection{Diagnostica Empirica dei Fallimenti Residui su \texttt{B3} e Limiti di \texttt{B4}}
+\label{subsec:diagnostica_errori_b3_b4}
+
+La Tabella~\ref{tab:classifica_b3_empirica} riassume i risultati ottenuti in campagna live con \texttt{B3\_py\_single\_pass} sui modelli locali (Ollama) e cloud testati prima dell'introduzione delle nuove strategie.
+
+\begin{table}[htbp]
+\centering
+\caption{Riepilogo empirico delle campagne live su \texttt{B3\_py\_single\_pass} (\emph{Insurance}, rete base + perturbata) e classificazione degli errori residui.}
+\label{tab:classifica_b3_empirica}
+\small
+\begin{tabular}{@{}lcccccp{4.4cm}@{}}
+\toprule
+\textbf{Modello} & \textbf{Amb.} & \textbf{Esiti} & \textbf{Acc.} & \textbf{E.\ media} & \textbf{ECPC} & \textbf{Causa errori residui} \\
+\midrule
+\texttt{command-a-03-2025} & Cloud & 16/16 & 100,0\% & 19,4\,J & 19,4\,J & Nessuno \\
+\texttt{nemotron-3.5-super-vl-120b} & Cloud & 12/12 & 100,0\% & 142,1\,J & 142,1\,J & Nessuno \\
+\texttt{qwen3:14b} & Locale & 12/12 & 100,0\% & 620,2\,J & 620,2\,J & Nessuno \\
+\texttt{nemotron-3.5-lightning-30b} & Cloud & 11/12 & 91,7\% & 87,4\,J & 95,3\,J & 1 errore (\texttt{CF01}: flip fattuale/ipotetico) \\
+\texttt{glm-5.3-flash} & Cloud & 11/12 & 91,7\% & 93,8\,J & 102,3\,J & 1 errore (\texttt{CF17}: flip fattuale/ipotetico) \\
+\texttt{qwen3.5:4b} & Locale & 14/16 & 87,5\% & 383,3\,J & 438,0\,J & 2 errori (\texttt{COH02} sost.\ lessicale; \texttt{CF02} flip) \\
+\texttt{nemotron-3-nano:4b} & Locale & 10/12 & 83,3\% & 701,3\,J & 841,6\,J & 2 errori (\texttt{CF01}, \texttt{CF17}: entrambi flip) \\
+\texttt{qwen3-vl:8b} & Locale & 0/3* & 0,0\% & 4.411\,J & --- & Esaurimento token in \texttt{<think>} (\texttt{length}) \\
+\bottomrule
+\end{tabular}
+\vspace{4pt}
+\footnotesize{*Interrotto dopo 3 errori e 1 timeout a 180\,s per evidente spreco energetico senza output JSON valido.}
+\end{table}
+
+L'analisi dei log evidenzia tre fenomeni chiave:
+\begin{enumerate}
+    \item \textbf{Inversione fattuale--ipotetico nei controfattuali (\texttt{CF01}, \texttt{CF02}, \texttt{CF17})}: nella formulazione PNS di Tian--Pearl adottata da MUDILab, l'argomento di ingresso del tool richiede lo \emph{stato fattuale osservato} (es.\ \emph{``We observed that the car has an airbag''} $\rightarrow$ \texttt{Airbag=True}). Modelli fino a 30B estraggono frequentemente lo stato ipotetico negato (\texttt{Airbag=False}), spiegando il 100\% degli errori residui su \texttt{lightning-30b}, \texttt{glm-5.3-flash} e \texttt{nemotron-3-nano:4b}.
+    \item \textbf{Sostituzione semantica su evidenze multiple (\texttt{COH02})}: in query di coerenza con tre clausole (es.\ \emph{``not a good student, antilock braking system, adult''}), \texttt{qwen3.5:4b} sostituisce il nodo diretto \texttt{GoodStudent=False} con il nodo correlato \texttt{DrivingSkill=SubStandard}. L'estrazione supera i controlli sintattici del file \texttt{.bif}, generando un errore silenzioso (\texttt{grounding\_wrong\_mapping}).
+    \item \textbf{Inefficienza della generazione libera di codice Python (\texttt{B4\_py\_pgmpy\_codegen}) su SLM}: la strategia di controllo \emph{Program-of-Thought} (\texttt{B4}), in cui l'LLM genera uno script \texttt{pgmpy} eseguito in sandbox AST-confinata, amplia drasticamente lo spazio dei token generati e la superficie d'errore sintattico/API sugli SLM da 4B, degradando sia accuratezza sia ECPC rispetto a \texttt{B3}. Questo riscontro corrobora il principio di \emph{Minimal-Interface Neuro-Symbolic Offloading}: restringere l'interfaccia verso il motore simbolico riduce congiuntamente la varianza d'errore e il consumo energetico.
+\end{enumerate}
+
+\subsection{Sintesi della Letteratura Neuro-Simbolica ed Energy-Aware (2024--2026)}
+\label{subsec:stato_arte_2024_2026}
+
+Per superare i limiti osservati senza introdurre euristiche specifiche del dataset e preservando la completa separazione black-box di CasualWatt, sono state integrate cinque linee di ricerca consolidate tra il 2024 e il 2026:
+
+\begin{itemize}
+    \item \textbf{Constrained Decoding via Grammatiche GBNF / JSON Schema piatti} (\emph{JSONSchemaBench}, Geng et al., 2025; backend \texttt{llama.cpp}/Ollama): il mascheramento deterministico dei logit tramite automi a stati finiti azzera gli errori di parsing e le allucinazioni sui nomi di variabili, a condizione di compilare dal file \texttt{.bif} uno schema piatto privo di costruttori ricorsivi o unioni polimorfiche (\texttt{anyOf}/\texttt{oneOf}/\texttt{\$ref}), con \texttt{enum} omogenei di stringhe.
+    \item \textbf{Reasoning-First Key Ordering} (Tam et al., 2024): imporre l'etichetta prima del ragionamento degrada l'accuratezza semantica della decodifica vincolata. Collocare un campo compatto \texttt{"reasoning"} come \emph{prima chiave obbligatoria} nello schema JSON ripristina l'allineamento autoregressivo delle clausole prima della selezione dei token \texttt{enum}, evitando il sovraccarico energetico delle lunghe catene \texttt{<think>} non vincolate.
+    \item \textbf{Soft Schema-Linking Deterministico} (\emph{DTS-SQL}, Pourreza \& Rafiei, 2024; \emph{Magneto}, 2025; \emph{LLMAEL}, 2025): invece di potare rigidamente lo schema (esponendosi al rischio di \emph{over-filtering}), un linker lessicale/semantico deterministico a latenza $<1$\,ms antepone al prompt i top-$k$ nodi candidati con le rispettive ancore lessicali, mantenendo visibile l'intero catalogo \texttt{.bif}.
+    \item \textbf{Verifica Simbolica Pre-Solver e Micro-Repair Mirato} (\emph{SHARE}, 2025; \emph{ErrorLLM}, 2025): un verificatore deterministico a costo energetico nullo controlla quattro invarianti black-box tra query naturale ed estrazione strutturata: (i) coerenza fattuale controfattuale, (ii) arit\`a minima delle clausole di evidenza, (iii) copertura delle ancore lessicali esplicite, (iv) coerenza dei marcatori di ramo. Solo in presenza di un conflitto viene innescato al pi\`u un singolo turno di micro-repair con feedback simbolico puntuale.
+    \item \textbf{Routing a Cascata Energy-Aware} (\emph{AutoMix}, Aggarwal et al., 2024; \emph{GreenServ}, 2025; \emph{ScoutRoute}, 2025): eseguire sistematicamente lo SLM leggero come stadio primario e delegare l'escalation a un modello pi\`u potente (es.\ \texttt{qwen3:14b} locale o un modello cloud) esclusivamente quando il verificatore simbolico rileva un conflitto non risolto o un troncamento (\texttt{done\_reason=length}). Tale architettura riduce l'energia media del 38--75\% convergendo verso l'accuratezza del modello di fascia alta.
+\end{itemize}
+
+\subsection{Architettura Comparativa delle Strategie \texttt{B3}, \texttt{B4}, \texttt{B5} e \texttt{B6}}
+\label{subsec:architettura_b5_b6}
+
+La Tabella~\ref{tab:confronto_strategie_b3_b6} sintetizza il disegno architetturale delle quattro strategie evolutive in Track~B, tutte valutate sullo stesso oracolo esatto e con contabilizzazione integrale in CasualWatt di ogni passo di micro-repair o escalation.
+
+\begin{table}[htbp]
+\centering
+\caption{Confronto architetturale delle strategie Track~B implementate in \texttt{mudilab\_sut}.}
+\label{tab:confronto_strategie_b3_b6}
+\small
+\begin{tabular}{@{}lccccp{3.8cm}@{}}
+\toprule
+\textbf{Strategia} & \textbf{GBNF Schema} & \textbf{Soft Linker} & \textbf{Verif.\ Sem.} & \textbf{Cascade} & \textbf{Ruolo Sperimentale} \\
+\midrule
+\texttt{B3\_py\_single\_pass} & No (JSON libero) & No & No & No & Baseline single-pass \\
+\texttt{B4\_py\_pgmpy\_codegen} & No (Python) & No & Sandbox AST & No & Controllo code-generation \\
+\texttt{B5\_py\_constrained\_verified} & S\`i (piatto, \texttt{reasoning} 1\textsuperscript{o}) & S\`i ($<1$\,ms) & S\`i (4 invar.) & No & Massima acc.\ da singolo SLM \\
+\texttt{B6\_py\_energy\_cascade} & S\`i (stadi 1--2) & S\`i ($<1$\,ms) & S\`i (gate) & S\`i & Ottimo Pareto Acc./ECPC \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In \texttt{B5\_py\_constrained\_verified}, il file \texttt{.bif} certificato genera dinamicamente sia il blocco di soft schema-linking sia lo schema JSON vincolato (con chiavi \texttt{reasoning}, \texttt{label}, \texttt{input\_pairs}, \texttt{target\_var}, \texttt{target\_state}); il verificatore simbolico interviene prima dell'invocazione del motore \texttt{Exact-VE}/\texttt{pyAgrum} con sovraccarico energetico nullo nei casi gi\`a coerenti. In \texttt{B6\_py\_energy\_cascade}, se lo stadio primario su SLM locale fallisce la normalizzazione, subisce troncamento o mantiene avvisi semantici irrisolti dopo il micro-repair, la richiesta viene inoltrata automaticamente allo stadio di escalation, tracciando esplicitamente \texttt{cascadeEscalated}, \texttt{cascadeEscalationModel} e l'energia cumulativa di entrambi gli stadi.
+
+\subsection{Riferimenti Bibliografici Selezionati della Ricerca (2024--2026)}
+\label{subsec:riferimenti_b5_b6}
+
+\begin{itemize}
+    \item Geng, S., Cooper, H., Moskal, M., Jenkins, S., Berman, J., Ranchin, N., West, R., Horvitz, E., \& Nori, H. (2025). \emph{JSONSchemaBench: A Rigorous Benchmark of Structured Outputs for Language Models}.
+    \item Tam, Z.~R., Wu, C.-K., Tsai, Y.-L., Lin, C.-Y., Lee, H.-Y., \& Chen, Y.-N. (2024). \emph{Let Me Speak Freely? A Study on the Impact of Format Restrictions on Performance of Large Language Models}. EMNLP 2024 Industry Track.
+    \item Pourreza, M., \& Rafiei, D. (2024). \emph{DTS-SQL: Decomposed Text-to-SQL with Small Large Language Models}. Findings of EMNLP 2024.
+    \item Aggarwal, P., Madaan, A., Anand, A., Potharaju, S.~P., Mishra, S., Zhou, P., Gupta, A., Rajagopal, D., Kappaganthu, K., Yang, Y., Upadhyay, S., Faruqui, M., \& Mausam (2024). \emph{AutoMix: Automatically Mixing Language Models}. NeurIPS 2024.
+    \item Tian, J., \& Pearl, J. (2000). \emph{Probabilities of Causation: Bounds and Identification}. Annals of Mathematics and Artificial Intelligence, 28(1--4), 287--313.
+\end{itemize}

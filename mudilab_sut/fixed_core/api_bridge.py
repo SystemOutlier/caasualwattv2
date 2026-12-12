@@ -32,8 +32,9 @@ from mudilab_sut.fixed_core.evaluator import (
     evaluate_prediction,
     run_evaluator_golden_audit,
 )
-from mudilab_sut.fixed_core.normalizer import canonicalize_label, normalize_translation
+from mudilab_sut.fixed_core.normalizer import canonicalize_label, extract_json_object, normalize_translation
 from mudilab_sut.fixed_core.pgmpy_sandbox import execute_b4_pgmpy_script
+from mudilab_sut.fixed_core.semantic_verifier import prepare_b5_context, verify_semantic_invariants
 from mudilab_sut.fixed_core.tools_fixed import cau_inference
 
 CUSTOM_DIR = DATA_ROOT / "custom"
@@ -568,6 +569,19 @@ def handle_normalize_and_infer(payload: dict[str, Any]) -> dict[str, Any]:
 
     raw_label = payload.get("rawLabel")
     raw_payload = payload.get("rawPayload")
+    query_str = str(payload.get("query") or "")
+    run_sem_verify = bool(payload.get("runSemanticVerify"))
+    reasoning_summary = ""
+    if isinstance(raw_payload, str):
+        try:
+            parsed_obj = extract_json_object(raw_payload)
+            if isinstance(parsed_obj.get("reasoning"), str):
+                reasoning_summary = parsed_obj["reasoning"].strip()[:400]
+        except Exception:
+            pass
+    elif isinstance(raw_payload, dict) and isinstance(raw_payload.get("reasoning"), str):
+        reasoning_summary = str(raw_payload["reasoning"]).strip()[:400]
+
     norm = normalize_translation(raw_payload, net, raw_label=raw_label)
     if not norm.ok:
         return {
@@ -577,7 +591,19 @@ def handle_normalize_and_infer(payload: dict[str, Any]) -> dict[str, Any]:
             "errors": norm.errors,
             "failureCategory": norm.failure_category,
             "networkSha256": net.sha256,
+            "reasoningSummary": reasoning_summary,
         }
+
+    sem_check: dict[str, Any] | None = None
+    if run_sem_verify and query_str:
+        sem_check = verify_semantic_invariants(
+            query=query_str,
+            canonical_label=norm.canonical_label or canonicalize_label(str(raw_label or "")),
+            input_vars=norm.input_vars,
+            output_var=norm.output_var,
+            output_val=norm.output_val,
+            net=net,
+        )
 
     inf = cau_inference(
         label=norm.canonical_label or canonicalize_label(str(raw_label or "")),
@@ -588,6 +614,10 @@ def handle_normalize_and_infer(payload: dict[str, Any]) -> dict[str, Any]:
     )
     inf["canonicalLabel"] = norm.canonical_label
     inf["adjustments"] = list(dict.fromkeys([*norm.adjustments, *inf.get("adjustments", [])]))
+    if reasoning_summary:
+        inf["reasoningSummary"] = reasoning_summary
+    if sem_check is not None:
+        inf["semanticCheck"] = sem_check
     return inf
 
 
@@ -662,6 +692,16 @@ def handle_execute_pgmpy_script(payload: dict[str, Any]) -> dict[str, Any]:
     return execute_b4_pgmpy_script(raw_code=raw_code, bif_path=bif_p, timeout_s=min(max(timeout_s, 2.0), 30.0))
 
 
+def handle_prepare_b5_context(payload: dict[str, Any]) -> dict[str, Any]:
+    suite_id = str(payload.get("suiteId") or "insurance_161")
+    variant = str(payload.get("networkVariant") or "base")
+    base_p, pert_p, _ = _resolve_suite_paths(suite_id)
+    bif_p = pert_p if variant == "perturbed" else base_p
+    net = load_bif_file(bif_p)
+    query = str(payload.get("query") or "")
+    return prepare_b5_context(query=query, net=net)
+
+
 def _dispatch(req: dict[str, Any]) -> dict[str, Any]:
     action = req.get("action")
     if action == "catalog":
@@ -674,6 +714,8 @@ def _dispatch(req: dict[str, Any]) -> dict[str, Any]:
         return handle_certify(req)
     if action == "normalize_and_infer":
         return handle_normalize_and_infer(req)
+    if action == "prepare_b5_context":
+        return handle_prepare_b5_context(req)
     if action == "execute_pgmpy_script":
         return handle_execute_pgmpy_script(req)
     if action == "evaluate":

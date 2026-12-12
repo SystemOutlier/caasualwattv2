@@ -2,6 +2,7 @@
 
 - **Run caricati**: 1078 | **Run accoppiati analizzati**: 1056 (`cloud_server`: 288, hardware locale: 768)
 - **Tabelle LaTeX**: `docs/tesi_mudilab/tabelle_tesi_mudilab.tex`
+- **Sezione LaTeX Deep Research & Strategie B4/B5/B6**: `docs/tesi_mudilab/sezione_ricerca_strategie_neurosimboliche.tex` (includibile con `\input{sezione_ricerca_strategie_neurosimboliche.tex}`)
 - **Figure SVG generate**: `figura_pareto_cloud.svg`, `figura_base_vs_perturbata_cloud.svg`, `figura_errori_cloud.svg`, `figura_pareto_locale_cpu.svg`, `figura_errori_locale_cpu.svg`
 
 ## Come rigenerare dopo la campagna locale sul tuo PC

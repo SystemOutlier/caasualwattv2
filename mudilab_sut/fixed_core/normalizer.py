@@ -251,7 +251,18 @@ def normalize_translation(
         if fallback_lbl in ("backward_reasoning", "intervention", "coherence", "counterfactual", "influence"):
             trace.canonical_label = fallback_lbl
 
-    raw_input = data.get("input") or data.get("evidence") or data.get("input_vars") or {}
+    raw_input = data.get("input") or data.get("evidence") or data.get("input_vars")
+    if raw_input is None and isinstance(data.get("input_pairs"), list):
+        reconstructed: dict[str, Any] = {}
+        for pair in data["input_pairs"]:
+            if isinstance(pair, dict):
+                pk = pair.get("var") or pair.get("variable") or pair.get("name")
+                pv = pair.get("state") if "state" in pair else pair.get("value")
+                if pk is not None and str(pk).strip() != "":
+                    reconstructed[str(pk)] = pv
+        raw_input = reconstructed
+    if raw_input is None:
+        raw_input = {}
     raw_output = data.get("output") or data.get("target") or {}
 
     if not isinstance(raw_input, dict):
@@ -259,11 +270,15 @@ def normalize_translation(
         trace.failure_category = "grounding_parse_error"
         return trace
 
-    # Allow either {"output": {"Age": "Senior"}} or {"output_var": "Age", "output_val": "Senior"}
+    # Allow {"output": {"Age": "Senior"}}, {"output_var": ..., "output_val": ...}, or B5 {"target_var": ..., "target_state": ...}
     if isinstance(raw_output, dict) and len(raw_output) >= 1:
         raw_out_k, raw_out_v = next(iter(raw_output.items()))
+    elif "target_var" in data and "target_state" in data:
+        raw_out_k, raw_out_v = data["target_var"], data["target_state"]
     elif "output_var" in data and "output_val" in data:
         raw_out_k, raw_out_v = data["output_var"], data["output_val"]
+    elif data.get("target_var"):
+        raw_out_k, raw_out_v = data["target_var"], ""
     elif data.get("output_var"):
         raw_out_k, raw_out_v = data["output_var"], ""
     else:

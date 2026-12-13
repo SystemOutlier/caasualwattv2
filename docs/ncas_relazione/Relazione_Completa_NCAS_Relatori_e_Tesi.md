@@ -1,6 +1,6 @@
 # NCAS (*Neuro-Symbolic Causal Assessment Suite*): Valutazione Energetica e Architetturale di Small Language Models su Inferenza Causale con Strumenti Esterni
 
-**Relazione Tecnico-Scientifica Completa per il Professore e la Relatrice** *(struttura modulare pronta per il riuso diretto nella Tesi Magistrale)*  
+**Relazione Tecnico-Scientifica Completa**  
 **Piattaforma di misura:** CasualWatt (isolamento *black-box*, domini fisici separati `EMI/RAPL` vs `Roofline Tier-2`)  
 **Pacchetto allegato:** `NCAS_Pacchetto_Allegato_Relazione.zip` (codice sorgente NCAS, dati certificati `.bif`/`.csv`, riferimento storico immutabile, test unitari, figure SVG e manifest SHA-256)
 
@@ -53,7 +53,7 @@ Il presente lavoro nasce per rispondere sperimentalmente alla seguente **domanda
 
 > **RQ0:** *«Un modello SLM, utilizzando tool e strumenti esterni, può eguagliare o superare le prestazioni di un LLM di frontiera risparmiando energia?»*
 
-Per rendere RQ0 falsificabile e misurabile in modo riproducibile, la ricerca è stata articolata in quattro sotto-domande operative:
+Per rendere RQ0 verificabile empiricamente e misurabile in modo riproducibile, la ricerca è stata articolata in quattro sotto-domande operative:
 
 - **RQ1 (Architettura di orchestrazione — Track A vs Track B):** A parità di modello e di solver causale esatto, quanto incidono accuratezza ed energia del passaggio da un agente autonomo *ReAct* (Track A) a una pipeline neuro-simbolica orchestrata da Python con estrazione strutturata (Track B)?
 - **RQ2 (Costo della prosa e decodifica vincolata):** Qual è il sovraccarico energetico della generazione narrativa (*Agent 3* / risposta discorsiva, `B2` vs `B1`) e quale guadagno si ottiene imponendo una grammatica formale di uscita (`GBNF` / `llguidance`) abbinata a verifica simbolica (`B5`)?

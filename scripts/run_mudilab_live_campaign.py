@@ -597,7 +597,7 @@ def main() -> None:
     parser.add_argument(
         "--baseline-v2-full",
         action="store_true",
-        help="Capture full baseline-v2 (both pre-load and post-load idle baselines, drift %, uncertainty, and session diagnostics) on local hardware runs.",
+        help="Capture full baseline-v2 (both pre-load and post-load idle baselines, drift %%, uncertainty, and session diagnostics) on local hardware runs.",
     )
     parser.add_argument("--models", nargs="+", default=["command-r7b-12-2024", "command-a-03-2025"])
     parser.add_argument("--cascade-model", default="", help="Optional fallback model for B6_py_energy_cascade (e.g. qwen3:14b)")

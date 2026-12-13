@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 650" width="1120" height="650" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#334155"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrow-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <filter id="card-shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+  <rect x="0" y="0" width="1120" height="650" fill="#FFFFFF"/>
+  <text x="36" y="38" font-size="19" font-weight="700" fill="#0F172A">Architettura di Sistema CasualWatt x NCAS (Neuro-Symbolic Causal Assessment Suite)</text>
+  <text x="36" y="60" font-size="12.5" fill="#475569">Separazione rigorosa tra piattaforma metrologica (CasualWatt) e System Under Test causale black-box (NCAS / mudilab_sut)</text>
+  <line x1="36" y1="74" x2="1084" y2="74" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="36" y="92" width="1048" height="86" rx="10" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <text x="50" y="116" font-size="13" font-weight="700" fill="#1D4ED8">LIVELLO 1 — Interfaccia Sperimentale &amp; Automazione Campagne</text>
+  <rect x="932.0" y="101" width="142.0" height="20" rx="5" fill="#DBEAFE"/>
+  <text x="1003.0" y="115" text-anchor="middle" font-size="10" font-weight="700" fill="#1E40AF">Orchestration UI/CLI</text>
+  <text x="50" y="136" font-size="11.2" fill="#334155">• Web Workbench React/TypeScript (porta 3000) + CLI riproducibile run_mudilab_live_campaign.py (--workers 1, --resume, checkpoint)</text>
+  <text x="50" y="152" font-size="11.2" fill="#334155">• Generatore Pacchetto Tesi (generate_mudilab_thesis_pack.py): tabelle LaTeX, Wilson CI 95%, test McNemar esatti e figure SVG</text>
+  <rect x="36" y="206" width="650" height="118" rx="10" fill="#F8FAFC" stroke="#64748B" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <text x="50" y="230" font-size="13" font-weight="700" fill="#0F172A">LIVELLO 2 — Backend Orchestrator (src/server/mudilabService.ts)</text>
+  <rect x="495.6" y="215" width="180.4" height="20" rx="5" fill="#E2E8F0"/>
+  <text x="585.8" y="229" text-anchor="middle" font-size="10" font-weight="700" fill="#334155">Express API /api/mudilab/*</text>
+  <text x="50" y="250" font-size="11.2" fill="#334155">• Esegue tutte le 9 strategie ortogonali in modo stateless (T = 0): C0 | Track A (A1–A2) | Track B (B1–B6)</text>
+  <text x="50" y="266" font-size="11.2" fill="#334155">• Adattatori inferenza isolati: Ollama /api/chat (GBNF) • llama-server (llguidance Lark / GBNF) • Cloud API (NVIDIA/Cohere)</text>
+  <text x="50" y="282" font-size="11.2" fill="#334155">• Nessun fallback silenzioso: traccia token (in/out), latenza, aggiustamenti, warning simbolici, micro-repair ed escalation</text>
+  <rect x="716" y="206" width="368" height="396" rx="10" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <text x="730" y="230" font-size="13" font-weight="700" fill="#5B21B6">PIATTAFORMA METROLOGICA: CasualWatt</text>
+  <rect x="944.8" y="215" width="129.2" height="20" rx="5" fill="#EDE9FE"/>
+  <text x="1009.4" y="229" text-anchor="middle" font-size="10" font-weight="700" fill="#5B21B6">Metrologia Isolata</text>
+  <text x="730" y="250" font-size="11.2" fill="#334155">Indipendente e agnostica rispetto a NCAS</text>
+  <text x="730" y="266" font-size="11.2" fill="#334155">(verificato da test automatici black-box)</text>
+  <text x="730" y="282" font-size="11.2" fill="#334155"></text>
+  <text x="730" y="298" font-size="11.2" fill="#334155">1. Dominio Locale Hardware (cpu_package):</text>
+  <text x="730" y="314" font-size="11.2" fill="#334155">   • Windows 11 EMI / Intel RAPL (20 Hz)</text>
+  <text x="730" y="330" font-size="11.2" fill="#334155">   • Protocollo baseline-v2 (pre/post idle)</text>
+  <text x="730" y="346" font-size="11.2" fill="#334155">   • Energia lorda E_gross &amp; incr. E_inc</text>
+  <text x="730" y="362" font-size="11.2" fill="#334155">   • Quality Gate fail-closed: VALID / UNAVAIL</text>
+  <text x="730" y="378" font-size="11.2" fill="#334155"></text>
+  <text x="730" y="394" font-size="11.2" fill="#334155">2. Dominio Cloud Stimato (cloud_server):</text>
+  <text x="730" y="410" font-size="11.2" fill="#334155">   • Modello Roofline Tier-2 MoE (H100, PUE 1.2)</text>
+  <text x="730" y="426" font-size="11.2" fill="#334155">   • Esplicitamente marcato UNCERTAIN</text>
+  <text x="730" y="442" font-size="11.2" fill="#334155">   • Divieto di somma con misure RAPL</text>
+  <text x="730" y="458" font-size="11.2" fill="#334155"></text>
+  <text x="730" y="474" font-size="11.2" fill="#334155">3. Metriche Quality-Adjusted:</text>
+  <text x="730" y="490" font-size="11.2" fill="#334155">   • ECPC = Sum(E_all_runs) / N_correct</text>
+  <text x="730" y="506" font-size="11.2" fill="#334155">   • Frontiera di Pareto &amp; McNemar accoppiato</text>
+  <line x1="701" y1="194" x2="701" y2="612" stroke="#7C3AED" stroke-width="2" stroke-dasharray="7,5"/>
+  <rect x="646" y="576" width="110" height="22" rx="4" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1"/>
+  <text x="701" y="591" text-anchor="middle" font-size="10" font-weight="700" fill="#5B21B6">CONFINE BLACK-BOX</text>
+  <rect x="36" y="354" width="650" height="128" rx="10" fill="#ECFDF5" stroke="#0F766E" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <text x="50" y="378" font-size="13" font-weight="700" fill="#0F766E">LIVELLO 3 — Nucleo Causale Certificato NCAS (mudilab_sut/fixed_core/)</text>
+  <rect x="521.2" y="363" width="154.8" height="20" rx="5" fill="#CCFBF1"/>
+  <text x="598.6" y="377" text-anchor="middle" font-size="10" font-weight="700" fill="#115E59">NCAS Core (17/17 test)</text>
+  <text x="50" y="398" font-size="11.2" fill="#334155">• bif_engine.py &amp; tools_fixed.py: inferenza esatta dual-engine (pgmpy &lt;-&gt; Exact-VE) su 4 rami di Pearl (incl. Tian–Pearl PNS)</text>
+  <text x="50" y="414" font-size="11.2" fill="#334155">• normalizer.py: parser JSON sicuro (zero eval()) + mappatura canonica tracciata (adjustments) su vocabolario .bif</text>
+  <text x="50" y="430" font-size="11.2" fill="#334155">• semantic_verifier.py: Soft Schema-Linker (&lt;1 ms), builder JSON Schema/Lark e verificatore simbolico a 6 invarianti</text>
+  <text x="50" y="446" font-size="11.2" fill="#334155">• pgmpy_sandbox.py (AST sicuro per B4) • evaluator.py (oracolo unificato tol = 0.0005) • api_bridge.py (ponte stdin/stdout)</text>
+  <rect x="36" y="510" width="420" height="92" rx="10" fill="#FFFBEB" stroke="#D97706" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <text x="50" y="534" font-size="13" font-weight="700" fill="#B45309">LIVELLO 4 — Reti &amp; Batterie Certificate (bnlearn)</text>
+  <rect x="323.2" y="519" width="122.8" height="20" rx="5" fill="#FEF3C7"/>
+  <text x="384.6" y="533" text-anchor="middle" font-size="10" font-weight="700" fill="#92400E">SHA-256 Certified</text>
+  <text x="50" y="554" font-size="11.2" fill="#334155">• Insurance (27 nodi, 161 query) • Asia (8 nodi, 24) • Sachs (11 nodi, 24)</text>
+  <text x="50" y="570" font-size="11.2" fill="#334155">• Gemelle perturbate Dirichlet(1) anti-memorizzazione</text>
+  <text x="50" y="586" font-size="11.2" fill="#334155">• Impronte crittografiche SHA-256 verificate ad ogni run</text>
+  <rect x="472" y="510" width="214" height="92" rx="10" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <text x="486" y="534" font-size="13" font-weight="700" fill="#334155">Riferimento Storico</text>
+  <rect x="604.4" y="519" width="71.6" height="20" rx="5" fill="#E2E8F0"/>
+  <text x="640.2" y="533" text-anchor="middle" font-size="10" font-weight="700" fill="#475569">Read-Only</text>
+  <text x="486" y="554" font-size="11.2" fill="#334155">mudilab_sut/original_ref/</text>
+  <text x="486" y="570" font-size="11.2" fill="#334155">6 file originali preservati</text>
+  <text x="486" y="586" font-size="11.2" fill="#334155">in sola lettura (immutabili)</text>
+  <line x1="360" y1="178" x2="360" y2="204" stroke="#334155" stroke-width="2" marker-end="url(#arrow-dark)"/>
+  <line x1="900" y1="178" x2="900" y2="204" stroke="#7C3AED" stroke-width="2" marker-end="url(#arrow-violet)"/>
+  <line x1="360" y1="324" x2="360" y2="352" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)"/>
+  <line x1="246" y1="482" x2="246" y2="508" stroke="#D97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
+  <line x1="686" y1="265" x2="714" y2="265" stroke="#7C3AED" stroke-width="2" marker-end="url(#arrow-violet)" marker-start="url(#arrow-violet)"/>
+  <line x1="686" y1="418" x2="714" y2="418" stroke="#7C3AED" stroke-width="2" marker-end="url(#arrow-violet)"/>
+  <text x="36" y="632" font-size="10.8" fill="#64748B">Architettura modulare verificata da test automatici di isolamento (casualwatt_core 106/106, mudilab_sut 17/17, contratti server TS).</text>
+</svg>

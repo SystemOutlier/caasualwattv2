@@ -1,13 +1,13 @@
-# Capitolo di Chiusura — Risultati Sperimentali MUDILab, Minacce alla Validità e Conclusioni
+# Capitolo di Chiusura — Risultati Sperimentali NCAS, Minacce alla Validità e Conclusioni
 
 > Versione leggibile in Markdown del sorgente LaTeX `docs/Capitolo_Tesi_MUDILab_Validita_e_Conclusioni.tex`.
 > Le tabelle numeriche complete sono generate automaticamente in `docs/tesi_mudilab/tabelle_tesi_mudilab.tex` e le figure vettoriali in `docs/tesi_mudilab/*.svg`.
 
 ---
 
-## 1. Sintesi dei Risultati Sperimentali del Caso di Studio MUDILab
+## 1. Sintesi dei Risultati Sperimentali del Caso di Studio NCAS
 
-Il caso di studio **MUDILab** integra un motore esatto di inferenza bayesiana e causale (`pgmpy`, oracolo certificato `mudilab-oracle/2.1.1`) dentro **CasualWatt**, confrontando in modo accoppiato sei configurazioni sperimentali sugli stessi quesiti:
+Il caso di studio **NCAS** (*Neuro-Symbolic Causal Assessment Suite*, sviluppato a partire dal nucleo originario della pipeline accademica MUDILab) integra un motore esatto di inferenza bayesiana e causale (`pgmpy`, oracolo certificato `mudilab-oracle/2.1.1`) dentro **CasualWatt**, confrontando in modo accoppiato sei configurazioni sperimentali sugli stessi quesiti:
 
 - **Controllo (`C0`)**: risposta diretta del modello senza strumenti.
 - **Track A (`A1`, `A2`)**: orchestrazione guidata da *tool-calling* nativo del modello (base in `A1`, con catalogo strutturato in `A2`).
@@ -66,7 +66,7 @@ I rilievi esplorativi locali in Tabella `tab:mudilab_local_cpu` (`Qwen3-0.6B-Q6_
 
 ## 3. Conclusioni e Sviluppi Futuri
 
-La valutazione congiunta **CasualWatt × MUDILab** mostra tre risultati centrali per il *Green Software Engineering* applicato ai sistemi neuro-simbolici:
+La valutazione congiunta **CasualWatt × NCAS** mostra tre risultati centrali per il *Green Software Engineering* applicato ai sistemi neuro-simbolici:
 
 1. **L'architettura di orchestrazione domina l'efficienza energetica**: `B3` abbatte l'ECPC di oltre `12x` su `command-a` (`905.47 J -> 18.66 J`) e porta un modello `7B` (`command-r7b`) al `75.0%` di accuratezza esatta.
 2. **La verifica anti-memorizzazione (reti perturbate Dirichlet) è essenziale** per distinguere l'inferenza simbolica reale dal richiamo mnemonico di benchmark noti.

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440">
 <rect width="100%" height="100%" fill="#ffffff"/>
-<text x="78" y="26" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0f172a">Frontiera di Pareto MUDILab — Accuratezza vs ECPC (Locale CPU)</text>
+<text x="78" y="26" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0f172a">Frontiera di Pareto NCAS — Accuratezza vs ECPC (Locale CPU)</text>
 <text x="78" y="44" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#475569">Dominio energetico isolato: cpu_package — Migliore: in alto a sinistra (alta accuratezza, basso ECPC)</text>
 <line x1="78" y1="378.0" x2="585" y2="378.0" stroke="#e2e8f0" stroke-width="1"/>
 <text x="68" y="382.0" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" fill="#475569">0%</text>

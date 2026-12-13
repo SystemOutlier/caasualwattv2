@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 580" width="1120" height="580" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#334155"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrow-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <filter id="card-shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+  <rect x="0" y="0" width="1120" height="580" fill="#FFFFFF"/>
+  <text x="36" y="38" font-size="19" font-weight="700" fill="#0F172A">Confronto Completo di Accuratezza: Controllo (C0) vs Track A (A1–A2) vs Track B (B1–B6)</text>
+  <text x="36" y="60" font-size="12.5" fill="#475569">Progressione sugli stessi task certificati in Locale (sinistra) e Cloud (destra): Track B domina Track A su ogni taglia di modello</text>
+  <line x1="36" y1="74" x2="1084" y2="74" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="36" y="86" width="12" height="12" rx="2" fill="#DC2626"/>
+  <text x="52" y="96" font-size="10.8" fill="#334155">C0 (Senza tool)</text>
+  <rect x="166.0" y="86" width="12" height="12" rx="2" fill="#F59E0B"/>
+  <text x="182.0" y="96" font-size="10.8" fill="#334155">A1 (LLM Base)</text>
+  <rect x="283.2" y="86" width="12" height="12" rx="2" fill="#D97706"/>
+  <text x="299.2" y="96" font-size="10.8" fill="#334155">A2 (LLM + Cat.)</text>
+  <rect x="413.2" y="86" width="12" height="12" rx="2" fill="#3B82F6"/>
+  <text x="429.2" y="96" font-size="10.8" fill="#334155">B1 (Py 2-step)</text>
+  <rect x="536.8" y="86" width="12" height="12" rx="2" fill="#1D4ED8"/>
+  <text x="552.8" y="96" font-size="10.8" fill="#334155">B3 (Py 1-pass)</text>
+  <rect x="660.4" y="86" width="12" height="12" rx="2" fill="#64748B"/>
+  <text x="676.4" y="96" font-size="10.8" fill="#334155">B4 (Codegen)</text>
+  <rect x="771.2" y="86" width="12" height="12" rx="2" fill="#0F766E"/>
+  <text x="787.2" y="96" font-size="10.8" fill="#334155">B5 (Constrained)</text>
+  <rect x="907.6" y="86" width="12" height="12" rx="2" fill="#059669"/>
+  <text x="923.6" y="96" font-size="10.8" fill="#334155">B6 (Cascade)</text>
+  <rect x="36" y="114" width="576" height="408" rx="8" fill="#FAFAFA" stroke="#CBD5E1" stroke-width="1.2"/>
+  <rect x="36" y="114" width="576" height="28" rx="8" fill="#ECFDF5"/>
+  <text x="48" y="133" font-size="11.5" font-weight="700" fill="#065F46">MODELLI LOCALI (SLM 0,6B–4B) — Intel RAPL</text>
+  <line x1="74" y1="478.0" x2="598" y2="478.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="69" y="482.0" text-anchor="end" font-size="10" fill="#64748B">0%</text>
+  <line x1="74" y1="400.0" x2="598" y2="400.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="69" y="404.0" text-anchor="end" font-size="10" fill="#64748B">25%</text>
+  <line x1="74" y1="322.0" x2="598" y2="322.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="69" y="326.0" text-anchor="end" font-size="10" fill="#64748B">50%</text>
+  <line x1="74" y1="244.0" x2="598" y2="244.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="69" y="248.0" text-anchor="end" font-size="10" fill="#64748B">75%</text>
+  <line x1="74" y1="166.0" x2="598" y2="166.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="69" y="170.0" text-anchor="end" font-size="10" fill="#64748B">100%</text>
+  <rect x="85.5" y="476.0" width="19.8" height="2.0" rx="3" fill="#DC2626"/>
+  <text x="95.4" y="472.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">0</text>
+  <text x="95.4" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">C0</text>
+  <rect x="108.3" y="448.7" width="19.8" height="29.3" rx="3" fill="#D97706"/>
+  <text x="118.2" y="444.7" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">9</text>
+  <text x="118.2" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">A2</text>
+  <rect x="131.1" y="468.3" width="19.8" height="9.7" rx="3" fill="#3B82F6"/>
+  <text x="141.0" y="464.3" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">3</text>
+  <text x="141.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B1</text>
+  <rect x="153.9" y="439.0" width="19.8" height="39.0" rx="3" fill="#1D4ED8"/>
+  <text x="163.8" y="435.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">12</text>
+  <text x="163.8" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B3</text>
+  <rect x="176.7" y="292.7" width="19.8" height="185.3" rx="3" fill="#0F766E"/>
+  <text x="186.6" y="288.7" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">59</text>
+  <text x="186.6" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B5</text>
+  <text x="141.0" y="509.0" text-anchor="middle" font-size="11.2" font-weight="700" fill="#0F172A">Qwen3 0.6B</text>
+  <rect x="215.5" y="476.0" width="19.8" height="2.0" rx="3" fill="#DC2626"/>
+  <text x="225.4" y="472.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">0</text>
+  <text x="225.4" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">C0</text>
+  <rect x="238.3" y="476.0" width="19.8" height="2.0" rx="3" fill="#D97706"/>
+  <text x="248.2" y="472.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">0</text>
+  <text x="248.2" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">A2</text>
+  <rect x="261.1" y="429.3" width="19.8" height="48.7" rx="3" fill="#3B82F6"/>
+  <text x="271.0" y="425.3" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">16</text>
+  <text x="271.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B1</text>
+  <rect x="283.9" y="390.3" width="19.8" height="87.7" rx="3" fill="#1D4ED8"/>
+  <text x="293.8" y="386.3" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">28</text>
+  <text x="293.8" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B3</text>
+  <rect x="306.7" y="312.3" width="19.8" height="165.7" rx="3" fill="#0F766E"/>
+  <text x="316.6" y="308.3" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">53</text>
+  <text x="316.6" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B5</text>
+  <text x="271.0" y="509.0" text-anchor="middle" font-size="11.2" font-weight="700" fill="#0F172A">Gemma2 2B</text>
+  <rect x="345.5" y="476.0" width="19.8" height="2.0" rx="3" fill="#DC2626"/>
+  <text x="355.4" y="472.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">0</text>
+  <text x="355.4" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">C0</text>
+  <rect x="368.3" y="439.0" width="19.8" height="39.0" rx="3" fill="#D97706"/>
+  <text x="378.2" y="435.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">12</text>
+  <text x="378.2" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">A2</text>
+  <rect x="391.1" y="390.3" width="19.8" height="87.7" rx="3" fill="#3B82F6"/>
+  <text x="401.0" y="386.3" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">28</text>
+  <text x="401.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B1</text>
+  <rect x="413.9" y="312.3" width="19.8" height="165.7" rx="3" fill="#1D4ED8"/>
+  <text x="423.8" y="308.3" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">53</text>
+  <text x="423.8" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B3</text>
+  <rect x="436.7" y="234.3" width="19.8" height="243.7" rx="3" fill="#0F766E"/>
+  <text x="446.6" y="230.3" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">78</text>
+  <text x="446.6" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B5</text>
+  <text x="401.0" y="509.0" text-anchor="middle" font-size="11.2" font-weight="700" fill="#0F172A">Llama3.2 3B*</text>
+  <rect x="486.5" y="263.5" width="20.0" height="214.5" rx="3" fill="#64748B"/>
+  <text x="496.5" y="259.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">69</text>
+  <text x="496.5" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B4</text>
+  <rect x="509.5" y="205.0" width="20.0" height="273.0" rx="3" fill="#1D4ED8"/>
+  <text x="519.5" y="201.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">88</text>
+  <text x="519.5" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B3</text>
+  <rect x="532.5" y="166.0" width="20.0" height="312.0" rx="3" fill="#0F766E"/>
+  <text x="542.5" y="162.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">100</text>
+  <text x="542.5" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B5</text>
+  <rect x="555.5" y="166.0" width="20.0" height="312.0" rx="3" fill="#059669"/>
+  <text x="565.5" y="162.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">100</text>
+  <text x="565.5" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B6</text>
+  <text x="531.0" y="509.0" text-anchor="middle" font-size="11.2" font-weight="700" fill="#0F172A">Qwen3.5 4B</text>
+  <rect x="632" y="114" width="452" height="408" rx="8" fill="#FAFAFA" stroke="#CBD5E1" stroke-width="1.2"/>
+  <rect x="632" y="114" width="452" height="28" rx="8" fill="#F5F3FF"/>
+  <text x="644" y="133" font-size="11.5" font-weight="700" fill="#5B21B6">MODELLI CLOUD (7B–120B) — Confronto Accoppiato</text>
+  <line x1="670" y1="478.0" x2="1070" y2="478.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="665" y="482.0" text-anchor="end" font-size="10" fill="#64748B">0%</text>
+  <line x1="670" y1="400.0" x2="1070" y2="400.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="665" y="404.0" text-anchor="end" font-size="10" fill="#64748B">25%</text>
+  <line x1="670" y1="322.0" x2="1070" y2="322.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="665" y="326.0" text-anchor="end" font-size="10" fill="#64748B">50%</text>
+  <line x1="670" y1="244.0" x2="1070" y2="244.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="665" y="248.0" text-anchor="end" font-size="10" fill="#64748B">75%</text>
+  <line x1="670" y1="166.0" x2="1070" y2="166.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="665" y="170.0" text-anchor="end" font-size="10" fill="#64748B">100%</text>
+  <rect x="682.0" y="464.9" width="20.0" height="13.1" rx="3" fill="#DC2626"/>
+  <text x="692.0" y="460.9" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">4</text>
+  <text x="692.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">C0</text>
+  <rect x="705.0" y="439.0" width="20.0" height="39.0" rx="3" fill="#F59E0B"/>
+  <text x="715.0" y="435.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">12</text>
+  <text x="715.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">A1</text>
+  <rect x="728.0" y="374.1" width="20.0" height="103.9" rx="3" fill="#D97706"/>
+  <text x="738.0" y="370.1" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">33</text>
+  <text x="738.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">A2</text>
+  <rect x="751.0" y="308.9" width="20.0" height="169.1" rx="3" fill="#3B82F6"/>
+  <text x="761.0" y="304.9" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">54</text>
+  <text x="761.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B1</text>
+  <rect x="774.0" y="244.0" width="20.0" height="234.0" rx="3" fill="#1D4ED8"/>
+  <text x="784.0" y="240.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">75</text>
+  <text x="784.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B3</text>
+  <text x="738.0" y="509.0" text-anchor="middle" font-size="11.2" font-weight="700" fill="#0F172A">Command-R7B (7B)</text>
+  <rect x="814.0" y="476.0" width="20.0" height="2.0" rx="3" fill="#DC2626"/>
+  <text x="824.0" y="472.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">0</text>
+  <text x="824.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">C0</text>
+  <rect x="837.0" y="322.0" width="20.0" height="156.0" rx="3" fill="#F59E0B"/>
+  <text x="847.0" y="318.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">50</text>
+  <text x="847.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">A1</text>
+  <rect x="860.0" y="244.0" width="20.0" height="234.0" rx="3" fill="#D97706"/>
+  <text x="870.0" y="240.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">75</text>
+  <text x="870.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">A2</text>
+  <rect x="883.0" y="166.0" width="20.0" height="312.0" rx="3" fill="#3B82F6"/>
+  <text x="893.0" y="162.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">100</text>
+  <text x="893.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B1</text>
+  <rect x="906.0" y="179.1" width="20.0" height="298.9" rx="3" fill="#1D4ED8"/>
+  <text x="916.0" y="175.1" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">96</text>
+  <text x="916.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B3</text>
+  <text x="870.0" y="509.0" text-anchor="middle" font-size="11.2" font-weight="700" fill="#0F172A">Command-A (111B)</text>
+  <rect x="946.0" y="476.0" width="20.0" height="2.0" rx="3" fill="#DC2626"/>
+  <text x="956.0" y="472.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">0</text>
+  <text x="956.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">C0</text>
+  <rect x="969.0" y="218.1" width="20.0" height="259.9" rx="3" fill="#F59E0B"/>
+  <text x="979.0" y="214.1" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">83</text>
+  <text x="979.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">A1</text>
+  <rect x="992.0" y="218.1" width="20.0" height="259.9" rx="3" fill="#D97706"/>
+  <text x="1002.0" y="214.1" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">83</text>
+  <text x="1002.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">A2</text>
+  <rect x="1015.0" y="166.0" width="20.0" height="312.0" rx="3" fill="#1D4ED8"/>
+  <text x="1025.0" y="162.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">100</text>
+  <text x="1025.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B3</text>
+  <rect x="1038.0" y="166.0" width="20.0" height="312.0" rx="3" fill="#0F766E"/>
+  <text x="1048.0" y="162.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">100</text>
+  <text x="1048.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B5</text>
+  <text x="1002.0" y="509.0" text-anchor="middle" font-size="11.2" font-weight="700" fill="#0F172A">Nemotron 120B</text>
+  <text x="36" y="544" font-size="10.6" fill="#475569">*Llama3.2 3B: Q4_K_M su C0–B3, Q8_0 su B5 (n=32). Qwen3.5 4B: B3/B4/B6 su Insurance (n=16), B5 GBNF su tutte e 3 le reti (n=32).</text>
+  <text x="36" y="562" font-size="10.6" fill="#0F766E" font-weight="700">McNemar esatto (n=32): B5 supera A2 su Qwen3-0.6B (p=0,000145), Gemma2-2B (p=1,5e-5) e Llama3.2-3B (p=1,9e-5); Cloud B3 vs A2: p=0,000061.</text>
+</svg>

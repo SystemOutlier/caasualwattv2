@@ -1,4 +1,4 @@
-# Pacchetto Tabelle e Grafici Tesi — MUDILab
+# Pacchetto Tabelle e Grafici Tesi — NCAS (Neuro-Symbolic Causal Assessment Suite)
 
 - **Run caricati**: 1078 | **Run accoppiati analizzati**: 1056 (`cloud_server`: 288, hardware locale: 768)
 - **Tabelle LaTeX**: `docs/tesi_mudilab/tabelle_tesi_mudilab.tex`

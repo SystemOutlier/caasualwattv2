@@ -1,4 +1,4 @@
-# Appendice di Riproducibilità e Guida Operativa — Campagna Locale Windows 11 (MUDILab)
+# Appendice di Riproducibilità e Guida Operativa — Campagna Locale Windows 11 (NCAS)
 
 > Versione leggibile in Markdown del sorgente LaTeX `docs/Appendice_Tesi_MUDILab_Riproducibilita.tex`, pronta da usare come guida operativa passo-passo quando eseguirai la campagna sul tuo PC.
 

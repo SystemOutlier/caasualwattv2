@@ -1,0 +1,142 @@
+% ============================================================================
+% Sezione Tesi: Sintesi Comparativa Completa dei Metodi (C0, A1--A2, B1--B6),
+% Ablazione Scalare B5 (0,6B--120B) e Risposta alla Domanda Scientifica Iniziale
+% Includibile nel documento principale tramite:
+%   \input{sintesi_finale_metodi_ab_e_risposta_rq.tex}
+% Pacchetti richiesti nel preambolo: booktabs, amsmath, array
+% ============================================================================
+
+\section{Sintesi Comparativa dei Metodi (\texttt{C0}, Track~A, Track~B) e Risposta alla Domanda Scientifica}
+\label{sec:sintesi_metodi_ab_risposta_rq}
+
+Questa sezione consolida tutte le campagne sperimentali eseguite con \textbf{CasualWatt $\times$ NCAS} (\emph{Neuro-Symbolic Causal Assessment Suite}, il caso di studio sviluppato a partire dal nucleo originario della pipeline accademica MUDILab) sulle reti bayesiane certificate (\emph{Insurance}, \emph{Asia}, \emph{Sachs}, in versione base e perturbata Dirichlet), confrontando l'intero spettro architetturale dal controllo diretto (\texttt{C0}) al \emph{tool-calling} nativo del modello (\texttt{A1}--\texttt{A2}) fino alle sei varianti di orchestrazione deterministica in Python (\texttt{B1}--\texttt{B6}). In coerenza con il principio metrologico di CasualWatt, le misure hardware dirette locali (\texttt{cpu\_package}, Windows EMI / Intel RAPL, \texttt{VALID}) e le stime analitiche cloud (\texttt{cloud\_server}, Roofline Tier-2 / EcoLogits, \texttt{UNCERTAIN}) sono sempre riportate in domini separati.
+
+% ----------------------------------------------------------------------------
+\subsection{Tabella Comparativa Unificata di Tutti i Metodi (\texttt{C0}, \texttt{A1}--\texttt{A2}, \texttt{B1}--\texttt{B6})}
+\label{subsec:tabella_unificata_ab}
+
+La Tabella~\ref{tab:confronto_globale_metodi_ab} sintetizza architettura, meccanismo di orchestrazione, prestazioni migliori in locale (RAPL \texttt{VALID}) e in cloud (\texttt{cloud\_server}) e ruolo sulla frontiera di Pareto per tutte le nove configurazioni valutate.
+
+\begin{table}[htbp]
+\centering
+\caption{Quadro comparativo completo delle strategie sperimentali \texttt{C0}, Track~A (\texttt{A1}--\texttt{A2}) e Track~B (\texttt{B1}--\texttt{B6}). I domini energetici locale (Intel RAPL \texttt{VALID}) e cloud (stima analitica \texttt{UNCERTAIN}) sono mantenuti rigorosamente separati.}
+\label{tab:confronto_globale_metodi_ab}
+\scriptsize
+\begin{tabular}{@{}lccp{2.9cm}p{2.9cm}p{2.9cm}@{}}
+\toprule
+\textbf{Metodo} & \textbf{Track} & \textbf{Orchestr.} & \textbf{Meccanismo (Passi LLM)} & \textbf{Locale RAPL (\texttt{VALID})} & \textbf{Cloud Analitico (\texttt{UNCERTAIN})} \\
+\midrule
+\texttt{C0\_direct\_llm} & Contr. & Nessuna & Risposta diretta senza solver (1 passo) & 0,0\% (0/32 su 4 SLM); ECPC $\infty$ & 0,0--4,2\% (\texttt{command-a/r7b}, \texttt{nemotron-120b}); ECPC $\infty$ \\
+\addlinespace[3pt]
+\texttt{A1\_llm\_tools\_fixed} & Track~A & LLM & Tool-calling nativo con firme corrette (1--3 turni) & 0,0\% ($\le$3B) -- 25,0\% (\texttt{qwen2.5:7b}, ECPC 5.219\,J) & 12,5\% (\texttt{r7b}) -- 50,0\% (\texttt{cmd-a}) -- 83,3\% (\texttt{nem-120b}, $n\!=\!12$) \\
+\addlinespace[3pt]
+\texttt{A2\_llm\_tools\_typed} & Track~A & LLM & Tool-calling tipizzato + catalogo compatto (1--3 turni) & 0,0--12,5\% ($\le$3B) -- 31,2\% (\texttt{qwen2.5:7b}, ECPC 1.133\,J) & 33,3\% (\texttt{r7b}) -- 75,0\% (\texttt{cmd-a}) -- 83,3\% (\texttt{nem-120b}, $n\!=\!12$) \\
+\midrule
+\texttt{B1\_py\_number\_only} & Track~B & Python & Classifica + Estrai JSON + Solver, solo numero (2 passi) & 3,1--28,1\% ($\le$3B) -- 46,9\% (\texttt{qwen2.5:7b}, ECPC 525\,J) & 54,2\% (\texttt{r7b}) -- 91,7\% (\texttt{nem-120b}) -- \textbf{100,0\%} (\texttt{cmd-a}, $n\!=\!24$) \\
+\addlinespace[3pt]
+\texttt{B2\_py\_explained} & Track~B & Python & \texttt{B1} + generazione prosa esplicativa (3 passi) & 3,1--31,2\% ($\le$3B) -- 46,9\% (\texttt{qwen2.5:7b}, ECPC 789\,J; +50\% E) & 62,5\% (\texttt{r7b}) -- \textbf{100,0\%} (\texttt{cmd-a}, \texttt{nem-120b}; +87--101\% E vs \texttt{B1}) \\
+\addlinespace[3pt]
+\texttt{B3\_py\_single\_pass} & Track~B & Python & JSON compatto 1-pass + max 1 repair sintattico (1 passo) & 12,5--56,2\% (0,6--7B); 87,5\% (\texttt{qwen3.5:4b}, 438\,J); \textbf{100\%} (\texttt{qwen3:14b}, 620\,J) & 75,0--81,3\% (\texttt{r7b}) -- 95,8\% (\texttt{cmd-a}) -- \textbf{100,0\%} (\texttt{nem-120b}) \\
+\addlinespace[3pt]
+\texttt{B4\_py\_pgmpy\_codegen} & Track~B & Python & Generazione script Python \texttt{pgmpy} in sandbox AST & 18,8\% (\texttt{nem-nano:4b}) -- 68,8\% (\texttt{qwen3.5:4b}, 707\,J) -- 87,5\% (\texttt{qwen3:14b}, 946\,J) & 31,3\% pre-fix $\rightarrow$ \textbf{100,0\%} post-fix (\texttt{nem-120b}, $n\!=\!16$, 757\,J $b\!=\!16$) \\
+\addlinespace[3pt]
+\texttt{B5\_py\_constrained\_ver.} & Track~B & Python & Decodifica vincolata (GBNF/Lark), \emph{reasoning-first}, soft linker KV-aligned, 6 invarianti & 53,1--78,1\% (0,6--3B); \textbf{100,0\%} (\texttt{qwen3.5:4b}, \textbf{471\,J} GBNF, $n\!=\!32$; \texttt{qwen3:14b}, 1.608\,J) & \textbf{100,0\%} (\texttt{nem-120b}, 32/32; Roofline medio 3.159\,J, med.\ 1.321\,J) \\
+\addlinespace[3pt]
+\texttt{B6\_py\_energy\_cascade} & Track~B & Python & Pipeline \texttt{B5} + escalation selettiva su conflitto/troncamento & 93,8\% (\texttt{nem-nano:4b}, 277\,J) -- \textbf{100,0\%} (\texttt{qwen3.5:4b}, \textbf{261,5\,J} KV calda, $n\!=\!16$) & Progettata per primari compatti (\texttt{r7b}/\texttt{30b}) verso fallback 120B \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ----------------------------------------------------------------------------
+\subsection{Progressione Longitudinale sugli Stessi 32 Task Locali (\texttt{C0} $\rightarrow$ \texttt{A1}--\texttt{A2} $\rightarrow$ \texttt{B1}--\texttt{B3} $\rightarrow$ \texttt{B5})}
+\label{subsec:progressione_32_task_locali}
+
+La Tabella~\ref{tab:progressione_locale_32} isola la progressione architetturale sugli stessi 32 task locali (16 \emph{Insurance}, 8 \emph{Asia}, 8 \emph{Sachs}; misura diretta Intel RAPL \texttt{VALID}) mostrando come il passaggio da Track~A a Track~B e infine a \texttt{B5} trasformi le prestazioni degli stessi modelli compatti.
+
+\begin{table}[htbp]
+\centering
+\caption{Confronto longitudinale su 32 task locali certificati (Intel RAPL \texttt{VALID}): accuratezza (\%) ed ECPC lordo (J/corretta). Per \texttt{Llama3.2-3B}, \texttt{C0}--\texttt{B3} usano \texttt{Q4\_K\_M} mentre \texttt{B5} usa \texttt{Q8\_0}.}
+\label{tab:progressione_locale_32}
+\scriptsize
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Modello Locale} & \textbf{\texttt{C0}} & \textbf{\texttt{A1}} & \textbf{\texttt{A2}} & \textbf{\texttt{B1}} & \textbf{\texttt{B2}} & \textbf{\texttt{B3}} & \textbf{\texttt{B5}} \\
+\midrule
+\texttt{Qwen3-0.6B} (\texttt{Q6\_K}) & 0,0\% (---) & 0,0\% (---) & 9,4\% (5.273\,J) & 3,1\% (4.080\,J) & 3,1\% (7.522\,J) & 12,5\% (864\,J) & \textbf{59,4\% (326\,J)} \\
+\texttt{Gemma2-2B} & 0,0\% (---) & 0,0\% (---) & 0,0\% (---) & 15,6\% (1.396\,J) & 15,6\% (1.943\,J) & 28,1\% (727\,J) & \textbf{53,1\% (912\,J)} \\
+\texttt{Llama3.2-3B}* & 0,0\% (---) & 0,0\% (---) & 12,5\% (3.685\,J) & 28,1\% (445\,J) & 31,2\% (647\,J) & 53,1\% (421\,J) & \textbf{78,1\% (978\,J)} \\
+\texttt{Qwen2.5-7B} & 0,0\% (---) & 25,0\% (5.219\,J) & 31,2\% (1.133\,J) & 46,9\% (525\,J) & 46,9\% (789\,J) & \textbf{56,2\% (562\,J)} & --- \\
+\texttt{Qwen3.5-4B} (GBNF) & --- & --- & --- & --- & --- & 87,5\%$^\dagger$ (438\,J) & \textbf{100,0\% (471\,J)} \\
+\bottomrule
+\end{tabular}
+\vspace{4pt}
+\footnotesize{Test esatti di McNemar accoppiati sugli stessi 32 task: su \texttt{Qwen3-0.6B}, \texttt{B5} batte \texttt{A2} (17--1, $p\!=\!0{,}000145$) e \texttt{B3} (16--1, $p\!=\!0{,}000275$); su \texttt{Gemma2-2B}, \texttt{B5} batte \texttt{A2} (17--0, $p\!=\!1{,}53\!\times\!10^{-5}$); su \texttt{Llama3.2-3B}*, \texttt{B5} batte \texttt{A2} (23--2, $p\!=\!1{,}94\!\times\!10^{-5}$). $^\dagger$\texttt{B3} su \texttt{Qwen3.5-4B} valutato su \emph{Insurance} ($n\!=\!16$).}
+\end{table}
+
+% ----------------------------------------------------------------------------
+\subsection{Ablazione Scalare su \texttt{B5\_py\_constrained\_verified} (da 0,6B a 120B, $n=32$)}
+\label{subsec:ablazione_scalare_b5}
+
+La Tabella~\ref{tab:ablazione_scalare_b5} riporta la campagna completa di ablazione di scala su \texttt{B5} (tutti i 32 task sulle tre reti), confrontando sei modelli locali di diversa taglia e generazione, due motori di decodifica vincolata (\texttt{GBNF} vs \texttt{llguidance}) e un modello cloud MoE di frontiera (\texttt{Nemotron 120B}).
+
+\begin{table}[htbp]
+\centering
+\caption{Ablazione scalare su \texttt{B5\_py\_constrained\_verified} ($n=32$: 16 \emph{Insurance}, 8 \emph{Asia}, 8 \emph{Sachs}). Misure hardware locali Intel RAPL (\texttt{VALID}, 29--32/32 run) e stima analitica cloud Roofline Tier-2 (\texttt{UNCERTAIN}, H100 SXM5, $\text{PUE}=1{,}20$).}
+\label{tab:ablazione_scalare_b5}
+\scriptsize
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+\textbf{Modello (Runtime)} & \textbf{Acc.\ (CI 95\%)} & \textbf{Lbl} & \textbf{Map} & \textbf{Lat.} & \textbf{$E_{\text{gross}}$} & \textbf{ECPC} & \textbf{ECPC$_{\text{inc}}$} & \textbf{Tok out} \\
+\midrule
+\texttt{TinyLlama 1.1B} (Ollama) & 6,2\% [1,7--20,2] & 21,9\% & 21,9\% & 10,96\,s & 341,6\,J & 5.465,8\,J & 4.505,8\,J & 210,5 \\
+\texttt{Gemma2 2B} (Ollama) & 53,1\% [36,4--69,1] & 87,5\% & 62,5\% & 15,95\,s & 484,3\,J & 911,6\,J & 766,4\,J & 144,8 \\
+\texttt{Qwen3 0.6B Q6\_K} (Ollama) & 59,4\% [42,3--74,5] & 84,4\% & 68,8\% & 6,68\,s & \textbf{193,4\,J} & \textbf{325,7\,J} & \textbf{277,5\,J} & 186,6 \\
+\texttt{Qwen2.5 1.5B} (Ollama) & 62,5\% [45,2--77,1] & 100,0\% & 62,5\% & 8,18\,s & 233,7\,J & 373,9\,J & 297,1\,J & 142,0 \\
+\texttt{Llama3.2 3B Q8\_0} (Ollama) & 78,1\% [61,3--89,0] & 100,0\% & 78,1\% & 26,89\,s & 764,3\,J & 978,4\,J & 766,2\,J & 147,4 \\
+\texttt{Nemotron-3-Nano 4B} (Ollama) & 87,5\% [71,9--95,0] & 100,0\% & 87,5\% & 29,53\,s & 935,5\,J & 1.069,1\,J & 877,1\,J & 106,9 \\
+\texttt{Qwen3.5 4B} (\texttt{llama.cpp} GBNF) & \textbf{100,0\%} [89,3--100] & \textbf{100,0\%} & \textbf{100,0\%} & 14,58\,s & 471,0\,J & \textbf{471,0\,J} & \textbf{379,4\,J} & \textbf{89,8} \\
+\texttt{Qwen3.5 4B} (\texttt{llama.cpp} llg) & \textbf{100,0\%} [89,3--100] & \textbf{100,0\%} & \textbf{100,0\%} & 16,51\,s & 543,8\,J & 543,8\,J & 445,8\,J & 90,0 \\
+\midrule
+\texttt{Nemotron 120B MoE}* (Cloud) & \textbf{100,0\%} [89,3--100] & \textbf{100,0\%} & \textbf{100,0\%} & 10,75\,s & 3.158,8\,J & 3.158,8\,J & 2.632,3\,J & 1.011,5 \\
+\bottomrule
+\end{tabular}
+\vspace{4pt}
+\footnotesize{*Regime cloud stimato (\texttt{roofline-phase-moe-analytical}, \texttt{UNCERTAIN}): mediana latenza 4,26\,s, mediana energia lorda 1.321,3\,J. I 4 task controfattuali di \emph{Insurance} (\texttt{CF01}--\texttt{CF04}, 3.658--6.141 token generati ciascuno) assorbono da soli 63,8\,kJ su 101,1\,kJ totali (63,1\% della campagna).}
+\end{table}
+
+% ----------------------------------------------------------------------------
+\subsection{Valutazione Comparativa e Considerazioni Ingegneristiche}
+\label{subsec:valutazione_considerazioni_ab}
+
+L'analisi congiunta delle Tabelle~\ref{tab:confronto_globale_metodi_ab}--\ref{tab:ablazione_scalare_b5} consente di trarre sei considerazioni strutturali:
+
+\begin{enumerate}
+    \item \textbf{Inadeguatezza strutturale di \texttt{C0} (LLM diretto)}: senza accesso a un solver esatto, nessun modello — né locale (0/128 su quattro SLM) né cloud di frontiera (0/12 su \texttt{Nemotron 120B}, 0/24 su \texttt{Command-A}) — riesce a calcolare probabilità condizionate, interventi \emph{do-calculus} o bound controfattuali di Tian--Pearl entro la tolleranza certificata ($\pm 5\times 10^{-4}$). L'ECPC diverge all'infinito.
+    \item \textbf{Collasso di Track~A (\texttt{A1}--\texttt{A2}) sugli SLM e inefficienza anche in cloud}: affidare al modello il controllo del ciclo di \emph{tool-calling} produce un fallimento quasi totale sui modelli locali fino a 3B (0,0--12,5\%) e risultati modesti anche a 7B (25,0--31,2\%, ECPC 1.133--5.219\,J) a causa di cicli multi-turno ridondanti, errori di arità, chiamate omesse e cattivo grounding. Anche su modelli cloud da 111B--120B (\texttt{Command-A}, \texttt{Nemotron 120B}), \texttt{A1}--\texttt{A2} si fermano al 50--83,3\% contro il 100\% di Track~B, con ECPC fino a 12$\times$ peggiore.
+    \item \textbf{Costo energetico della prosa (\texttt{B2} vs \texttt{B1}) e limiti del codegen libero (\texttt{B4})}: aggiungere la spiegazione testuale in \texttt{B2} incrementa il consumo del $+50\%$ in locale e del $+87\text{--}101\%$ in cloud senza guadagni statisticamente significativi di accuratezza. Parallelamente, \texttt{B4} (generazione libera di codice \texttt{pgmpy}) amplia la superficie d'errore sintattico e API sugli SLM (18,8\% su \texttt{nemotron-nano:4b}, 68,8\% su \texttt{qwen3.5:4b}), confermando il principio \emph{Minimal-Interface Neuro-Symbolic Offloading}.
+    \item \textbf{Salto qualitativo di \texttt{B5} e soglia di capacità a 4B}: \texttt{B5} eleva drasticamente tutti gli SLM rispetto a \texttt{A2} e \texttt{B3} (es.\ \texttt{Qwen3-0.6B} da 12,5\% a 59,4\% con $p\!=\!0{,}000275$ e ECPC più che dimezzato da 864\,J a 326\,J). La diagnostica mostra due soglie distinte: a 1,5B la classificazione del ramo causale satura già al 100\%, lasciando esclusivamente errori di \emph{grounding semantico}; a 4B (\texttt{Qwen3.5-4B}) anche il grounding satura al \textbf{100,0\% (32/32)} su tutte e tre le reti, sia base sia perturbate.
+    \item \textbf{Impatto decisivo di runtime, quantizzazione e KV-cache}: su CPU locale, la quantizzazione 8-bit (\texttt{Llama3.2-3B Q8\_0}: 78,1\%, 764\,J, ECPC 978\,J) risulta Pareto-dominata da un modello più grande ma meglio quantizzato e vincolato (\texttt{Qwen3.5-4B GBNF}: 100\%, 471\,J). Inoltre, l'allineamento del prefisso statico in KV-cache riduce del $-41{,}4\%$ l'energia di \texttt{B5} standalone (935\,J $\rightarrow$ 548\,J), mentre \texttt{B6} a cache calda raggiunge il limite inferiore di solo decode (**261,5\,J**, 100\% di accuratezza). Sul lato decodifica vincolata, \texttt{GBNF} nativo in \texttt{llama.cpp} precede \texttt{llguidance} di circa il 13--15\% su CPU (471\,J vs 544\,J) a parità di 100\% di accuratezza.
+    \item \textbf{Effetto \emph{overthinking} dei modelli cloud sui controfattuali}: su \texttt{Nemotron 120B}, la pipeline \texttt{B5} raggiunge il 100\% (32/32), ma nei 4 task controfattuali di \emph{Insurance} il modello genera fino a 6.141 token interni per singola query, causando il 63,1\% del consumo stimato dell'intera campagna (ECPC medio 3.159\,J, circa 6,7$\times$ superiore a \texttt{Qwen3.5-4B} locale). Lo schema compatto vincolato di \texttt{B5} in locale confina invece l'output sotto i 118 token senza alcuna perdita di esattezza.
+\end{enumerate}
+
+% ----------------------------------------------------------------------------
+\subsection{Risposta alla Domanda Scientifica Iniziale}
+\label{subsec:risposta_domanda_scientifica}
+
+La domanda scientifica posta all'avvio della tesi \`e: \emph{``Un modello SLM, utilizzando tool e strumenti esterni, pu\`o eguagliare o superare le prestazioni di un LLM di frontiera risparmiando energia?''}
+
+Le campagne sperimentali condotte con \textbf{CasualWatt $\times$ NCAS} (oltre 500 run certificati su reti bayesiane base e perturbate Dirichlet) forniscono una risposta empirica chiara:
+
+\begin{quote}
+\textbf{S\`i, uno SLM locale pu\`o superare un LLM di frontiera senza tool o con \emph{tool-calling} autonomo (\texttt{Track~A}) ed eguagliarlo al 100\% quando entrambi usano il solver simbolico, risparmiando fino a 6,7$\times$--12$\times$ di energia stimata --- ma soltanto a due condizioni precise: (i) orchestrazione deterministica ad interfaccia minima (\texttt{Track~B}, in particolare \texttt{B5}/\texttt{B6}) anzich\'e \emph{tool-calling} libero, e (ii) superamento di una soglia minima di capacit\`a semantica attorno ai 4B parametri.}
+\end{quote}
+
+In dettaglio, la risposta si articola in quattro evidenze sperimentali verificate:
+\begin{enumerate}
+    \item \textbf{Lo SLM con strumenti \emph{supera} l'LLM di frontiera senza tool (\texttt{C0}) e con tool-calling autonomo (\texttt{Track~A})}: senza strumenti (\texttt{C0}), i modelli cloud di frontiera da 111B--120B (\texttt{Command-A}, \texttt{Nemotron 120B}) falliscono completamente (0,0\% entro la tolleranza esatta); anche armati di \emph{tool-calling} nativo (\texttt{A1}--\texttt{A2}), si fermano al 50,0--83,3\%. Al contrario, lo SLM locale \texttt{Qwen3.5-4B} orchestrato con \texttt{B5} raggiunge il \textbf{100,0\% (32/32)} su tutte e tre le reti (\emph{Insurance}, \emph{Asia}, \emph{Sachs}), su tutti i quattro rami della Scala di Pearl e sia sulle reti base sia sulle gemelle perturbate anti-memorizzazione.
+    \item \textbf{Lo SLM \emph{eguaglia} al 100\% l'LLM di frontiera a parit\`a di pipeline neuro-simbolica (\texttt{B5})}: quando anche \texttt{Nemotron 120B} opera con \texttt{B5}, raggiunge lo stesso \textbf{100,0\% (32/32)} di \texttt{Qwen3.5-4B}. Delegare il calcolo esatto al solver deterministico (\texttt{pgmpy}) azzera quindi il divario di accuratezza tra un modello locale da 4B e un modello cloud da 120B.
+    \item \textbf{Il risparmio energetico \`e reale e sostanziale}: a parit\`a di accuratezza perfetta (100\%), \texttt{Qwen3.5-4B} locale in \texttt{B5} GBNF consuma \textbf{471,0\,J/query} misurati fisicamente via Intel RAPL (\texttt{VALID}) --- scendendo fino a \textbf{261,5\,J/query} in \texttt{B6} con KV-cache calda --- contro i \textbf{3.158,8\,J/query} stimati analiticamente (Roofline Tier-2 \texttt{UNCERTAIN}, H100 SXM5, $\text{PUE}=1{,}20$) per \texttt{Nemotron 120B} sugli stessi 32 task (\textbf{$\approx$6,7$\times$ meno energia lorda}, fino a \textbf{$\approx$12$\times$} a cache calda). Un fattore decisivo \`e l'assenza di \emph{overthinking}: sui 4 controfattuali di \emph{Insurance}, il 120B genera fino a 6.141 token interni (19,2\,kJ in una singola query), mentre il 4B vincolato resta sotto i 118 token.
+    \item \textbf{Condizioni limite (quando la risposta \`e ``No'')}: la risposta diventa negativa se (a) lo SLM orchestra i tool in autonomia (\texttt{Track~A}: 0--12,5\% fino a 3B, 31,2\% a 7B) oppure genera codice libero (\texttt{B4}: 18,8--68,8\%), o se (b) il modello scende sotto la soglia di \emph{grounding semantico} ($\le$3B: 6,2\% su 1,1B; 53,1--62,5\% su 0,6B--2B; 78,1\% su 3B), oppure adotta quantizzazioni a banda elevata su CPU (\texttt{Llama3.2-3B Q8\_0} consuma +62\% di energia rispetto a \texttt{Qwen3.5-4B} perdendo 21,9 punti di accuratezza).
+\end{enumerate}
+
+In conclusione, per compiti dotati di oracolo formale verificabile, \textbf{l'architettura di integrazione degli strumenti conta pi\`u della dimensione pura del modello}: uno SLM moderno da $\approx$4B integrato con decodifica vincolata GBNF, prefisso KV-aligned e verifica simbolica deterministica (\texttt{B5}/\texttt{B6}) rappresenta il punto ottimo di Pareto tra accuratezza certificata, efficienza energetica (ECPC), privacy locale e misurabilit\`a fisica diretta.

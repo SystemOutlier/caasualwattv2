@@ -508,7 +508,7 @@ def build_latex_tables(
 ) -> str:
     tex: list[str] = [
         "% ==============================================================================",
-        "% CasualWatt x MUDILab — Tabelle LaTeX Automatiche per la Tesi",
+        "% CasualWatt x NCAS (Neuro-Symbolic Causal Assessment Suite) — Tabelle LaTeX Automatiche per la Tesi",
         "% Generato da: scripts/generate_mudilab_thesis_pack.py",
         "% Richiede: \\usepackage{booktabs,graphicx,amsmath}",
         "% Principio metrologico: separazione rigorosa per dominio energetico fisico",
@@ -565,14 +565,14 @@ def build_latex_tables(
     emit_main_table(
         cloud_stats,
         "cloud_server",
-        "Risultati sperimentali MUDILab su modelli Cloud (dominio isolato \\texttt{cloud\\_server}, stima analitica/EcoLogits, run accoppiati).",
+        "Risultati sperimentali NCAS su modelli Cloud (dominio isolato \\texttt{cloud\\_server}, stima analitica/EcoLogits, run accoppiati).",
         "tab:mudilab_cloud_summary",
     )
 
     emit_main_table(
         local_stats,
         "cpu_package",
-        "Risultati sperimentali MUDILab su modelli locali Ollama con sensore hardware CPU (dominio isolato \\texttt{cpu\\_package}).",
+        "Risultati sperimentali NCAS su modelli locali Ollama con sensore hardware CPU (dominio isolato \\texttt{cpu\\_package}).",
         "tab:mudilab_local_cpu",
     )
 
@@ -581,7 +581,7 @@ def build_latex_tables(
         tex.extend([
             r"\begin{table}[htbp]",
             r"\centering",
-            r"\caption{Test esatti accoppiati di McNemar tra le architetture MUDILab (Track B vs Track A e controllo C0).}",
+            r"\caption{Test esatti accoppiati di McNemar tra le architetture NCAS (Track B vs Track A e controllo C0).}",
             r"\label{tab:mudilab_mcnemar}",
             r"\resizebox{\textwidth}{!}{%",
             r"\begin{tabular}{lllrrrr}",
@@ -744,15 +744,15 @@ def main() -> None:
     generated_figs: list[str] = []
     if cloud_runs:
         (out_dir / "figura_pareto_cloud.svg").write_text(
-            render_pareto_svg("cloud_server", cloud_stats, "Frontiera di Pareto MUDILab — Accuratezza vs ECPC (Cloud)"),
+            render_pareto_svg("cloud_server", cloud_stats, "Frontiera di Pareto NCAS — Accuratezza vs ECPC (Cloud)"),
             encoding="utf-8",
         )
         (out_dir / "figura_base_vs_perturbata_cloud.svg").write_text(
-            render_base_vs_perturbed_svg("cloud_server", cloud_runs, "MUDILab — Accuratezza Rete Base vs Rete Perturbata (Cloud)"),
+            render_base_vs_perturbed_svg("cloud_server", cloud_runs, "NCAS — Accuratezza Rete Base vs Rete Perturbata (Cloud)"),
             encoding="utf-8",
         )
         (out_dir / "figura_errori_cloud.svg").write_text(
-            render_error_taxonomy_svg("cloud_server", cloud_runs, "MUDILab — Tassonomia degli Errori (Cloud)"),
+            render_error_taxonomy_svg("cloud_server", cloud_runs, "NCAS — Tassonomia degli Errori (Cloud)"),
             encoding="utf-8",
         )
         generated_figs.extend([
@@ -763,11 +763,11 @@ def main() -> None:
 
     if local_runs:
         (out_dir / "figura_pareto_locale_cpu.svg").write_text(
-            render_pareto_svg("cpu_package", local_stats, "Frontiera di Pareto MUDILab — Accuratezza vs ECPC (Locale CPU)"),
+            render_pareto_svg("cpu_package", local_stats, "Frontiera di Pareto NCAS — Accuratezza vs ECPC (Locale CPU)"),
             encoding="utf-8",
         )
         (out_dir / "figura_errori_locale_cpu.svg").write_text(
-            render_error_taxonomy_svg("cpu_package", local_runs, "MUDILab — Tassonomia degli Errori (Locale CPU)"),
+            render_error_taxonomy_svg("cpu_package", local_runs, "NCAS — Tassonomia degli Errori (Locale CPU)"),
             encoding="utf-8",
         )
         generated_figs.extend(["figura_pareto_locale_cpu.svg", "figura_errori_locale_cpu.svg"])
@@ -789,7 +789,7 @@ def main() -> None:
 
     # Compact Markdown overview
     md = [
-        "# Pacchetto Tabelle e Grafici Tesi — MUDILab",
+        "# Pacchetto Tabelle e Grafici Tesi — NCAS (Neuro-Symbolic Causal Assessment Suite)",
         "",
         f"- **Run caricati**: {len(all_runs)} | **Run accoppiati analizzati**: {len(runs)} (`cloud_server`: {len(cloud_runs)}, hardware locale: {len(local_runs)})",
         f"- **Tabelle LaTeX**: `{out_dir / 'tabelle_tesi_mudilab.tex'}`",

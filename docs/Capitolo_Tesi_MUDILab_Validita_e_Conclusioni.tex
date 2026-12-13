@@ -1,18 +1,18 @@
 % ==============================================================================
-% CasualWatt x MUDILab — Capitolo di Chiusura: Risultati MUDILab,
+% CasualWatt x NCAS — Capitolo di Chiusura: Risultati NCAS,
 % Minacce alla Validità (Threats to Validity) e Conclusioni
 % Richiede nel preambolo: \usepackage{booktabs,graphicx,amsmath,amssymb}
 % (Per includere direttamente gli SVG: \usepackage{svg} oppure convertire gli
 %  SVG di docs/tesi_mudilab/ in PDF vettoriali con Inkscape/CairoSVG.)
 % ==============================================================================
 
-\chapter{Valutazione Sperimentale su MUDILab, Minacce alla Validità e Conclusioni}
+\chapter{Valutazione Sperimentale su NCAS, Minacce alla Validità e Conclusioni}
 \label{chap:mudilab_risultati_validita_conclusioni}
 
-\section{Sintesi dei Risultati Sperimentali del Caso di Studio MUDILab}
+\section{Sintesi dei Risultati Sperimentali del Caso di Studio NCAS}
 \label{sec:mudilab_risultati}
 
-Il caso di studio \textbf{MUDILab} integra un motore esatto di inferenza bayesiana e causale (\texttt{pgmpy}, versione dell'oracolo certificato \texttt{mudilab-oracle/2.1.1}) all'interno della piattaforma \textbf{CasualWatt}, consentendo di valutare congiuntamente l'affidabilità epistemica e il costo energetico di sei configurazioni sperimentali accoppiate sugli stessi quesiti: il controllo diretto senza strumenti (\texttt{C0}), due architetture guidate da \textit{tool-calling} nativo del modello (\texttt{A1} e \texttt{A2}, \textit{Track~A}) e tre architetture a orchestrazione deterministica in Python (\texttt{B1}, \texttt{B2} e \texttt{B3}, \textit{Track~B}).
+Il caso di studio \textbf{NCAS} (\textit{Neuro-Symbolic Causal Assessment Suite}, sviluppato a partire dal nucleo originario della pipeline accademica MUDILab) integra un motore esatto di inferenza bayesiana e causale (\texttt{pgmpy}, versione dell'oracolo certificato \texttt{mudilab-oracle/2.1.1}) all'interno della piattaforma \textbf{CasualWatt}, consentendo di valutare congiuntamente l'affidabilità epistemica e il costo energetico di sei configurazioni sperimentali accoppiate sugli stessi quesiti: il controllo diretto senza strumenti (\texttt{C0}), due architetture guidate da \textit{tool-calling} nativo del modello (\texttt{A1} e \texttt{A2}, \textit{Track~A}) e tre architetture a orchestrazione deterministica in Python (\texttt{B1}, \texttt{B2} e \texttt{B3}, \textit{Track~B}).
 
 In coerenza con il principio metrologico di \textbf{isolamento rigoroso dei domini energetici fisici}, i risultati raccolti nel dominio cloud stimato analiticamente (\texttt{cloud\_server}, metodologia EcoLogits / stima basata su token e latenza) non vengono mai fusi né confrontati numericamente sulle stesse scale con le misure rilevate dai contatori hardware su host locale (\texttt{cpu\_package} tramite Windows Energy Meter Interface / Intel RAPL). Tutte le tabelle seguenti sono generate automaticamente dallo script riproducibile \texttt{scripts/generate\_mudilab\_thesis\_pack.py} a partire dai file JSON grezzi della campagna.
 
@@ -75,7 +75,7 @@ Seguendo la tassonomia consolidata nell'ingegneria del software empirica (Wohlin
 \label{subsec:validity_external}
 \begin{itemize}
     \item \textbf{Singola piattaforma hardware locale e selezione dei modelli}: i rilievi hardware locali dipendono dalla specifica microarchitettura CPU/GPU, dal profilo di quantizzazione (es.\ GGUF \texttt{Q4\_K\_M}, \texttt{Q6\_K}) e dal runtime (\texttt{Ollama}/\texttt{llama.cpp}) installato sull'host di test. \textit{Mitigazione}: documentazione integrale delle versioni software, dei tag esatti dei modelli quantizzati e dei parametri hardware nell'Appendice di Riproducibilità, rendendo la pipeline ripetibile su workstation eterogenee.
-    \item \textbf{Generalizzabilità oltre le reti bayesiane discrete}: il benchmark MUDILab valuta il ragionamento probabilistico e causale su tre reti bayesiane discrete canoniche (\textit{Insurance}, \textit{Asia}, \textit{Sachs}) con catalogo esplicito di variabili e stati. I guadagni della Track~B si generalizzano con naturalezza ad altri domini con oracoli simbolici formali (es.\ solutori SAT/SMT, calcolatori finanziari, query SQL strutturate), mentre non sono direttamente trasferibili a compiti puramente creativi o privi di specifica formale verificabile.
+    \item \textbf{Generalizzabilità oltre le reti bayesiane discrete}: il benchmark NCAS valuta il ragionamento probabilistico e causale su tre reti bayesiane discrete canoniche (\textit{Insurance}, \textit{Asia}, \textit{Sachs}) con catalogo esplicito di variabili e stati. I guadagni della Track~B si generalizzano con naturalezza ad altri domini con oracoli simbolici formali (es.\ solutori SAT/SMT, calcolatori finanziari, query SQL strutturate), mentre non sono direttamente trasferibili a compiti puramente creativi o privi di specifica formale verificabile.
 \end{itemize}
 
 \subsection{Validità delle Conclusioni}
@@ -89,7 +89,7 @@ Seguendo la tassonomia consolidata nell'ingegneria del software empirica (Wohlin
 \section{Conclusioni e Sviluppi Futuri}
 \label{sec:mudilab_conclusioni}
 
-Il lavoro svolto su \textbf{CasualWatt} e sul caso di studio \textbf{MUDILab} dimostra empiricamente che la sostenibilità energetica dell'intelligenza artificiale generativa non coincide con la sola riduzione della dimensione del modello o del consumo lordo per singola chiamata, ma deve essere valutata attraverso metriche \textbf{quality-adjusted} come l'\textbf{ECPC} (\textit{Energy Cost Per Correct Answer}).
+Il lavoro svolto su \textbf{CasualWatt} e sul caso di studio \textbf{NCAS} dimostra empiricamente che la sostenibilità energetica dell'intelligenza artificiale generativa non coincide con la sola riduzione della dimensione del modello o del consumo lordo per singola chiamata, ma deve essere valutata attraverso metriche \textbf{quality-adjusted} come l'\textbf{ECPC} (\textit{Energy Cost Per Correct Answer}).
 
 I risultati ottenuti evidenziano tre lezioni progettuali di portata generale per il \textit{Green Software Engineering} applicato ai sistemi neuro-simbolici:
 

@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 560" width="1120" height="560" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#334155"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrow-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <filter id="card-shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+  <rect x="0" y="0" width="1120" height="560" fill="#FFFFFF"/>
+  <text x="36" y="38" font-size="19" font-weight="700" fill="#0F172A">Audit Energetico di Sistema: Allineamento Prefisso KV-Cache e GBNF vs llguidance</text>
+  <text x="36" y="60" font-size="12.5" fill="#475569">Tutte le misure sono rilevate direttamente dai contatori hardware Intel RAPL / Windows EMI (VALID) a parità di accuratezza 100%</text>
+  <line x1="36" y1="74" x2="1084" y2="74" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="36" y="98" width="608" height="404" rx="8" fill="#FAFAFA" stroke="#CBD5E1" stroke-width="1.2"/>
+  <rect x="36" y="98" width="608" height="28" rx="8" fill="#EFF6FF"/>
+  <text x="48" y="117" font-size="11.5" font-weight="700" fill="#1D4ED8">A. Impatto KV-Cache Prefix Alignment (Insurance n=16, 100% Acc.)</text>
+  <line x1="90" y1="450.0" x2="628" y2="450.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="84" y="454.0" text-anchor="end" font-size="10" fill="#64748B">0 J</text>
+  <line x1="90" y1="400.3" x2="628" y2="400.3" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="84" y="404.3" text-anchor="end" font-size="10" fill="#64748B">500 J</text>
+  <line x1="90" y1="350.7" x2="628" y2="350.7" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="84" y="354.7" text-anchor="end" font-size="10" fill="#64748B">1000 J</text>
+  <line x1="90" y1="301.0" x2="628" y2="301.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="84" y="305.0" text-anchor="end" font-size="10" fill="#64748B">1500 J</text>
+  <line x1="90" y1="251.3" x2="628" y2="251.3" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="84" y="255.3" text-anchor="end" font-size="10" fill="#64748B">2000 J</text>
+  <line x1="90" y1="201.7" x2="628" y2="201.7" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="84" y="205.7" text-anchor="end" font-size="10" fill="#64748B">2500 J</text>
+  <line x1="90" y1="152.0" x2="628" y2="152.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="84" y="156.0" text-anchor="end" font-size="10" fill="#64748B">3000 J</text>
+  <rect x="114" y="357.2" width="54" height="92.8" rx="5" fill="#94A3B8"/>
+  <text x="141" y="341.2" text-anchor="middle" font-size="10.8" font-weight="700" fill="#0F172A">935 J</text>
+  <text x="141" y="353.2" text-anchor="middle" font-size="9.5" fill="#475569">(28.6 s)</text>
+  <text x="141" y="465" text-anchor="middle" font-size="9.6" font-weight="600" fill="#334155">B5 pre-fix</text>
+  <text x="141" y="477" text-anchor="middle" font-size="9.2" fill="#0F766E">(cold)</text>
+  <rect x="192" y="395.6" width="54" height="54.4" rx="5" fill="#2563EB"/>
+  <text x="219" y="379.6" text-anchor="middle" font-size="10.8" font-weight="700" fill="#0F172A">548 J</text>
+  <text x="219" y="391.6" text-anchor="middle" font-size="9.5" fill="#475569">(18.0 s)</text>
+  <text x="219" y="465" text-anchor="middle" font-size="9.6" font-weight="600" fill="#334155">B5 KV-aligned</text>
+  <text x="219" y="477" text-anchor="middle" font-size="9.2" fill="#0F766E">(-41,4%)</text>
+  <rect x="270" y="424.0" width="54" height="26.0" rx="5" fill="#0F766E"/>
+  <text x="297" y="408.0" text-anchor="middle" font-size="10.8" font-weight="700" fill="#0F172A">262 J</text>
+  <text x="297" y="420.0" text-anchor="middle" font-size="9.5" fill="#475569">(9.4 s)</text>
+  <text x="297" y="465" text-anchor="middle" font-size="9.6" font-weight="600" fill="#334155">B6 KV calda</text>
+  <text x="297" y="477" text-anchor="middle" font-size="9.2" fill="#0F766E">(decode only)</text>
+  <text x="218" y="494" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">Qwen3.5 4B (16/16 = 100%)</text>
+  <rect x="380" y="181.5" width="54" height="268.5" rx="5" fill="#94A3B8"/>
+  <text x="407" y="165.5" text-anchor="middle" font-size="10.8" font-weight="700" fill="#0F172A">2704 J</text>
+  <text x="407" y="177.5" text-anchor="middle" font-size="9.5" fill="#475569">(83.8 s)</text>
+  <text x="407" y="465" text-anchor="middle" font-size="9.6" font-weight="600" fill="#334155">B5 pre-fix*</text>
+  <text x="407" y="477" text-anchor="middle" font-size="9.2" fill="#0F766E">(4 timeout)</text>
+  <rect x="458" y="290.3" width="54" height="159.7" rx="5" fill="#2563EB"/>
+  <text x="485" y="274.3" text-anchor="middle" font-size="10.8" font-weight="700" fill="#0F172A">1608 J</text>
+  <text x="485" y="286.3" text-anchor="middle" font-size="9.5" fill="#475569">(54.6 s)</text>
+  <text x="485" y="465" text-anchor="middle" font-size="9.6" font-weight="600" fill="#334155">B5 KV-aligned</text>
+  <text x="485" y="477" text-anchor="middle" font-size="9.2" fill="#0F766E">(-40,5%)</text>
+  <rect x="536" y="362.9" width="54" height="87.1" rx="5" fill="#0F766E"/>
+  <text x="563" y="346.9" text-anchor="middle" font-size="10.8" font-weight="700" fill="#0F172A">877 J</text>
+  <text x="563" y="358.9" text-anchor="middle" font-size="9.5" fill="#475569">(31.2 s)</text>
+  <text x="563" y="465" text-anchor="middle" font-size="9.6" font-weight="600" fill="#334155">B6 KV calda</text>
+  <text x="563" y="477" text-anchor="middle" font-size="9.2" fill="#0F766E">(decode only)</text>
+  <text x="484" y="494" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">Qwen3 14B (16/16 post-fix)</text>
+  <rect x="108" y="142" width="244" height="44" rx="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="1"/>
+  <text x="118" y="160" font-size="10.2" font-weight="700" fill="#1D4ED8">Fisica CPU misurata (Intel RAPL):</text>
+  <text x="118" y="175" font-size="10" fill="#334155">Prefill AVX: 32,7 W  vs  Decode GEMV: 28,0 W</text>
+  <rect x="664" y="98" width="420" height="404" rx="8" fill="#FAFAFA" stroke="#CBD5E1" stroke-width="1.2"/>
+  <rect x="664" y="98" width="420" height="28" rx="8" fill="#ECFDF5"/>
+  <text x="676" y="117" font-size="11.5" font-weight="700" fill="#065F46">B. Motori Vincolati su Qwen3.5 4B (n=32, 100%)</text>
+  <line x1="718" y1="450.0" x2="1068" y2="450.0" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="712" y="454.0" text-anchor="end" font-size="10" fill="#64748B">0 J</text>
+  <line x1="718" y1="381.2" x2="1068" y2="381.2" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="712" y="385.2" text-anchor="end" font-size="10" fill="#64748B">150 J</text>
+  <line x1="718" y1="312.5" x2="1068" y2="312.5" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="712" y="316.5" text-anchor="end" font-size="10" fill="#64748B">300 J</text>
+  <line x1="718" y1="243.7" x2="1068" y2="243.7" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="712" y="247.7" text-anchor="end" font-size="10" fill="#64748B">450 J</text>
+  <line x1="718" y1="174.9" x2="1068" y2="174.9" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="712" y="178.9" text-anchor="end" font-size="10" fill="#64748B">600 J</text>
+  <rect x="746" y="234.1" width="52" height="215.9" rx="5" fill="#0F766E"/>
+  <text x="772" y="228.1" text-anchor="middle" font-size="10.8" font-weight="700" fill="#0F172A">471.0 J</text>
+  <rect x="804" y="276.1" width="52" height="173.9" rx="5" fill="#5EEAD4"/>
+  <text x="830" y="270.1" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">379.4 J</text>
+  <text x="801" y="466" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">llama.cpp GBNF</text>
+  <text x="801" y="480" text-anchor="middle" font-size="9.5" fill="#475569">(32/32, 89,8 tok) | 14.6 s</text>
+  <rect x="914" y="200.7" width="52" height="249.3" rx="5" fill="#0284C7"/>
+  <text x="940" y="194.7" text-anchor="middle" font-size="10.8" font-weight="700" fill="#0F172A">543.8 J</text>
+  <rect x="972" y="245.6" width="52" height="204.4" rx="5" fill="#7DD3FC"/>
+  <text x="998" y="239.6" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">445.8 J</text>
+  <text x="969" y="466" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">llama.cpp llguidance</text>
+  <text x="969" y="480" text-anchor="middle" font-size="9.5" fill="#475569">(32/32, 90,0 tok) | 16.5 s</text>
+  <rect x="742" y="138" width="11" height="11" rx="2" fill="#0F766E"/>
+  <text x="758" y="148" font-size="10" fill="#334155">Energia Lorda (ECPC)</text>
+  <rect x="888" y="138" width="11" height="11" rx="2" fill="#5EEAD4"/>
+  <text x="904" y="148" font-size="10" fill="#334155">Energia Incrementale</text>
+  <text x="874.0" y="495" text-anchor="middle" font-size="10.2" font-weight="700" fill="#0F766E">GBNF nativo risparmia 15.5% rispetto a llguidance su CPU</text>
+  <text x="36" y="534" font-size="10.5" fill="#64748B">*Su Qwen3 14B pre-fix si erano verificati 4 timeout a 90 s per prefill freddo; dopo il KV-Cache Prefix Alignment: 16/16 senza timeout (-40,5% energia).</text>
+</svg>

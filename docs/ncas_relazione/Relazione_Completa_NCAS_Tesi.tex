@@ -1,0 +1,586 @@
+% !TEX encoding = UTF-8 Unicode
+% ============================================================================
+% NCAS (Neuro-Symbolic Causal Assessment Suite)
+% Relazione Tecnico-Scientifica Completa per il Professore e la Relatrice
+% (Struttura modulare pronta per l'inclusione diretta nella Tesi Magistrale)
+%
+% Compilazione consigliata (con supporto diretto SVG via Inkscape / Overleaf):
+%   pdflatex -shell-escape Relazione_Completa_NCAS_Tesi.tex
+% oppure esportando le 6 figure figure/*.svg in PDF vettoriale e sostituendo
+% \includesvg con \includegraphics.
+% ============================================================================
+
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[italian]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{svg}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\definecolor{ncasblue}{HTML}{1D4ED8}
+\definecolor{ncasgray}{HTML}{475569}
+\definecolor{ncasbg}{HTML}{F8FAFC}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=ncasblue,
+  urlcolor=ncasblue,
+  citecolor=ncasblue,
+  pdftitle={NCAS: Valutazione Energetica e Architetturale di SLM su Inferenza Causale},
+  pdfauthor={Progetto CasualWatt / NCAS}
+}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{ncasbg},
+  frame=single,
+  rulecolor=\color{ncasgray!40},
+  breaklines=true,
+  columns=fullflexible
+}
+
+\title{%
+  \textbf{NCAS (\textit{Neuro-Symbolic Causal Assessment Suite}):}\\
+  \large Valutazione Energetica e Architetturale di Small Language Models su Inferenza Causale con Strumenti Esterni
+}
+\author{Relazione Tecnico-Scientifica per il Professore e la Relatrice\\
+\small\textit{Struttura modulare pronta per il riuso nella Tesi Magistrale --- Piattaforma CasualWatt}}
+\date{Pacchetto allegato: \texttt{NCAS\_Pacchetto\_Allegato\_Relazione.zip}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Questa relazione documenta la progettazione, la bonifica, l'evoluzione architetturale e la valutazione empirica di \textbf{NCAS} (\textit{Neuro-Symbolic Causal Assessment Suite}), evoluzione certificata della pipeline accademica originaria \textbf{MUDILab} integrata come \textit{System Under Test} (SUT) isolato all'interno della piattaforma di misurazione energetica \textbf{CasualWatt}. L'indagine risponde alla domanda scientifica: \textit{``Un modello SLM, utilizzando tool e strumenti esterni, può eguagliare o superare le prestazioni di un LLM di frontiera risparmiando energia?''}. Su tre reti bayesiane canoniche dal repository \texttt{bnlearn} (\textit{Insurance}, \textit{Asia}, \textit{Sachs}) e relative gemelle perturbate $\mathrm{Dirichlet}(1)$ anti-memorizzazione (batteria stratificata a $n=32$ task), il modello locale \texttt{Qwen3.5:4b} (\texttt{Q4\_K\_M}, motore \texttt{llama.cpp} con grammatica \texttt{GBNF}, Intel RAPL \texttt{VALID}) raggiunge \textbf{32/32 (100,0\%, CI 95\% [89,3\%--100\%])} a \textbf{471,0~J/query} (incrementale 379,4~J, 89,8 token/query, latenza 14,58~s). Nello stesso scenario, il modello cloud di frontiera \texttt{Nemotron 3.5 Super 120B MoE} ottiene identicamente \textbf{32/32 (100,0\%)}, ma con una stima \textit{Roofline Tier-2} (\texttt{UNCERTAIN}, H100 SXM5, PUE 1,2) di \textbf{3.158,8~J/query} ($\approx 6{,}7\times$ superiore), trascinata dal fenomeno di \textit{overthinking} sui controfattuali (8.983,3~J/query, pari al 71,1\% dell'energia dell'intera campagna su soli 8 task). L'allineamento del prefisso KV-cache taglia inoltre il consumo locale del \textbf{41,4\%} su \textit{Insurance} (934,6~J $\to$ 548,1~J), fino a \textbf{261,5~J/query} in \texttt{B6} a cache calda con accuratezza 100\%.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{Introduzione, Obiettivo e Domande Scientifiche}
+\label{sec:intro}
+% ============================================================================
+
+\subsection{Contesto e Motivazione}
+L'impiego di Large Language Models (LLM) da decine o centinaia di miliardi di parametri per compiti di ragionamento strutturato comporta costi energetici, latenze e dipendenze infrastrutturali rilevanti. Nel ragionamento causale su reti bayesiane discrete (\textit{Bayesian Networks}, BN), la letteratura ha evidenziato un limite strutturale degli LLM puri \cite{jin2023cladder}: pur generando testi fluidi, falliscono sistematicamente il calcolo numerico esatto di probabilità condizionate, interventi $\mathrm{do}(X)$ e limiti controfattuali, specialmente quando i parametri della rete sono perturbati rispetto a eventuali distribuzioni memorizzate in fase di pre-addestramento.
+
+Al contrario, l'esecuzione dell'inferenza probabilistica esatta (\textit{Variable Elimination}) su reti di dimensioni piccole o medie (8--27 nodi) richiede pochi millisecondi e pochi joule su una CPU comune. Il collo di bottiglia reale risiede quindi nel \textit{grounding} semantico: tradurre una domanda in linguaggio naturale nella specifica formale dell'operazione causale rispettando esattamente il vocabolario di nodi e stati del grafo \texttt{.bif}.
+
+\subsection{Domanda Scientifica Principale e Sotto-Domande Operative}
+Il presente lavoro risponde sperimentalmente alla domanda scientifica principale (\textbf{RQ0}):
+\begin{quote}
+\textbf{RQ0:} \textit{``Un modello SLM, utilizzando tool e strumenti esterni, può eguagliare o superare le prestazioni di un LLM di frontiera risparmiando energia?''}
+\end{quote}
+
+La domanda viene declinata in quattro sotto-domande falsificabili:
+\begin{itemize}
+  \item \textbf{RQ1 (Track A vs Track B):} A parità di modello e solver causale esatto, qual è l'impatto su accuratezza ed energia del passaggio da agenti autonomi \textit{ReAct} (Track A) a pipeline neuro-simboliche orchestrate in Python (Track B)?
+  \item \textbf{RQ2 (Costo della prosa e decodifica vincolata):} Quanto incide energeticamente la generazione discorsiva (\texttt{B2} vs \texttt{B1}) e quale guadagno produce la decodifica vincolata da grammatica (\texttt{GBNF}/\texttt{llguidance}) accoppiata a verifica simbolica (\texttt{B5})?
+  \item \textbf{RQ3 (Soglia di scala e anti-memorizzazione):} Esiste una soglia minima di parametri oltre la quale un SLM locale raggiunge il 100\% di accuratezza senza dipendere da memorizzazione (confronto rete base vs gemella perturbata $\mathrm{Dirichlet}(1)$)?
+  \item \textbf{RQ4 (Fattori sistemistici):} Quanto incidono sull'energia effettiva l'allineamento della KV-cache, la scelta del motore di decodifica (\texttt{GBNF} vs \texttt{llguidance}) e l'\textit{overthinking} latente dei modelli \textit{reasoning} cloud sui controfattuali?
+\end{itemize}
+
+\subsection{Metrica ECPC e Separazione dei Domini Metrologici}
+Per valutare congiuntamente efficacia ed efficienza energetica si adotta la metrica \textit{quality-adjusted} \textbf{ECPC} (\textit{Energy Cost Per Correct Answer}):
+\begin{equation}
+  \mathrm{ECPC} = \frac{\sum_{i=1}^{N} E_i}{N_{\text{corrette}}} = \frac{\bar{E}_{\text{query}}}{\mathrm{Accuratezza}}
+  \label{eq:ecpc}
+\end{equation}
+con $\mathrm{ECPC} = +\infty$ quando $N_{\text{corrette}} = 0$. Nelle misure hardware locali viene affiancata anche l'energia incrementale ($E_{\mathrm{inc}}$), ottenuta sottraendo la potenza di \textit{idle} basale campionata prima della query.
+
+\begin{table}[htbp]
+\centering
+\caption{Separazione rigorosa dei domini metrologici di CasualWatt. I due domini non vengono mai fusi su una scala omogenea non etichettata.}
+\label{tab:domini}
+\small
+\begin{tabularx}{\textwidth}{@{}l l X c@{}}
+\toprule
+\textbf{Dominio Fisico} & \textbf{Sorgente Misura} & \textbf{Confine Hardware} & \textbf{Stato} \\
+\midrule
+\texttt{cpu\_package} (Locale) & Intel RAPL (\texttt{EMI} / MSR hardware) & Pacchetto CPU + memoria su workstation PC & \textbf{\texttt{VALID}} \\
+\texttt{cloud\_server} (Cloud) & Roofline Tier-2 / EcoLogits & Stima analitica data center (H100 SXM5, PUE 1,2) & \textbf{\texttt{UNCERTAIN}} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Tutte le accuratezze riportano intervalli di confidenza di \textbf{Wilson al 95\%}, e i confronti accoppiati sugli stessi task utilizzano il \textbf{test esatto di McNemar} a due code.
+
+% ============================================================================
+\section{Cos'è NCAS (\textit{Neuro-Symbolic Causal Assessment Suite})}
+\label{sec:ncas}
+% ============================================================================
+
+\subsection{Definizione, Origine da MUDILab, Isolamento Black-Box e Oracolo Dual-Engine}
+\textbf{NCAS} (\textit{Neuro-Symbolic Causal Assessment Suite}) è una suite sperimentale certificata e deterministica per la valutazione del ragionamento causale di modelli SLM/LLM con strumenti simbolici esterni. Essa rappresenta l'evoluzione ingegnerizzata del nucleo accademico originariamente denominato \textbf{MUDILab} all'interno di \textbf{CasualWatt}. Per preservare la piena tracciabilità del codice sorgente, dei test di regressione e dei log storici già archiviati, gli identificatori tecnici di directory, moduli, script CLI e versione dell'oracolo (\texttt{mudilab\_sut/}, \texttt{mudilabService.ts}, \texttt{mudilab-oracle/2.1.1}, \texttt{run\_mudilab\_live\_campaign.py}) sono mantenuti invariati nel pacchetto allegato.
+
+NCAS si fonda su tre garanzie architetturali:
+\begin{enumerate}
+  \item \textbf{Isolamento \textit{black-box} rispetto a CasualWatt:} i due sottosistemi comunicano esclusivamente attraverso un bridge JSON/CLI deterministico (\texttt{api\_bridge.py}) e l'orchestratore backend (\texttt{mudilabService.ts}), garantendo che il SUT causale non interferisca mai con i misuratori energetici.
+  \item \textbf{Copertura completa dei 4 rami della Scala di Pearl:}
+    \begin{itemize}
+      \item \texttt{cond\_prob} (Rung 1 --- Associazione): $P(Y=y \mid \mathbf{E}=\mathbf{e})$;
+      \item \texttt{inter} (Rung 2 --- Intervento): $P(Y=y \mid \mathrm{do}(X=x), \mathbf{E}=\mathbf{e})$ su grafo mutilato;
+      \item \texttt{coherence} (Rung 1 --- Coerenza diagnostica): probabilità dell'evidenza confrontata con la soglia canonica $0{,}60$ (\texttt{compatible} vs \texttt{non\_compatibile});
+      \item \texttt{counterfactual} (Rung 3 --- Controfattuale): intervallo esatto $[lb, ub]$ della \textit{Probability of Necessity and Sufficiency} (\textbf{PNS}) secondo Tian e Pearl (2000), Eq.~17 \cite{tian2000bounds}: $\mathrm{PNS} = P(Y_x = y, Y_{x'} = y')$, coerente con \texttt{original\_ref/funtions.py::cobound}.
+    \end{itemize}
+  \item \textbf{Oracolo dual-engine verificato (\texttt{mudilab-oracle/2.1.1}):} il motore esatto puro Python/NumPy (\texttt{bif\_engine.py}) è stato validato riga per riga contro \texttt{pyAgrum} su tutte le \textbf{161 righe} di \texttt{insurance\_161}, ottenendo \textbf{161/161 concordanze esatte} entro tolleranza $0{,}0005$ (suite unitaria: \textbf{24/24 test superati} in $1{,}29\text{ s}$).
+\end{enumerate}
+
+\subsection{Provenienza dei Grafi (\texttt{bnlearn}), Batterie di Test e Motivazione della Scelta}
+\label{sec:bnlearn}
+Tutte le reti bayesiane discrete adottate in NCAS provengono dal repository accademico ufficiale \textbf{bnlearn --- Bayesian Network Repository}, curato da Marco Scutari \cite{scutari_bnlearn}:
+\begin{itemize}
+  \item \textbf{Repository principale:} \url{https://www.bnlearn.com/bnrepository/}
+  \item \textbf{Insurance} \cite{binder1997insurance}: \url{https://www.bnlearn.com/bnrepository/discrete-medium.html#insurance}
+  \item \textbf{Asia} \cite{lauritzen1988asia}: \url{https://www.bnlearn.com/bnrepository/discrete-small.html#asia}
+  \item \textbf{Sachs} \cite{sachs2005sachs}: \url{https://www.bnlearn.com/bnrepository/discrete-small.html#sachs}
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Le tre batterie di test derivate dal repository \texttt{bnlearn} e relativa composizione nel campione stratificato a 32 task.}
+\label{tab:bnlearn_suites}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l c c c X@{}}
+\toprule
+\textbf{Rete / Suite} & \textbf{Nodi / Archi} & \textbf{Query Suite} & \textbf{Slice 32} & \textbf{Dominio e Caratteristiche Chiave} \\
+\midrule
+\textbf{Insurance} (\texttt{insurance\_161}) \cite{binder1997insurance} & 27 / 52 & 161 (81 base + 80 pert.) & 16 & Rischio assicurativo auto; cluster lessicali affini (\texttt{ThisCarCost}, \texttt{PropCost}, \texttt{MedCost}, \texttt{ILiCost}), 2--5 stati per nodo. \\
+\textbf{Asia} (\texttt{asia\_bnlearn}) \cite{lauritzen1988asia} & 8 / 8 & 24 (12 base + 12 pert.) & 8 & Diagnosi polmonare; variabili binarie (\texttt{yes}/\texttt{no}), abbreviazioni mediche (\texttt{tub}, \texttt{either}, \texttt{dysp}), catena di mediazione. \\
+\textbf{Sachs} (\texttt{sachs\_bnlearn}) \cite{sachs2005sachs} & 11 / 17 & 24 (12 base + 12 pert.) & 8 & Segnalazione proteica cellulare reale (\texttt{Raf}, \texttt{Mek}, \texttt{PIP2/3}, \texttt{Erk}, \texttt{Akt}); alta densità, stati ordinali (\texttt{LOW}/\texttt{AVG}/\texttt{HIGH}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Motivazione scientifica della scelta delle batterie.}
+\begin{enumerate}
+  \item \textbf{Insurance (continuità e \textit{stress-test} di grounding):} è la rete originaria dei file della relatrice, preservata bit-for-bit (SHA-256 \texttt{39f9e706e920...65dab4}, intestazione canonica \texttt{network unknown \{} con fine-riga LF). L'elevata vicinanza semantica tra nomi di nodi e stati rende \textit{Insurance} un banco di prova ideale per valutare la precisione di mappatura lessicale degli SLM.
+  \item \textbf{Asia (compattezza e abbreviazioni cliniche):} benchmark classico dell'inferenza bayesiana, impone la traduzione da domande cliniche discorsive a sigle compatte (\texttt{tub}, \texttt{lung}, \texttt{either}, \texttt{xray}) con struttura di mediazione logica.
+  \item \textbf{Sachs (dominio biologico reale privo di scorciatoie linguistiche):} rete reale ad alta densità di archi e stati ordinali, in cui il senso comune linguistico non offre scorciatoie e solo la lettura fedele del grafo consente inferenze corrette.
+  \item \textbf{Gemelle perturbate $\mathrm{Dirichlet}(1)$ anti-memorizzazione:} per ciascuna rete, NCAS genera una copia topologicamente identica con CPT ricampionate da $\mathrm{Dirichlet}(\alpha=1)$ (\texttt{seed=7} su \textit{Insurance}, SHA-256 \texttt{8b572235b98d...e780443}). Ogni strategia è misurata per metà sulla rete base e per metà sulla perturbata, smascherando qualunque memorizzazione di pre-addestramento.
+  \item \textbf{Campionamento stratificato a 32 task e integrità SHA-256:} le campagne comparative usano una fetta stratificata fissa di 32 task (\texttt{insurance\_161:2}, \texttt{asia\_bnlearn:1}, \texttt{sachs\_bnlearn:1}), con esattamente 8 query per ramo di Pearl e 50\%/50\% base vs perturbata; i casi degeneri (probabilità $0{,}0$/$1{,}0$ o intervalli $[v, v]$) sono esclusi e documentati in \texttt{manifest.json} (\texttt{benchmark\_161.csv} SHA-256 \texttt{91a5a809d126...cbffe1}).
+\end{enumerate}
+
+% ============================================================================
+\section{L'Idea Iniziale e i File Originali}
+\label{sec:origin}
+% ============================================================================
+
+Il prototipo originario MUDILab era organizzato come pipeline a tre agenti \textit{ReAct} sequenziali (\textit{Agent 1} lettore del grafo, \textit{Agent 2} esecutore di inferenza, \textit{Agent 3} redattore della risposta testuale). Tutti i \textbf{6 file originali} sono conservati in sola lettura e non modificati in \texttt{mudilab\_sut/original\_ref/}: \texttt{agents.py} (81 righe), \texttt{tools.py} (143 righe), \texttt{funtions.py} (197 righe), \texttt{insurance\_grafo.bif}, \texttt{dati.csv} e \texttt{FINAL.ipynb}.
+
+L'audit sperimentale iniziale del 29 ottobre 2026 (15 esecuzioni pilota su SLM locali) ha rilevato due criticità decisive:
+\begin{itemize}
+  \item \textbf{Collasso su SLM locali (0/15 run validi):} i modelli piccoli fallivano il protocollo multi-agente \textit{ReAct} o incontravano eccezioni non gestite nei tool.
+  \item \textbf{Spreco energetico in prosa (70\%--72\%):} anche quando un modello maggiore completava l'esecuzione, il 70\%--72\% dell'energia totale era assorbito da \textit{Agent 3} per riformulare in linguaggio naturale un numero già calcolato dal solver.
+\end{itemize}
+
+Da questa evidenza è nata l'intuizione progettuale \textbf{``Via B''}: spostare il controllo di flusso interamente in codice Python deterministico (costo LLM nullo) e confinare l'SLM alla sola estrazione semantica strutturata degli argomenti per il solver simbolico.
+
+% ============================================================================
+\section{Cosa Non Funzionava nei File Originali e Come è Stato Corretto}
+\label{sec:bugs}
+% ============================================================================
+
+\subsection{I 7 Bug Strutturali (\texttt{BUG-01}--\texttt{BUG-07})}
+L'analisi forense dei file originali ha isolato sette difetti bloccanti, ciascuno risolto in \texttt{mudilab\_sut/fixed\_core/} e coperto da test di regressione automatici in \texttt{test\_mudilab\_sut.py}:
+
+\begin{table}[htbp]
+\centering
+\caption{Riepilogo dei 7 difetti strutturali dei file originali e delle correzioni certificate in NCAS.}
+\label{tab:bugs}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+\textbf{ID} & \textbf{Difetto nei File Originali (\texttt{original\_ref/})} & \textbf{Correzione in NCAS (\texttt{fixed\_core/})} \\
+\midrule
+\texttt{BUG-01} & Uso di \texttt{eval()} su output LLM per parsare dizionari di evidenze (rischio sicurezza e \texttt{SyntaxError}). & Rimozione integrale di \texttt{eval()}; parser sicuro JSON / \texttt{ast.literal\_eval} confinato. \\
+\texttt{BUG-02} & \texttt{read\_graph} incompatibile con invocazioni a zero argomenti degli agenti. & Supporto nativo a \texttt{read\_graph()} con percorso predefinito confinato alla sessione. \\
+\texttt{BUG-03} & Percorso relativo hardcoded (\texttt{insurance\_grafo.bif}) dipendente dalla working directory. & Gestione centralizzata e confinamento multi-rete (\textit{Insurance}, \textit{Asia}, \textit{Sachs}, perturbate). \\
+\texttt{BUG-04} & Mancata gestione di fence Markdown (\texttt{```json}) e varianti lessicali degli stati. & Normalizzatore canonico tracciato (\texttt{normalizer.py}) con rimozione fence e normalizzazione sul vocabolario \texttt{.bif}. \\
+\texttt{BUG-05} & Ramo \texttt{counterfactual} irraggiungibile nel routing degli strumenti originali. & Esposizione completa del ramo \texttt{counterfactual} con calcolo esatto dei bound PNS Tian--Pearl Eq.~17. \\
+\texttt{BUG-06} & Gestione difettosa di evidenze multiple in \texttt{coherence} e \texttt{inter}. & Supporto multi-evidenza completo con verifica di compatibilità (\texttt{IncompatibleEvidence}). \\
+\texttt{BUG-07} & \texttt{UnboundLocalError} in rami d'errore di \texttt{funtions.py} ed eccezioni soppresse silenziosamente. & Inizializzazione sicura, eccezioni tipizzate e diagnostica mai confusa con probabilità numeriche. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Audit dei 321 Run Storici e Rafforzamento dell'Oracolo (\texttt{mudilab-oracle/2.1.1})}
+L'audit su \textbf{321 run storici} ha mostrato come l'evaluator iniziale sottostimasse l'accuratezza al \textbf{34,0\%} (ECPC \textbf{915,75~J}) a causa di un divario formale di \textbf{19 righe} sul ramo \texttt{coherence} (varianti tra \texttt{compatible}/\texttt{compatibile} e \texttt{non\_compatibile}/\texttt{incompatible}). L'oracolo rafforzato \texttt{mudilab-oracle/2.1.1} (\texttt{evaluator.py}, verificato su 23 casi \textit{golden} e test di audit esterno) introduce:
+\begin{enumerate}
+  \item \textbf{Tolleranza numerica unificata a $0{,}0005$} su tutte le strategie inclusa \texttt{C0}, con istruzioni esplicite sul formato numerico;
+  \item \textbf{Rimozione dei blocchi \texttt{<think>}} e reiezione di numeri spuri da stack-trace, intervalli unitari descrittivi \texttt{[0, 1]} e intervalli contraddittori o invertiti ($lb > ub$);
+  \item \textbf{Sanificazione profonda pre-tool} di payload annidati (\texttt{\{"arguments": \{...\}\}}) o doppiamente serializzati prima del dispatch al solver.
+\end{enumerate}
+
+% ============================================================================
+\section{Architettura di NCAS e Flusso Operativo}
+\label{sec:arch}
+% ============================================================================
+
+L'architettura separa il piano di orchestrazione e metrologia (\textit{CasualWatt}) dal nucleo di ragionamento neuro-simbolico e verifica causale (\textit{NCAS}), assicurando riproducibilità e parità di trattamento tra modelli locali e cloud.
+
+\subsection{Architettura a 4 Strati CasualWatt $\times$ NCAS}
+Come illustrato in Figura~\ref{fig:arch1}, il sistema si articola in quattro livelli: (1)~interfaccia sperimentale e runner CLI di campagne con checkpoint e \texttt{--resume}; (2)~orchestratore backend \texttt{mudilabService.ts} che assembla i prompt per strategia e dialoga con i runtime di inferenza (\texttt{Ollama}, \texttt{llama-server}, Cloud API); (3)~nucleo causale certificato \texttt{mudilab\_sut/} isolato dietro il confine \textit{black-box} \texttt{api\_bridge.py} (motore \texttt{.bif}, normalizzatore, verificatore a 6 invarianti, sandbox AST \texttt{B4}, oracolo e suite certificate); (4)~layer metrologico isolato CasualWatt (\texttt{EMI/RAPL} hardware vs \texttt{Roofline Tier-2} cloud).
+
+\begin{figure}[htbp]
+  \centering
+  \includesvg[width=\textwidth]{figure/fig_arch_1_sistema_casualwatt_ncas}
+  \caption{Architettura a 4 strati CasualWatt $\times$ NCAS con confine \textit{black-box}, nucleo causale dual-engine e separazione fisica dei domini metrologici.}
+  \label{fig:arch1}
+\end{figure}
+
+\subsection{Pipeline Interna Neuro-Simbolica \texttt{B5}/\texttt{B6} Dual-Engine}
+La Figura~\ref{fig:arch2} dettaglia i sei stadi della pipeline di punta \texttt{B5} (e della sua variante adattiva \texttt{B6}):
+\begin{enumerate}
+  \item \textbf{Prefisso statico \textit{KV-cache aligned}:} lo schema del grafo e le regole causali restano byte-identici tra query consecutive sulla stessa rete, collocando solo la domanda e i suggerimenti variabili nel suffisso dinamico.
+  \item \textbf{\textit{Soft Schema-Linker} deterministico ($<1\text{ ms}$, 0~J):} estrae candidati nodo/stato dalla domanda come indizi non vincolanti.
+  \item \textbf{Decodifica vincolata \textit{Dual-Engine}:} \texttt{Ollama}/\texttt{llama.cpp} con JSON Schema \texttt{GBNF} nativo oppure \texttt{llama-server} con grammatica Lark \texttt{llguidance} accoppiata nodo $\to$ stati ammessi.
+  \item \textbf{Verificatore simbolico a 6 invarianti (\texttt{semantic\_verifier.py}):} controlla validità dei nodi, dominio legale degli stati, campi obbligatori per ramo, assenza di conflitti target/evidenze/intervento, coerenza lessicale forte rispetto alla domanda e compatibilità strutturale sul grafo ($P(\mathbf{E})>0$).
+  \item \textbf{\textit{Micro-Repair} 1-shot con rollback deterministico ed escalation \texttt{B6}:} in caso di violazione, invia una diagnostica compatta per una singola correzione preservando sempre la migliore specifica valida; in \texttt{B6}, l'escalation verso un modello superiore scatta solo se permane un fallimento residuo.
+  \item \textbf{Solver esatto \texttt{.bif} e valutazione ECPC:} calcola il risultato matematico esatto ($<50\text{ ms}$, $\sim 1\text{--}5\text{ J}$) e lo valuta con \texttt{mudilab-oracle/2.1.1}.
+\end{enumerate}
+
+\begin{figure}[htbp]
+  \centering
+  \includesvg[width=\textwidth]{figure/fig_arch_2_pipeline_b5_b6_dual_engine}
+  \caption{Flusso operativo interno della pipeline neuro-simbolica \texttt{B5}/\texttt{B6} Dual-Engine: prefisso KV-aligned, soft schema-linker, decodifica vincolata \texttt{GBNF}/\texttt{llguidance}, verificatore simbolico a 6 invarianti, micro-repair con rollback e solver deterministico.}
+  \label{fig:arch2}
+\end{figure}
+
+% ============================================================================
+\section{Evoluzione delle Idee Progettuali (\texttt{C0}, \texttt{A1} $\to$ \texttt{B6}) e Riferimenti}
+\label{sec:evolution}
+% ============================================================================
+
+Le nove strategie progettate tracciano un percorso progressivo dalla baseline \textit{closed-book} (\texttt{C0}) agli agenti autonomi \textit{ReAct} (Track A: \texttt{A1--A2}), fino alle pipeline neuro-simboliche orchestrate (Track B: \texttt{B1--B6}), ciascuna motivata da evidenze empiriche e letteratura \textit{peer-reviewed}.
+
+\begin{table}[htbp]
+\centering
+\caption{Evoluzione cronologica delle 9 strategie NCAS con problemi affrontati e riferimenti bibliografici.}
+\label{tab:strategies}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}c l X X@{}}
+\toprule
+\textbf{ID} & \textbf{Famiglia} & \textbf{Meccanismo Architetturale ed Evidenza} & \textbf{Riferimenti} \\
+\midrule
+\texttt{C0} & \textit{Closed-Book} & Nessun tool né grafo; tolleranza unificata $0{,}0005$. Accuratezza 0\%--4,2\% anche a 111B. & \cite{jin2023cladder} \\
+\texttt{A1} & Track A (\textit{ReAct}) & Replica bonificata dei 3 agenti originari. 0\% su SLM $\le$3B, 50\% su 111B; loop e costi alti. & \cite{yao2023react} \\
+\texttt{A2} & Track A (\textit{ReAct}+) & Prompt compatto, schema iniettato e tetto iterazioni. 75\% su 111B, ma 0--12,5\% su $\le$3B. & \cite{truong2023negation,maamari2024schema} \\
+\texttt{B1} & Track B (Via B JSON) & Orchestrazione Python; LLM estrae JSON, nessuna prosa. 111B sale al 100\% dimezzando l'ECPC. & \cite{tam2024speak} \\
+\texttt{B2} & Track B (+ Prosa) & Identica a \texttt{B1} con aggiunta di \textit{Agent 3} narrativo. Stessa accuratezza ma $+50\%\div +100{,}7\%$ energia. & \cite{tam2024speak} \\
+\texttt{B3} & Track B (2-Step) & Router leggero del ramo di Pearl + estrattore specializzato. Migliora 3B (53,1\%) e 7B (56,2\%). & \cite{maamari2024schema} \\
+\texttt{B4} & Track B (\textit{PoT} AST) & Generazione codice \texttt{pgmpy} in sandbox AST. Regredisce su 4B (68,8\% vs 87,5\% di \texttt{B3}, 707~J). & \cite{chen2023pot,huang2024selfcorrect,kamoi2024selfcorrect} \\
+\texttt{B5} & Track B (Vincolata) & Prefisso KV-aligned + soft linker + \texttt{GBNF}/\texttt{llguidance} + 6 invarianti + 1-shot micro-repair. \textbf{100\% a 4B (471~J)}. & \cite{geng2023gcd,geng2025jsonschemabench,banerjee2025crane,suzgun2025belief,wilhelm2025energy} \\
+\texttt{B6} & Track B (Cascata) & \texttt{B5} a cache calda + escalation selettiva solo su fallimento residuo. \textbf{100\% a 261,5~J} su \textit{Insurance} (0 escalation). & \cite{chen2024frugalgpt,aggarwal2024automix,kurtic2025quant} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Il fallimento controllato di \texttt{B4} (\textit{Program-of-Thought}) rispetto al successo di \texttt{B5} conferma i limiti dell'auto-correzione intrinseca senza oracolo vincolante \cite{huang2024selfcorrect,kamoi2024selfcorrect}: costringere un SLM a scrivere codice imperativo \texttt{pgmpy} dilata lo spazio degli errori sintattici e di API, mentre un contratto JSON dichiarativo vincolato da grammatica e validato da un verificatore simbolico esterno azzera i guasti di formato \cite{geng2025jsonschemabench,banerjee2025crane}.
+
+% ============================================================================
+\section{I Modelli Testati e Perché \texttt{Qwen3.5:4b} è il Migliore}
+\label{sec:models}
+% ============================================================================
+
+Sono stati valutati \textbf{11 modelli locali} (\texttt{cpu\_package}, Intel RAPL \texttt{VALID}: \texttt{Qwen3 0.6B Q6\_K}, \texttt{TinyLlama 1.1B}, \texttt{Qwen2.5 1.5B}, \texttt{Gemma2 2B}, \texttt{Llama3.2 3B Q4\_K\_M / Q8\_0}, \texttt{Nemotron-3-Nano 4B}, \texttt{Qwen3.5 4B Q4\_K\_M GBNF / llguidance}, \texttt{Qwen2.5 7B}, \texttt{Command-R7B 7B}, \texttt{Qwen3-VL 8B}, \texttt{Qwen3 14B}) e \textbf{3 modelli cloud} (\texttt{cloud\_server}, Roofline Tier-2 \texttt{UNCERTAIN}: \texttt{Command-R7B 7B}, \texttt{Command-A 111B}, \texttt{Nemotron 3.5 Super 120B MoE}).
+
+Cinque evidenze sperimentali dimostrano perché \textbf{\texttt{Qwen3.5:4b} (\texttt{Q4\_K\_M}, \texttt{llama.cpp} \texttt{GBNF}, KV-aligned)} è il miglior modello complessivo:
+\begin{enumerate}
+  \item \textbf{Superamento della soglia di grounding a 4B:} sotto i 4B permangono errori di mappatura semantica (59,4\% a 0,6B; 62,5\% a 1,5B; 78,1\% a 3B). A 4B, \texttt{Qwen3.5:4b} raggiunge \textbf{100\% di Label Accuracy, 100\% di Map Accuracy e 32/32 (100,0\%)} end-to-end con soli 89,8 token medi (massimo 118) e 0 riparazioni fallite.
+  \item \textbf{Vittoria 4B vs 4B su \texttt{Nemotron-3-Nano:4b}:} a parità di scala e pipeline \texttt{B5} sugli stessi 32 task, \texttt{Qwen3.5:4b} ottiene 32/32 (100\%, ECPC 471,0~J, 14,58~s) contro 28/32 (87,5\%, ECPC 1.069,1~J, 29,53~s) di \texttt{Nemotron-3-Nano:4b} ($-55{,}9\%$ ECPC).
+  \item \textbf{Immunità dal paradosso \texttt{Q8\_0}:} \texttt{Llama3.2 3B Q8\_0} consuma quanta banda RAM di un 4B a 4 bit e innesca 10/32 riparazioni, finendo Pareto-dominato a 978,4~J di ECPC per il solo 78,1\%.
+  \item \textbf{Dominio sui modelli locali 7B--14B:} \texttt{Qwen3-VL 8B} fallisce 0/3 (4.411~J) per saturazione \texttt{<think>}; \texttt{Command-R7B 7B} raggiunge il 93,8\% a 1.269,5~J su \textit{Insurance}; \texttt{Qwen3 14B} raggiunge il 100\% KV-aligned ma a 1.607,5~J e 54,61~s ($\approx 2{,}9\times$ più costoso di \texttt{Qwen3.5:4b} a 548,1~J e 18,01~s).
+  \item \textbf{Parità di accuratezza con \texttt{Nemotron 120B} a $\approx 6{,}7\times$ meno energia stimata:} entrambi chiudono a 32/32 (100\%), ma \texttt{Qwen3.5:4b} misura 471,0~J RAPL contro 3.158,8~J stimati Roofline Tier-2 e non soffre di \textit{overthinking} sui controfattuali.
+\end{enumerate}
+
+% ============================================================================
+\section{Tutti i Test Più Significativi Spiegati e a Confronto}
+\label{sec:experiments}
+% ============================================================================
+
+\subsection{Progressione Longitudinale Locale (\texttt{C0} $\to$ \texttt{B5}, $n=32$, Intel RAPL \texttt{VALID})}
+
+\begin{table}[htbp]
+\centering
+\caption{Progressione longitudinale locale su 32 task stratificati (\texttt{cpu\_package}, Intel RAPL \texttt{VALID}) con test esatto di McNemar (\texttt{B5} vs \texttt{A2}).}
+\label{tab:local_long}
+\scriptsize
+\begin{tabular}{@{}l c c c c c c c c@{}}
+\toprule
+\textbf{Modello Locale} & \texttt{C0} & \texttt{A1} & \texttt{A2} & \texttt{B1} & \texttt{B2} & \texttt{B3} & \texttt{B5} & \textbf{McNemar \texttt{B5} vs \texttt{A2}} \\
+\midrule
+\texttt{Qwen3 0.6B} & 0,0\% ($\infty$) & 0,0\% ($\infty$) & 9,4\% (5.273 J) & 3,1\% (4.080 J) & 3,1\% (7.522 J) & 12,5\% (864 J) & \textbf{59,4\% (326 J)} & 17--1 ($p=0{,}000145$) \\
+\texttt{Gemma2 2B} & 0,0\% ($\infty$) & 0,0\% ($\infty$) & 0,0\% ($\infty$) & 15,6\% (1.396 J) & 15,6\% (1.943 J) & 28,1\% (727 J) & \textbf{53,1\% (912 J)} & 17--0 ($p=0{,}000015$) \\
+\texttt{Llama3.2 3B}$^\dagger$ & 0,0\% ($\infty$) & 0,0\% ($\infty$) & 12,5\% (3.685 J) & 28,1\% (445 J) & 31,2\% (647 J) & 53,1\% (421 J) & \textbf{78,1\% (978 J)} & 23--2 ($p=0{,}000019$) \\
+\texttt{Qwen2.5 7B} & 0,0\% ($\infty$) & 25,0\% (5.219 J) & 31,2\% (1.133 J) & 46,9\% (525 J) & 46,9\% (789 J) & \textbf{56,2\% (562 J)} & --- & --- \\
+\bottomrule
+\multicolumn{9}{@{}l}{\scriptsize $^\dagger$\texttt{Q4\_K\_M} su \texttt{C0--B3}, \texttt{Q8\_0} su \texttt{B5}. Per \texttt{Qwen3 0.6B} anche \texttt{B5} vs \texttt{B3} è significativo: 16--1 ($p=0{,}000275$).}
+\end{tabular}
+\end{table}
+
+\subsection{Campagna Accoppiata Cloud (\texttt{C0} $\to$ \texttt{B3}, $n=24$, Roofline Tier-2 \texttt{UNCERTAIN})}
+
+\begin{table}[htbp]
+\centering
+\caption{Campagna accoppiata cloud Cohere su 24 task (\textit{Insurance + Asia}, dominio separato \texttt{cloud\_server} \texttt{UNCERTAIN}).}
+\label{tab:cloud_paired}
+\footnotesize
+\begin{tabular}{@{}l c c c c c c@{}}
+\toprule
+\textbf{Modello Cloud} & \texttt{C0} & \texttt{A1} & \texttt{A2} & \texttt{B1} & \texttt{B2} (Prosa) & \texttt{B3} \\
+\midrule
+\texttt{Command-A} (111B) & 0,0\% (0/24) & 50,0\% (232,0 J) & 75,0\% (60,2 J) & \textbf{100,0\% (31,2 J)} & 100,0\% (58,3 J; \textbf{+86,9\%}) & 95,8\% (18,7 J) \\
+\texttt{Command-R7B} (7B) & 4,2\% (1/24) & 12,5\% (341,8 J) & 33,3\% (69,8 J) & 54,2\% (30,1 J) & 62,5\% (52,3 J; \textbf{+100,7\%}) & \textbf{75,0\% (31,4 J)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Sul campione aggregato cloud ($n=48$), il test esatto di McNemar conferma che \texttt{B3} supera \texttt{C0} (40--0, $p < 10^{-6}$), \texttt{A1} (27--1, $p < 10^{-6}$) e \texttt{A2} (15--0, $p = 0{,}000061$), mentre \texttt{B1} supera \texttt{A2} (13--2, $p = 0{,}007385$).
+
+\subsection{Ablazione Scalare Completa \texttt{B5} (0,6B $\to$ 120B, 9 Configurazioni su 32 Task)}
+
+\begin{table}[htbp]
+\centering
+\caption{Ablazione scalare \texttt{B5} su 32 task (16 \textit{Insurance}, 8 \textit{Asia}, 8 \textit{Sachs}). Dominio locale RAPL \texttt{VALID} separato dal riferimento cloud Roofline Tier-2 \texttt{UNCERTAIN}.}
+\label{tab:ablation_b5}
+\scriptsize
+\begin{tabular}{@{}l c c c c c c c c c@{}}
+\toprule
+\textbf{Modello \& Motore (\texttt{B5})} & \textbf{Acc} & \textbf{Wilson 95\%} & \textbf{Ins/As/Sa} & \textbf{Lat.} & \textbf{$E_{\mathrm{gross}}$} & \textbf{ECPC} & \textbf{ECPC$_{\mathrm{inc}}$} & \textbf{Tok} & \textbf{Rep.} \\
+\midrule
+\multicolumn{10}{@{}l}{\textit{Dominio Locale Hardware (\texttt{cpu\_package}, Intel RAPL \texttt{VALID})}} \\
+\texttt{TinyLlama 1.1B} (Ollama) & 6,2\% (2/32) & [1,7--20,2] & 0/0/2 & 10,96 s & 341,6 J & 5.465,8 J & 4.505,8 J & 210,5 & 26 \\
+\texttt{Gemma2 2B} (Ollama) & 53,1\% (17/32) & [36,4--69,1] & 6/3/8 & 15,95 s & 484,3 J & 911,6 J & 766,4 J & 144,8 & 13 \\
+\textbf{\texttt{Qwen3 0.6B Q6\_K}} (Ollama) & \textbf{59,4\%} (19/32) & [42,3--74,5] & 10/3/6 & \textbf{6,68 s} & \textbf{193,4 J} & \textbf{325,7 J} & \textbf{277,5 J} & 186,6 & 13 \\
+\textbf{\texttt{Qwen2.5 1.5B}} (Ollama) & \textbf{62,5\%} (20/32) & [45,2--77,1] & 8/5/7 & 8,18 s & 233,7 J & \textbf{373,9 J} & \textbf{297,1 J} & 142,0 & 12 \\
+\texttt{Llama3.2 3B Q8\_0} (Ollama) & 78,1\% (25/32) & [61,3--89,0] & 12/6/7 & 26,89 s & 764,3 J & 978,4 J & 766,2 J & 147,4 & 10 \\
+\texttt{Nemotron-3-Nano 4B}$^*$ (Ollama) & 87,5\% (28/32) & [71,9--95,0] & 14/6/8 & 29,53 s & 935,5 J & 1.069,1 J & 877,1 J & 106,9 & 4 \\
+\textbf{\texttt{Qwen3.5 4B} (\texttt{GBNF})} & \textbf{100,0\% (32/32)} & \textbf{[89,3--100]} & \textbf{16/8/8} & \textbf{14,58 s} & \textbf{471,0 J} & \textbf{471,0 J} & \textbf{379,4 J} & \textbf{89,8} & \textbf{0} \\
+\texttt{Qwen3.5 4B} (\texttt{llguidance}) & 100,0\% (32/32) & [89,3--100] & 16/8/8 & 16,51 s & 543,8 J & 543,8 J & 445,8 J & 90,0 & 0 \\
+\midrule
+\multicolumn{10}{@{}l}{\textit{Dominio Cloud Separato (\texttt{cloud\_server}, Roofline Tier-2 \texttt{UNCERTAIN}, H100 SXM5, PUE 1,2)}} \\
+\textbf{\texttt{Nemotron 120B MoE}} (NVIDIA) & \textbf{100,0\% (32/32)} & [89,3--100] & 16/8/8 & 10,75 s & 3.158,8 J & \textbf{3.158,8 J} & 2.632,3 J & 1.011,5 & 0 \\
+\bottomrule
+\multicolumn{10}{@{}l}{\scriptsize $^*$29/32 run \texttt{VALID} su RAPL (mediana 23,41 s e 729,4 J); 8/8 sui controfattuali. Mediana \texttt{Nemotron 120B}: 4,26 s e 1.321,3 J.}
+\end{tabular}
+\end{table}
+
+\subsection{Impatto Ingegneristico: KV-Cache ($-41{,}4\%$), \texttt{B6}, \texttt{GBNF} vs \texttt{llguidance} e \textit{Overthinking}}
+Su \textit{Insurance} ($n=16$, RAPL \texttt{VALID}), il prefill AVX assorbe mediamente \textbf{32,7~W} contro \textbf{28,0~W} del decode GEMV. Allineando il prefisso statico di sistema:
+\begin{itemize}
+  \item \texttt{Qwen3.5 4B}: \texttt{B5} scende da \textbf{934,6~J} (28,58~s) a \textbf{548,1~J} (18,01~s, \textbf{$-41{,}4\%$}), mentre \texttt{B6} a cache calda raggiunge \textbf{261,5~J} (9,38~s, 16/16, 0 escalation).
+  \item \texttt{Qwen3 14B}: \texttt{B5} scende da \textbf{2.703,5~J} (con 4 timeout a 90~s) a \textbf{1.607,5~J} (54,61~s, \textbf{$-40{,}5\%$}, 16/16, 0 timeout), e \texttt{B6} a \textbf{876,6~J} (31,24~s).
+  \item \textbf{\texttt{GBNF} vs \texttt{llguidance} ($n=32$):} entrambi centrano 32/32, ma \texttt{llguidance} aggiunge un sovraccarico medio del \textbf{$+15{,}5\%$} su CPU (543,8~J vs 471,0~J).
+  \item \textbf{Anti-memorizzazione:} \texttt{Qwen3.5:4b} e \texttt{Nemotron 120B} ottengono 16/16 sia sulle reti canoniche sia sulle gemelle $\mathrm{Dirichlet}(1)$ (scarto 0,0 pp).
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Analisi forense dell'\textit{overthinking} per ramo di Pearl ($n=8$ task per ramo): \texttt{Qwen3.5 4B} (\texttt{GBNF}, RAPL) vs \texttt{Nemotron 120B} (Cloud Tier-2).}
+\label{tab:overthinking}
+\footnotesize
+\begin{tabular}{@{}l c c c c c@{}}
+\toprule
+\textbf{Ramo di Pearl ($n=8$)} & \textbf{4B Tok} & \textbf{4B $E_{\mathrm{gross}}$} & \textbf{120B Tok} & \textbf{120B $E_{\mathrm{gross}}$} & \textbf{Rapporto 120B/4B} \\
+\midrule
+\texttt{cond\_prob} (Rung 1) & 79,2 & 426,6 J & 311,5 & 988,7 J & 2,3$\times$ \\
+\texttt{inter} (Rung 2) & 82,8 & 465,1 J & 385,2 & 1.214,0 J & 2,6$\times$ \\
+\texttt{coherence} (Rung 1) & 93,6 & 478,2 J & 462,5 & 1.449,2 J & 3,0$\times$ \\
+\textbf{\texttt{counterfactual} (Rung 3)} & \textbf{103,4} (max 118) & \textbf{514,1 J} & \textbf{2.886,8} (max 6.141) & \textbf{8.983,3 J} & \textbf{17,5$\times$} \\
+\midrule
+\textbf{Media Globale (32 task)} & \textbf{89,8} & \textbf{471,0 J} & \textbf{1.011,5} & \textbf{3.158,8 J} & \textbf{6,7$\times$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Gli 8 task controfattuali assorbono da soli \textbf{71.866,5~J} su 101.081,6~J totali di \texttt{Nemotron 120B} (\textbf{71,1\%} dell'energia di campagna; i soli 4 controfattuali di \textit{Insurance} \texttt{CF01--CF04} valgono 63.809~J = 63,1\%, con picco di 6.141 token su \texttt{CF02}).
+
+% ============================================================================
+\section{Grafici di Pareto e Analisi Visiva}
+\label{sec:figures}
+% ============================================================================
+
+I quattro grafici sperimentali seguenti sono generati programmaticamente dai JSON verificati tramite \texttt{scripts/generate\_ncas\_report\_figures.py}, mantenendo la separazione grafica fra misure locali RAPL e stime cloud Roofline Tier-2.
+
+\begin{figure}[htbp]
+  \centering
+  \includesvg[width=\textwidth]{figure/fig_exp_1_pareto_ablazione_b5}
+  \caption{Frontiera di Pareto dell'ablazione scalare \texttt{B5} (0,6B--120B, $n=32$). La frontiera locale unisce \texttt{Qwen3 0.6B}, \texttt{Qwen2.5 1.5B} e \texttt{Qwen3.5 4B (GBNF)} al 100\%; il riferimento cloud \texttt{Nemotron 120B} è mostrato nel riquadro separato.}
+  \label{fig:exp1}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includesvg[width=\textwidth]{figure/fig_exp_2_confronto_c0_track_a_b}
+  \caption{Confronto completo \texttt{C0} vs Track A (\texttt{A1--A2}) vs Track B (\texttt{B1--B6}) su SLM locali ($n=32$, RAPL) e LLM cloud ($n=24$, Roofline Tier-2).}
+  \label{fig:exp2}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includesvg[width=\textwidth]{figure/fig_exp_3_kv_cache_e_gbnf_vs_llguidance}
+  \caption{Impatto ingegneristico della KV-cache su \textit{Insurance} ($-41{,}4\%$ su 4B, $-40{,}5\%$ su 14B, fino a 261,5~J in \texttt{B6}) e confronto \texttt{GBNF} vs \texttt{llguidance} ($+15{,}5\%$ su CPU) su 32 task.}
+  \label{fig:exp3}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includesvg[width=\textwidth]{figure/fig_exp_4_errori_e_overthinking_controfattuali}
+  \caption{Tassonomia degli errori per famiglia di strategia (sinistra) e confronto per ramo di Pearl che evidenzia l'\textit{overthinking} di \texttt{Nemotron 120B} sui controfattuali rispetto a \texttt{Qwen3.5 4B} vincolato (destra).}
+  \label{fig:exp4}
+\end{figure}
+
+% ============================================================================
+\section{Guida al Pacchetto NCAS Allegato e Spiegazione di Tutti gli Script}
+\label{sec:package}
+% ============================================================================
+
+Alla relazione è allegato l'archivio pulito e verificato \texttt{NCAS\_Pacchetto\_Allegato\_Relazione.zip}, assemblato tramite \texttt{scripts/build\_ncas\_deliverable\_zip.py} con totale esclusione di \texttt{.env}, chiavi API, \texttt{node\_modules/} e cache \texttt{\_\_pycache\_\_/}, corredato da \texttt{README\_PACCHETTO\_NCAS.md} e dalle impronte di integrità \texttt{MANIFEST\_SHA256.txt}.
+
+\begin{table}[htbp]
+\centering
+\caption{Inventario completo di tutti gli script e moduli che compongono il pacchetto NCAS allegato.}
+\label{tab:scripts_inventory}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}l r X@{}}
+\toprule
+\textbf{Percorso Script / Modulo} & \textbf{Righe} & \textbf{Ruolo, Input, Output e Responsabilità} \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{A. Nucleo Causale, Verifica Simbolica e Strategie (\texttt{mudilab\_sut/})}} \\
+\texttt{fixed\_core/bif\_engine.py} & 876 & Motore causale esatto Python/NumPy: carica \texttt{.bif} ed esegue inferenza esatta sui 4 rami di Pearl (inclusi bound PNS Tian--Pearl Eq.~17); validato 161/161 vs \texttt{pyAgrum}. \\
+\texttt{fixed\_core/tools\_fixed.py} & 205 & Wrapper riparati (\texttt{BUG-01..07}): \texttt{read\_graph}, \texttt{cond\_prob}, \texttt{inter}, \texttt{coherence}, \texttt{counterfactual} senza \texttt{eval()} e con percorsi confinati. \\
+\texttt{fixed\_core/normalizer.py} & 359 & Normalizzatore canonico: rimuove fence Markdown, spacchetta payload \texttt{arguments} annidati e mappa sinonimi/case sul vocabolario del grafo. \\
+\texttt{fixed\_core/semantic\_verifier.py} & 709 & Soft schema-linker ($<1\text{ ms}$, 0~J), verificatore simbolico a 6 invarianti, diagnostica micro-repair e compilatore dinamico JSON Schema (\texttt{GBNF}) e grammatica Lark (\texttt{llguidance}). \\
+\texttt{fixed\_core/pgmpy\_sandbox.py} & 962 & Sandbox AST sicura per \texttt{B4} (\textit{PoT}): blocca builtin/import pericolosi e confina la lettura al solo \texttt{.bif} corrente. \\
+\texttt{fixed\_core/evaluator.py} & 1.059 & Oracolo \texttt{mudilab-oracle/2.1.1}: tolleranza unificata $0{,}0005$, rimozione \texttt{<think>}, reiezione numeri contraddittori, Wilson CI 95\% e McNemar esatto. \\
+\texttt{fixed\_core/benchmark\_builder.py} & 352 & Genera gemelle perturbate $\mathrm{Dirichlet}(1)$, filtra casi degeneri ed emette \texttt{manifest.json} con SHA-256. \\
+\texttt{fixed\_core/api\_bridge.py} & 759 & Confine \textit{black-box} JSON-CLI su \texttt{stdin}/\texttt{stdout} fra backend CasualWatt e nucleo Python NCAS. \\
+\texttt{strategies/runner.py} & 588 & Runner Python delle strategie \texttt{C0}, \texttt{A1--B6} con aggregazione di accuratezza, ECPC e Wilson CI. \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{B. Orchestrazione Backend CasualWatt (\texttt{src/server/})}} \\
+\texttt{src/server/mudilabService.ts} & 2.582 & Orchestratore full-stack: prefisso statico KV-aligned, adattatori \texttt{Ollama} (\texttt{GBNF}), \texttt{llama-server} (\texttt{llguidance}) e Cloud, sanificazione pre-tool, micro-repair con rollback ed escalation \texttt{B6}. \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{C. Campagne Sperimentali, Test Automatici e Generatori (\texttt{scripts/} e \texttt{tests/})}} \\
+\texttt{tests/test\_mudilab\_sut.py} & 1.104 & Suite da 24 test unitari/regressione (\texttt{BUG-01..07}, 161/161, SHA-256, 23 casi golden, 6 invarianti, \texttt{B4}, \texttt{Asia}/\texttt{Sachs}). \\
+\texttt{scripts/run\_mudilab\_live\_campaign.py} & 518 & Runner CLI campagne live stratificate con checkpoint atomici, \texttt{--resume} e sintesi ECPC/Wilson CI. \\
+\texttt{scripts/generate\_ncas\_report\_figures.py} & $\sim$590 & Generatore programmatico dei 6 SVG (2 diagrammi architetturali + 4 grafici sperimentali) con validazione XML. \\
+\texttt{scripts/generate\_mudilab\_thesis\_pack.py} & 810 & Generatore tabelle \texttt{booktabs} e figure ausiliarie per i capitoli di tesi in \texttt{docs/tesi\_mudilab/}. \\
+\texttt{scripts/build\_ncas\_deliverable\_zip.py} & $\sim$170 & Assembla l'archivio allegato pulito con \texttt{README\_PACCHETTO\_NCAS.md} e \texttt{MANIFEST\_SHA256.txt}. \\
+\texttt{scripts/test\_evaluation\_methods.ts} & 3.000 & Verifica TypeScript dei metodi metrologici (\texttt{EMI/RAPL}, \texttt{Roofline Tier-2}) ed ECPC. \\
+\texttt{scripts/test\_server\_and\_contracts.ts} & 1.216 & Test di contratto API e verifica dell'isolamento \textit{black-box} tra CasualWatt e NCAS. \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{D. Dati Certificati e Riferimento Storico Immutabile}} \\
+\texttt{mudilab\_sut/data/\{insurance,bnlearn\}/} & --- & Reti \texttt{.bif} base e perturbate, \texttt{benchmark\_161.csv}, \texttt{asia/sachs\_benchmark.json}, \texttt{manifest.json}. \\
+\texttt{mudilab\_sut/original\_ref/} & --- & Copia immutabile in sola lettura dei 6 file originali (\texttt{agents.py}, \texttt{tools.py}, \texttt{funtions.py}, \texttt{.bif}, \texttt{dati.csv}, \texttt{FINAL.ipynb}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Verifica rapida da linea di comando.}
+Dopo l'estrazione dello \texttt{.zip}, l'intera suite di 24 test unitari (inclusi cross-check 161/161 e integrità SHA-256) è eseguibile in meno di 2 secondi:
+\begin{lstlisting}[language=bash]
+python3 -m unittest discover -s mudilab_sut/tests -v
+python3 -m py_compile mudilab_sut/fixed_core/*.py mudilab_sut/strategies/*.py \
+  scripts/run_mudilab_live_campaign.py
+\end{lstlisting}
+
+% ============================================================================
+\section{Conclusioni, Risposta alla Domanda Scientifica, Minacce alla Validità e Sviluppi Futuri}
+\label{sec:conclusions}
+% ============================================================================
+
+\subsection{Risposta Finale alla Domanda Scientifica (RQ0)}
+La risposta alla domanda iniziale --- \textit{``Un modello SLM, utilizzando tool e strumenti esterni, può eguagliare o superare le prestazioni di un LLM di frontiera risparmiando energia?''} --- è \textbf{SÌ, a due condizioni necessarie e quantificate sperimentalmente}:
+\begin{enumerate}
+  \item \textbf{Architettura neuro-simbolica vincolata (\texttt{B5}/\texttt{B6}):} l'SLM fallisce \textit{closed-book} (\texttt{C0}: 0\%) e in agenti \textit{ReAct} liberi (\texttt{A1--A2}), ma raggiunge la parità con i modelli di frontiera quando il controllo di flusso è orchestrato in Python, l'uscita è vincolata da grammatica formale (\texttt{GBNF}/\texttt{llguidance}) e validata da un verificatore simbolico a 6 invarianti prima del solver esatto.
+  \item \textbf{Soglia di scala a 4B:} a 4 miliardi di parametri, \texttt{Qwen3.5:4b} (\texttt{Q4\_K\_M}, \texttt{GBNF}) raggiunge \textbf{32/32 (100,0\%, Wilson CI [89,3\%--100\%])} a \textbf{471,0~J/query} (RAPL \texttt{VALID}, fino a \textbf{261,5~J/query} in \texttt{B6} a cache calda), eguagliando \texttt{Nemotron 3.5 Super 120B MoE} (32/32) con un risparmio stimato di $\approx \mathbf{6{,}7\times}$ (e fino a \textbf{17,5$\times$} sui controfattuali, eliminando l'\textit{overthinking}).
+\end{enumerate}
+
+\subsection{Minacce alla Validità e Sviluppi Futuri}
+Secondo la tassonomia di Wohlin: (a)~\textit{validità interna}, mitigata con baseline di idle RAPL, metrica $E_{\mathrm{inc}}$ e tagging \texttt{VALID}/\texttt{UNCERTAIN}; (b)~\textit{validità di costrutto}, mitigata separando tassativamente \texttt{cpu\_package} hardware e \texttt{cloud\_server} Roofline Tier-2; (c)~\textit{validità esterna}, mitigata tramite tre domini distinti (\textit{Insurance}, \textit{Asia}, \textit{Sachs}) e gemelle $\mathrm{Dirichlet}(1)$; (d)~\textit{validità delle conclusioni}, mitigata riportando Wilson CI 95\% e test accoppiati esatti di McNemar.
+
+Come sviluppi futuri si individuano: l'estensione a reti bayesiane di grande scala (50--200+ nodi) mediante \textit{subgraph retrieval} prima del soft schema-linker; la replica dell'ablazione su GPU/NPU locali con misura hardware NVML (\texttt{gpu\_board} \texttt{VALID}); e l'estensione del verificatore simbolico a modelli causali strutturali continui e interventi composti multi-variabile.
+
+% ============================================================================
+\begin{thebibliography}{99}
+
+\bibitem{aggarwal2024automix}
+P.~Aggarwal et al., ``AutoMix: Automatically Mixing Language Models,'' \textit{NeurIPS 2024}.
+
+\bibitem{banerjee2025crane}
+D.~Banerjee et al., ``CRANE: Reasoning with Constrained LLM Generation,'' \textit{ICML 2025}.
+
+\bibitem{binder1997insurance}
+J.~Binder, D.~Koller, S.~Russell, and K.~Kanazawa, ``Adaptive Probabilistic Networks with Hidden Variables,'' \textit{Machine Learning}, vol.~29, no.~2--3, pp.~213--244, 1997. \url{https://www.bnlearn.com/bnrepository/discrete-medium.html#insurance}
+
+\bibitem{chen2024frugalgpt}
+L.~Chen, M.~Zaharia, and J.~Zou, ``FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance,'' \textit{TMLR}, 2024.
+
+\bibitem{chen2023pot}
+W.~Chen, X.~Ma, X.~Wang, and W.~W.~Cohen, ``Program of Thoughts Prompting: Disentangling Computation from Reasoning for Numerical Reasoning Tasks,'' \textit{TMLR}, 2023.
+
+\bibitem{geng2023gcd}
+S.~Geng, M.~Josifoski, M.~Peyrard, and R.~West, ``Grammar-Constrained Decoding for Structured NLP Tasks without Finetuning,'' \textit{EMNLP 2023}.
+
+\bibitem{geng2025jsonschemabench}
+S.~Geng et al., ``Generating Structured Outputs from Language Models: Benchmark and Studies (JSONSchemaBench),'' \textit{arXiv:2501.10868}, 2025.
+
+\bibitem{huang2024selfcorrect}
+J.~Huang et al., ``Large Language Models Cannot Self-Correct Reasoning Yet,'' \textit{ICLR 2024}.
+
+\bibitem{jin2023cladder}
+Z.~Jin et al., ``CLadder: Assessing Causal Reasoning in Language Models,'' \textit{NeurIPS 2023}.
+
+\bibitem{kamoi2024selfcorrect}
+R.~Kamoi et al., ``When Can LLMs Actually Correct Their Own Mistakes? A Critical Survey of Self-Correction of LLMs,'' \textit{TACL}, 2024.
+
+\bibitem{kurtic2025quant}
+E.~Kurtic et al., ``Give Me BF16 or Give Me Death? Accuracy-Performance Trade-Offs in LLM Quantization,'' \textit{Findings of ACL 2025}.
+
+\bibitem{lauritzen1988asia}
+S.~L.~Lauritzen and D.~J.~Spiegelhalter, ``Local Computations with Probabilities on Graphical Structures and their Application to Expert Systems,'' \textit{JRSS-B}, vol.~50, no.~2, pp.~157--224, 1988. \url{https://www.bnlearn.com/bnrepository/discrete-small.html#asia}
+
+\bibitem{maamari2024schema}
+F.~Maamari et al., ``The Death of Schema Linking? Text-to-SQL in the Age of Well-Reasoned Language Models,'' \textit{NeurIPS 2024 Workshop on Table Representation Learning}.
+
+\bibitem{sachs2005sachs}
+K.~Sachs, O.~Perez, D.~Pe'er, D.~A.~Lauffenburger, and G.~P.~Nolan, ``Causal Protein-Signaling Networks Derived from Multiparameter Single-Cell Data,'' \textit{Science}, vol.~308, no.~5721, pp.~523--529, 2005. \url{https://www.bnlearn.com/bnrepository/discrete-small.html#sachs}
+
+\bibitem{scutari_bnlearn}
+M.~Scutari, ``bnlearn --- Bayesian Network Repository.'' \url{https://www.bnlearn.com/bnrepository/}
+
+\bibitem{suzgun2025belief}
+M.~Suzgun et al., ``Belief in the Machine: Investigating Epistemological Blind Spots of Language Models,'' \textit{Nature Machine Intelligence}, vol.~7, 2025.
+
+\bibitem{tam2024speak}
+Z.~R.~Tam et al., ``Let Me Speak Freely? A Study on the Impact of Format Restrictions on Performance of Large Language Models,'' \textit{EMNLP 2024 Industry Track}.
+
+\bibitem{tian2000bounds}
+J.~Tian and J.~Pearl, ``Probabilities of Causation: Bounds and Identification,'' \textit{Annals of Mathematics and Artificial Intelligence}, vol.~28, no.~1--4, pp.~287--313, 2000.
+
+\bibitem{truong2023negation}
+T.~H.~Truong, T.~Baldwin, K.~Verspoor, and T.~Cohn, ``Language Models are Not Naysayers: An Analysis of Language Models on Negation Benchmarks,'' \textit{*SEM 2023}.
+
+\bibitem{wilhelm2025energy}
+P.~Wilhelm et al., ``Analyzing the Energy Consumption of LLM Inference Systems,'' \textit{EuroMLSys 2025}.
+
+\bibitem{yao2023react}
+S.~Yao et al., ``ReAct: Synergizing Reasoning and Acting in Language Models,'' \textit{ICLR 2023}.
+
+\end{thebibliography}
+
+\end{document}

@@ -1073,6 +1073,31 @@ class MudilabSutRegressionTests(unittest.TestCase):
         )
         self.assertTrue(chk_clean_asia["ok"], f"Clean ASIA_COH01 must pass: {chk_clean_asia}")
 
+        # Regression: Asia 'either=no' uses "neither tuberculosis nor lung cancer" and must NOT false-positive on 'tub'
+        chk_neither_asia = verify_semantic_invariants(
+            query="Given that the patient has neither tuberculosis nor lung cancer, how likely is it that the patient recently visited Asia?",
+            canonical_label="backward_reasoning",
+            input_vars={"either": "no"},
+            output_var="asia",
+            output_val="yes",
+            net=net_asia,
+        )
+        self.assertTrue(chk_neither_asia["ok"], f"Clean Asia either=no must not trigger tub false positive: {chk_neither_asia}")
+
+        chk_real_tub_miss = verify_semantic_invariants(
+            query="Given that the patient does not have tuberculosis, how likely is it that the patient recently visited Asia?",
+            canonical_label="backward_reasoning",
+            input_vars={"either": "no"},
+            output_var="asia",
+            output_val="yes",
+            net=net_asia,
+        )
+        self.assertFalse(chk_real_tub_miss["ok"])
+        self.assertTrue(
+            any("lexical_anchor_missing:" in w and "'tub'" in w for w in chk_real_tub_miss["warnings"]),
+            f"Direct tuberculosis mention mapped to 'either' must still warn on 'tub': {chk_real_tub_miss}",
+        )
+
         # Zero false positives across all Asia & Sachs ground-truth tasks
         for bn_file, bn_net in [
             (DATA_ROOT / "bnlearn" / "asia_benchmark.json", net_asia),

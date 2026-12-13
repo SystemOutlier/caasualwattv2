@@ -51,7 +51,7 @@ SACHS_PHRASES: dict[str, dict[str, str]] = {
 }
 
 
-def _descendants(net: BifNetwork, source: str) -> set[str]:
+def _descendants(net: BifNetwork, source: str) -> list[str]:
     children: dict[str, list[str]] = {n: [] for n in net.node_order}
     for u, v in net.arcs:
         children[u].append(v)
@@ -62,7 +62,7 @@ def _descendants(net: BifNetwork, source: str) -> set[str]:
         if cur not in seen:
             seen.add(cur)
             stack.extend(children[cur])
-    return seen
+    return [n for n in net.node_order if n in seen]
 
 
 def _phrase(phrases: dict[str, dict[str, str]], var: str, state: str) -> str:

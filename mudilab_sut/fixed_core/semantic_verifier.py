@@ -186,8 +186,11 @@ KNOWN_NODE_ANCHORS: dict[str, dict[str, Any]] = {
     },
     "either": {
         "gloss": "either tuberculosis or lung cancer (yes/no)",
-        "strong_phrases": ["either tuberculosis or lung cancer"],
-        "keywords": ["either"],
+        "strong_phrases": [
+            "either tuberculosis or lung cancer",
+            "neither tuberculosis nor lung cancer",
+        ],
+        "keywords": ["either", "neither"],
     },
     "xray": {
         "gloss": "positive chest X-ray (yes/no)",
@@ -443,6 +446,7 @@ def _estimate_binary_polarity(clause: str, node_name: str, states: list[str]) ->
         r"\bnot been\b",
         r"\bno\s+(?:airbag|antilock|anti-lock|anti-theft|antitheft|accident|theft|smoke|smoking|asia|tuberculosis|cancer|bronchitis)\b",
         r"\bnon-smoker\b",
+        r"\bneither\b",
         r"\bnot\s+(?:stolen|equipped|present|trained|completed)\b",
     ]
     for pat in neg_patterns:
@@ -554,11 +558,10 @@ def verify_semantic_invariants(
         ("xray", ["x-ray", "xray"]),
         ("dysp", ["dyspnoea", "dyspnea", "shortness of breath"]),
     ]
-    q_check3 = (
-        q_low.replace("either tuberculosis or lung cancer", " ")
-        if ("either" in used_vars and "either" in net.nodes)
-        else q_low
-    )
+    q_check3 = q_low
+    if "either" in used_vars and "either" in net.nodes:
+        q_check3 = q_check3.replace("either tuberculosis or lung cancer", " ")
+        q_check3 = q_check3.replace("neither tuberculosis nor lung cancer", " ")
     for node_name, phrases in high_precision_checks:
         if node_name not in net.nodes:
             continue

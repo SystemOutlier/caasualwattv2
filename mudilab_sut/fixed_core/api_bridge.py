@@ -183,6 +183,7 @@ def _load_insurance_tasks() -> list[dict[str, Any]]:
                 "expectedLabel": row["etichetta_attesa"],
                 "evidence": ev,
                 "intervention": interv,
+                "contrastState": (row.get("contrast_state") or "").strip() or None,
                 "targetVariable": row["target_variable"],
                 "targetState": row["target_state"],
                 "expectedProbability": float(row["expected_probability"]) if row["expected_probability"] else None,
@@ -219,6 +220,7 @@ def _load_json_suite_tasks(json_path: Path) -> list[dict[str, Any]]:
             "expectedLabel": t["etichetta_attesa"],
             "evidence": ev,
             "intervention": interv,
+            "contrastState": t.get("contrast_state") or None,
             "targetVariable": t["target_variable"],
             "targetState": t["target_state"],
             "expectedProbability": t.get("expected_probability"),
@@ -461,12 +463,13 @@ def handle_certify(payload: dict[str, Any]) -> dict[str, Any]:
                             "counterfactual branch requires non-empty intervention_json specifying the counterfactual cause"
                         )
                     ck, cv = next(iter(interv.items()))
+                    alt_state = (row.get("contrast_state") or row.get("alt_cause_state") or "").strip() or None
                     if ck in ev and tvar in ev:
                         b = eng.conditional_counterfactual_bounds(
                             tvar, tstate, ck, cv, ev[ck], ev[tvar]
                         )
                     else:
-                        b = eng.pns_bounds(tvar, tstate, ck, cv)
+                        b = eng.pns_bounds(tvar, tstate, ck, cv, alt_cause_state=alt_state)
                     exp_p, exp_lo, exp_hi, exp_dec = None, round(b["lower"], 10), round(b["upper"], 10), None
                     exp_lbl = "counterfactual"
                 else:
@@ -481,6 +484,7 @@ def handle_certify(payload: dict[str, Any]) -> dict[str, Any]:
                             f"Row {idx} ({row.get('task_id', idx)}): supplied oracle {supplied} differs from exact BIF {exp_p:.6f} -> recomputed exact value used."
                         )
 
+                row_contrast = (row.get("contrast_state") or row.get("alt_cause_state") or "").strip() or None
                 custom_tasks.append({
                     "task_id": row.get("task_id") or f"EXT_{idx:02d}",
                     "query": row.get("query") or f"Query {idx} on {tvar}={tstate}",
@@ -488,6 +492,7 @@ def handle_certify(payload: dict[str, Any]) -> dict[str, Any]:
                     "etichetta_attesa": exp_lbl,
                     "evidence": ev,
                     "intervention": interv,
+                    "contrast_state": row_contrast,
                     "target_variable": tvar,
                     "target_state": tstate,
                     "expected_probability": exp_p,
@@ -610,6 +615,7 @@ def handle_normalize_and_infer(payload: dict[str, Any]) -> dict[str, Any]:
             output_val=norm.output_val,
             net=net,
             raw_input_pairs=raw_input_pairs,
+            contrast_state=norm.contrast_state or None,
         )
 
     inf = cau_inference(
@@ -617,10 +623,15 @@ def handle_normalize_and_infer(payload: dict[str, Any]) -> dict[str, Any]:
         input_vars=norm.input_vars,
         output_var=norm.output_var,
         output_val=norm.output_val,
+        contrast_state=norm.contrast_state or None,
         network=net,
     )
     inf["canonicalLabel"] = norm.canonical_label
     inf["adjustments"] = list(dict.fromkeys([*norm.adjustments, *inf.get("adjustments", [])]))
+    if norm.contrast_state:
+        inf["contrastState"] = norm.contrast_state
+    elif inf.get("normalized_contrast_state"):
+        inf["contrastState"] = inf["normalized_contrast_state"]
     if reasoning_summary:
         inf["reasoningSummary"] = reasoning_summary
     if sem_check is not None:
@@ -644,6 +655,7 @@ def handle_evaluate(payload: dict[str, Any]) -> dict[str, Any]:
         expected_input=payload.get("expectedInput") or {},
         expected_target_var=str(payload["expectedTargetVar"]),
         expected_target_state=str(payload["expectedTargetState"]),
+        expected_contrast_state=_as_scalar_str(payload.get("expectedContrastState")) or None,
         expected_probability=payload.get("expectedProbability"),
         expected_lower=payload.get("expectedLower"),
         expected_upper=payload.get("expectedUpper"),
@@ -652,6 +664,7 @@ def handle_evaluate(payload: dict[str, Any]) -> dict[str, Any]:
         predicted_input=raw_pred_in,
         predicted_target_var=_as_scalar_str(payload.get("predictedTargetVar")),
         predicted_target_state=_as_scalar_str(payload.get("predictedTargetState")),
+        predicted_contrast_state=_as_scalar_str(payload.get("predictedContrastState")) or None,
         predicted_probability=payload.get("predictedProbability"),
         predicted_lower=payload.get("predictedLower"),
         predicted_upper=payload.get("predictedUpper"),

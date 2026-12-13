@@ -18,7 +18,7 @@
   </defs>
   <rect x="0" y="0" width="1120" height="620" fill="#FFFFFF"/>
   <text x="36" y="38" font-size="19" font-weight="700" fill="#0F172A">Pipeline Interna Neuro-Simbolica B5 (Constrained &amp; Verified) e Cascata B6</text>
-  <text x="36" y="60" font-size="12.5" fill="#475569">Minimal-Interface Offloading: Prefisso KV-Aligned, Soft Schema-Linking (&lt;1 ms), Dual-Engine (GBNF / llguidance), 6 Invarianti e Rollback</text>
+  <text x="36" y="60" font-size="12.5" fill="#475569">Minimal-Interface Offloading: Prefisso KV-Aligned, Soft Schema-Linking (&lt;1 ms), Dual-Engine (GBNF / llguidance), 8 Invarianti e Rollback</text>
   <line x1="36" y1="74" x2="1084" y2="74" stroke="#E2E8F0" stroke-width="1.2"/>
   <rect x="36" y="98" width="310" height="126" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.6" filter="url(#card-shadow)"/>
   <text x="50" y="122" font-size="13" font-weight="700" fill="#1D4ED8">1. Prompt KV-Cache Aligned</text>
@@ -41,21 +41,20 @@
   <text x="402" y="224" font-size="13" font-weight="700" fill="#0F766E">2B. Backend Isolato: llama-server</text>
   <rect x="598.0" y="209" width="110.0" height="20" rx="5" fill="#CCFBF1"/>
   <text x="653.0" y="223" text-anchor="middle" font-size="10" font-weight="700" fill="#0F766E">Micro-Bench 1:1</text>
-  <text x="402" y="244" font-size="11.2" fill="#334155">• GBNF nativo (471 J, 32/32) o llguidance (Lark)</text>
+  <text x="402" y="244" font-size="11.2" fill="#334155">• GBNF (fc73d141: 471 J, 32/32) vs llguidance (Lark)</text>
   <text x="402" y="260" font-size="11.2" fill="#334155">• Grammatica accoppiata (node_id, allowed_states)</text>
   <text x="402" y="276" font-size="11.2" fill="#334155">• Fast-forward tokens + cache_prompt esplicito</text>
   <rect x="760" y="98" width="324" height="190" rx="10" fill="#FFFBEB" stroke="#D97706" stroke-width="1.6" filter="url(#card-shadow)"/>
   <text x="774" y="122" font-size="13" font-weight="700" fill="#B45309">3. Verificatore Simbolico (0 J)</text>
   <rect x="970.4" y="107" width="103.6" height="20" rx="5" fill="#FEF3C7"/>
   <text x="1022.2" y="121" text-anchor="middle" font-size="10" font-weight="700" fill="#92400E">Deterministico</text>
-  <text x="774" y="142" font-size="11.2" fill="#334155">Normalizzatore canonico + 6 invarianti:</text>
+  <text x="774" y="142" font-size="11.2" fill="#334155">Normalizzatore canonico + 8 invarianti:</text>
   <text x="774" y="158" font-size="11.2" fill="#334155"> (1) Coerenza fattuale PNS (Rung 3)</text>
-  <text x="774" y="174" font-size="11.2" fill="#334155"> (2) Arita minima delle evidenze</text>
-  <text x="774" y="190" font-size="11.2" fill="#334155"> (3) Ancoraggio lessicale esplicito</text>
-  <text x="774" y="206" font-size="11.2" fill="#334155"> (4) Coerenza marcatore di ramo</text>
-  <text x="774" y="222" font-size="11.2" fill="#334155"> (5) Anti-variabili extra allucinate</text>
-  <text x="774" y="238" font-size="11.2" fill="#334155"> (6) Anti-duplicati e contraddizioni</text>
-  <text x="774" y="254" font-size="11.2" fill="#334155">-&gt; Output: ok | warnings | repairHints</text>
+  <text x="774" y="174" font-size="11.2" fill="#334155"> (2) Arita evidenze  (3) Ancoraggio lessicale</text>
+  <text x="774" y="190" font-size="11.2" fill="#334155"> (4) Marcatore ramo  (5) Anti-var. allucinate</text>
+  <text x="774" y="206" font-size="11.2" fill="#334155"> (6) Anti-duplicati  (7) Anti-target=evidenza</text>
+  <text x="774" y="222" font-size="11.2" fill="#334155"> (8) Contrast_state PNS non-binario (Li-Pearl)</text>
+  <text x="774" y="238" font-size="11.2" fill="#334155">-&gt; Output: ok | warnings | repairHints</text>
   <rect x="760" y="332" width="324" height="96" rx="10" fill="#FFF7ED" stroke="#EA580C" stroke-width="1.6" filter="url(#card-shadow)"/>
   <text x="774" y="356" font-size="13" font-weight="700" fill="#C2410C">4. Gate Diagnostico Pre-Solver</text>
   <rect x="983.2" y="341" width="90.8" height="20" rx="5" fill="#FFEDD5"/>
@@ -71,12 +70,12 @@
   <text x="402" y="392" font-size="11.2" fill="#334155">• Scala da SLM primario (4B) a modello forte (14B/120B)</text>
   <text x="402" y="408" font-size="11.2" fill="#334155">• Su Qwen3.5 4B: 0 escalation, 261,5 J (KV calda)</text>
   <rect x="36" y="468" width="1048" height="104" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="1.6" filter="url(#card-shadow)"/>
-  <text x="50" y="492" font-size="13" font-weight="700" fill="#065F46">6. Motore Causale Esatto (pgmpy / Exact-VE) + Oracolo Certificato (tol = 0.0005) + Telemetria CasualWatt</text>
+  <text x="50" y="492" font-size="13" font-weight="700" fill="#065F46">6. Motore Causale Certificato (4 Motori) + Oracolo mudilab-oracle/2.3.0 (tol = 0.0005) + CasualWatt</text>
   <rect x="900.0" y="477" width="174.0" height="20" rx="5" fill="#D1FAE5"/>
-  <text x="987.0" y="491" text-anchor="middle" font-size="10" font-weight="700" fill="#065F46">100% Esatto (32/32 su 4B)</text>
-  <text x="50" y="512" font-size="11.2" fill="#334155">• Esegue inferenza matematica esatta sul grafo .bif: P(Y|E), P(Y|do(X)), Coerenza (soglia 0.60), Bound PNS Tian–Pearl [lb, ub] (costo: ~1–5 J, &lt;50 ms)</text>
-  <text x="50" y="528" font-size="11.2" fill="#334155">• Oracolo unificato verifica labelOk, mappingOk, toolOk, numberOk (&lt;= 0.0005), decisionOk e registra la tassonomia di errore esatta</text>
-  <text x="50" y="544" font-size="11.2" fill="#334155">• CasualWatt integra energia lorda/incrementale di tutti i passi (inclusi repair ed escalation) nel calcolo dell&#x27;ECPC (J / risposta esatta)</text>
+  <text x="987.0" y="491" text-anchor="middle" font-size="10" font-weight="700" fill="#065F46">32/32 (IC 95%: 89,3-100%)</text>
+  <text x="50" y="512" font-size="11.2" fill="#334155">• Inferenza esatta su .bif: P(Y|E), P(Y|do(X)), Coerenza (0.60), PNS Li-Pearl 2024 [lb, ub] (costo: ~1–5 J, &lt;50 ms)</text>
+  <text x="50" y="528" font-size="11.2" fill="#334155">• Oracolo unificato verifica labelOk, mappingOk (incl. contrast_state), toolOk, numberOk (&lt;= 0.0005), decisionOk</text>
+  <text x="50" y="544" font-size="11.2" fill="#334155">• CasualWatt integra energia lorda/incrementale di tutti i passi (inclusi repair ed escalation) nel calcolo dell&#x27;ECPC</text>
   <rect x="36" y="250" width="310" height="178" rx="10" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.6" filter="url(#card-shadow)"/>
   <text x="50" y="274" font-size="13" font-weight="700" fill="#334155">Differenza vs Track A e B4</text>
   <text x="50" y="294" font-size="11.2" fill="#334155">• Track A (A1–A2): LLM gestisce tool_calls</text>

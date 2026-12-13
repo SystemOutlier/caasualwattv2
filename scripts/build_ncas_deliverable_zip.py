@@ -5,7 +5,7 @@ Costruisce l'archivio allegabile pulito e riproducibile del pacchetto NCAS:
 
 Include:
   - Intero nucleo Python NCAS (`mudilab_sut/`, incluse reti certificate `data/`,
-    riferimento storico immutabile `original_ref/`, strategie e 24 test unitari)
+    riferimento storico immutabile `original_ref/`, certificatore 4-motori e 27 test unitari)
   - Orchestratore backend Dual-Engine (`src/server/mudilabService.ts`)
   - Script di campagne live, verifica e generazione figure/tesi (`scripts/...`)
   - Relazione completa Markdown + LaTeX + 6 figure vettoriali SVG (`docs/ncas_relazione/...`)
@@ -38,6 +38,7 @@ FORBIDDEN_FILE_PATTERNS = [
 EXPLICIT_FILES = [
     "src/server/mudilabService.ts",
     "scripts/run_mudilab_live_campaign.py",
+    "scripts/verify_ncas_campaign_alignment.py",
     "scripts/generate_mudilab_thesis_pack.py",
     "scripts/generate_ncas_report_figures.py",
     "scripts/build_ncas_deliverable_zip.py",
@@ -108,13 +109,13 @@ Questo archivio accompagna la relazione tecnico-scientifica su **NCAS** (evoluzi
 - `docs/ncas_relazione/Relazione_Completa_NCAS_Relatori_e_Tesi.md` — Relazione completa in Markdown (11 sezioni).
 - `docs/ncas_relazione/Relazione_Completa_NCAS_Tesi.tex` — Sorgente LaTeX modulare pronto per la tesi.
 - `docs/ncas_relazione/figure/*.svg` — 6 figure vettoriali SVG (2 diagrammi architetturali + 4 grafici sperimentali).
-- `mudilab_sut/fixed_core/` — Nucleo causale esatto (`.bif`), normalizzatore, soft schema-linker, verificatore simbolico a 6 invarianti, sandbox AST `B4`, oracolo `mudilab-oracle/2.1.1` e bridge JSON-CLI.
+- `mudilab_sut/fixed_core/` — Nucleo causale esatto (`.bif`, PNS Li–Pearl 2024), certificatore indipendente a 4 motori (`independent_certifier.py`), normalizzatore, soft schema-linker, verificatore simbolico a 8 invarianti, sandbox AST `B4`, oracolo `mudilab-oracle/2.3.0` e bridge JSON-CLI.
 - `mudilab_sut/strategies/` — Runner Python delle strategie `C0`, `A1..B6`.
-- `mudilab_sut/data/` — Reti bayesiane certificate da `bnlearn` (*Insurance*, *Asia*, *Sachs*), gemelle perturbate Dirichlet(1), dataset benchmark e `manifest.json`.
+- `mudilab_sut/data/` — Reti bayesiane certificate da `bnlearn` (*Insurance*, *Asia*, *Sachs*), gemelle perturbate Dirichlet(1), dataset benchmark e `manifest.json` SHA-256.
 - `mudilab_sut/original_ref/` — Copia immutabile in sola lettura dei 6 file originali di riferimento.
-- `mudilab_sut/tests/test_mudilab_sut.py` — Suite da 24 test unitari e di regressione (incluso cross-check 161/161 e verifica SHA-256).
-- `src/server/mudilabService.ts` — Orchestratore backend Dual-Engine (`Ollama GBNF`, `llama-server llguidance`, Cloud API, prefisso KV-aligned).
-- `scripts/` — Runner campagne live (`run_mudilab_live_campaign.py`), generatori figure/tesi, test TypeScript di metrologia/contratti e script di confezionamento.
+- `mudilab_sut/tests/test_mudilab_sut.py` — Suite da 27 test unitari e di regressione (inclusi Li–Pearl 2024, certificazione 4-motori, isolamento `held-out`, cross-check 161/161 e verifica SHA-256).
+- `src/server/mudilabService.ts` — Orchestratore backend Dual-Engine (`Ollama GBNF`, `llama-server llguidance`, Cloud API, prefisso KV-aligned, supporto `baseline-v2` pre+post).
+- `scripts/` — Runner campagne live con pinning SHA-256, `--split held-out` e `--baseline-v2-full` (`run_mudilab_live_campaign.py`), audit di allineamento (`verify_ncas_campaign_alignment.py`), generatori figure/tesi, test TypeScript di metrologia/contratti e script di confezionamento.
 - `MANIFEST_SHA256.txt` — Impronte crittografiche SHA-256 di ogni file incluso nell'archivio.
 
 ## Garanzie di sicurezza e igiene
@@ -124,13 +125,16 @@ L'archivio **non contiene** file `.env`, chiavi API, credenziali, `node_modules/
 ## Comandi rapidi di verifica (Python 3 + NumPy)
 
 ```bash
-# 1. Eseguire tutti i 24 test unitari e di regressione (< 2 secondi)
-python3 -m unittest discover -s mudilab_sut/tests -v
+# 1. Eseguire tutti i 27 test unitari e di regressione (< 15 secondi)
+PYTHONPATH=. python3 -m unittest discover -s mudilab_sut/tests -v
 
-# 2. Verificare la sintassi Python di tutti i moduli NCAS
-python3 -m py_compile mudilab_sut/fixed_core/*.py mudilab_sut/strategies/*.py scripts/run_mudilab_live_campaign.py
+# 2. Eseguire il certificatore indipendente a 4 motori (con --require-external se pgmpy e pyAgrum sono installati)
+PYTHONPATH=. python3 -m mudilab_sut.fixed_core.independent_certifier
 
-# 3. Verificare le impronte SHA-256 dei file inclusi
+# 3. Verificare la sintassi Python di tutti i moduli NCAS e degli script di campagna/audit
+python3 -m py_compile mudilab_sut/fixed_core/*.py mudilab_sut/strategies/*.py scripts/run_mudilab_live_campaign.py scripts/verify_ncas_campaign_alignment.py
+
+# 4. Verificare le impronte SHA-256 dei file inclusi
 sha256sum -c MANIFEST_SHA256.txt
 ```
 """

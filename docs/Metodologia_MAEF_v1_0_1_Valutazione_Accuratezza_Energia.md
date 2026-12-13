@@ -157,9 +157,9 @@ Il modulo `paired_statistics` (Python e TypeScript in parità 1:1) confronta due
 
 1. **Isolamento del Livello di Valutazione (`evaluation_layer`):** confrontare due modelli richiede identici `(energy_method, energy_domain, evaluation_layer, judge_calibration_status)`. I confronti su `L3_semantic_judge` non calibrati sono bloccati di default (`allow_uncalibrated_semantic = false`), e `is_verified_comparison` è `true` solo per L2/L4.
 2. **Task-Clustered Bootstrap al 95%:** ricampiona interi cluster di task per stimare IC al 95% sulle differenze di accuratezza (scored e all-attempts), energia media per tentativo, ECPC e `partial_score`, rispettando la tolleranza sui resample indefiniti.
-3. **Test di McNemar Esatto Bilaterale:** calcola sui pair conclusivi la tabella $2\times 2$ $(a, b, c, d)$ e il $p$-value esatto binomiale in spazio logaritmico (`lgamma`, stabile anche per piccoli campioni $b+c < 25$):
+3. **Test di McNemar Esatto Bilaterale (vincolato a singolo replicato per task):** sui disegni con un solo replicato per task (`has_repeated_replicates = false`), calcola sui pair conclusivi la tabella $2\times 2$ $(a, b, c, d)$ e il $p$-value esatto binomiale in spazio logaritmico (`lgamma`, stabile anche per piccoli campioni $b+c < 25$):
    $$p_{\text{exact}} = \min\!\left(1,\; 2 \sum_{i=0}^{\min(b,c)} \binom{b+c}{i} 0.5^{\,b+c}\right)$$
-   insieme al *mid-p value* di Lancaster, all'odds ratio $b/c$ (rigorosamente `null` se $c = 0$) e a un avviso esplicito (`multiple_replicates_per_task_use_cluster_bootstrap_as_primary`) quando esistono più repliche per task.
+   insieme al *mid-p value* di Lancaster e all'odds ratio $b/c$ (rigorosamente `null` se $c = 0$). **In presenza di repliche ripetute per lo stesso task (`has_repeated_replicates = true`)**, per non violare l'assunzione di indipendenza delle coppie, il motore **sopprime automaticamente i *p*-value confermativi** (`is_confirmatory = false`, `exact_p_value = null`, `mid_p_value = null`, `odds_ratio = null`, `suppression_reason = "repeated_replicates_per_task_violate_mcnemar_independence"`) e imposta `primary_confirmatory_method = "task_cluster_bootstrap"`, mantenendo la tabella $2\times 2$ solo a scopo descrittivo.
 4. **Confronto su `partial_score`:** affianca alla correttezza binaria la differenza media e l'intervallo bootstrap al 95% sul punteggio parziale continuo in $[0, 1]$.
 
 ---
@@ -168,7 +168,8 @@ Il modulo `paired_statistics` (Python e TypeScript in parità 1:1) confronta due
 
 | Componente | Versione Canonica | Verifica Automatica |
 | :--- | :---: | :--- |
-| Core metrologico e valutativo | `casualwatt-core/4.1.0` | Suite `unittest` Python (`105` test su `13` moduli, inclusi contratti Dual-ECPC) |
+| Distribuzione Python `casualwatt` (`pyproject.toml`) | `2.0.0` | Packaging Python in `casualwatt_core/pyproject.toml` (distinta dalla versione di specifica algoritmica sotto) |
+| Specifica algoritmica metrologica (`ALGORITHM_VERSION`) | `casualwatt-core/4.1.0` | Suite `unittest` Python (`106` test, inclusi Dual-ECPC e soppressione McNemar su repliche ripetute) |
 | Validatore deterministico | `deterministic-validator/4.1.0` | Suite `test_evaluation_methods.ts` (Gruppi 1–19) |
-| Specifica valutativa MAEF | `maef/1.0.1` | Parità numerica Python ↔ TypeScript (`test_server_and_contracts.ts`, controlli 1.1–1.13) |
-| Suite standard clean-room | `suite-maef-cleanroom-v1` (`1.0.1`) | Audit automatico 6/6 classi e parità ID/schema Python ↔ TypeScript |
+| Specifica valutativa MAEF | `maef/1.0.1` | Parità numerica Python ↔ TypeScript (`test_server_and_contracts.ts`, controlli 1.1–1.13b) |
+| Suite standard clean-room | `suite-maef-cleanroom-v1` (`1.0.1`) | Audit automatico 7/7 classi operative e parità ID/schema Python ↔ TypeScript |

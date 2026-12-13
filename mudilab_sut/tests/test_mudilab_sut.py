@@ -1119,8 +1119,199 @@ class MudilabSutRegressionTests(unittest.TestCase):
                     output_var=row["target_variable"],
                     output_val=row["target_state"],
                     net=bn_net,
+                    contrast_state=row.get("contrast_state"),
                 )
                 self.assertTrue(chk_row["ok"], f"Unexpected false positive on {row['task_id']}: {chk_row}")
+
+    def test_li_pearl_2024_nonbinary_pns_bounds_and_fail_closed(self) -> None:
+        from mudilab_sut.fixed_core.independent_certifier import solve_li_pearl_pns_lp
+        from mudilab_sut.fixed_core.semantic_verifier import verify_semantic_invariants
+        from mudilab_sut.fixed_core.pgmpy_sandbox import execute_b4_pgmpy_script
+
+        sachs_bif = DATA_ROOT / "bnlearn" / "sachs.bif"
+        net_sachs = load_bif_file(sachs_bif)
+        eng_sachs = CausalEngine(net_sachs, prefer_pyagrum=False)
+
+        # 1. Fail-closed when alt_cause_state is omitted on a 3-state Sachs variable
+        with self.assertRaises(ValueError):
+            eng_sachs.pns_bounds("Erk", "LOW", "Mek", "LOW")
+
+        # 2. Explicit pairwise Li & Pearl (2024) matches exact 2-phase Simplex LP to machine precision
+        b_pair = eng_sachs.pns_bounds("Erk", "LOW", "Mek", "LOW", alt_cause_state="AVG")
+        self.assertEqual(b_pair["estimand"], "PNS_nonbinary_pairwise")
+        self.assertEqual(b_pair["alt_cause_state"], "AVG")
+        lp_lo, lp_hi = solve_li_pearl_pns_lp(
+            p_x1_y=b_pair["p_xy"],
+            p_x1_noy=b_pair["p_x_noy"],
+            p_x0_y=b_pair["p_nox_y"],
+            p_x0_noy=b_pair["p_nox_noy"],
+            p_other_x=b_pair["p_other_x"],
+            p_yx1=b_pair["p_yx1"],
+            p_yx0=b_pair["p_yx0"],
+        )
+        self.assertAlmostEqual(b_pair["lower"], lp_lo, places=10)
+        self.assertAlmostEqual(b_pair["upper"], lp_hi, places=10)
+
+        # 3. Pairwise (LOW vs AVG) differs from explicit opt-in one-vs-rest (LOW vs {AVG, HIGH})
+        b_ovr = eng_sachs.pns_bounds("Erk", "LOW", "Mek", "LOW", allow_one_vs_rest=True)
+        self.assertEqual(b_ovr["estimand"], "PNS_one_vs_rest")
+        self.assertGreater(
+            max(abs(b_pair["lower"] - b_ovr["lower"]), abs(b_pair["upper"] - b_ovr["upper"])),
+            1e-3,
+            "Pairwise Li-Pearl contrast and one-vs-rest collapse should differ on 3-state Sachs Mek->Erk",
+        )
+
+        # 4. Binary cause reduces identically to Tian & Pearl (2000) Eq. 17 without needing alt_cause_state
+        net_asia = load_bif_file(DATA_ROOT / "bnlearn" / "asia.bif")
+        eng_asia = CausalEngine(net_asia, prefer_pyagrum=False)
+        b_bin_auto = eng_asia.pns_bounds("dysp", "yes", "smoke", "yes")
+        b_bin_expl = eng_asia.pns_bounds("dysp", "yes", "smoke", "yes", alt_cause_state="no")
+        self.assertEqual(b_bin_auto["estimand"], "PNS")
+        self.assertAlmostEqual(b_bin_auto["lower"], b_bin_expl["lower"], places=12)
+        self.assertAlmostEqual(b_bin_auto["upper"], b_bin_expl["upper"], places=12)
+
+        # 5. cau_inference end-to-end with contrast_state on Sachs (and fail-closed without it)
+        res_fail = cau_inference(
+            label="counterfactual",
+            input_vars={"Mek": "LOW"},
+            output_var="Erk",
+            output_val="LOW",
+            network=net_sachs,
+        )
+        self.assertFalse(res_fail["ok"])
+
+        res_ok = cau_inference(
+            label="counterfactual",
+            input_vars={"Mek": "LOW"},
+            output_var="Erk",
+            output_val="LOW",
+            contrast_state="AVG",
+            network=net_sachs,
+        )
+        self.assertTrue(res_ok["ok"], f"Expected OK with contrast_state='AVG', got: {res_ok}")
+        self.assertEqual(res_ok["estimand"], "PNS_nonbinary_pairwise")
+        self.assertEqual(res_ok["normalized_contrast_state"], "AVG")
+        self.assertAlmostEqual(res_ok["lower"], b_pair["lower"], places=10)
+        self.assertAlmostEqual(res_ok["upper"], b_pair["upper"], places=10)
+
+        # 6. Check 8 semantic invariant catches missing and mismatched contrast_state on Sachs
+        sachs_q = (
+            "Compute the Li-Pearl non-binary Probability of Necessity and Sufficiency (PNS) bounds "
+            "that Mek phosphorylation is LOW (rather than Mek phosphorylation is AVG) "
+            "is both necessary and sufficient for Erk phosphorylation is LOW."
+        )
+        chk_missing = verify_semantic_invariants(
+            query=sachs_q,
+            canonical_label="counterfactual",
+            input_vars={"Mek": "LOW"},
+            output_var="Erk",
+            output_val="LOW",
+            net=net_sachs,
+            contrast_state=None,
+        )
+        self.assertFalse(chk_missing["ok"])
+        self.assertTrue(any("nonbinary_contrast_state_missing" in w for w in chk_missing["warnings"]))
+
+        chk_wrong = verify_semantic_invariants(
+            query=sachs_q,
+            canonical_label="counterfactual",
+            input_vars={"Mek": "LOW"},
+            output_var="Erk",
+            output_val="LOW",
+            net=net_sachs,
+            contrast_state="HIGH",
+        )
+        self.assertFalse(chk_wrong["ok"])
+        self.assertTrue(any("nonbinary_contrast_state_mismatch" in w for w in chk_wrong["warnings"]))
+
+        # 7. Evaluator catches wrong contrast_state inside mapping_ok
+        v_bad_cs = evaluate_prediction(
+            ramo="counterfactual",
+            expected_label="counterfactual",
+            expected_input={"Mek": "LOW"},
+            expected_target_var="Erk",
+            expected_target_state="LOW",
+            expected_contrast_state="AVG",
+            expected_lower=b_pair["lower"],
+            expected_upper=b_pair["upper"],
+            predicted_label="counterfactual",
+            predicted_input={"Mek": "LOW"},
+            predicted_target_var="Erk",
+            predicted_target_state="LOW",
+            predicted_contrast_state="HIGH",
+            predicted_lower=b_pair["lower"],
+            predicted_upper=b_pair["upper"],
+            tool_invoked=True,
+        )
+        self.assertFalse(v_bad_cs.overall_correct)
+        self.assertFalse(v_bad_cs.mapping_ok)
+
+        # 8. B4 pgmpy sandbox supports alt_cause_state for Li & Pearl non-binary PNS
+        code = (
+            "from mudilab_pgmpy_helper import load_certified_model, compute_counterfactual_pns\n"
+            "m = load_certified_model()\n"
+            "res = compute_counterfactual_pns(m, 'Erk', 'LOW', 'Mek', 'LOW', alt_cause_state='AVG')\n"
+            "print(res['answer'])\n"
+        )
+        sb = execute_b4_pgmpy_script(raw_code=code, bif_path=sachs_bif)
+        self.assertTrue(sb["ok"], f"B4 sandbox failed: {sb}")
+        self.assertEqual(sb["predictedContrastState"], "AVG")
+        self.assertAlmostEqual(sb["lower"], b_pair["lower"], places=6)
+        self.assertAlmostEqual(sb["upper"], b_pair["upper"], places=6)
+
+    def test_independent_multi_engine_oracle_certification(self) -> None:
+        import os
+        from mudilab_sut.fixed_core.independent_certifier import (
+            certify_all_suites,
+            verify_bnlearn_manifest,
+        )
+
+        require_ext = os.environ.get("NCAS_REQUIRE_EXTERNAL_ORACLES") == "1"
+        manifest = verify_bnlearn_manifest()
+        self.assertTrue(manifest["ok"], f"bnlearn manifest failed: {manifest}")
+        self.assertEqual(manifest["checked_files"], 6)
+
+        report = certify_all_suites(
+            ["asia_bnlearn", "sachs_bnlearn"],
+            require_external=require_ext,
+        )
+        self.assertTrue(report["all_certified"], f"Independent certification failed: {report}")
+        for sid in ("asia_bnlearn", "sachs_bnlearn"):
+            srep = report["suites"][sid]
+            self.assertEqual(srep["tasks_checked"], 24)
+            self.assertIn("exact_ve", srep["engines_verified"])
+            self.assertIn("full_joint_enum", srep["engines_verified"])
+            if require_ext:
+                self.assertIn("pgmpy", srep["engines_verified"])
+                self.assertIn("pyagrum", srep["engines_verified"])
+
+    def test_campaign_runner_held_out_split_isolation(self) -> None:
+        from mudilab_sut.fixed_core.api_bridge import handle_suite_detail
+        from scripts.run_mudilab_live_campaign import filter_and_select_tasks, normalize_strategy_id
+
+        self.assertEqual(normalize_strategy_id("B5"), "B5_py_constrained_verified")
+        self.assertEqual(normalize_strategy_id("B3"), "B3_py_single_pass")
+        self.assertEqual(normalize_strategy_id("C0"), "C0_direct_llm")
+
+        for sid, per_bv, expected_n in (
+            ("insurance_161", 2, 16),
+            ("asia_bnlearn", 1, 8),
+            ("sachs_bnlearn", 1, 8),
+        ):
+            tasks = handle_suite_detail(sid)["tasks"]
+            held = filter_and_select_tasks(tasks, per_branch_per_variant=per_bv, split_filter="held-out")
+            self.assertEqual(len(held), expected_n, f"{sid} held-out count mismatch")
+            self.assertTrue(
+                all(t.get("split") == "held-out" for t in held),
+                f"{sid} leaked non-held-out tasks: {[t.get('split') for t in held]}",
+            )
+            dev_only = filter_and_select_tasks(tasks, per_branch_per_variant=per_bv, split_filter="dev")
+            self.assertTrue(all(t.get("split") == "dev" for t in dev_only))
+            self.assertEqual(
+                set(t["taskId"] for t in held) & set(t["taskId"] for t in dev_only),
+                set(),
+                f"{sid} dev and held-out selections overlapped",
+            )
 
 
 if __name__ == "__main__":

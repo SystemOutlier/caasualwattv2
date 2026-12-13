@@ -73,12 +73,13 @@
   <circle cx="257.1" cy="174.9" r="5.5" fill="#14B8A6" stroke="#FFFFFF" stroke-width="1.8"/>
   <text x="269.1" y="162.9" text-anchor="start" font-size="11.2" font-weight="600" fill="#0F172A">Qwen3.5 4B (llg)</text>
   <text x="269.1" y="175.9" text-anchor="start" font-size="10" fill="#475569">100.0% | 544 J</text>
-  <rect x="424" y="344" width="318" height="106" rx="8" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.2"/>
-  <text x="436" y="365" font-size="11.5" font-weight="700" fill="#0F766E">Lettura della Frontiera di Pareto Locale</text>
-  <text x="436" y="383" font-size="10.5" fill="#334155">• Soglia critica a 4B: Qwen3.5 4B (GBNF) satura</text>
-  <text x="436" y="398" font-size="10.5" fill="#334155">  al 100% (32/32) con soli 471 J (ECPC minimo al 100%).</text>
-  <text x="436" y="416" font-size="10.5" fill="#334155">• Llama3.2 3B Q8_0 (978 J) e Nemotron 4B (1.069 J)</text>
-  <text x="436" y="431" font-size="10.5" fill="#334155">  sono Pareto-dominati da Qwen3.5 4B GBNF.</text>
+  <rect x="410" y="340" width="334" height="114" rx="8" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.2"/>
+  <text x="422" y="361" font-size="11.4" font-weight="700" fill="#0F766E">Lettura della Frontiera di Pareto Locale (12 Dic.)</text>
+  <text x="422" y="379" font-size="10.3" fill="#334155">• Qwen3.5 4B GBNF (fc73d141): 32/32 (IC 95% 89,3-100%)</text>
+  <text x="422" y="394" font-size="10.3" fill="#334155">  con ECPC 471.0 J (run pre-fix 5809cac9: 28/32, 463,8 J).</text>
+  <text x="422" y="412" font-size="10.3" fill="#334155">• Llama3.2 3B Q8_0 (978 J) e Nemotron 4B (1.069 J)</text>
+  <text x="422" y="427" font-size="10.3" fill="#334155">  sono Pareto-dominati da Qwen3.5 4B GBNF.</text>
+  <text x="422" y="443" font-size="9.5" fill="#92400E">Nota: Asia/Sachs 12 Dic. sono split dev; riesecuzione held-out richiesta.</text>
   <rect x="788" y="108" width="296" height="404" rx="8" fill="#FAF5FF" stroke="#7C3AED" stroke-width="1.4" stroke-dasharray="6,4"/>
   <rect x="788" y="108" width="296" height="28" rx="8" fill="#EDE9FE"/>
   <text x="800" y="127" font-size="11.2" font-weight="700" fill="#5B21B6">DOMINIO CLOUD (Stima Tier-2 UNCERTAIN)</text>
@@ -88,7 +89,7 @@
   <text x="936.0" y="247" text-anchor="middle" font-size="11" fill="#6D28D9">NVIDIA NIM (12,7B attivi, H100 PUE 1,2)</text>
   <rect x="804" y="266" width="264" height="28" rx="5" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1"/>
   <text x="814" y="284" font-size="10.8" fill="#475569">Accuratezza (n=32)</text>
-  <text x="1058" y="284" text-anchor="end" font-size="11" font-weight="700" fill="#4C1D95">100.0% (32/32)</text>
+  <text x="1058" y="284" text-anchor="end" font-size="11" font-weight="700" fill="#4C1D95">100.0% (32/32; 89,3-100%)</text>
   <rect x="804" y="302" width="264" height="28" rx="5" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1"/>
   <text x="814" y="320" font-size="10.8" fill="#475569">ECPC medio stimato</text>
   <text x="1058" y="320" text-anchor="end" font-size="11" font-weight="700" fill="#4C1D95">3.158.8 J</text>
@@ -103,5 +104,5 @@
   <text x="1058" y="428" text-anchor="end" font-size="11" font-weight="700" fill="#4C1D95">~6.7x più energia</text>
   <text x="804" y="476" font-size="10.2" fill="#5B21B6">Separato visivamente da RAPL per rispetto</text>
   <text x="804" y="491" font-size="10.2" fill="#5B21B6">del principio metrologico di CasualWatt.</text>
-  <text x="36" y="574" font-size="10.8" fill="#64748B">Fonte dati: campagne JSON verificate su 32 task stratificati (16 Insurance, 8 Asia, 8 Sachs). Linea tratteggiata verde = frontiera di Pareto locale non-dominata.</text>
+  <text x="36" y="574" font-size="10.3" fill="#64748B">Fonti JSON (12 Dic., solo baseline pre-load): fc73d141 (GBNF 32/32), e138ba0b (llg 32/32), f29933bd (120B). Insurance allineato; Asia/Sachs da rieseguire held-out.</text>
 </svg>

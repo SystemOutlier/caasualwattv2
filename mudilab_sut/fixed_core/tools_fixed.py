@@ -37,6 +37,7 @@ def cau_inference(
     output_var: str | None = None,
     output_val: str | None = None,
     *,
+    contrast_state: str | None = None,
     features: dict[str, Any] | str | None = None,
     bif_path: str | Path | None = None,
     network: BifNetwork | None = None,
@@ -45,7 +46,7 @@ def cau_inference(
     """Typed, eval-free causal inference tool (fixes BUG-02..BUG-07).
 
     Accepts either:
-    - Typed Track A/B arguments: `label`, `input_vars`, `output_var`, `output_val`
+    - Typed Track A/B arguments: `label`, `input_vars`, `output_var`, `output_val`, optional `contrast_state`
     - Legacy dict/JSON `features={"input": {...}, "output": {var: val}}` (parsed safely without `eval`)
     """
     if network is not None:
@@ -58,7 +59,12 @@ def cau_inference(
     net = engine.network
 
     if features is not None:
-        norm = normalize_translation(features, net, raw_label=label)
+        if isinstance(features, dict) and contrast_state and "contrast_state" not in features:
+            feat_copy = dict(features)
+            feat_copy["contrast_state"] = contrast_state
+            norm = normalize_translation(feat_copy, net, raw_label=label)
+        else:
+            norm = normalize_translation(features, net, raw_label=label)
     elif isinstance(input_vars, str):
         norm = normalize_translation(input_vars, net, raw_label=label)
     else:
@@ -69,10 +75,12 @@ def cau_inference(
             out_block = {str(output_var): output_val}
         else:
             out_block = {}
-        payload = {
+        payload: dict[str, Any] = {
             "input": input_vars if input_vars is not None else {},
             "output": out_block,
         }
+        if contrast_state is not None:
+            payload["contrast_state"] = contrast_state
         norm = normalize_translation(payload, net, raw_label=label)
 
     canonical_lbl = canonicalize_label(label) or norm.canonical_label
@@ -148,7 +156,14 @@ def cau_inference(
 
         if canonical_lbl == "counterfactual":
             cause_var, cause_state = next(iter(in_map.items()))
-            bounds = engine.counterfactual_bounds(out_v, out_s, cause_var, cause_state)
+            alt_state = norm.contrast_state or (contrast_state if contrast_state else None)
+            bounds = engine.counterfactual_bounds(
+                out_v,
+                out_s,
+                cause_var,
+                cause_state,
+                alt_cause_state=alt_state,
+            )
             lo, hi = bounds["lower"], bounds["upper"]
             answer = (
                 f"The {bounds['estimand']} ({bounds['estimand_formula']}) bounds are "
@@ -165,6 +180,7 @@ def cau_inference(
                 "answer": answer,
                 "normalized_input": in_map,
                 "normalized_output": {out_v: out_s},
+                "normalized_contrast_state": bounds.get("alt_cause_state"),
                 "adjustments": norm.adjustments,
                 "backend": engine.backend_name,
                 "network_sha256": net.sha256,

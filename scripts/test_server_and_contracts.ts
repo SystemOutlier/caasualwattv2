@@ -750,6 +750,55 @@ async function run() {
     '1.13 Python↔TS MAEF Step 5 clean-room suite (12 tasks/6 classes) & exact McNemar / partial_score paired statistics exact parity'
   );
 
+  const tsRepObs = Array.from({ length: 10 }, (_, i) => {
+    const tid = `rt${String(i).padStart(2, '0')}`;
+    const cOk = i < 8;
+    const rOk = i < 3;
+    return (['r1', 'r2'] as const).flatMap(rep => [
+      {
+        candidateId: 'cand',
+        taskId: tid,
+        replicateId: rep,
+        correct: cOk,
+        energyJ: 10.0,
+        energyMethod: 'm',
+        energyDomain: 'host_rapl',
+        evaluationLayer: 'L2_deterministic' as const,
+        judgeCalibrationStatus: null,
+        partialScore: cOk ? 1.0 : 0.0
+      },
+      {
+        candidateId: 'ref',
+        taskId: tid,
+        replicateId: rep,
+        correct: rOk,
+        energyJ: 14.0,
+        energyMethod: 'm',
+        energyDomain: 'host_rapl',
+        evaluationLayer: 'L2_deterministic' as const,
+        judgeCalibrationStatus: null,
+        partialScore: rOk ? 1.0 : 0.0
+      }
+    ]);
+  }).flat();
+  const tsRepPaired = comparePairedCandidates(tsRepObs, {
+    candidateId: 'cand',
+    referenceId: 'ref',
+    seed: 20261205,
+    resamples: 300
+  });
+  assert(
+    tsRepPaired.primaryConfirmatoryMethod === 'task_cluster_bootstrap' &&
+      tsRepPaired.mcnemarExact.hasRepeatedReplicates === true &&
+      tsRepPaired.mcnemarExact.isConfirmatory === false &&
+      tsRepPaired.mcnemarExact.exactPValue === null &&
+      tsRepPaired.mcnemarExact.midPValue === null &&
+      tsRepPaired.mcnemarExact.oddsRatio === null &&
+      tsRepPaired.mcnemarExact.suppressionReason !== null &&
+      tsRepPaired.accuracyScoredDifferenceCI95.lower !== null,
+    '1.13b TS multi-replicate paired statistics suppresses confirmatory McNemar p-values and enforces task-cluster bootstrap'
+  );
+
   // 2. Express Server Integration Tests (spawn on ephemeral port)
   const testPort = 3200 + Math.floor(Math.random() * 700);
   const baseUrl = `http://127.0.0.1:${testPort}`;

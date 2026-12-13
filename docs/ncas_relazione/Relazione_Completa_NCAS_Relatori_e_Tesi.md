@@ -17,9 +17,11 @@ L'indagine risponde a una domanda scientifica precisa:
 I risultati raccolti su **3 reti bayesiane canoniche** (*Insurance*, *Asia*, *Sachs* dal repository ufficiale `bnlearn`) e sulle relative **gemelle perturbate** $\text{Dirichlet}(1)$ anti-memorizzazione dimostrano che la risposta è **sì, a due condizioni architetturali precise**:
 
 1. **Separazione dei ruoli (Via B / Architettura Neuro-Simbolica):** l'SLM non deve eseguire aritmetica probabilistica né redigere prosa ridondante, bensì tradurre la domanda naturale in una specifica strutturata verificabile, delegando il calcolo esatto a un solver deterministico su grafo `.bif`.
-2. **Soglia di *grounding* e decodifica vincolata (Pipeline `B5`):** una decodifica vincolata da grammatica formale (`GBNF` / `llguidance`), affiancata da un *soft schema-linker* deterministico (`<1 ms`, `0 J`) e da un verificatore simbolico a 6 invarianti con micro-repair selettivo, elimina gli errori sintattici e di allucinazione dei nodi.
+2. **Soglia di *grounding* e decodifica vincolata (Pipeline `B5`):** una decodifica vincolata da grammatica formale (`GBNF` / `llguidance`), affiancata da un *soft schema-linker* deterministico (`<1 ms`, `0 J`) e da un verificatore simbolico a **8 invarianti** (incluso il controllo dell'estimando controfattuale non binario a coppia Li–Pearl 2024) con micro-repair selettivo, elimina gli errori sintattici e di allucinazione dei nodi.
 
-Sulla batteria stratificata multi-dominio a **32 task** (`16 Insurance + 8 Asia + 8 Sachs`), il modello locale **`Qwen3.5:4b`** (`Q4_K_M`, motore `llama.cpp` con grammatica `GBNF`, misurazione hardware Intel RAPL `VALID`) raggiunge **`32/32` (100,0%, CI 95% [89,3%–100%])** con un costo energetico medio lordo di **471,0 J/query** (incrementale **379,4 J/query**, `89,8` token generati, latenza media **14,58 s**). Nello stesso scenario, il modello di frontiera **`Nemotron 3.5 Super 120B MoE`** in cloud ottiene la medesima accuratezza **`32/32` (100,0%)**, ma con una stima energetica media **Roofline Tier-2** (`UNCERTAIN`, H100 SXM5, PUE 1,2) pari a **3.158,8 J/query** — circa **6,7× superiore** — a causa del fenomeno di ***overthinking* sui controfattuali** (`2.886,8` token/query e `8.983,3 J/query` sugli 8 task di Rung 3, pari al **71,1%** dell'intera energia di campagna). L'allineamento deterministico del prefisso **KV-cache** riduce inoltre del **41,4%** il consumo locale di `Qwen3.5:4b` su *Insurance* (`934,6 J → 548,1 J`), e la modalità `B6` con cache calda scende fino a **261,5 J/query** mantenendo il **100%** di accuratezza.
+Sulla batteria stratificata multi-dominio a **32 task** (`16 Insurance + 8 Asia + 8 Sachs`), nella campagna storica del 12 dicembre il modello locale **`Qwen3.5:4b`** (`Q4_K_M`, motore `llama.cpp` con grammatica `GBNF`, misurazione hardware Intel RAPL `VALID`) raggiunge **`32/32` (100,0%, CI 95% [89,3%–100%])** con un costo energetico medio lordo di **471,0 J/query** (incrementale **379,4 J/query**, `89,8` token generati, latenza media **14,58 s**). Nello stesso scenario, il modello di frontiera **`Nemotron 3.5 Super 120B MoE`** in cloud ottiene la medesima accuratezza **`32/32` (100,0%)**, ma con una stima energetica media **Roofline Tier-2** (`UNCERTAIN`, H100 SXM5, PUE 1,2) pari a **3.158,8 J/query** — circa **6,7× superiore** — a causa del fenomeno di ***overthinking* sui controfattuali** (`2.886,8` token/query e `8.983,3 J/query` sugli 8 task di Rung 3, pari al **71,1%** dell'intera energia di campagna). L'allineamento deterministico del prefisso **KV-cache** riduce inoltre del **41,4%** il consumo locale di `Qwen3.5:4b` su *Insurance* (`934,6 J → 548,1 J`), e la modalità `B6` con cache calda scende fino a **261,5 J/query** mantenendo il **100%** di accuratezza.
+
+> **Nota metodologica di tracciabilità crittografica (stato di riallineamento dei `32/32` del 12 dicembre):** a seguito dell'audit del motore causale e del benchmark, NCAS (`mudilab-oracle/2.3.0`) ha introdotto la certificazione indipendente a 4 motori (`Exact-VE`, enumerazione congiunta + Simplex LP, `pgmpy`, `pyAgrum`), l'ordinamento deterministico dei descrittori su *Asia* e il contrasto esplicito a coppia **Li & Pearl (2024)** per i controfattuali non binari su *Sachs*, sigillando tutti i dataset nel manifest SHA-256 `632a9514500e0804873cfe5e0ddd4ff513cb1df7bac79ed41f09f5f03c68e4e3`. La verifica automatica (`scripts/verify_ncas_campaign_alignment.py`) conferma che i **16/16 task di `insurance_161`** delle campagne del 12 dicembre sono **100% allineati** al benchmark certificato attuale, mentre gli **8 task *Asia* e gli 8 task *Sachs*** riflettono la revisione precedente dei quesiti/estimandi e vanno quindi classificati come **risultati storici pre-riallineamento da rieseguire in locale** prima del congelamento definitivo delle tabelle di tesi (comandi pronti nella Sezione 10.3).
 
 ---
 
@@ -79,23 +81,27 @@ Per ogni tasso di accuratezza su campioni finiti vengono riportati gli **interva
 
 ## 2. Cos'è NCAS (*Neuro-Symbolic Causal Assessment Suite*)
 
-### 2.1 Definizione, Origine da MUDILab, Isolamento Black-Box e Oracolo Dual-Engine
+### 2.1 Definizione, Origine da MUDILab, Isolamento Black-Box e Certificazione Multi-Motore
 
 **NCAS** (*Neuro-Symbolic Causal Assessment Suite*) è una suite sperimentale, certificata e deterministica per la valutazione delle capacità di ragionamento causale di modelli SLM/LLM integrati con strumenti simbolici esterni.
 
-> **Nota nomenclatura e tracciabilità storica:** NCAS evolve e sostituisce il nucleo accademico originariamente sviluppato con il nome **MUDILab** all'interno della piattaforma **CasualWatt**. Per preservare la piena tracciabilità del codice sorgente, dei test di regressione e dei log sperimentali già acquisiti, gli identificatori tecnici storici di directory, moduli, script CLI e versione dell'oracolo (`mudilab_sut/`, `mudilabService.ts`, `mudilab-oracle/2.1.1`, `run_mudilab_live_campaign.py`) sono mantenuti invariati nel pacchetto allegato.
+> **Nota nomenclatura e tracciabilità storica:** NCAS evolve e sostituisce il nucleo accademico originariamente sviluppato con il nome **MUDILab** all'interno della piattaforma **CasualWatt**. Per preservare la piena tracciabilità del codice sorgente, dei test di regressione e dei log sperimentali già acquisiti, gli identificatori tecnici storici di directory, moduli e script CLI (`mudilab_sut/`, `mudilabService.ts`, `run_mudilab_live_campaign.py`) sono mantenuti invariati nel pacchetto allegato, mentre l'oracolo è evoluto alla versione certificata **`mudilab-oracle/2.3.0`**.
 
 Architetturalmente, NCAS opera secondo tre principi cardine:
 
 1. **Isolamento *Black-Box* rispetto a CasualWatt:** CasualWatt misura energia, latenza e validità metrologica senza conoscere i dettagli interni delle reti bayesiane, mentre NCAS non altera mai i misuratori energetici né i contratti di telemetria. I due sottosistemi comunicano tramite un bridge JSON/CLI deterministico (`api_bridge.py`) e un orchestratore di backend dedicato (`mudilabService.ts`), verificati da test automatici di contratto.
-2. **Copertura completa della Scala della Causalità di Pearl (4 rami):**
+2. **Copertura completa della Scala della Causalità di Pearl (4 rami, incluso PNS non binario Li–Pearl 2024):**
    - **`cond_prob` (Rung 1 — Associazione):** stima della probabilità condizionata $P(Y=y \mid \mathbf{E}=\mathbf{e})$ tramite eliminazione di variabili esatta.
    - **`inter` (Rung 2 — Intervento):** stima della probabilità post-intervento $P(Y=y \mid \mathrm{do}(X=x), \mathbf{E}=\mathbf{e})$ tramite grafo mutilato (rimozione di tutti gli archi entranti in $X$).
    - **`coherence` (Rung 1 — Coerenza diagnostica):** calcolo della probabilità congiunta/condizionata dell'evidenza e classificazione binaria rispetto alla soglia canonica `0.60` (`compatible` vs `non_compatibile`).
-   - **`counterfactual` (Rung 3 — Controfattuale):** stima dell'intervallo esatto $[lb, ub]$ della *Probability of Necessity and Sufficiency* (**PNS**) secondo **Tian & Pearl (2000), Eq. 17**:
-     $$\mathrm{PNS} = P(Y_x = y, Y_{x'} = y')$$
-     calcolato in forma chiusa combinando distribuzioni osservative e intervenzionali, coerentemente con l'implementazione originale di `funtions.py::cobound`.
-3. **Oracolo esatto dual-engine (`mudilab-oracle/2.1.1`):** Il motore causale interno (`bif_engine.py`, puro Python / NumPy senza dipendenze opache) è stato verificato incrociandolo riga per riga contro `pyAgrum` su tutte le **161 righe** del benchmark `insurance_161`, ottenendo **161/161 concordanze esatte** entro la tolleranza numerica unificata `0.0005` (`test_cross_check_all_161_insurance_ground_truth_rows`, parte della suite da **24/24 test unitari** superati in `1,29 s`).
+   - **`counterfactual` (Rung 3 — Controfattuale):** stima dell'intervallo esatto *sharp* $[lb, ub]$ della *Probability of Necessity and Sufficiency* (**PNS**) per il contrasto esplicito fra due stati del trattamento $x_1$ e $x_0$:
+     $$\mathrm{PNS}(x_1, x_0, y) = P(Y_{x_1} = y, Y_{x_0} \neq y)$$
+     - **Trattamenti binari ($|\mathrm{dom}(X)| = 2$, es. *Asia* e cause binarie di *Insurance*):** si riduce identicamente ai limiti chiusi di **Tian & Pearl (2000), Eq. 17**, coerenti al 100% con i 161 record storici di `insurance_161`.
+     - **Trattamenti non binari ($|\mathrm{dom}(X)| > 2$, es. *Sachs* con stati `LOW`/`AVG`/`HIGH`):** applica i limiti esatti *sharp* di **Li & Pearl (2024, AAAI-24)** sul contrasto esplicito a coppia $(x_1, x_0)$ — per esempio `Mek=LOW` anziché `Mek=AVG` — senza collassare silenziosamente il contrasto a uno-contro-tutti ($X \neq x_1$):
+       $$lb = \max\!\bigl\{0,\; P(y_{x_1}) - P(y_{x_0}),\; P(y_{x_1}) - P(x_0, y) - (1 - P(x_0)),\; P(x_1, y) - P(y_{x_0})\bigr\}$$
+       $$ub = \min\!\bigl\{P(y_{x_1}),\; 1 - P(y_{x_0}),\; P(x_1, y) + P(x_0, \bar{y}) + P(X \notin \{x_1, x_0\}),\; P(y_{x_1}) - P(y_{x_0}) + P(x_1, \bar{y}) + P(x_0, y) + P(X \notin \{x_1, x_0\})\bigr\}$$
+       verificati in modo indipendente anche tramite programma lineare Simplex a 2 fasi sulle 12 variabili di risposta controfattuale. Il parametro `contrast_state` ($x_0$) è obbligatorio in modalità *fail-closed* su ogni causa non binaria (`ValueError` se omesso).
+3. **Certificazione indipendente dell'oracolo a 4 motori (`mudilab-oracle/2.3.0`):** Per evitare qualsiasi validazione autoreferenziale su *Asia* e *Sachs*, il certificatore `mudilab_sut/fixed_core/independent_certifier.py` incrocia tutte le query di **Insurance (161)**, **Asia (24)** e **Sachs (24)** (incluse tutte le gemelle perturbate $\text{Dirichlet}(1)$) attraverso **quattro motori indipendenti**: (i) `Exact-VE` interno (`bif_engine.py`); (ii) enumerazione esatta della distribuzione congiunta completa ($2^8 = 256$ stati per *Asia*, $3^{11} = 177.147$ stati per *Sachs*) accoppiata a un solutore **Simplex LP a 2 fasi** indipendente per i bound PNS; (iii) **`pgmpy`** (`BIFReader` + `VariableElimination` + chirurgia topologica nativa); (iv) **`pyAgrum`** (`loadBN` + `LazyPropagation` + `eraseArc` nativo). La certificazione ottiene scarti massimi di $3{,}33 \times 10^{-16}$ su *Asia* e $7{,}52 \times 10^{-9}$ su *Sachs* (entro la tolleranza $10^{-6}$ tra motori e $0{,}0005$ sui 161 record storici di *Insurance*), ed è imposta con flag `--require-external` su CI GitHub Actions Linux e Windows (**27/27 test unitari** superati).
 
 ---
 
@@ -186,15 +192,16 @@ L'analisi forense riga per riga di `original_ref/{agents.py, tools.py, funtions.
 | **`BUG-06`** | Gestione difettosa di evidenze multiple in `coherence` e `inter` (sovrascrittura o perdita di chiavi) | Calcoli errati su query con 2+ evidenze simultanee | Supporto completo a dizionari multi-evidenza con validazione di compatibilità e rilevamento di evidenze impossibili (`IncompatibleEvidence`) |
 | **`BUG-07`** | `UnboundLocalError` su variabili non inizializzate in alcuni percorsi d'errore di `funtions.py` e soppressione silente delle eccezioni | Crash opachi attribuiti erroneamente al modello linguistico | Inizializzazione sicura, errori tipizzati e diagnostica strutturata mai confusa con probabilità numeriche |
 
-### 4.2 Audit dei 321 Run Storici e Rafforzamento dell'Oracolo (`mudilab-oracle/2.1.1`)
+### 4.2 Audit dei 321 Run Storici, Rafforzamento dell'Oracolo (`mudilab-oracle/2.3.0`) e Tracciabilità SHA-256
 Un secondo intervento fondamentale ha riguardato la **valutazione automatica delle risposte**. L'audit su **321 run storici** ha rilevato che l'evaluator iniziale produceva una accuratezza apparente del **34,0%** (ECPC **915,75 J**) a causa di falsi negativi formali (in particolare un divario di **19 righe** sul ramo `coherence` dovute a variazioni lessicali tra `compatible`/`compatibile` e `non_compatibile`/`incompatible`) e, specularmente, di potenziali falsi positivi da numeri spuri presenti nei messaggi di errore o nei blocchi di ragionamento `<think>`.
 
-Il rafforzamento dell'oracolo (`evaluator.py`, versione certificata **`mudilab-oracle/2.1.1`**) ha introdotto quattro garanzie verificate da una suite *golden* di 23 casi più regressioni di audit esterno:
+Il rafforzamento dell'oracolo (`evaluator.py`, evoluto dalla versione iniziale `2.1.1` alla versione certificata **`mudilab-oracle/2.3.0`**) ha introdotto cinque garanzie verificate da una suite *golden* e da 27 test unitari/di regressione:
 
 1. **Tolleranza numerica unificata a `0.0005` su tutte le strategie (inclusa `C0`):** elimina qualsiasi asimmetria di valutazione tra la baseline *closed-book* `C0` e le strategie con tool (`A1–B6`), corredando `C0` di istruzioni esplicite sul formato numerico (4 cifre decimali / intervallo `[lb, ub]`).
 2. **Rimozione dei blocchi `<think>...</think>` e reiezione di numeri contraddittori:** l'oracolo non estrae mai numeri dai metadati di errore (`line 12`, codici HTTP), ignora i marcatori di intervallo unitario `[0, 1]` descrittivi e scarta risposte che contengono probabilità finali contraddittorie o intervalli invertiti (`lb > ub`).
 3. **Sanificazione profonda pre-tool dei payload:** `mudilabService.ts` e `normalizer.py` rimuovono automaticamente involucri ridondanti tipici di alcuni runtime (es. payload annidati `{"arguments": {...}}` o stringhe JSON doppiamente serializzate), garantendo che un difetto di trasporto non venga confuso con un errore causale.
-4. **Distinzione tra stima PNS e controfattuali condizionati:** l'oracolo verifica esplicitamente la coerenza matematica dell'estimando Tian–Pearl PNS (`CF01..CF40`) impedendo che una probabilità condizionata ordinaria passi per un limite controfattuale.
+4. **Coerenza dell'estimando PNS binario (Tian–Pearl 2000) e non binario a coppia (Li–Pearl 2024):** l'oracolo e il verificatore (`Check 8`) impediscono che una probabilità condizionata ordinaria passi per un limite controfattuale e richiedono la corrispondenza esplicita dello stato di contrasto `contrast_state` su tutte le cause con più di due stati (come `Mek=LOW` vs `Mek=AVG` su *Sachs*).
+5. **Pinning crittografico SHA-256 dei dataset e `--resume` *fail-closed*:** `run_mudilab_live_campaign.py` registra in ogni file di campagna l'impronta `benchmarkManifestSha256` di tutti i file `.bif`, `.csv` e `.json` e lo snapshot `taskSnapshotSha256` di ogni singolo quesito, rifiutando automaticamente la ripresa (`--resume`) su file generati da revisioni diverse del benchmark; lo script `scripts/verify_ncas_campaign_alignment.py` audita qualsiasi log storico rispetto al manifest certificato corrente.
 
 ---
 
@@ -214,10 +221,10 @@ Il sistema è organizzato in **quattro strati disaccoppiati**:
    Riceve ogni task dalla campagna, assembla il prompt ottimizzato per strategia (`C0`, `A1–A2`, `B1–B6`), invoca il backend di inferenza configurato (`Ollama /api/chat`, `llama-server /v1/chat/completions` o API Cloud), orchestra eventuali loop *ReAct* o cicli di *micro-repair* / *escalation* e raccoglie la telemetria dettagliata (token di prompt/completamento, tempi di prefill/decode, errori di schema, tracce di riparazione).
 3. **Strato 3 — Nucleo Causale Certificato NCAS (`mudilab_sut/`):**  
    È il cuore neuro-simbolico in Python, isolato dietro il confine *black-box* tramite `api_bridge.py`. Ospita:
-   - il **motore `.bif` esatto** (`bif_engine.py`, eliminazione di variabili esatta su tutti i 4 rami di Pearl);
-   - il **normalizzatore canonico** (`normalizer.py`) e il **verificatore simbolico a 6 invarianti** (`semantic_verifier.py`);
+   - il **motore `.bif` esatto** (`bif_engine.py`, eliminazione di variabili esatta su tutti i 4 rami di Pearl, incluso PNS non binario Li–Pearl 2024) e il **certificatore indipendente a 4 motori** (`independent_certifier.py`);
+   - il **normalizzatore canonico** (`normalizer.py`) e il **verificatore simbolico a 8 invarianti** (`semantic_verifier.py`);
    - la **sandbox AST sicura** per `B4` (`pgmpy_sandbox.py`);
-   - l'**oracolo certificato** `mudilab-oracle/2.1.1` (`evaluator.py`) e le **suite di dati certificate** (`data/insurance/`, `data/bnlearn/`).
+   - l'**oracolo certificato** `mudilab-oracle/2.3.0` (`evaluator.py`) e le **suite di dati certificate** (`data/insurance/`, `data/bnlearn/`, ciascuna con `manifest.json` SHA-256).
 4. **Strato 4 — Layer Metrologico Isolato CasualWatt:**  
    Opera in parallelo ma in isolamento completo: su workstation locale legge i contatori hardware **Intel RAPL** (`cpu_package`, sottraendo il baseline di idle, marcato `VALID`); per le chiamate API cloud calcola la stima analitica **Roofline Tier-2 / EcoLogits** (H100 SXM5, PUE 1,2, marcato `UNCERTAIN`). I due domini non sono mai fusi in un unico indice aggregato.
 
@@ -235,20 +242,21 @@ La pipeline **`B5`** (e la sua estensione gerarchica **`B6`**) rappresenta l'arc
    Un analizzatore lessicale deterministico in Python estrae dalla domanda naturale i candidati più probabili di nodi e stati del grafo (tramite corrispondenze esatte, sinonimi clinici/assicurativi e distanza normalizzata) e li appende nel suffisso come **suggerimenti non vincolanti** (*soft hints*). Non sostituisce il modello, ma riduce drasticamente la ricerca lessicale sui grafi densi come *Insurance*.
 3. **Stadio 3 — Decodifica Vincolata *Dual-Engine* (`GBNF` / `llguidance`):**  
    L'SLM non può emettere testo libero né JSON malformato. NCAS supporta due motori di *Structured Constrained Decoding*:
-   - **Motore A (`Ollama` / `llama.cpp` JSON Schema → `GBNF` nativo):** vincola la struttura del JSON (`task_type`, `target`, `target_state`, `evidence`, `intervention`, `cause`, `cause_state`) con overhead quasi nullo su CPU.
+   - **Motore A (`Ollama` / `llama.cpp` JSON Schema → `GBNF` nativo):** vincola la struttura del JSON (`task_type`, `target`, `target_state`, `evidence`, `intervention`, `cause`, `cause_state`, `contrast_state`) con overhead quasi nullo su CPU.
    - **Motore B (`llama-server` con grammatica Lark `llguidance`):** compila dinamicamente una grammatica **accoppiata nodo → stati legali** del grafo specifico (impedendo a livello di singolo token, per esempio, di associare lo stato `"SportsCar"` al nodo `"Accident"`).
-4. **Stadio 4 — Verificatore Simbolico a 6 Invarianti (`semantic_verifier.py`):**  
-   Prima di toccare il solver, il JSON estratto supera 6 controlli deterministici indipendenti:
+4. **Stadio 4 — Verificatore Simbolico a 8 Invarianti (`semantic_verifier.py`):**  
+   Prima di toccare il solver, il JSON estratto supera 8 controlli deterministici indipendenti:
    - *Check 1:* appartenenza di ogni nodo al vocabolario del grafo `.bif`;
    - *Check 2:* appartenenza di ogni stato al dominio legale del rispettivo nodo;
-   - *Check 3:* coerenza tra `task_type` e campi obbligatori (es. `intervention` presente in `inter`, `cause` binaria in `counterfactual`);
-   - *Check 4:* assenza di conflitti tra target, evidenze e intervento sullo stesso nodo;
+   - *Check 3:* coerenza tra `task_type` e campi obbligatori (es. `intervention` presente in `inter`, `cause`/`cause_state` in `counterfactual`);
+   - *Check 4:* assenza di conflitti tra target, evidenze e intervento sullo stesso nodo, più coerenza dell'estimando PNS (Tian–Pearl / Li–Pearl);
    - *Check 5:* rilevazione di *mismatches* lessicali forti rispetto al testo della domanda (es. menzione esplicita di un intervento ignorato o confusione tra costo medico e danno veicolo);
-   - *Check 6:* coerenza strutturale sul grafo (esistenza di cammino causale / non banalità dell'evidenza e compatibilità `P(E) > 0`).
+   - *Check 6–7:* coerenza strutturale sul grafo (esistenza di cammino causale, compatibilità `P(E) > 0` e corrispondenza dei descrittori clinici/strutturali);
+   - *Check 8:* obbligo di `contrast_state` esplicito, valido e distinto da `cause_state` (e coerente col testo del quesito) su ogni controfattuale con causa non binaria (`|dom(X)| > 2`, Li–Pearl 2024).
 5. **Stadio 5 — *Micro-Repair* 1-Shot con Rollback Deterministico (e Routing `B6`):**  
-   Se uno dei 6 invarianti fallisce, `B5` invia all'SLM un messaggio di errore compatto e mirato (1 solo tentativo di *micro-repair*), mantenendo un **meccanismo di rollback deterministico**: se la seconda risposta non migliora lo stato di validità, viene ripristinata la migliore specifica valida. In modalità **`B6`** (*Adaptive Escalation*), qualora anche dopo il *micro-repair* permanga un'incertezza residua o un fallimento di verifica, la sola query ambigua viene scalata a un modello di fascia superiore; se invece il 4B supera la verifica al primo colpo, l'escalation non scatta mai (`0/16` escalation osservate con `Qwen3.5:4b` su *Insurance*).
+   Se uno degli 8 invarianti fallisce, `B5` invia all'SLM un messaggio di errore compatto e mirato (1 solo tentativo di *micro-repair*), mantenendo un **meccanismo di rollback deterministico**: se la seconda risposta non migliora lo stato di validità, viene ripristinata la migliore specifica valida. In modalità **`B6`** (*Adaptive Escalation*), qualora anche dopo il *micro-repair* permanga un'incertezza residua o un fallimento di verifica, la sola query ambigua viene scalata a un modello di fascia superiore; se invece il 4B supera la verifica al primo colpo, l'escalation non scatta mai (`0/16` escalation osservate con `Qwen3.5:4b` su *Insurance*).
 6. **Stadio 6 — Solver Esatto `.bif` + Valutazione ECPC:**  
-   La specifica verificata viene eseguita da `bif_engine.py` (`<50 ms`, `~1–5 J`), restituendo il valore esatto (probabilità a 4 decimali, etichetta `compatible`/`non_compatibile` o intervallo PNS `[lb, ub]`), che viene valutato da `evaluator.py` e associato alla misura energetica CasualWatt.
+   La specifica verificata viene eseguita da `bif_engine.py` (`<50 ms`, `~1–5 J`), restituendo il valore esatto (probabilità a 4 decimali, etichetta `compatible`/`non_compatibile` o intervallo PNS `[lb, ub]`), che viene valutato da `evaluator.py` (`mudilab-oracle/2.3.0`) e associato alla misura energetica CasualWatt.
 
 ---
 
@@ -265,8 +273,8 @@ La ricerca ha proceduto in modo incrementale, progettando **9 strategie ordinate
 | **`B2`** | Track B (Via B + Prosa *Agent 3*) | Identica a `B1`, ma reintroduce uno stadio finale di generazione narrativa discorsiva (*Agent 3*) | Esperimento controllato sul **costo della prosa**: a parità di accuratezza (`100%` su 111B, `46,9%` su 7B locale), aumenta l'energia del **+50% ÷ +100,7%** senza alcun beneficio matematico | Tam et al. (2024) (*Let Me Speak Freely?*) |
 | **`B3`** | Track B (2-Step Router + Estrattore) | Decomposizione del compito in due micro-chiamate leggere: (1) classificazione del ramo di Pearl, (2) estrazione degli argomenti con prompt specializzato per ramo | Aumenta l'accuratezza su tutti gli SLM piccoli (`Llama3.2 3B`: `28,1% → 53,1%`; `Qwen2.5 7B`: `46,9% → 56,2%`) e riduce la latenza media | Decomposizione modulare; Maamari et al. (2024) |
 | **`B4`** | Track B (*Program-of-Thought* / Sandbox `pgmpy`) | L'LLM genera codice Python (`pgmpy`) eseguito in una sandbox AST strettamente confinata (`pgmpy_sandbox.py`) con auto-riparazione su `Traceback` | Verifica l'ipotesi *code-as-tool*: su SLM 4B–14B genera invece **calo di accuratezza** (`Qwen3.5 4B`: `68,8%` vs `87,5%` di `B3`) e aumento energetico (`707 J`) per errori di API `pgmpy` e auto-correzione intrinseca debole | Chen et al. (*PoT*, TMLR 2023); Huang et al. (ICLR 2024); Kamoi et al. (TACL 2024) |
-| **`B5`** | Track B (Neuro-Simbolica Vincolata + Verificatore) | Prefisso statico KV-aligned + *Soft Schema-Linker* (`0 J`) + *Constrained Decoding* (`GBNF` / `llguidance` Lark) + Verificatore simbolico a 6 invarianti + *Micro-Repair* 1-shot con rollback | **Svolta definitiva:** abbatte gli errori di formato a zero, porta `Qwen3.5:4b` al **`100%` (32/32)** con `471,0 J` (locale RAPL) e migliora significativamente ogni SLM testato (`p < 0,0003` McNemar) | Geng et al. (EMNLP 2023); Geng et al. (*JSONSchemaBench*, 2025); Banerjee et al. (*CRANE*, ICML 2025); Suzgun et al. (*Nature MI*, 2025); Wilhelm et al. (*EuroMLSys*, 2025) |
-| **`B6`** | Track B (Escalation Selettiva & Cache Calda) | Esegue `B5` su SLM locale con prefisso KV-cache caldo; scala a un modello superiore solo se il verificatore simbolico rileva fallimento residuo dopo il micro-repair | Dimostra la sinergia tra verifica deterministica e routing a cascata: `Qwen3.5:4b` su *Insurance* mantiene **`100%`** con **0 escalation** e scende a **`261,5 J/query`** (`9,38 s`) | Chen et al. (*FrugalGPT*, 2024); Aggarwal et al. (*AutoMix*, NeurIPS 2024); Kurtic et al. (ACL 2025) |
+| **`B5`** | Track B (Neuro-Simbolica Vincolata + Verificatore) | Prefisso statico KV-aligned + *Soft Schema-Linker* (`0 J`) + *Constrained Decoding* (`GBNF` / `llguidance` Lark) + Verificatore simbolico a **8 invarianti** + *Micro-Repair* 1-shot con rollback | **Salto prestazionale chiave nel perimetro BN:** abbatte gli errori di formato a zero, porta `Qwen3.5:4b` a **`32/32` (`100,0%`, IC 95% Wilson `[89,3%–100,0%]`)** con `471,0 J` (`fc73d141`, campagna 12 Dic.*) e migliora significativamente ogni SLM testato (`p < 0,0003` McNemar) | Geng et al. (EMNLP 2023); Geng et al. (*JSONSchemaBench*, 2025); Banerjee et al. (*CRANE*, ICML 2025); Suzgun et al. (*Nature MI*, 2025); Wilhelm et al. (*EuroMLSys*, 2025) |
+| **`B6`** | Track B (Escalation Selettiva & Cache Calda) | Esegue `B5` su SLM locale con prefisso KV-cache caldo; scala a un modello superiore solo se il verificatore simbolico rileva fallimento residuo dopo il micro-repair | Dimostra la sinergia tra verifica deterministica e routing a cascata: `Qwen3.5:4b` su *Insurance* mantiene **`16/16` (`100,0%`, IC 95% `[80,6%–100,0%]`)** con **0 escalation** e scende a **`261,5 J/query`** (`9,38 s`) | Chen et al. (*FrugalGPT*, 2024); Aggarwal et al. (*AutoMix*, NeurIPS 2024); Kurtic et al. (ACL 2025) |
 
 ### Nota Metodologica sul Fallimento Controllato di `B4` e sul Valore di `B5`
 L'esperimento `B4` (*Program-of-Thought* in sandbox AST) riveste un'importanza scientifica pari al successo di `B5`: dimostra che delegare all'SLM la scrittura di codice imperativo (`pgmpy`) amplia inutilmente lo spazio di ricerca dei token (import, sintassi libreria, tipi di ritorno, `VariableElimination` vs `CausalInference`), innescando i limiti teorici dell'auto-correzione intrinseca documentati da *Huang et al.* (ICLR 2024) e *Kamoi et al.* (TACL 2024). Al contrario, `B5` sposta il modello su un **contratto dichiarativo minimo** (JSON vincolato da grammatica) accoppiato a un **feedback simbolico esterno e verificabile**, confermando sperimentalmente i principi di *CRANE* (ICML 2025) e *JSONSchemaBench* (2025).
@@ -329,8 +337,13 @@ Nel test accoppiato aggregato cloud ($n=48$), **`B3` batte `C0`** (`40–0`, $p 
 
 ---
 
-### 8.3 Ablazione Scalare Completa `B5` (`0,6B → 120B`, 9 Configurazioni su 32 Task)
-È l'esperimento centrale della relazione: fissa l'architettura vincente **`B5`** e varia scala del modello, quantizzazione e motore di decodifica sugli stessi **32 task stratificati** (`16 Insurance + 8 Asia + 8 Sachs`).
+### 8.3 Ablazione Scalare Completa `B5` (`0,6B → 120B`, 9 Configurazioni su 32 Task — Campagna Storica del 12 Dicembre)
+È l'esperimento centrale della relazione: fissa l'architettura **`B5`** e varia scala del modello, quantizzazione e motore di decodifica sugli stessi **32 task stratificati** (`16 Insurance + 8 Asia + 8 Sachs`). Questa campagna `B5` da 32 run (`public/assets/aistudio/*.json`) è mantenuta **rigorosamente separata** dal pacchetto statistico NCAS da `1.078` run (`docs/tesi_mudilab/riepilogo_statistico_mudilab.json`) e i due insiemi non vengono mai sommati.
+
+> **Audit di Tracciabilità Sperimentale (Split `dev`, Artefatti Grezzi `GBNF`/`llguidance`, Baseline pre-load e Riallineamento SHA-256):**
+> 1. **Split *Asia*/*Sachs* (`dev`, non `held-out`) e riallineamento:** nei 32 task della campagna del 12 dicembre, i `16/16` task di `insurance_161` sono pienamente allineati al benchmark corrente (`mudilab-oracle/2.3.0`), mentre i `16` task *Asia* + *Sachs* erano stati selezionati dallo split **`dev`** (non `held-out`) e precedevano l'ordinamento deterministico di *Asia* e i bound PNS non binari a coppia **Li & Pearl (2024)** su *Sachs*. Per sostenere il `32/32` (IC 95% Wilson `[89,3%–100,0%]`) come validazione indipendente nella tesi definitiva, occorre rieseguire in locale con `--split held-out --baseline-v2-full` e verificare l'allineamento con `verify_ncas_campaign_alignment.py`.
+> 2. **Tracciabilità dei file grezzi `GBNF` e `llguidance`:** in `public/assets/aistudio/` coesistono due coppie di artefatti grezzi per `Qwen3.5:4b`: i run preliminari pre-fix (`b5_llamacpp_gbnf_qwen35_4b_5809cac9.json`: **`28/32` = `87,5%`**, IC 95% `[71,9%–95,0%]`, `463,84 J`, `14,49 s`; `b5_llamacpp_llguidance_qwen35_4b_6c6f3e76.json`: **`28/32` = `87,5%`**, `543,23 J`, `16,68 s`) e i successivi run di ablazione aggiornati usati nelle tabelle e figure (`b5_llamacpp_gbnf_qwen35_4b_ablation_fc73d141.json`: **`32/32` = `100,0%`**, IC 95% `[89,3%–100,0%]`, `471,01 J`, `14,58 s`; `b5_llamacpp_llguidance_qwen35_4b_e138ba0b.json`: **`32/32` = `100,0%`**, `543,84 J`, `16,51 s`).
+> 3. **Baseline pre-load nei run storici e compatibilità Windows EMI:** nei file del 12 dicembre è stato acquisito solo il baseline idle pre-carico (`postMedianW = null`, `driftPercent = null`), quindi quei run **non** costituiscono dimostrazione sperimentale del protocollo `baseline-v2` completo (pre + post + deriva), ora attivabile tramite `--baseline-v2-full`. Inoltre `windows_emi.py` supporta solo **EMI v2** (escludendo EMI v1) e richiede il token `PKG` nel nome del canale driver; il badge `VALID` attesta esclusivamente la conformità ai controlli interni di qualità del segnale di CasualWatt e **non** equivale a taratura esterna ISO/IEC GUM.
 
 #### Parte A — Dominio Locale Hardware (`cpu_package`, Intel RAPL `VALID`)
 
@@ -342,16 +355,16 @@ Nel test accoppiato aggregato cloud ($n=48$), **`B3` batte `C0`** (`40–0`, $p 
 | **`Qwen2.5 1.5B`** (Ollama) | **`62,5%`** (20/32) | `[45,2–77,1]` | `100%` / `62,5%` | `8/16` · `5/8` · `7/8` | 8,18 s | 233,7 | **373,9** | **297,1** | 142,0 | 12/32 | **Pareto** (interm.) |
 | `Llama3.2 3B Q8_0` (Ollama) | `78,1%` (25/32) | `[61,3–89,0]` | `100%` / `78,1%` | `12/16` · `6/8` · `7/8` | 26,89 s | 764,3 | 978,4 | 766,2 | 147,4 | 10/32 | Dominato (`Q8_0`) |
 | `Nemotron-3-Nano 4B` (Ollama)* | `87,5%` (28/32) | `[71,9–95,0]` | `100%` / `87,5%` | `14/16` · `6/8` · `8/8` | 29,53 s | 935,5 | 1.069,1 | 877,1 | 106,9 | 4/32 | Dominato da Qwen 4B |
-| **`Qwen3.5 4B` (`llama.cpp` GBNF)** | **`100,0%`** (**32/32**) | **`[89,3–100]`** | **`100%` / `100%`** | **`16/16` · `8/8` · `8/8`** | **14,58 s** | **471,0** | **471,0** | **379,4** | **89,8** | **0/32** | **PARETO OTTIMO (100%)** |
-| `Qwen3.5 4B` (`llguidance` Lark) | `100,0%` (32/32) | `[89,3–100]` | `100%` / `100%` | `16/16` · `8/8` · `8/8` | 16,51 s | 543,8 | 543,8 | 445,8 | 90,0 | 0/32 | +15,5% vs GBNF |
+| **`Qwen3.5 4B` (`llama.cpp` GBNF)**† | **`100,0%`** (**32/32**) | **`[89,3–100]`** | **`100%` / `100%`** | **`16/16` · `8/8`† · `8/8`†** | **14,58 s** | **471,0** | **471,0** | **379,4** | **89,8** | **0/32** | **PARETO OTTIMO (100%†)** |
+| `Qwen3.5 4B` (`llguidance` Lark)† | `100,0%` (32/32) | `[89,3–100]` | `100%` / `100%` | `16/16` · `8/8`† · `8/8`† | 16,51 s | 543,8 | 543,8 | 445,8 | 90,0 | 0/32 | +15,5% vs GBNF |
 
-*\*Nota metrologica: `Nemotron-3-Nano 4B` registra 29/32 run `VALID` su RAPL (3 run con jitter di sistema; mediana `23,41 s` e `729,4 J`), conseguendo comunque `8/8` sui controfattuali.*
+*\*Nota metrologica: `Nemotron-3-Nano 4B` registra 29/32 run `VALID` su RAPL (3 run con jitter di sistema; mediana `23,41 s` e `729,4 J`), conseguendo comunque `8/8` sui controfattuali. †Campagna storica del 12 dicembre: `16/16` su `insurance_161` certificati e allineati; gli `8` task `Asia` + `8` task `Sachs` sono da rieseguire in locale sul manifest SHA-256 `632a9514...`.*
 
 #### Parte B — Riferimento Cloud Separato (`cloud_server`, Roofline Tier-2 `UNCERTAIN`)
 
 | Modello Cloud (`B5`, $n=32$) | Acc (`n/32`) | Wilson CI 95% | Lat. Media (Mediana) | `E_gross` Stima (Mediana) | `ECPC` Stima | `E_inc` Stima | Tok Out Medi | Note |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`Nemotron 3.5 Super 120B MoE`** (NVIDIA Cloud) | **`100,0%`** (32/32) | `[89,3–100]` | 10,75 s (4,26 s) | **3.158,8 J** (1.321,3 J) | **3.158,8 J** | 2.632,3 J | **1.011,5** | 71,1% dell'energia su 8 task CF |
+| **`Nemotron 3.5 Super 120B MoE`** (NVIDIA Cloud)† | **`100,0%`** (32/32) | `[89,3–100]` | 10,75 s (4,26 s) | **3.158,8 J** (1.321,3 J) | **3.158,8 J** | 2.632,3 J | **1.011,5** | 71,1% energia su 8 task CF; †Asia/Sachs pre-riallineamento |
 
 ---
 
@@ -369,8 +382,8 @@ Sulla batteria *Insurance* (`n=16`, RAPL `VALID`), l'analisi dei profili di pote
 | `Qwen3 14B` — `B5` KV-Aligned (0 timeout) | `100,0%` (16/16) | 54,61 s | 1.607,5 | 1.607,5 | **`-40,5%` energia, 0 timeout** |
 | `Qwen3 14B` — `B6` Warm KV-Cache | `100,0%` (16/16) | 31,24 s | 876,6 | 876,6 | `-67,6%` vs pre-fix |
 
-**Confronto motori di decodifica (`GBNF` vs `llguidance` su `Qwen3.5 4B`, `n=32`):**  
-Su CPU, `llama.cpp` con grammatica **`GBNF` nativa** raggiunge `32/32` a **`471,0 J`** (`14,58 s`), mentre `llama-server` con grammatica **`llguidance` Lark accoppiata nodo–stato** raggiunge identicamente `32/32` ma a **`543,8 J`** (`16,51 s`), introducendo un sovraccarico medio del **+15,5%** (+`72,8 J` / +`1,93 s`) dovuto al calcolo delle maschere lessicali dinamiche per nodo. Per `Qwen3.5:4b`, `GBNF` è quindi preferibile sul piano energetico, mentre `llguidance` offre garanzie formali più strette per modelli più deboli o grafi con domini di stati ad alto rischio di collisione.
+**Confronto motori di decodifica (`GBNF` vs `llguidance` su `Qwen3.5 4B`, `n=32`, campagne 12 Dic.):**  
+Su CPU, nell'ablazione aggiornata `llama.cpp` con grammatica **`GBNF` nativa** (`b5_llamacpp_gbnf_qwen35_4b_ablation_fc73d141.json`) osserva `32/32` (`100,0%`, IC 95% `[89,3%–100,0%]`) a **`471,01 J`** (`14,58 s`), mentre `llama-server` con grammatica **`llguidance` Lark accoppiata nodo–stato** (`b5_llamacpp_llguidance_qwen35_4b_e138ba0b.json`) osserva `32/32` a **`543,84 J`** (`16,51 s`), introducendo un sovraccarico medio del **+15,5%** (+`72,8 J` / +`1,93 s`) dovuto al calcolo delle maschere lessicali dinamiche per nodo. Per trasparenza si documenta che i run preliminari pre-fix avevano registrato entrambi `28/32` (`87,5%`, `[71,9%–95,0%]`): `5809cac9.json` (`463,84 J`, `14,49 s`) per `GBNF` e `6c6f3e76.json` (`543,23 J`, `16,68 s`) per `llguidance`. Entrambi i motori vanno rieseguiti in locale su `--split held-out --baseline-v2-full` per confermare il differenziale su dati congelati.
 
 ---
 
@@ -443,14 +456,15 @@ Alla presente relazione è allegato l'archivio riproducibile **`NCAS_Pacchetto_A
 
 | Percorso Script / Modulo | Righe | Responsabilità, Input e Output |
 | :--- | :---: | :--- |
-| `mudilab_sut/fixed_core/bif_engine.py` | 876 | **Motore causale esatto in puro Python/NumPy.** Carica reti `.bif`, esegue eliminazione di variabili esatta per `cond_prob`, `inter` (grafo mutilato `do(X)`), `coherence` (soglia `0.60`) e `counterfactual` (bound esatti PNS Tian–Pearl Eq. 17). Cross-verificato `161/161` contro `pyAgrum`. |
-| `mudilab_sut/fixed_core/tools_fixed.py` | 205 | **Tool causali riparati (`BUG-01..07`).** Espone `read_graph`, `cond_prob`, `inter`, `coherence`, `counterfactual` con zero `eval()`, supporto multi-evidenza, gestione `IncompatibleEvidence` e percorsi confinati. |
-| `mudilab_sut/fixed_core/normalizer.py` | 359 | **Normalizzatore canonico deterministico.** Ripulisce fence Markdown, spacchetta payload annidati (`arguments`), normalizza maiuscole/minuscole e sinonimi sul vocabolario legale del `.bif` tracciando ogni trasformazione. |
-| `mudilab_sut/fixed_core/semantic_verifier.py` | 709 | **Soft Schema-Linker, Verificatore Simbolico a 6 Invarianti e Generatore Grammatiche.** Estrae candidati lessicali (`<1 ms`, `0 J`), verifica i 6 invarianti prima del solver, produce diagnostica mirata per il micro-repair `B5` e compila dinamicamente sia lo JSON Schema (`GBNF`) sia la grammatica Lark accoppiata nodo–stato (`llguidance`). |
-| `mudilab_sut/fixed_core/pgmpy_sandbox.py` | 962 | **Sandbox AST sicura per la strategia `B4` (*Program-of-Thought*).** Analizza l'AST Python del codice generato dall'LLM bloccando import/builtin pericolosi, confina l'accesso al solo file `.bif` della query ed esegue inferenza con cattura controllata degli errori. |
-| `mudilab_sut/fixed_core/evaluator.py` | 1.059 | **Oracolo certificato `mudilab-oracle/2.1.1`.** Valuta le risposte di tutte le strategie (`C0`, `A1–B6`) con tolleranza unificata `0.0005`, rimuove blocchi `<think>`, respinge numeri contraddittori o da stack-trace e implementa i test statistici (Wilson CI 95%, McNemar esatto). |
-| `mudilab_sut/fixed_core/benchmark_builder.py` | 352 | **Generatore certificato dei benchmark e delle reti perturbate.** Costruisce le reti gemelle $\text{Dirichlet}(1)$ anti-memorizzazione, filtra i casi degeneri (bordi `0.0`/`1.0` o intervalli nulli) e salva manifest con impronte SHA-256. |
-| `mudilab_sut/fixed_core/api_bridge.py` | 759 | **Confine *black-box* JSON-CLI tra CasualWatt e NCAS.** Riceve comandi JSON su `stdin` e restituisce risultati tipizzati su `stdout` (caricamento suite, schema-linking, generazione grammatiche, verifica simbolica, esecuzione solver, sandbox `B4`, valutazione oracolo). |
+| `mudilab_sut/fixed_core/bif_engine.py` | 982 | **Motore causale esatto in puro Python/NumPy.** Carica reti `.bif`, esegue eliminazione di variabili esatta per `cond_prob`, `inter` (grafo mutilato `do(X)`), `coherence` (soglia `0.60`) e `counterfactual` (bound *sharp* PNS: Tian–Pearl 2000 su cause binarie, Li–Pearl 2024 esplicito a coppia su cause non binarie con politica *fail-closed*). |
+| `mudilab_sut/fixed_core/independent_certifier.py` | 865 | **Certificatore indipendente a 4 motori.** Cross-verifica *Asia* (24), *Sachs* (24) e *Insurance* (161) fra `Exact-VE`, enumerazione esatta della distribuzione congiunta + **Simplex LP a 2 fasi**, **`pgmpy`** e **`pyAgrum`**, con controllo SHA-256 dei manifest (`--require-external` in CI Linux/Windows). |
+| `mudilab_sut/fixed_core/tools_fixed.py` | 221 | **Tool causali riparati (`BUG-01..07`).** Espone `read_graph`, `cond_prob`, `inter`, `coherence`, `counterfactual` (con `contrast_state`) senza `eval()`, supporto multi-evidenza, gestione `IncompatibleEvidence` e percorsi confinati. |
+| `mudilab_sut/fixed_core/normalizer.py` | 399 | **Normalizzatore canonico deterministico.** Ripulisce fence Markdown, spacchetta payload annidati (`arguments`), normalizza stati primari e `contrast_state` sul vocabolario legale del `.bif` tracciando ogni trasformazione. |
+| `mudilab_sut/fixed_core/semantic_verifier.py` | 761 | **Soft Schema-Linker, Verificatore Simbolico a 8 Invarianti e Generatore Grammatiche.** Estrae candidati lessicali (`<1 ms`, `0 J`), verifica gli 8 invarianti prima del solver (incluso Check 8 su `contrast_state` non binario), produce diagnostica mirata per il micro-repair `B5` e compila dinamicamente sia lo JSON Schema (`GBNF`) sia la grammatica Lark accoppiata nodo–stato (`llguidance`). |
+| `mudilab_sut/fixed_core/pgmpy_sandbox.py` | 974 | **Sandbox AST sicura per la strategia `B4` (*Program-of-Thought*).** Analizza l'AST Python del codice generato dall'LLM bloccando import/builtin pericolosi, confina l'accesso al solo file `.bif` della query ed esegue inferenza (incluso PNS a coppia) con cattura controllata degli errori. |
+| `mudilab_sut/fixed_core/evaluator.py` | 1.072 | **Oracolo certificato `mudilab-oracle/2.3.0`.** Valuta le risposte di tutte le strategie (`C0`, `A1–B6`) con tolleranza unificata `0.0005`, verifica `contrast_state`, rimuove blocchi `<think>`, respinge numeri contraddittori o da stack-trace e implementa Wilson CI 95% e McNemar esatto. |
+| `mudilab_sut/fixed_core/benchmark_builder.py` | 411 | **Generatore certificato dei benchmark e delle reti perturbate.** Costruisce le reti gemelle $\text{Dirichlet}(1)$ anti-memorizzazione, emette `contrast_state` e metadati Li–Pearl (2024), filtra i casi degeneri e salva `manifest.json` SHA-256 sia per *Insurance* sia per *Asia*/*Sachs*. |
+| `mudilab_sut/fixed_core/api_bridge.py` | 772 | **Confine *black-box* JSON-CLI tra CasualWatt e NCAS.** Riceve comandi JSON su `stdin` e restituisce risultati tipizzati su `stdout` (caricamento suite, schema-linking, generazione grammatiche, verifica simbolica, esecuzione solver, sandbox `B4`, valutazione oracolo). |
 | `mudilab_sut/fixed_core/__init__.py` | 49 | Esporta l'interfaccia pubblica pulita del sottopacchetto `fixed_core`. |
 | `mudilab_sut/strategies/runner.py` | 588 | **Runner Python delle strategie `C0`, `A1–B6`.** Implementa la logica modulare delle pipeline causali, il calcolo metriche aggregate (accuratezza, ECPC, Wilson CI) e l'esportazione strutturata per ispezione offline. |
 | `mudilab_sut/strategies/__init__.py` | 6 | Inizializzazione del sottopacchetto `strategies`. |
@@ -459,45 +473,74 @@ Alla presente relazione è allegato l'archivio riproducibile **`NCAS_Pacchetto_A
 
 | Percorso Script / Modulo | Righe | Responsabilità, Input e Output |
 | :--- | :---: | :--- |
-| `src/server/mudilabService.ts` | 2.582 | **Orchestratore full-stack Dual-Engine lato server.** Espone gli endpoint API di esecuzione delle strategie `C0..B6`, gestisce il prefisso statico *KV-cache aligned*, integra gli adattatori `Ollama` (`GBNF`), `llama-server` (`llguidance` Lark) e Cloud (`NVIDIA`/`Cohere`), applica la sanificazione profonda pre-tool, gestisce il ciclo di *micro-repair* con rollback, l'escalation `B6` e la raccolta della telemetria energetica CasualWatt. |
+| `src/server/mudilabService.ts` | 2.632 | **Orchestratore full-stack Dual-Engine lato server.** Espone gli endpoint API di esecuzione delle strategie `C0..B6`, gestisce il prefisso statico *KV-cache aligned*, propaga `contrastState` per i controfattuali non binari, integra gli adattatori `Ollama` (`GBNF`), `llama-server` (`llguidance` Lark) e Cloud (`NVIDIA`/`Cohere`), applica la sanificazione profonda pre-tool, gestisce il ciclo di *micro-repair* con rollback, l'escalation `B6` e la raccolta della telemetria energetica CasualWatt. |
 
-#### C. Campagne Sperimentali, Test Automatici e Generazione Artefatti (`scripts/` e `mudilab_sut/tests/`)
+#### C. Campagne Sperimentali, Audit di Allineamento, Test Automatici e Generazione Artefatti (`scripts/` e `mudilab_sut/tests/`)
 
 | Percorso Script / Modulo | Righe | Responsabilità, Input e Output |
 | :--- | :---: | :--- |
-| `mudilab_sut/tests/test_mudilab_sut.py` | 1.104 | **Suite di 24 test unitari e di regressione NCAS.** Verifica `BUG-01..07`, cross-check `161/161` su *Insurance*, integrità SHA-256 dei `.bif`, 23 casi *golden* dell'oracolo, tolleranza unificata `0.0005`, sandbox `B4`, verificatore a 6 invarianti, grammatica `llguidance` e suite `bnlearn` *Asia* e *Sachs*. |
-| `scripts/run_mudilab_live_campaign.py` | 518 | **Runner CLI riproducibile per campagne sperimentali live.** Esegue campagne multi-modello e multi-strategia contro il server CasualWatt con campionamento stratificato (`--suites insurance_161:2 asia_bnlearn:1 sachs_bnlearn:1`), salvataggio incrementale, ripresa automatica (`--resume`) e calcolo finale di accuratezza, Wilson CI ed ECPC. |
-| `scripts/generate_ncas_report_figures.py` | ~590 | **Generatore programmatico delle 6 figure SVG di questa relazione.** Legge direttamente i JSON certificati delle campagne e produce i 2 diagrammi architetturali e i 4 grafici sperimentali con validazione XML automatica. |
+| `mudilab_sut/tests/test_mudilab_sut.py` | 1.320 | **Suite di 27 test unitari e di regressione NCAS.** Verifica `BUG-01..07`, cross-check `161/161` su *Insurance*, integrità SHA-256 dei `.bif`, casi *golden* dell'oracolo, tolleranza `0.0005`, sandbox `B4`, verificatore a 8 invarianti, grammatica `llguidance`, bound non binari Li–Pearl (2024) *fail-closed*, certificatore indipendente a 4 motori su *Asia*/*Sachs* e isolamento dello split `held-out`. |
+| `scripts/run_mudilab_live_campaign.py` | ~790 | **Runner CLI riproducibile per campagne sperimentali live con pinning SHA-256 e provenienza completa.** Supporta `--split {all,dev,held-out}`, `--baseline-v2-full` (pre + post idle), alias strategie (`B3`, `B5`), salva `benchmarkManifest`, `codeProvenance` (commit Git + SHA-256 sorgenti), `modelProvenance` e `taskSnapshotSha256`, impone `--resume` *fail-closed* e calcola accuratezza, Wilson CI ed ECPC. |
+| `scripts/verify_ncas_campaign_alignment.py` | 215 | **Auditor di allineamento dataset–campagna.** Confronta qualsiasi file JSON di risultati sperimentali con il manifest SHA-256 corrente e con ogni singolo task (`query`, `target`, `input`, `contrast_state`, `ground_truth`), segnalando i run storici pre-riallineamento. |
+| `scripts/generate_ncas_report_figures.py` | ~930 | **Generatore programmatico delle 6 figure SVG di questa relazione.** Legge direttamente i JSON certificati delle campagne e produce i 2 diagrammi architetturali e i 4 grafici sperimentali con validazione XML automatica. |
 | `scripts/generate_mudilab_thesis_pack.py` | 810 | **Generatore del pacchetto tabelle/figure LaTeX di tesi.** Aggrega i JSON sperimentali in tabelle `booktabs`, test di McNemar e grafici ausiliari in `docs/tesi_mudilab/`. |
-| `scripts/build_ncas_deliverable_zip.py` | ~170 | **Script di confezionamento dell'archivio allegato.** Crea `NCAS_Pacchetto_Allegato_Relazione.zip` escludendo ogni segreto/file temporaneo e generando `README_PACCHETTO_NCAS.md` e `MANIFEST_SHA256.txt`. |
+| `scripts/build_ncas_deliverable_zip.py` | 180 | **Script di confezionamento dell'archivio allegato.** Crea `NCAS_Pacchetto_Allegato_Relazione.zip` escludendo ogni segreto/file temporaneo e generando `README_PACCHETTO_NCAS.md` e `MANIFEST_SHA256.txt`. |
 | `scripts/test_evaluation_methods.ts` | 3.000 | **Suite di verifica TypeScript dei metodi di valutazione e metrologia CasualWatt.** Verifica modelli energetici (`EMI/RAPL`, `Roofline Tier-2`), separazione domini e metriche ECPC. |
-| `scripts/test_server_and_contracts.ts` | 1.216 | **Test automatici dei contratti API e del confine *black-box*.** Garantisce che gli endpoint NCAS e la telemetria rispettino gli schemi previsti senza regressioni. |
+| `scripts/test_server_and_contracts.ts` | 1.266 | **Test automatici dei contratti API, della parità statistica Python↔TS e del confine *black-box*.** Garantisce che gli endpoint NCAS, la soppressione di McNemar su repliche ripetute e la telemetria rispettino gli schemi previsti senza regressioni. |
 
 #### D. Dati Certificati e Riferimento Storico Immutabile (`mudilab_sut/data/` e `mudilab_sut/original_ref/`)
 
 | Percorso | Contenuto e Ruolo |
 | :--- | :--- |
 | `mudilab_sut/data/insurance/` | `insurance_grafo.bif` (SHA-256 `39f9e706...`), `insurance_grafo_perturbato.bif` (`8b572235...`), `benchmark_161.csv` (`91a5a809...`), `dati.csv`, `manifest.json` |
-| `mudilab_sut/data/bnlearn/` | `asia.bif`, `asia_perturbed.bif`, `asia_benchmark.json` (24 task), `sachs.bif`, `sachs_perturbed.bif`, `sachs_benchmark.json` (24 task) |
+| `mudilab_sut/data/bnlearn/` | `asia.bif`, `asia_perturbed.bif`, `asia_benchmark.json` (24 task: 12 `dev`, 12 `held-out`), `sachs.bif`, `sachs_perturbed.bif`, `sachs_benchmark.json` (24 task: 12 `dev`, 12 `held-out`), `manifest.json` (SHA-256 dei 6 file) |
 | `mudilab_sut/original_ref/` | Copia immutabile in sola lettura dei 6 file originali (`agents.py`, `tools.py`, `funtions.py`, `insurance_grafo.bif`, `dati.csv`, `FINAL.ipynb`) |
 
-### 10.3 Comandi Rapidi per la Verifica da Parte dei Relatori
-Dopo l'estrazione dell'archivio `NCAS_Pacchetto_Allegato_Relazione.zip`, è possibile verificare l'integrità dell'intero nucleo causale e dell'oracolo in meno di due secondi con Python 3 (`numpy` installato):
+### 10.3 Comandi Rapidi per la Verifica e la Riesecuzione Locale Congelata (`held-out` + `baseline-v2` Completo)
+Dopo l'estrazione dell'archivio `NCAS_Pacchetto_Allegato_Relazione.zip`, è possibile verificare l'integrità dell'intero nucleo causale, la certificazione multi-motore ed eseguire le campagne locali confermative su split `held-out` con acquisizione completa `baseline-v2` (pre + post):
 
 ```bash
-# 1. Eseguire tutti i 24 test unitari e di regressione (incluso cross-check 161/161 e SHA-256)
-python3 -m unittest discover -s mudilab_sut/tests -v
+# 1. Eseguire tutti i 27 test unitari e di regressione (inclusi Li-Pearl 2024, split held-out e 161/161)
+PYTHONPATH=. python3 -m unittest discover -s mudilab_sut/tests -v
 
-# 2. Verificare la sintassi di tutti i moduli Python NCAS
-python3 -m py_compile mudilab_sut/fixed_core/*.py mudilab_sut/strategies/*.py scripts/run_mudilab_live_campaign.py
+# 2. Eseguire il certificatore indipendente a 4 motori (con pgmpy e pyAgrum installati)
+PYTHONPATH=. python3 -m mudilab_sut.fixed_core.independent_certifier --require-external
 
-# 3. Esempio di lancio campagna stratificata 32 task (con server CasualWatt attivo su porta 3000)
+# 3. Rieseguire in locale il confronto appaiato B3 vs B5 su 32 task HELD-OUT con baseline-v2 completo (pre+post)
 python3 scripts/run_mudilab_live_campaign.py \
-  --base-url http://localhost:3000 \
+  --base-url http://127.0.0.1:3000 \
+  --provider local_ollama --target local_ollama \
   --suites insurance_161:2 asia_bnlearn:1 sachs_bnlearn:1 \
-  --strategies B5 \
-  --models ollama:qwen3.5:4b \
-  --output risultati_b5_qwen35_4b.json
+  --split held-out --baseline-v2-full \
+  --strategies B3 B5 \
+  --models qwen3.5:4b \
+  --workers 1 --delay 2.0 \
+  --out docs/results/ncas_heldout_paired_b3_b5_qwen35_4b.json
+
+# 4. Rieseguire GBNF (--no-llguidance) vs llguidance su llama-server (held-out + baseline-v2 completo)
+python3 scripts/run_mudilab_live_campaign.py \
+  --base-url http://127.0.0.1:3000 \
+  --provider local_llamacpp --target local_llamacpp \
+  --suites insurance_161:2 asia_bnlearn:1 sachs_bnlearn:1 \
+  --split held-out --baseline-v2-full \
+  --strategies B5 --no-llguidance --models qwen3.5:4b \
+  --workers 1 --delay 2.0 \
+  --out docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json
+
+python3 scripts/run_mudilab_live_campaign.py \
+  --base-url http://127.0.0.1:3000 \
+  --provider local_llamacpp --target local_llamacpp \
+  --suites insurance_161:2 asia_bnlearn:1 sachs_bnlearn:1 \
+  --split held-out --baseline-v2-full \
+  --strategies B5 --models qwen3.5:4b \
+  --workers 1 --delay 2.0 \
+  --out docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json
+
+# 5. Verificare crittograficamente l'allineamento 32/32 tra nuove campagne e benchmark corrente
+python3 scripts/verify_ncas_campaign_alignment.py \
+  docs/results/ncas_heldout_paired_b3_b5_qwen35_4b.json \
+  docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json \
+  docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json
 ```
 
 ---
@@ -505,21 +548,21 @@ python3 scripts/run_mudilab_live_campaign.py \
 ## 11. Conclusioni, Risposta alla Domanda Scientifica, Minacce alla Validità, Sviluppi Futuri e Bibliografia
 
 ### 11.1 Risposta Finale alla Domanda Scientifica Iniziale (RQ0)
-Alla luce di tutte le campagne condotte su 3 domini causali (`Insurance`, `Asia`, `Sachs`), reti perturbate anti-memorizzazione e 14 configurazioni di modelli da `0,6B` a `120B`, la risposta alla domanda iniziale — *«Un modello SLM, utilizzando tool e strumenti esterni, può eguagliare o superare le prestazioni di un LLM di frontiera risparmiando energia?»* — è **SÌ, sotto due condizioni necessarie e sperimentalmente caratterizzate**:
+Alla luce di tutte le campagne condotte su 3 domini causali (`Insurance`, `Asia`, `Sachs`), reti perturbate anti-memorizzazione e 14 configurazioni di modelli da `0,6B` a `120B`, la risposta alla domanda iniziale — *«Un modello SLM, utilizzando tool e strumenti esterni, può eguagliare o superare le prestazioni di un LLM di frontiera risparmiando energia?»* — è **SÌ nel perimetro delle reti bayesiane discrete valutate, sotto due condizioni necessarie e sperimentalmente caratterizzate**:
 
-1. **Condizione architetturale (delega simbolica + vincolo formale):** L'SLM non riesce a competere in modalità *closed-book* (`C0`: `0%`) né in agenti *ReAct* liberi (`A1–A2`: `0–12,5%` sotto `3B`). Diventa invece pari ai modelli di frontiera quando inserito in una **pipeline neuro-simbolica vincolata (`B5`/`B6`)** che separa rigorosamente il *grounding* semantico (JSON vincolato da `GBNF`/`llguidance`, verificatore a 6 invarianti, prefisso KV-aligned) dal calcolo matematico esatto (solver deterministico `.bif`).
-2. **Condizione di scala (soglia di *grounding* a `4B`):** Sotto i `4B` parametri, anche con grammatica perfetta, permangono ambiguità di mappatura nodo–stato (`59,4%` a `0,6B`, `62,5%` a `1,5B`, `78,1%` a `3B`). A **`4B` (`Qwen3.5:4b`, `Q4_K_M`, `GBNF`)**, la soglia viene superata raggiungendo **`32/32` (`100,0%`, Wilson CI `[89,3%–100%]`)** con **`471,0 J/query`** (Intel RAPL `VALID`, `261,5 J/query` con cache calda in `B6`), eguagliando l'accuratezza perfetta di **`Nemotron 3.5 Super 120B MoE`** (`32/32`) a fronte di un costo energetico stimato in cloud di **`3.158,8 J/query`** (~**6,7×** più alto, con picchi di **17,5×** sui controfattuali per *overthinking*).
+1. **Condizione architetturale (delega simbolica + vincolo formale):** L'SLM non riesce a competere in modalità *closed-book* (`C0`: `0%`) né in agenti *ReAct* liberi (`A1–A2`: `0–12,5%` sotto `3B`). Diventa invece pari ai modelli di frontiera quando inserito in una **pipeline neuro-simbolica vincolata (`B5`/`B6`)** che separa rigorosamente il *grounding* semantico (JSON vincolato da `GBNF`/`llguidance`, verificatore a 8 invarianti, prefisso KV-aligned) dal calcolo matematico esatto (solver deterministico `.bif`, certificato da 4 motori indipendenti).
+2. **Condizione di scala (soglia di *grounding* a `4B`):** Sotto i `4B` parametri, anche con grammatica perfetta, permangono ambiguità di mappatura nodo–stato (`59,4%` a `0,6B`, `62,5%` a `1,5B`, `78,1%` a `3B`). A **`4B` (`Qwen3.5:4b`, `Q4_K_M`, `GBNF`)**, la soglia viene superata raggiungendo **`16/16` (`100,0%`, IC 95% `[80,6%–100,0%]`) allineati e certificati su *Insurance*** (`548,1 J/query` in `B5` KV-aligned, `261,5 J/query` con cache calda in `B6`) e **`32/32` (`100,0%`, Wilson CI `[89,3%–100,0%]`)** nella campagna storica multi-dominio del 12 dicembre (`fc73d141`, **`471,0 J/query`**, Windows EMI v2 / Intel RAPL `VALID`), eguagliando **`Nemotron 3.5 Super 120B MoE`** (`32/32`, `3.158,8 J/query`, ~**6,7×** più alto, con picchi di **17,5×** sui controfattuali per *overthinking*). Per sostenere definitivamente il punteggio complessivo `32/32` nella tesi finale, gli `8` task *Asia* e gli `8` task *Sachs* (storicamente `dev` e con sola baseline pre-load) vanno rieseguiti in locale con `--split held-out --baseline-v2-full` e sigillati tramite `scripts/verify_ncas_campaign_alignment.py`.
 
 ### 11.2 Minacce alla Validità (*Wohlin et al.*)
-- **Validità interna:** Su workstation locali, eventuali processi in background possono introdurre jitter nei contatori Intel RAPL (come segnalato per 3/32 run di `Nemotron-3-Nano 4B`). Mitigazione: campionamento del baseline di idle pre-query, calcolo di `E_inc`, tagging automatico di validità (`VALID`/`UNCERTAIN`) e reporting di medie e mediane.
-- **Validità di costrutto:** L'energia dei modelli cloud non è misurabile direttamente a livello di morsetto hardware dall'esterno e dipende dal modello **Roofline Tier-2** (H100 SXM5, PUE 1,2). Mitigazione: separazione tassativa dei due domini metrologici in ogni tabella e figura; nessun confronto aritmetico misto non dichiarato.
-- **Validità esterna:** I 3 domini valutati (*Insurance*, *Asia*, *Sachs*) sono esclusivamente reti bayesiane discrete di dimensione piccola/media (8–27 nodi) con 32 task nella fetta comparativa unificata. La generalizzazione dei risultati oltre le reti bayesiane discrete (verso altri domini simbolici, modelli causali continui o compiti aperti privi di oracolo formale) **non è ancora dimostrata sperimentalmente** e richiede verifiche dedicate in lavori futuri. Mitigazione nel perimetro studiato: diversificazione su tre domini distinti (assicurativo, medico, biologico), gemelle perturbate $\text{Dirichlet}(1)$ e verifica completa `161/161` su *Insurance*.
-- **Validità delle conclusioni:** Su $n=32$, un'accuratezza del `100%` mantiene un intervallo di confidenza di Wilson `[89,3%–100%]`. Mitigazione: affiancamento costante di Wilson CI 95% e test accoppiati esatti di McNemar ($p < 0,0002$ per il salto `B5 vs A2`).
+- **Validità interna:** Su workstation locali, eventuali processi in background possono introdurre jitter nei contatori Intel RAPL (come segnalato per 3/32 run di `Nemotron-3-Nano 4B`); inoltre, le campagne multi-dominio del 12 dicembre hanno campionato lo split `dev` su *Asia*/*Sachs*, precedono il riallineamento Li–Pearl (2024) e hanno acquisito solo il baseline idle pre-carico (`postMedianW = null`, `driftPercent = null`). Mitigazione: campionamento del baseline pre+post tramite `--baseline-v2-full`, isolamento `--split held-out`, calcolo di `E_inc`, certificazione a 4 motori indipendenti (`independent_certifier.py`), pinning `benchmarkManifest`/`codeProvenance`/`modelProvenance` in `run_mudilab_live_campaign.py` e audit esplicito con `verify_ncas_campaign_alignment.py`.
+- **Validità di costrutto:** L'energia dei modelli cloud non è misurabile direttamente a livello di morsetto hardware dall'esterno e dipende dal modello **Roofline Tier-2** (H100 SXM5, PUE 1,2). Sul fronte locale Windows 11, `windows_emi.py` supporta esclusivamente **EMI versione 2** (non EMI v1) e dipende dal token `PKG` esposto dal driver hardware (non garantito su ogni host); il badge `VALID` rappresenta la conformità ai controlli interni di qualità del segnale di CasualWatt e **non** costituisce taratura metrologica esterna ISO/IEC GUM. Mitigazione: separazione tassativa di `cpu_package` e `cloud_server` e separazione netta fra campagna `B5` da 32 run e pacchetto statistico NCAS da 1.078 run.
+- **Validità esterna:** I 3 domini valutati (*Insurance*, *Asia*, *Sachs*) sono esclusivamente reti bayesiane discrete di dimensione piccola/media (8–27 nodi) con 32 task nella fetta comparativa unificata. La generalizzazione dei risultati oltre le reti bayesiane discrete (verso altri domini simbolici, modelli causali continui o compiti aperti privi di oracolo formale) **non è ancora dimostrata sperimentalmente** e richiede verifiche dedicate in lavori futuri. Mitigazione nel perimetro studiato: diversificazione su tre domini distinti (assicurativo, medico, biologico), gemelle perturbate $\text{Dirichlet}(1)$ e verifica completa `161/161` su *Insurance* + `24/24` su *Asia* + `24/24` su *Sachs* contro `pgmpy`, `pyAgrum` ed enumerazione congiunta + Simplex LP.
+- **Validità delle conclusioni:** Su $n=32$, una prestazione osservata di `32/32` (`100%`) corrisponde a un intervallo di confidenza di Wilson al 95% pari a `[89,3%–100,0%]` e non dimostra un'accuratezza universale. Mitigazione: affiancamento sistematico di denominatore e Wilson CI 95%, test esatti di McNemar su disegni a singolo replicato (con soppressione automatica dei *p*-value di McNemar e uso del *task-cluster bootstrap* come metodo confermativo primario in presenza di repliche ripetute per task).
 
 ### 11.3 Sviluppi Futuri
 1. **Estensione a reti di grande scala (`50–200+` nodi):** integrare un *retriever* gerarchico di sottografi prima del *soft schema-linker* per mantenere compatto il prefisso KV-aligned anche su reti industriali (*Alarm*, *Win95pts*, *Pathfinder*).
 2. **Esecuzione locale su GPU consumer / NPU dedicata:** ripetere l'ablazione `B5` misurando con NVML (`gpu_board` `VALID`) per quantificare l'ulteriore calo energetico e di latenza rispetto alla sola CPU AVX/GEMV.
-3. **Generalizzazione a modelli causali strutturali continui e query multi-step:** estendere il verificatore a 6 invarianti e la grammatica Lark a SCM continui, identificazione *back-door/front-door* automatica e interventi composti multi-variabile.
+3. **Generalizzazione a modelli causali strutturali continui e query multi-step:** estendere il verificatore a 8 invarianti e la grammatica Lark a SCM continui, identificazione *back-door/front-door* automatica e interventi composti multi-variabile.
 
 ### 11.4 Bibliografia Essenziale Verificata
 
@@ -535,12 +578,13 @@ Alla luce di tutte le campagne condotte su 3 domini causali (`Insurance`, `Asia`
 10. **Kamoi, R., Zhang, Y., Zhang, N., Han, J., & Zhang, R.** (2024). *When Can LLMs Actually Correct Their Own Mistakes? A Critical Survey of Self-Correction of LLMs*. Transactions of the Association for Computational Linguistics (TACL 2024).
 11. **Kurtic, E., Marques, A., Pandit, S., Kurtz, M., & Alistarh, D.** (2025). *Give Me BF16 or Give Me Death? Accuracy-Performance Trade-Offs in LLM Quantization*. Findings of ACL 2025.
 12. **Lauritzen, S. L., & Spiegelhalter, D. J.** (1988). *Local Computations with Probabilities on Graphical Structures and their Application to Expert Systems*. Journal of the Royal Statistical Society: Series B, 50(2), 157–224. (Rete *Asia*, disponibile su `https://www.bnlearn.com/bnrepository/discrete-small.html#asia`).
-13. **Maamari, F., Abubaker, F., Jaroslawicz, D., & Mehendale, A.** (2024). *The Death of Schema Linking? Text-to-SQL in the Age of Well-Reasoned Language Models*. NeurIPS 2024 Workshop on Table Representation Learning.
-14. **Sachs, K., Perez, O., Pe'er, D., Lauffenburger, D. A., & Nolan, G. P.** (2005). *Causal Protein-Signaling Networks Derived from Multiparameter Single-Cell Data*. Science, 308(5721), 523–529. (Rete *Sachs*, disponibile su `https://www.bnlearn.com/bnrepository/discrete-small.html#sachs`).
-15. **Scutari, M.** *bnlearn — Bayesian Network Repository*. Online: `https://www.bnlearn.com/bnrepository/`.
-16. **Suzgun, M., Yuksekgonul, M., Bianchi, F., Jurafsky, D., & Zou, J.** (2025). *Belief in the Machine: Investigating Epistemological Blind Spots of Language Models*. Nature Machine Intelligence, 7.
-17. **Tam, Z. R., Wu, C.-K., Tsai, Y.-L., Lin, C.-Y., Lee, H.-Y., & Chen, Y.-N.** (2024). *Let Me Speak Freely? A Study on the Impact of Format Restrictions on Performance of Large Language Models*. EMNLP 2024 Industry Track.
-18. **Tian, J., & Pearl, J.** (2000). *Probabilities of Causation: Bounds and Identification*. Annals of Mathematics and Artificial Intelligence, 28(1–4), 287–313.
-19. **Truong, T. H., Baldwin, T., Verspoor, K., & Cohn, T.** (2023). *Language Models are Not Naysayers: An Analysis of Language Models on Negation Benchmarks*. Proceedings of *SEM 2023.
-20. **Wilhelm, P., et al.** (2025). *Analyzing the Energy Consumption of LLM Inference Systems (Prefill vs Decode & KV-Cache)*. Proceedings of EuroMLSys 2025.
-21. **Yao, S., Zhao, J., Yu, D., Du, N., Shafran, I., Narasimhan, K., & Cao, Y.** (2023). *ReAct: Synergizing Reasoning and Acting in Language Models*. International Conference on Learning Representations (ICLR 2023).
+13. **Li, A., & Pearl, J.** (2024). *Probabilities of Causation with Non-binary Treatment and Effect*. Proceedings of the AAAI Conference on Artificial Intelligence (AAAI-24), 38(18), 20465–20471 (`arXiv:2208.09568`).
+14. **Maamari, F., Abubaker, F., Jaroslawicz, D., & Mehendale, A.** (2024). *The Death of Schema Linking? Text-to-SQL in the Age of Well-Reasoned Language Models*. NeurIPS 2024 Workshop on Table Representation Learning.
+15. **Sachs, K., Perez, O., Pe'er, D., Lauffenburger, D. A., & Nolan, G. P.** (2005). *Causal Protein-Signaling Networks Derived from Multiparameter Single-Cell Data*. Science, 308(5721), 523–529. (Rete *Sachs*, disponibile su `https://www.bnlearn.com/bnrepository/discrete-small.html#sachs`).
+16. **Scutari, M.** *bnlearn — Bayesian Network Repository*. Online: `https://www.bnlearn.com/bnrepository/`.
+17. **Suzgun, M., Yuksekgonul, M., Bianchi, F., Jurafsky, D., & Zou, J.** (2025). *Belief in the Machine: Investigating Epistemological Blind Spots of Language Models*. Nature Machine Intelligence, 7.
+18. **Tam, Z. R., Wu, C.-K., Tsai, Y.-L., Lin, C.-Y., Lee, H.-Y., & Chen, Y.-N.** (2024). *Let Me Speak Freely? A Study on the Impact of Format Restrictions on Performance of Large Language Models*. EMNLP 2024 Industry Track.
+19. **Tian, J., & Pearl, J.** (2000). *Probabilities of Causation: Bounds and Identification*. Annals of Mathematics and Artificial Intelligence, 28(1–4), 287–313.
+20. **Truong, T. H., Baldwin, T., Verspoor, K., & Cohn, T.** (2023). *Language Models are Not Naysayers: An Analysis of Language Models on Negation Benchmarks*. Proceedings of *SEM 2023.
+21. **Wilhelm, P., et al.** (2025). *Analyzing the Energy Consumption of LLM Inference Systems (Prefill vs Decode & KV-Cache)*. Proceedings of EuroMLSys 2025.
+22. **Yao, S., Zhao, J., Yu, D., Du, N., Shafran, I., Narasimhan, K., & Cao, Y.** (2023). *ReAct: Synergizing Reasoning and Acting in Language Models*. International Conference on Learning Representations (ICLR 2023).

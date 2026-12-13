@@ -114,6 +114,29 @@ export function computeExactMcNemarTest(
       oddsRatioUndefinedReason: 'no_paired_scored_observations',
       hasRepeatedReplicates,
       unitOfAnalysis: 'paired_task_replicate',
+      isConfirmatory: false,
+      suppressionReason: 'no_paired_scored_observations',
+      note: noteParts.join(';'),
+    };
+  }
+
+  if (hasRepeatedReplicates) {
+    return {
+      nPairedScored,
+      nBothCorrect: a,
+      nCandidateOnlyCorrect: b,
+      nReferenceOnlyCorrect: c,
+      nBothIncorrect: d,
+      discordantPairs: discordant,
+      exactPValue: null,
+      midPValue: null,
+      oddsRatio: null,
+      oddsRatioUndefinedReason: 'suppressed_due_to_repeated_replicates_per_task',
+      hasRepeatedReplicates: true,
+      unitOfAnalysis: 'paired_task_replicate',
+      isConfirmatory: false,
+      suppressionReason:
+        'multiple_replicates_per_task_violate_independence_use_task_cluster_bootstrap',
       note: noteParts.join(';'),
     };
   }
@@ -131,8 +154,10 @@ export function computeExactMcNemarTest(
       midPValue: 1.0,
       oddsRatio: null,
       oddsRatioUndefinedReason: 'no_discordant_pairs',
-      hasRepeatedReplicates,
+      hasRepeatedReplicates: false,
       unitOfAnalysis: 'paired_task_replicate',
+      isConfirmatory: true,
+      suppressionReason: null,
       note: noteParts.join(';'),
     };
   }
@@ -168,8 +193,10 @@ export function computeExactMcNemarTest(
     midPValue,
     oddsRatio,
     oddsRatioUndefinedReason,
-    hasRepeatedReplicates,
+    hasRepeatedReplicates: false,
     unitOfAnalysis: 'paired_task_replicate',
+    isConfirmatory: true,
+    suppressionReason: null,
     note: noteParts.length > 0 ? noteParts.join(';') : null,
   };
 }
@@ -482,6 +509,9 @@ export function comparePairedCandidates(
     judgeCalibrationStatus,
     isVerifiedComparison,
     mcnemarExact,
+    primaryConfirmatoryMethod: hasRepeatedReplicates
+      ? 'task_cluster_bootstrap'
+      : 'task_cluster_bootstrap_and_exact_mcnemar',
     candidateMeanPartialScore: cm.partialScore,
     referenceMeanPartialScore: rm.partialScore,
     partialScoreDifference: diff(cm.partialScore, rm.partialScore),

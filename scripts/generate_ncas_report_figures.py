@@ -131,10 +131,10 @@ def build_arch_1() -> str:
             "(verificato da test automatici black-box)",
             "",
             "1. Dominio Locale Hardware (cpu_package):",
-            "   • Windows 11 EMI / Intel RAPL (20 Hz)",
-            "   • Protocollo baseline-v2 (pre/post idle)",
+            "   • Windows 11 EMI v2 (token PKG) / Intel RAPL",
+            "   • Protocollo baseline-v2 (pre/post idle opt-in)",
             "   • Energia lorda E_gross & incr. E_inc",
-            "   • Quality Gate fail-closed: VALID / UNAVAIL",
+            "   • Quality Gate interno: VALID (non tarat. GUM)",
             "",
             "2. Dominio Cloud Stimato (cloud_server):",
             "   • Modello Roofline Tier-2 MoE (H100, PUE 1.2)",
@@ -143,7 +143,7 @@ def build_arch_1() -> str:
             "",
             "3. Metriche Quality-Adjusted:",
             "   • ECPC = Sum(E_all_runs) / N_correct",
-            "   • Frontiera di Pareto & McNemar accoppiato",
+            "   • Frontiera di Pareto & McNemar / Cluster Boot.",
         ],
         fill="#F5F3FF", stroke="#7C3AED", title_color="#5B21B6", badge="Metrologia Isolata", badge_bg="#EDE9FE", badge_fg="#5B21B6",
     )
@@ -158,12 +158,12 @@ def build_arch_1() -> str:
         36, 354, 650, 128,
         "LIVELLO 3 — Nucleo Causale Certificato NCAS (mudilab_sut/fixed_core/)",
         [
-            "• bif_engine.py & tools_fixed.py: inferenza esatta dual-engine (pgmpy <-> Exact-VE) su 4 rami di Pearl (incl. Tian–Pearl PNS)",
+            "• bif_engine.py & independent_certifier.py: 4 motori (Exact-VE, Enum+LP, pgmpy, pyAgrum) + PNS Li-Pearl 2024",
             "• normalizer.py: parser JSON sicuro (zero eval()) + mappatura canonica tracciata (adjustments) su vocabolario .bif",
-            "• semantic_verifier.py: Soft Schema-Linker (<1 ms), builder JSON Schema/Lark e verificatore simbolico a 6 invarianti",
-            "• pgmpy_sandbox.py (AST sicuro per B4) • evaluator.py (oracolo unificato tol = 0.0005) • api_bridge.py (ponte stdin/stdout)",
+            "• semantic_verifier.py: Soft Schema-Linker (<1 ms), builder JSON Schema/Lark e verificatore a 8 invarianti",
+            "• pgmpy_sandbox.py (AST sicuro per B4) • evaluator.py (mudilab-oracle/2.3.0, tol=0.0005) • api_bridge.py",
         ],
-        fill="#ECFDF5", stroke="#0F766E", title_color="#0F766E", badge="NCAS Core (17/17 test)", badge_bg="#CCFBF1", badge_fg="#115E59",
+        fill="#ECFDF5", stroke="#0F766E", title_color="#0F766E", badge="NCAS Core (27/27 test)", badge_bg="#CCFBF1", badge_fg="#115E59",
     )
 
     # Layer 4: Certified Data & Original Reference
@@ -198,7 +198,7 @@ def build_arch_1() -> str:
     s.append('  <line x1="686" y1="418" x2="714" y2="418" stroke="#7C3AED" stroke-width="2" marker-end="url(#arrow-violet)"/>')
 
     # Footer
-    s.append('  <text x="36" y="632" font-size="10.8" fill="#64748B">Architettura modulare verificata da test automatici di isolamento (casualwatt_core 106/106, mudilab_sut 17/17, contratti server TS).</text>')
+    s.append('  <text x="36" y="632" font-size="10.8" fill="#64748B">Architettura modulare verificata da test automatici di isolamento (casualwatt_core 106/106, mudilab_sut 27/27, contratti server TS).</text>')
     s.append("</svg>")
     return "\n".join(s)
 
@@ -212,7 +212,7 @@ def build_arch_2() -> str:
         w,
         h,
         "Pipeline Interna Neuro-Simbolica B5 (Constrained & Verified) e Cascata B6",
-        "Minimal-Interface Offloading: Prefisso KV-Aligned, Soft Schema-Linking (<1 ms), Dual-Engine (GBNF / llguidance), 6 Invarianti e Rollback",
+        "Minimal-Interface Offloading: Prefisso KV-Aligned, Soft Schema-Linking (<1 ms), Dual-Engine (GBNF / llguidance), 8 Invarianti e Rollback",
     )
 
     # Step 1: Query + BIF Static Prefix + Soft Linker
@@ -247,25 +247,24 @@ def build_arch_2() -> str:
         388, 200, 330, 88,
         "2B. Backend Isolato: llama-server",
         [
-            "• GBNF nativo (471 J, 32/32) o llguidance (Lark)",
+            "• GBNF (fc73d141: 471 J, 32/32) vs llguidance (Lark)",
             "• Grammatica accoppiata (node_id, allowed_states)",
             "• Fast-forward tokens + cache_prompt esplicito",
         ],
         fill="#F0FDFA", stroke="#14B8A6", title_color="#0F766E", badge="Micro-Bench 1:1", badge_bg="#CCFBF1", badge_fg="#0F766E",
     )
 
-    # Step 3: Canonical Normalizer + 6 Symbolic Invariants
+    # Step 3: Canonical Normalizer + 8 Symbolic Invariants
     s += box(
         760, 98, 324, 190,
         "3. Verificatore Simbolico (0 J)",
         [
-            "Normalizzatore canonico + 6 invarianti:",
+            "Normalizzatore canonico + 8 invarianti:",
             " (1) Coerenza fattuale PNS (Rung 3)",
-            " (2) Arita minima delle evidenze",
-            " (3) Ancoraggio lessicale esplicito",
-            " (4) Coerenza marcatore di ramo",
-            " (5) Anti-variabili extra allucinate",
-            " (6) Anti-duplicati e contraddizioni",
+            " (2) Arita evidenze  (3) Ancoraggio lessicale",
+            " (4) Marcatore ramo  (5) Anti-var. allucinate",
+            " (6) Anti-duplicati  (7) Anti-target=evidenza",
+            " (8) Contrast_state PNS non-binario (Li-Pearl)",
             "-> Output: ok | warnings | repairHints",
         ],
         fill="#FFFBEB", stroke="#D97706", title_color="#B45309", badge="Deterministico", badge_bg="#FEF3C7", badge_fg="#92400E",
@@ -298,13 +297,13 @@ def build_arch_2() -> str:
     # Step 6: Exact Symbolic Solver + Oracle Verdict + ECPC
     s += box(
         36, 468, 1048, 104,
-        "6. Motore Causale Esatto (pgmpy / Exact-VE) + Oracolo Certificato (tol = 0.0005) + Telemetria CasualWatt",
+        "6. Motore Causale Certificato (4 Motori) + Oracolo mudilab-oracle/2.3.0 (tol = 0.0005) + CasualWatt",
         [
-            "• Esegue inferenza matematica esatta sul grafo .bif: P(Y|E), P(Y|do(X)), Coerenza (soglia 0.60), Bound PNS Tian–Pearl [lb, ub] (costo: ~1–5 J, <50 ms)",
-            "• Oracolo unificato verifica labelOk, mappingOk, toolOk, numberOk (<= 0.0005), decisionOk e registra la tassonomia di errore esatta",
-            "• CasualWatt integra energia lorda/incrementale di tutti i passi (inclusi repair ed escalation) nel calcolo dell'ECPC (J / risposta esatta)",
+            "• Inferenza esatta su .bif: P(Y|E), P(Y|do(X)), Coerenza (0.60), PNS Li-Pearl 2024 [lb, ub] (costo: ~1–5 J, <50 ms)",
+            "• Oracolo unificato verifica labelOk, mappingOk (incl. contrast_state), toolOk, numberOk (<= 0.0005), decisionOk",
+            "• CasualWatt integra energia lorda/incrementale di tutti i passi (inclusi repair ed escalation) nel calcolo dell'ECPC",
         ],
-        fill="#ECFDF5", stroke="#059669", title_color="#065F46", badge="100% Esatto (32/32 su 4B)", badge_bg="#D1FAE5", badge_fg="#065F46",
+        fill="#ECFDF5", stroke="#059669", title_color="#065F46", badge="32/32 (IC 95%: 89,3-100%)", badge_bg="#D1FAE5", badge_fg="#065F46",
     )
 
     # Comparison callout under Step 1
@@ -436,12 +435,14 @@ def build_exp_1_pareto_b5() -> str:
         s.append(f'  <text x="{cx + dx:.1f}" y="{cy + dy + 13:.1f}" text-anchor="{anc}" font-size="10" fill="#475569">{p["acc"]:.1f}% | {p["ecpc"]:.0f} J</text>')
 
     # Callout box inside left panel
-    s.append('  <rect x="424" y="344" width="318" height="106" rx="8" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.2"/>')
-    s.append('  <text x="436" y="365" font-size="11.5" font-weight="700" fill="#0F766E">Lettura della Frontiera di Pareto Locale</text>')
-    s.append('  <text x="436" y="383" font-size="10.5" fill="#334155">• Soglia critica a 4B: Qwen3.5 4B (GBNF) satura</text>')
-    s.append('  <text x="436" y="398" font-size="10.5" fill="#334155">  al 100% (32/32) con soli 471 J (ECPC minimo al 100%).</text>')
-    s.append('  <text x="436" y="416" font-size="10.5" fill="#334155">• Llama3.2 3B Q8_0 (978 J) e Nemotron 4B (1.069 J)</text>')
-    s.append('  <text x="436" y="431" font-size="10.5" fill="#334155">  sono Pareto-dominati da Qwen3.5 4B GBNF.</text>')
+    gbnf_pt = next(p for p in local_pts if p["label"] == "Qwen3.5 4B (GBNF)")
+    s.append('  <rect x="410" y="340" width="334" height="114" rx="8" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.2"/>')
+    s.append('  <text x="422" y="361" font-size="11.4" font-weight="700" fill="#0F766E">Lettura della Frontiera di Pareto Locale (12 Dic.)</text>')
+    s.append(f'  <text x="422" y="379" font-size="10.3" fill="#334155">• Qwen3.5 4B GBNF (fc73d141): 32/32 (IC 95% 89,3-100%)</text>')
+    s.append(f'  <text x="422" y="394" font-size="10.3" fill="#334155">  con ECPC {gbnf_pt["ecpc"]:.1f} J (run pre-fix 5809cac9: 28/32, 463,8 J).</text>')
+    s.append('  <text x="422" y="412" font-size="10.3" fill="#334155">• Llama3.2 3B Q8_0 (978 J) e Nemotron 4B (1.069 J)</text>')
+    s.append('  <text x="422" y="427" font-size="10.3" fill="#334155">  sono Pareto-dominati da Qwen3.5 4B GBNF.</text>')
+    s.append('  <text x="422" y="443" font-size="9.5" fill="#92400E">Nota: Asia/Sachs 12 Dic. sono split dev; riesecuzione held-out richiesta.</text>')
 
     # Right panel: Separated Cloud Reference (Nemotron 120B)
     cp = next(p for p in pts if p["domain"] == "cloud")
@@ -457,11 +458,11 @@ def build_exp_1_pareto_b5() -> str:
     s.append(f'  <text x="{rx + rw/2:.1f}" y="{ry + 139}" text-anchor="middle" font-size="11" fill="#6D28D9">NVIDIA NIM (12,7B attivi, H100 PUE 1,2)</text>')
 
     cloud_rows = [
-        ("Accuratezza (n=32)", f"{cp['acc']:.1f}% (32/32)"),
+        ("Accuratezza (n=32)", f"{cp['acc']:.1f}% (32/32; 89,3-100%)"),
         ("ECPC medio stimato", f"{cp['ecpc']:,.1f} J".replace(",", ".")),
         ("Energia mediana", "1.321,3 J"),
         ("Latenza media / med.", f"{cp['lat']:.2f} s / 4,26 s"),
-        ("Rapporto vs 4B locale", f"~{cp['ecpc']/471.01:.1f}x più energia"),
+        ("Rapporto vs 4B locale", f"~{cp['ecpc']/gbnf_pt['ecpc']:.1f}x più energia"),
     ]
     cy = ry + 174
     for k, v in cloud_rows:
@@ -473,7 +474,7 @@ def build_exp_1_pareto_b5() -> str:
     s.append(f'  <text x="{rx + 16}" y="{ry + 368}" font-size="10.2" fill="#5B21B6">Separato visivamente da RAPL per rispetto</text>')
     s.append(f'  <text x="{rx + 16}" y="{ry + 383}" font-size="10.2" fill="#5B21B6">del principio metrologico di CasualWatt.</text>')
 
-    s.append('  <text x="36" y="574" font-size="10.8" fill="#64748B">Fonte dati: campagne JSON verificate su 32 task stratificati (16 Insurance, 8 Asia, 8 Sachs). Linea tratteggiata verde = frontiera di Pareto locale non-dominata.</text>')
+    s.append('  <text x="36" y="574" font-size="10.3" fill="#64748B">Fonti JSON (12 Dic., solo baseline pre-load): fc73d141 (GBNF 32/32), e138ba0b (llg 32/32), f29933bd (120B). Insurance allineato; Asia/Sachs da rieseguire held-out.</text>')
     s.append("</svg>")
     return "\n".join(s)
 
@@ -663,14 +664,14 @@ def build_exp_3_kv_and_gbnf() -> str:
         w,
         h,
         "Audit Energetico di Sistema: Allineamento Prefisso KV-Cache e GBNF vs llguidance",
-        "Tutte le misure sono rilevate direttamente dai contatori hardware Intel RAPL / Windows EMI (VALID) a parità di accuratezza 100%",
+        "Misure hardware Windows EMI v2 / Intel RAPL (quality gate VALID, baseline pre-load) su Qwen3.5 4B e Qwen3 14B",
     )
 
     # Panel A (Left): KV-Cache Impact on Insurance (n=16) for Qwen3.5 4B & Qwen3 14B
     x0, y0, pw, ph = 36, 98, 608, 404
     s.append(f'  <rect x="{x0}" y="{y0}" width="{pw}" height="{ph}" rx="8" fill="#FAFAFA" stroke="#CBD5E1" stroke-width="1.2"/>')
     s.append(f'  <rect x="{x0}" y="{y0}" width="{pw}" height="28" rx="8" fill="#EFF6FF"/>')
-    s.append(f'  <text x="{x0 + 12}" y="{y0 + 19}" font-size="11.5" font-weight="700" fill="#1D4ED8">A. Impatto KV-Cache Prefix Alignment (Insurance n=16, 100% Acc.)</text>')
+    s.append(f'  <text x="{x0 + 12}" y="{y0 + 19}" font-size="11.5" font-weight="700" fill="#1D4ED8">A. Impatto KV-Cache Prefix Alignment (Insurance n=16, 16/16)</text>')
 
     max_j = 3000.0
     base_y = y0 + ph - 52
@@ -682,7 +683,7 @@ def build_exp_3_kv_and_gbnf() -> str:
         s.append(f'  <text x="{x0 + 48}" y="{yy + 4:.1f}" text-anchor="end" font-size="10" fill="#64748B">{jv} J</text>')
 
     kv_groups = [
-        ("Qwen3.5 4B (16/16 = 100%)", [
+        ("Qwen3.5 4B (16/16; IC 80,6-100%)", [
             ("B5 pre-fix\n(cold)", q4_pre, q4_pre_l, "#94A3B8"),
             ("B5 KV-aligned\n(-41,4%)", q4_kv, q4_kv_l, "#2563EB"),
             ("B6 KV calda\n(decode only)", q4_b6, q4_b6_l, "#0F766E"),
@@ -705,7 +706,7 @@ def build_exp_3_kv_and_gbnf() -> str:
             l1, l2 = blbl.split("\n")
             s.append(f'  <text x="{bx + 27}" y="{base_y + 15}" text-anchor="middle" font-size="9.6" font-weight="600" fill="#334155">{escape(l1)}</text>')
             s.append(f'  <text x="{bx + 27}" y="{base_y + 27}" text-anchor="middle" font-size="9.2" fill="#0F766E">{escape(l2)}</text>')
-        s.append(f'  <text x="{gx + 104}" y="{base_y + 44}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">{escape(gtitle)}</text>')
+        s.append(f'  <text x="{gx + 104}" y="{base_y + 44}" text-anchor="middle" font-size="11.2" font-weight="700" fill="#0F172A">{escape(gtitle)}</text>')
 
     # Annotation pill
     s.append(f'  <rect x="{x0 + 72}" y="{y0 + 44}" width="244" height="44" rx="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="1"/>')
@@ -716,7 +717,7 @@ def build_exp_3_kv_and_gbnf() -> str:
     rx, ry, rw, rh = 664, 98, 420, 404
     s.append(f'  <rect x="{rx}" y="{ry}" width="{rw}" height="{rh}" rx="8" fill="#FAFAFA" stroke="#CBD5E1" stroke-width="1.2"/>')
     s.append(f'  <rect x="{rx}" y="{ry}" width="{rw}" height="28" rx="8" fill="#ECFDF5"/>')
-    s.append(f'  <text x="{rx + 12}" y="{ry + 19}" font-size="11.5" font-weight="700" fill="#065F46">B. Motori Vincolati su Qwen3.5 4B (n=32, 100%)</text>')
+    s.append(f'  <text x="{rx + 12}" y="{ry + 19}" font-size="11.2" font-weight="700" fill="#065F46">B. GBNF vs llguidance su Qwen3.5 4B (32/32; IC 89,3-100%)</text>')
 
     max_b = 650.0
     for jv in [0, 150, 300, 450, 600]:
@@ -725,8 +726,8 @@ def build_exp_3_kv_and_gbnf() -> str:
         s.append(f'  <text x="{rx + 48}" y="{yy + 4:.1f}" text-anchor="end" font-size="10" fill="#64748B">{jv} J</text>')
 
     eng_bars = [
-        ("llama.cpp GBNF\n(32/32, 89,8 tok)", gbnf_e, gbnf_inc, gbnf_l, "#0F766E", "#5EEAD4"),
-        ("llama.cpp llguidance\n(32/32, 90,0 tok)", llg_e, llg_inc, llg_l, "#0284C7", "#7DD3FC"),
+        ("GBNF (fc73d141)\n(32/32, 89,8 tok)", gbnf_e, gbnf_inc, gbnf_l, "#0F766E", "#5EEAD4"),
+        ("llguidance (e138ba0b)\n(32/32, 90,0 tok)", llg_e, llg_inc, llg_l, "#0284C7", "#7DD3FC"),
     ]
     for bi, (lbl, eg, ei, ls, c_g, c_i) in enumerate(eng_bars):
         bx = rx + 82 + bi * 168
@@ -739,7 +740,7 @@ def build_exp_3_kv_and_gbnf() -> str:
         s.append(f'  <rect x="{bx + 58}" y="{base_y - bh_i:.1f}" width="52" height="{bh_i:.1f}" rx="5" fill="{c_i}"/>')
         s.append(f'  <text x="{bx + 84}" y="{base_y - bh_i - 6:.1f}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">{ei:.1f} J</text>')
         l1, l2 = lbl.split("\n")
-        s.append(f'  <text x="{bx + 55}" y="{base_y + 16}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">{escape(l1)}</text>')
+        s.append(f'  <text x="{bx + 55}" y="{base_y + 16}" text-anchor="middle" font-size="10.2" font-weight="700" fill="#0F172A">{escape(l1)}</text>')
         s.append(f'  <text x="{bx + 55}" y="{base_y + 30}" text-anchor="middle" font-size="9.5" fill="#475569">{escape(l2)} | {ls:.1f} s</text>')
 
     # Legend for Gross vs Inc in Panel B
@@ -751,7 +752,7 @@ def build_exp_3_kv_and_gbnf() -> str:
     delta_pct = (llg_e - gbnf_e) / gbnf_e * 100.0
     s.append(f'  <text x="{rx + rw/2:.1f}" y="{base_y + 45}" text-anchor="middle" font-size="10.2" font-weight="700" fill="#0F766E">GBNF nativo risparmia {delta_pct:.1f}% rispetto a llguidance su CPU</text>')
 
-    s.append('  <text x="36" y="534" font-size="10.5" fill="#64748B">*Su Qwen3 14B pre-fix si erano verificati 4 timeout a 90 s per prefill freddo; dopo il KV-Cache Prefix Alignment: 16/16 senza timeout (-40,5% energia).</text>')
+    s.append('  <text x="36" y="534" font-size="9.9" fill="#64748B">Fonti JSON (12 Dic., solo baseline pre-load): fc73d141 (GBNF 32/32; run preliminare 5809cac9: 28/32, 463,8 J) e e138ba0b (llg 32/32; 6c6f3e76: 28/32).</text>')
     s.append("</svg>")
     return "\n".join(s)
 
@@ -853,8 +854,8 @@ def build_exp_4_errors_and_overthinking() -> str:
         cy += 54
 
     s.append(f'  <rect x="{x0 + 16}" y="{y0 + 348}" width="{pw - 32}" height="46" rx="6" fill="#ECFDF5" stroke="#0F766E" stroke-width="1"/>')
-    s.append(f'  <text x="{x0 + 26}" y="{y0 + 367}" font-size="10.4" font-weight="700" fill="#065F46">In B5 (Qwen3.5 4B, n=32): 0 errori in tutte le 5 categorie (32/32 = 100%)</text>')
-    s.append(f'  <text x="{x0 + 26}" y="{y0 + 383}" font-size="9.8" fill="#334155">Decodifica GBNF + soft linker + 6 invarianti eliminano il collo di bottiglia del grounding.</text>')
+    s.append(f'  <text x="{x0 + 26}" y="{y0 + 367}" font-size="10.2" font-weight="700" fill="#065F46">In B5 (Qwen3.5 4B, fc73d141): 0 errori su 32/32 (IC 95%: 89,3-100%)</text>')
+    s.append(f'  <text x="{x0 + 26}" y="{y0 + 383}" font-size="9.7" fill="#334155">Decodifica GBNF + soft linker + 8 invarianti (da rivalidare su split held-out).</text>')
 
     # Panel B (Right): Overthinking on Counterfactuals (Mean Completion Tokens by branch)
     rx, ry, rw, rh = 588, 98, 496, 408
@@ -900,9 +901,9 @@ def build_exp_4_errors_and_overthinking() -> str:
     s.append(f'  <text x="{rx + 80}" y="{ry + 94}" font-size="10.6" font-weight="700" fill="#991B1B">Overthinking Controfattuale (120B):</text>')
     s.append(f'  <text x="{rx + 80}" y="{ry + 110}" font-size="10" fill="#334155">• 2.887 tok medi (picco 6.141 tok su CF02)</text>')
     s.append(f'  <text x="{rx + 80}" y="{ry + 125}" font-size="10" fill="#334155">• 71,1% dell\'energia totale sui soli 8 CF (8.983 J/q)</text>')
-    s.append(f'  <text x="{rx + 80}" y="{ry + 139}" font-size="10" font-weight="700" fill="#0F766E">• Qwen3.5 4B: 103 tok medi, 514 J/q (100%)</text>')
+    s.append(f'  <text x="{rx + 80}" y="{ry + 139}" font-size="10" font-weight="700" fill="#0F766E">• Qwen3.5 4B: 103 tok medi, 514 J/q (32/32)</text>')
 
-    s.append('  <text x="36" y="542" font-size="10.5" fill="#64748B">Fonte dati: mudilab_live_local_pc.json (Pannello A) e b5_llamacpp_gbnf_qwen35_4b / b5_nvidia_nemotron_120b (Pannello B, n=32 ciascuno).</text>')
+    s.append('  <text x="36" y="542" font-size="10.2" fill="#64748B">Fonti JSON: mudilab_live_local_pc.json (Pannello A) e b5_llamacpp_gbnf_qwen35_4b_ablation_fc73d141.json / b5_nvidia_nemotron_120b_f29933bd.json (Pannello B).</text>')
     s.append("</svg>")
     return "\n".join(s)
 

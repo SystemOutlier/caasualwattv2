@@ -217,6 +217,7 @@ def _record_result(
     upper=None,
     decision=None,
     answer=None,
+    contrast_state=None,
 ):
     if label is not None:
         _CAPTURED["label"] = str(label)
@@ -226,6 +227,8 @@ def _record_result(
         _CAPTURED["target_var"] = str(target_var)
     if target_state is not None:
         _CAPTURED["target_state"] = str(target_state)
+    if contrast_state is not None:
+        _CAPTURED["contrast_state"] = str(contrast_state)
     if probability is not None:
         _CAPTURED["probability"] = float(probability)
     if lower is not None:
@@ -578,26 +581,33 @@ def _compute_counterfactual_pns(
     target_state,
     cause_var,
     cause_state,
+    alt_cause_state=None,
     factual_cause_state=None,
     factual_target_state=None,
+    *,
+    contrast_state=None,
 ):
+    eff_alt = alt_cause_state if alt_cause_state is not None else contrast_state
     bounds = _eng.counterfactual_bounds(
         target=str(target_var),
         target_state=str(target_state),
         cause=str(cause_var),
         cause_state=str(cause_state),
+        alt_cause_state=str(eff_alt) if eff_alt is not None else None,
         factual_cause_state=factual_cause_state,
         factual_target_state=factual_target_state,
     )
     lo = float(bounds["lower"])
     hi = float(bounds["upper"])
     in_vars = {str(cause_var): str(cause_state)}
+    resolved_alt = bounds.get("alt_cause_state")
     ans = f"Counterfactual {bounds['estimand']} bounds for {target_var}={target_state} given {in_vars}: [{lo:.6f}, {hi:.6f}]."
     _record_result(
         label="counterfactual",
         input_vars=in_vars,
         target_var=target_var,
         target_state=target_state,
+        contrast_state=resolved_alt,
         lower=lo,
         upper=hi,
         answer=ans,
@@ -607,6 +617,7 @@ def _compute_counterfactual_pns(
         "input_vars": in_vars,
         "target_var": target_var,
         "target_state": target_state,
+        "contrast_state": resolved_alt,
         "lower": lo,
         "upper": hi,
         "answer": ans,
@@ -949,6 +960,7 @@ def execute_b4_pgmpy_script(
         "predictedInput": pred_input,
         "predictedTargetVar": pred_tvar,
         "predictedTargetState": pred_tstate,
+        "predictedContrastState": str(cap.get("contrast_state") or "") or None,
         "probability": float(prob) if prob is not None else None,
         "lower": float(lo) if lo is not None else None,
         "upper": float(hi) if hi is not None else None,

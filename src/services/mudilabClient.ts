@@ -99,12 +99,12 @@ FULL NETWORK CATALOG:
 ${compactDesc}
 
 ${BROWSER_DISAMBIGUATION_RULES}
-- COUNTERFACTUAL CONVENTION (Tian-Pearl PNS): For queries like "We observed that X=x and Y=y. What would P(Y=y) be if the world had been such that X=x'?", put the OBSERVED/FACTUAL state X=x in "input_pairs" (NEVER the hypothetical flipped state x').
+- COUNTERFACTUAL CONVENTION (Tian-Pearl / Li-Pearl 2024 PNS): For queries like "We observed that X=x and Y=y. What would P(Y=y) be if the world had been such that X=x'?" or "(Tian-Pearl / Li-Pearl) PNS bounds that X=x (rather than X=x')", put the OBSERVED/PRIMARY state X=x in "input_pairs" (NEVER the alternative state x'). For non-binary causes (3+ states), ALSO include "contrast_state": "<ExactAlternativeStateName>".
 - Include ALL observed/intervened clauses from the query in "input_pairs" (e.g. "given that A and that B" -> 2 entries).
 - Map "good student" / "not a good student" strictly to GoodStudent ("True"/"False"), NOT DrivingSkill.
 
 Return ONLY valid JSON matching this EXACT key order (put "reasoning" FIRST):
-{"reasoning": "<1-2 concise sentences mapping each query clause to its exact BIF node & state>", "label": "<backward_reasoning|intervention|coherence|counterfactual>", "input_pairs": [{"var": "<ExactNodeName>", "state": "<ExactStateName>"}], "target_var": "<ExactTargetNodeName>", "target_state": "<ExactTargetStateName>"}
+{"reasoning": "<1-2 concise sentences mapping each query clause to its exact BIF node & state>", "label": "<backward_reasoning|intervention|coherence|counterfactual>", "input_pairs": [{"var": "<ExactNodeName>", "state": "<ExactStateName>"}], "target_var": "<ExactTargetNodeName>", "target_state": "<ExactTargetStateName>", "contrast_state": "<ExactAlternativeStateNameOrEmpty>"}
 
 Query: ${query}`;
 }
@@ -122,7 +122,7 @@ Choose the EXACT helper function matching the Pearl causal branch of the query:
 1. Conditional probability P(Y=y | X=x) -> \`compute_cond_prob(model, target_var, target_state, evidence_dict)\`
 2. Intervention P(Y=y | do(X=x)) -> \`compute_intervention(model, target_var, target_state, do_dict)\`
 3. Coherence check (evidence compatibility >= 0.60) -> \`compute_coherence(model, target_var, target_state, evidence_dict)\`
-4. Counterfactual Tian-Pearl PNS bounds -> \`compute_counterfactual_pns(model, target_var, target_state, cause_var, cause_state)\` — IMPORTANT: ALWAYS pass the OBSERVED/FACTUAL state from "We observed that ..." as \`cause_state\` (NEVER the hypothetical flipped state), and do NOT pass \`factual_cause_state\` or \`factual_target_state\`.
+4. Counterfactual Tian-Pearl / Li-Pearl PNS bounds -> \`compute_counterfactual_pns(model, target_var, target_state, cause_var, cause_state, alt_cause_state=None)\` — IMPORTANT: ALWAYS pass the OBSERVED/PRIMARY state as \`cause_state\` (NEVER the hypothetical flipped state), and for non-binary causes (3+ states) pass \`alt_cause_state="x'"\` matching "(rather than X=x')". Do NOT pass \`factual_cause_state\` or \`factual_target_state\`.
 
 Template (adapt variables/states/branch strictly to the query):
 \`\`\`python
@@ -1348,12 +1348,21 @@ Return ONLY corrected JSON with "reasoning" FIRST:
   if (taskMeta) {
     const expIn =
       (taskMeta.evidence && Object.keys(taskMeta.evidence).length > 0 ? taskMeta.evidence : taskMeta.intervention) || {};
+    const predictedContrastState =
+      typeof toolResult?.contrastState === 'string'
+        ? toolResult.contrastState
+        : typeof toolResult?.normalized_contrast_state === 'string'
+          ? toolResult.normalized_contrast_state
+          : typeof toolResult?.predictedContrastState === 'string'
+            ? toolResult.predictedContrastState
+            : null;
     verdict = await evaluateViaServer({
       ramo: taskMeta.ramo,
       expectedLabel: taskMeta.expectedLabel,
       expectedInput: expIn,
       expectedTargetVar: taskMeta.targetVariable,
       expectedTargetState: taskMeta.targetState,
+      expectedContrastState: taskMeta.contrastState ?? null,
       expectedProbability: taskMeta.expectedProbability ?? null,
       expectedLower: taskMeta.expectedLower ?? null,
       expectedUpper: taskMeta.expectedUpper ?? null,
@@ -1362,6 +1371,7 @@ Return ONLY corrected JSON with "reasoning" FIRST:
       predictedInput,
       predictedTargetVar,
       predictedTargetState,
+      predictedContrastState,
       predictedProbability: toolResult?.probability ?? null,
       predictedLower: toolResult?.lower ?? null,
       predictedUpper: toolResult?.upper ?? null,

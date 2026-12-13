@@ -663,14 +663,34 @@ class CausalEngine:
         target_state: str,
         cause: str,
         cause_state: str,
+        *,
+        alt_cause_state: str | None = None,
+        allow_one_vs_rest: bool = False,
     ) -> dict[str, Any]:
-        """Tian-Pearl (2000, Theorem 1 / Eq. 17) sharp bounds on the Probability of Necessity
+        """Sharp observational + interventional bounds on the Probability of Necessity
         and Sufficiency (PNS):
 
-            PNS = P(Y_x = y, Y_{x'} = y')
+        1. Binary treatment (|dom(X)| == 2) — Tian & Pearl (2000, Theorem 1 / Eq. 17):
+               PNS(x1, x0; y) = P(Y_{x1} = y, Y_{x0} != y)
+           where x1 = `cause_state` and x0 = unique alternative state (or explicit `alt_cause_state`).
 
-        where x = `cause_state`, x' = (cause != `cause_state`), y = `target_state`,
-        and y' = (target != `target_state`). Matches MUDILab's original `cobound` definition.
+        2. Non-binary treatment (|dom(X)| > 2) with explicit `alt_cause_state` x0 —
+           Li & Pearl (2024, AAAI-24, arXiv:2208.09568) sharp pairwise contrast bounds:
+               PNS(x1, x0; y) = P(Y_{x1} = y, Y_{x0} != y)
+           Let p_oth = P(X not in {x1, x0}) = 1 - P(X=x1) - P(X=x0). Then:
+               LB = max(0,
+                        P(y_{x1}) - P(y_{x0}),
+                        P(x1, y) + P(x0, y) - P(y_{x0}),
+                        P(y_{x1}) - P(x1, y) - P(x0, y) - p_oth)
+               UB = min(P(y_{x1}),
+                        1 - P(y_{x0}),
+                        P(x1, y) + P(x0, y') + p_oth,
+                        P(y_{x1}) - P(y_{x0}) + P(x1, y') + P(x0, y) + p_oth)
+           When |dom(X)| == 2 (p_oth = 0), this reduces identically to Tian & Pearl (2000) Eq. 17.
+
+        3. Fail-closed policy: When |dom(X)| > 2 and `alt_cause_state` is omitted, raises ValueError
+           unless `allow_one_vs_rest=True` is explicitly passed (which computes the one-vs-rest
+           collapsed estimand `PNS_one_vs_rest`).
 
         NOTE: PNS is an unconditional joint counterfactual probability and does NOT condition
         on factual observations (X=x', Y=y'). For conditional counterfactuals
@@ -691,57 +711,135 @@ class CausalEngine:
         if not other_states:
             raise ValueError(f"Cause '{cause}' must have at least 2 states.")
 
-        # Exact P(Y=y | do(X=x))
-        p_yx = self.intervention(target, {cause: cause_state})[target_state]
+        is_binary = len(node_x.states) == 2
 
-        # Exact P(Y=y | do(X != x)) weighted by observational P(X=s | X != x)
+        if alt_cause_state is not None:
+            if alt_cause_state not in node_x.states:
+                raise ValueError(
+                    f"Invalid alt_cause_state '{alt_cause_state}' for '{cause}'; allowed: {list(node_x.states)}."
+                )
+            if alt_cause_state == cause_state:
+                raise ValueError(
+                    f"alt_cause_state ('{alt_cause_state}') must differ from cause_state ('{cause_state}') for '{cause}'."
+                )
+        elif is_binary:
+            alt_cause_state = other_states[0]
+        elif not allow_one_vs_rest:
+            raise ValueError(
+                f"Non-binary cause variable '{cause}' has {len(node_x.states)} states {list(node_x.states)}. "
+                f"Explicit 'alt_cause_state' is required for Li & Pearl (2024) pairwise PNS(x1, x0; y) "
+                f"(or pass allow_one_vs_rest=True for explicit one-vs-rest collapse)."
+            )
+
+        # Observational joint P(X, Y)
         joint_xy = self.joint_distribution([cause, target])
         p_x_marg = {s: sum(joint_xy[(s, ys)] for ys in node_y.states) for s in node_x.states}
+        p_yx1 = self.intervention(target, {cause: cause_state})[target_state]
+        p_x1_y = joint_xy[(cause_state, target_state)]
+        p_x1_noy = p_x_marg[cause_state] - p_x1_y
+
+        # Explicit pairwise contrast: binary Tian-Pearl (2000) or non-binary Li & Pearl (2024)
+        if alt_cause_state is not None:
+            p_yx0 = self.intervention(target, {cause: alt_cause_state})[target_state]
+            p_x0_y = joint_xy[(alt_cause_state, target_state)]
+            p_x0_noy = p_x_marg[alt_cause_state] - p_x0_y
+            p_other_x = sum(
+                p_x_marg[s]
+                for s in node_x.states
+                if s not in (cause_state, alt_cause_state)
+            )
+            p_y_pair = p_x1_y + p_x0_y
+            p_y_total = sum(joint_xy[(s, target_state)] for s in node_x.states)
+
+            lower = max(
+                0.0,
+                p_yx1 - p_yx0,
+                p_y_pair - p_yx0,
+                p_yx1 - p_y_pair - p_other_x,
+            )
+            upper = min(
+                p_yx1,
+                1.0 - p_yx0,
+                p_x1_y + p_x0_noy + p_other_x,
+                p_yx1 - p_yx0 + p_x1_noy + p_x0_y + p_other_x,
+            )
+            lower = max(0.0, min(1.0, lower))
+            upper = max(lower, min(1.0, upper))
+
+            if is_binary:
+                estimand = "PNS"
+                formula = "P(Y_x = y, Y_{x'} = y')"
+                ref = "Tian & Pearl (2000), Theorem 1 / Eq. 17"
+            else:
+                estimand = "PNS_nonbinary_pairwise"
+                formula = "P(Y_{x1} = y, Y_{x0} != y)"
+                ref = "Li & Pearl (2024), AAAI-24 (arXiv:2208.09568)"
+
+            return {
+                "lower": lower,
+                "upper": upper,
+                "estimand": estimand,
+                "estimand_formula": formula,
+                "reference": ref,
+                "cause": cause,
+                "cause_state": cause_state,
+                "alt_cause_state": alt_cause_state,
+                "is_binary_cause": is_binary,
+                "p_yx": p_yx1,
+                "p_y_nox": p_yx0,
+                "p_yx1": p_yx1,
+                "p_yx0": p_yx0,
+                "p_y": p_y_total,
+                "p_xy": p_x1_y,
+                "p_x_noy": p_x1_noy,
+                "p_nox_y": p_x0_y,
+                "p_nox_noy": p_x0_noy,
+                "p_other_x": p_other_x,
+            }
+
+        # Explicit opt-in one-vs-rest collapsed contrast for non-binary cause
         p_not_x = sum(p_x_marg[s] for s in other_states)
         if p_not_x <= 0.0:
             p_y_nox = 0.0
-        elif len(other_states) == 1:
-            p_y_nox = self.intervention(target, {cause: other_states[0]})[target_state]
         else:
             p_y_nox = sum(
                 (p_x_marg[s] / p_not_x) * self.intervention(target, {cause: s})[target_state]
                 for s in other_states
             )
 
-        p_xy = joint_xy[(cause_state, target_state)]
         p_nox_y = sum(joint_xy[(s, target_state)] for s in other_states)
-        p_y = p_xy + p_nox_y
-        p_x_noy = p_x_marg[cause_state] - p_xy
+        p_y = p_x1_y + p_nox_y
         p_nox_noy = p_not_x - p_nox_y
 
-        # Tian & Pearl (2000), Eq. 17:
-        #   lb = max(0, P(y_x) - P(y_x'), P(y) - P(y_x'), P(y_x) - P(y))
-        #   ub = min(P(y_x), 1 - P(y_x'), P(x, y) + P(x', y'), P(y_x) - P(y_x') + P(x, y') + P(x', y))
         lower = max(
             0.0,
-            p_yx - p_y_nox,
+            p_yx1 - p_y_nox,
             p_y - p_y_nox,
-            p_yx - p_y,
+            p_yx1 - p_y,
         )
         upper = min(
-            p_yx,
+            p_yx1,
             1.0 - p_y_nox,
-            p_xy + p_nox_noy,
-            p_yx - p_y_nox + p_x_noy + p_nox_y,
+            p_x1_y + p_nox_noy,
+            p_yx1 - p_y_nox + p_x1_noy + p_nox_y,
         )
         lower = max(0.0, min(1.0, lower))
         upper = max(lower, min(1.0, upper))
         return {
             "lower": lower,
             "upper": upper,
-            "estimand": "PNS",
-            "estimand_formula": "P(Y_x = y, Y_{x'} = y')",
-            "reference": "Tian & Pearl (2000), Theorem 1 / Eq. 17",
-            "p_yx": p_yx,
+            "estimand": "PNS_one_vs_rest",
+            "estimand_formula": "P(Y_x = y, Y_{X != x} != y)",
+            "reference": "Tian & Pearl (2000), Theorem 1 / Eq. 17 (one-vs-rest collapse)",
+            "cause": cause,
+            "cause_state": cause_state,
+            "alt_cause_state": None,
+            "is_binary_cause": False,
+            "p_yx": p_yx1,
             "p_y_nox": p_y_nox,
             "p_y": p_y,
-            "p_xy": p_xy,
-            "p_x_noy": p_x_noy,
+            "p_xy": p_x1_y,
+            "p_x_noy": p_x1_noy,
             "p_nox_y": p_nox_y,
             "p_nox_noy": p_nox_noy,
         }
@@ -843,14 +941,20 @@ class CausalEngine:
         cause: str,
         cause_state: str,
         *,
+        alt_cause_state: str | None = None,
+        allow_one_vs_rest: bool = False,
         factual_cause_state: str | None = None,
         factual_target_state: str | None = None,
     ) -> dict[str, Any]:
-        """Compute Tian-Pearl (2000) sharp counterfactual bounds with explicit estimand dispatch:
+        """Compute sharp counterfactual bounds with explicit estimand dispatch:
 
         - When `factual_cause_state` and `factual_target_state` are omitted: computes **PNS**
-          `P(Y_x = y, Y_{x'} = y')` via `pns_bounds(...)` (Tian & Pearl 2000, Eq. 17; matches
-          MUDILab `cobound` and `benchmark_161.csv`).
+          via `pns_bounds(...)`:
+          - Binary cause (|dom(X)| == 2): Tian & Pearl (2000) Eq. 17 (`estimand='PNS'`).
+          - Non-binary cause (|dom(X)| > 2) with explicit `alt_cause_state`: Li & Pearl (2024)
+            AAAI-24 pairwise contrast `P(Y_{x1}=y, Y_{x0}!=y)` (`estimand='PNS_nonbinary_pairwise'`).
+          - Non-binary cause without `alt_cause_state`: fail-closed ValueError unless
+            `allow_one_vs_rest=True`.
         - When both `factual_cause_state` and `factual_target_state` are provided: computes the
           **conditional counterfactual** `P(Y_{x*} = y* | X = x, Y = y)` via
           `conditional_counterfactual_bounds(...)` (Tian & Pearl 2000, Eqs. 24-25).
@@ -873,4 +977,6 @@ class CausalEngine:
             target_state=target_state,
             cause=cause,
             cause_state=cause_state,
+            alt_cause_state=alt_cause_state,
+            allow_one_vs_rest=allow_one_vs_rest,
         )

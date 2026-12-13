@@ -86,6 +86,7 @@ export interface MudilabBenchmarkTask {
   expectedLabel: string;
   evidence: Record<string, string>;
   intervention: Record<string, string>;
+  contrastState?: string | null;
   targetVariable: string;
   targetState: string;
   expectedProbability: number | null;

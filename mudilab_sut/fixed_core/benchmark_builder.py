@@ -10,6 +10,7 @@ Provides:
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -209,7 +210,7 @@ def generate_certified_suite_for_bif(
             })
             break
 
-    # 4. counterfactual (Tian-Pearl sharp bounds, non-degenerate interval)
+    # 4. counterfactual (Tian-Pearl binary / Li-Pearl 2024 non-binary explicit pairwise PNS bounds)
     cf_count = 0
     for idx, (anc, desc) in enumerate(pairs):
         if cf_count >= per_branch:
@@ -221,17 +222,29 @@ def generate_certified_suite_for_bif(
         a_state = net.nodes[anc].states[0]
         alt_state = net.nodes[anc].states[1]
         d_state = net.nodes[desc].states[0]
+        is_nonbinary = len(net.nodes[anc].states) > 2
         try:
-            b = eng.counterfactual_bounds(desc, d_state, anc, a_state)
+            b = eng.counterfactual_bounds(
+                desc,
+                d_state,
+                anc,
+                a_state,
+                alt_cause_state=alt_state,
+            )
         except Exception:
             continue
         if round(b["upper"] - b["lower"], 4) <= 0.0005:
             continue
         cf_count += 1
+        pns_prefix = (
+            "Compute the Li-Pearl non-binary Probability of Necessity and Sufficiency (PNS) bounds"
+            if is_nonbinary
+            else "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds"
+        )
         tasks.append({
             "task_id": f"{suite_id.upper()}_CF{cf_count:02d}",
             "query": (
-                f"Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds "
+                f"{pns_prefix} "
                 f"that {_phrase(phrases, anc, a_state)} (rather than {_phrase(phrases, anc, alt_state)}) "
                 f"is both necessary and sufficient for {_phrase(phrases, desc, d_state)}."
             ),
@@ -239,6 +252,7 @@ def generate_certified_suite_for_bif(
             "etichetta_attesa": "counterfactual",
             "evidence": {},
             "intervention": {anc: a_state},
+            "contrast_state": alt_state if is_nonbinary else None,
             "target_variable": desc,
             "target_state": d_state,
             "expected_probability": None,
@@ -248,8 +262,12 @@ def generate_certified_suite_for_bif(
             "network_variant": net_key,
             "network_sha256": net.sha256,
             "split": "dev" if cf_count <= per_branch // 2 else "held-out",
-            "oracle_method": "tian_pearl_pns_bounds",
+            "oracle_method": (
+                "li_pearl_2024_nonbinary_pns_bounds" if is_nonbinary else "tian_pearl_pns_bounds"
+            ),
             "estimand": b["estimand"],
+            "estimand_formula": b["estimand_formula"],
+            "reference": b["reference"],
         })
 
     return {
@@ -260,6 +278,10 @@ def generate_certified_suite_for_bif(
         "total_tasks": len(tasks),
         "tasks": tasks,
     }
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def build_and_save_bnlearn_suites() -> dict[str, Any]:
@@ -280,8 +302,45 @@ def build_and_save_bnlearn_suites() -> dict[str, Any]:
         per_branch=6,
         seed=11,
     )
-    (bn_dir / "asia_benchmark.json").write_text(json.dumps(asia, indent=2), encoding="utf-8")
-    (bn_dir / "sachs_benchmark.json").write_text(json.dumps(sachs, indent=2), encoding="utf-8")
+    asia_json = bn_dir / "asia_benchmark.json"
+    sachs_json = bn_dir / "sachs_benchmark.json"
+    asia_json.write_text(json.dumps(asia, indent=2), encoding="utf-8")
+    sachs_json.write_text(json.dumps(sachs, indent=2), encoding="utf-8")
+
+    manifest_files = [
+        "asia.bif",
+        "asia_perturbed.bif",
+        "asia_benchmark.json",
+        "sachs.bif",
+        "sachs_perturbed.bif",
+        "sachs_benchmark.json",
+    ]
+    manifest = {
+        "schema_version": "ncas-bnlearn-manifest/1.0",
+        "pns_nonbinary_policy": "li_pearl_2024_explicit_pairwise",
+        "pns_reference": "Li & Pearl (2024), AAAI-24 (arXiv:2208.09568)",
+        "files": {
+            fname: {
+                "sha256": _file_sha256(bn_dir / fname),
+                "bytes": (bn_dir / fname).stat().st_size,
+            }
+            for fname in manifest_files
+            if (bn_dir / fname).exists()
+        },
+        "suites": {
+            "asia_bnlearn": {
+                "total_tasks": asia["total_tasks"],
+                "base_bif_sha256": asia["base_certification"]["sha256"],
+                "perturbed_bif_sha256": asia["perturbed_certification"]["sha256"],
+            },
+            "sachs_bnlearn": {
+                "total_tasks": sachs["total_tasks"],
+                "base_bif_sha256": sachs["base_certification"]["sha256"],
+                "perturbed_bif_sha256": sachs["perturbed_certification"]["sha256"],
+            },
+        },
+    }
+    (bn_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return {"asia": asia["total_tasks"], "sachs": sachs["total_tasks"]}
 
 

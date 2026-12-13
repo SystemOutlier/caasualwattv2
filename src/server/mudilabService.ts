@@ -456,13 +456,13 @@ FULL NETWORK CATALOG:
 ${compactDesc}
 
 ${DISAMBIGUATION_RULES}
-- COUNTERFACTUAL CONVENTION (Tian-Pearl PNS): Queries asking "We observed that X=x and Y=y. What would P(Y=y) be if the world had been such that X=x'?" OR "Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that X=x (rather than x') ..." MUST have label "counterfactual" (NEVER "intervention"). Put the OBSERVED/PRIMARY cause X=x in "input_pairs" (NEVER the alternative/flipped state x'). Example: "car has an airbag ... if the world had been such that the car has no airbag" -> input_pairs: [{"var": "Airbag", "state": "True"}].
+- COUNTERFACTUAL CONVENTION (Tian-Pearl / Li-Pearl 2024 PNS): Queries asking "We observed that X=x and Y=y. What would P(Y=y) be if the world had been such that X=x'?" OR "(Tian-Pearl / Li-Pearl) Probability of Necessity and Sufficiency (PNS) bounds that X=x (rather than x') ..." MUST have label "counterfactual" (NEVER "intervention"). Put the OBSERVED/PRIMARY cause X=x in "input_pairs" (NEVER the alternative/flipped state x'). When X is non-binary (3+ states, e.g. LOW/AVG/HIGH) and the query specifies "(rather than X=x')", ALSO include "contrast_state": "<ExactAlternativeStateName>" (e.g. "AVG").
 - COHERENCE ROLE CONVENTION: For "Are the conditions compatible when <EVIDENCE> and we test whether <TARGET>?" put <EVIDENCE> in "input_pairs" and <TARGET> in "target_var"/"target_state". For "Is it coherent that <TARGET> given that <EVIDENCE>?" put <EVIDENCE> in "input_pairs" and <TARGET> in "target_var"/"target_state".
 - Include ALL observed/intervened clauses from the query in "input_pairs" (e.g. "given that A and that B" -> 2 entries in input_pairs).
 - Map "good student" / "not a good student" strictly to GoodStudent ("True"/"False"), NOT DrivingSkill.
 
-Return ONLY valid JSON matching this EXACT key order (put "reasoning" FIRST):
-{"reasoning": "<1-2 concise sentences mapping each query clause to its exact BIF node & state>", "label": "<backward_reasoning|intervention|coherence|counterfactual>", "input_pairs": [{"var": "<ExactNodeName>", "state": "<ExactStateName>"}], "target_var": "<ExactTargetNodeName>", "target_state": "<ExactTargetStateName>"}`;
+Return ONLY valid JSON matching this EXACT key order (put "reasoning" FIRST; include "contrast_state" for non-binary counterfactuals):
+{"reasoning": "<1-2 concise sentences mapping each query clause to its exact BIF node & state>", "label": "<backward_reasoning|intervention|coherence|counterfactual>", "input_pairs": [{"var": "<ExactNodeName>", "state": "<ExactStateName>"}], "target_var": "<ExactTargetNodeName>", "target_state": "<ExactTargetStateName>", "contrast_state": "<ExactAlternativeStateNameOrEmpty>"}`;
 }
 
 function buildB5ConstrainedPrompt(compactDesc: string, linkingBlock: string, query: string): string {
@@ -509,7 +509,7 @@ Choose the EXACT helper function matching the Pearl causal branch of the query:
 1. Conditional probability P(Y=y | X=x) -> \`compute_cond_prob(model, target_var, target_state, evidence_dict)\`
 2. Intervention P(Y=y | do(X=x)) -> \`compute_intervention(model, target_var, target_state, do_dict)\`
 3. Coherence check (evidence compatibility >= 0.60) -> \`compute_coherence(model, target_var, target_state, evidence_dict)\`
-4. Counterfactual Tian-Pearl PNS bounds -> \`compute_counterfactual_pns(model, target_var, target_state, cause_var, cause_state)\` — IMPORTANT: ALWAYS pass the OBSERVED/FACTUAL state from "We observed that ..." as \`cause_state\` (NEVER the hypothetical flipped state), and do NOT pass \`factual_cause_state\` or \`factual_target_state\`.
+4. Counterfactual Tian-Pearl / Li-Pearl PNS bounds -> \`compute_counterfactual_pns(model, target_var, target_state, cause_var, cause_state, alt_cause_state=None)\` — IMPORTANT: ALWAYS pass the OBSERVED/PRIMARY state as \`cause_state\` (NEVER the hypothetical flipped state). For non-binary causes (3+ states, e.g. LOW/AVG/HIGH) with "(rather than X=x')", ALSO pass \`alt_cause_state="x'"\`. Do NOT pass \`factual_cause_state\` or \`factual_target_state\`.
 
 Template (adapt variables/states/branch strictly to the query):
 \`\`\`python
@@ -990,7 +990,11 @@ function buildTypedTools() {
               description: 'Map of evidence or intervention variable name -> exact BIF state.'
             },
             output_var: { type: 'string', description: 'Exact target variable name.' },
-            output_val: { type: 'string', description: 'Exact target state name.' }
+            output_val: { type: 'string', description: 'Exact target state name.' },
+            contrast_state: {
+              type: 'string',
+              description: 'Optional alternative cause state x0 for Li & Pearl (2024) non-binary pairwise PNS counterfactuals.'
+            }
           },
           required: ['label', 'input_vars', 'output_var', 'output_val']
         }
@@ -1267,6 +1271,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
     const llamacppHost = String(body.llamacppHost || 'http://127.0.0.1:8081');
     const useLlguidance = body.useLlguidance !== false;
     const noThink = body.noThink !== false;
+    const captureBaselinePost = body.captureBaselinePost === true;
     const cascadeModelOverride = typeof body.cascadeModel === 'string' && body.cascadeModel.trim() ? body.cascadeModel.trim() : '';
     const taskMeta = (body.taskMeta && typeof body.taskMeta === 'object' ? body.taskMeta : null) as Record<string, unknown> | null;
 
@@ -1346,20 +1351,20 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             body: JSON.stringify({
               profile_id: `mudilab:${strategyId}:${taskMeta?.taskId || 'custom'}`,
               baseline_protocol: 'baseline_v2',
-              environment_mode: 'real_world',
-              execution_mode: 'live_interactive',
-              ui_active: true,
+              environment_mode: captureBaselinePost ? 'controlled' : 'real_world',
+              execution_mode: captureBaselinePost ? 'campaign_batch' : 'live_interactive',
+              ui_active: !captureBaselinePost,
               web_server_active: true,
-              capture_post: false,
-              baseline_blocks: 1,
-              baseline_max_blocks: 2,
-              min_samples: 3,
+              capture_post: captureBaselinePost,
+              baseline_blocks: captureBaselinePost ? 2 : 1,
+              baseline_max_blocks: captureBaselinePost ? 4 : 2,
+              min_samples: captureBaselinePost ? 5 : 3,
               sample_interval_s: 0.15,
-              min_duration_s: 0.45,
-              max_duration_s: 1.2,
+              min_duration_s: captureBaselinePost ? 1.5 : 0.45,
+              max_duration_s: captureBaselinePost ? 4.0 : 1.2,
               record_curve: false
             }),
-            signal: AbortSignal.timeout(10000)
+            signal: AbortSignal.timeout(captureBaselinePost ? 20000 : 10000)
           });
           if (bResp.ok) {
             const bData = (await bResp.json()) as Record<string, unknown>;
@@ -1562,18 +1567,29 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               totalPromptTokens += 280;
               totalCompletionTokens += 24;
             }
+            const expContrast = typeof taskMeta?.contrastState === 'string' && taskMeta.contrastState ? taskMeta.contrastState : undefined;
             const out = await runPythonBridge<Record<string, unknown>>({
               action: 'normalize_and_infer',
               suiteId,
               networkVariant,
               rawLabel: expLabel,
-              rawPayload: { input: expInput, output: { [expTargetVar]: expTargetState } }
+              rawPayload: {
+                input: expInput,
+                output: { [expTargetVar]: expTargetState },
+                ...(expContrast ? { contrast_state: expContrast } : {})
+              }
             });
             toolResult = out;
             toolCalls.push({
               caller: 'llm',
               name: 'cau_inference',
-              args: { label: expLabel, input_vars: expInput, output_var: expTargetVar, output_val: expTargetState },
+              args: {
+                label: expLabel,
+                input_vars: expInput,
+                output_var: expTargetVar,
+                output_val: expTargetState,
+                ...(expContrast ? { contrast_state: expContrast } : {})
+              },
               ok: Boolean(out.ok),
               invocationMode: 'native_tool_call'
             });
@@ -1592,6 +1608,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           }
         } else if (strategyId === 'B4_py_pgmpy_codegen') {
           const ramo = String(taskMeta?.ramo || 'cond_prob');
+          const expContrast = typeof taskMeta?.contrastState === 'string' && taskMeta.contrastState ? taskMeta.contrastState : null;
           const nodes = (netSummary.nodes as Array<{ name: string; states: string[] }>) || [];
           const wrongNode = nodes.find((n) => n.name !== expTargetVar && !Object.keys(expInput).includes(n.name));
           const targetVarUse = r > successThreshold && wrongNode ? wrongNode.name : expTargetVar;
@@ -1604,9 +1621,10 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                 : ramo === 'counterfactual'
                   ? 'compute_counterfactual_pns'
                   : 'compute_cond_prob';
+          const altArg = expContrast ? `, alt_cause_state=${JSON.stringify(expContrast)}` : '';
           const simScript =
             ramo === 'counterfactual'
-              ? `from mudilab_pgmpy_helper import load_certified_model, compute_counterfactual_pns\nmodel = load_certified_model()\nres = compute_counterfactual_pns(model, ${JSON.stringify(targetVarUse)}, ${JSON.stringify(targetStateUse)}, ${JSON.stringify(Object.keys(expInput)[0] || '')}, ${JSON.stringify(Object.values(expInput)[0] || '')})\nprint(res["answer"])`
+              ? `from mudilab_pgmpy_helper import load_certified_model, compute_counterfactual_pns\nmodel = load_certified_model()\nres = compute_counterfactual_pns(model, ${JSON.stringify(targetVarUse)}, ${JSON.stringify(targetStateUse)}, ${JSON.stringify(Object.keys(expInput)[0] || '')}, ${JSON.stringify(Object.values(expInput)[0] || '')}${altArg})\nprint(res["answer"])`
               : `from mudilab_pgmpy_helper import load_certified_model, ${fnName}\nmodel = load_certified_model()\nres = ${fnName}(model, ${JSON.stringify(targetVarUse)}, ${JSON.stringify(targetStateUse)}, ${JSON.stringify(expInput)})\nprint(res["answer"])`;
           steps.push({
             name: 'pgmpy_python_codegen',
@@ -1718,12 +1736,17 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             const wrongNode = nodes.find((n) => n.name !== expTargetVar && !Object.keys(expInput).includes(n.name));
             const wrongState = wrongNode ? wrongNode.states[0] : expTargetState;
             const badTargetVar = wrongNode ? wrongNode.name : expTargetVar;
+            const expContrast = typeof taskMeta?.contrastState === 'string' && taskMeta.contrastState ? taskMeta.contrastState : undefined;
             const out = await runPythonBridge<Record<string, unknown>>({
               action: 'normalize_and_infer',
               suiteId,
               networkVariant,
               rawLabel: expLabel,
-              rawPayload: { input: expInput, output: { [badTargetVar]: wrongState } }
+              rawPayload: {
+                input: expInput,
+                output: { [badTargetVar]: wrongState },
+                ...(expContrast ? { contrast_state: expContrast } : {})
+              }
             });
             toolResult = out;
             toolCalls.push({
@@ -1739,18 +1762,29 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             predictedTargetState = wrongState;
             finalAnswer = String(out.answer || '');
           } else {
+            const expContrast = typeof taskMeta?.contrastState === 'string' && taskMeta.contrastState ? taskMeta.contrastState : undefined;
             const out = await runPythonBridge<Record<string, unknown>>({
               action: 'normalize_and_infer',
               suiteId,
               networkVariant,
               rawLabel: expLabel,
-              rawPayload: { input: expInput, output: { [expTargetVar]: expTargetState } }
+              rawPayload: {
+                input: expInput,
+                output: { [expTargetVar]: expTargetState },
+                ...(expContrast ? { contrast_state: expContrast } : {})
+              }
             });
             toolResult = out;
             toolCalls.push({
               caller: 'python',
               name: 'cau_inference',
-              args: { label: expLabel, input_vars: expInput, output_var: expTargetVar, output_val: expTargetState },
+              args: {
+                label: expLabel,
+                input_vars: expInput,
+                output_var: expTargetVar,
+                output_val: expTargetState,
+                ...(expContrast ? { contrast_state: expContrast } : {})
+              },
               ok: Boolean(out.ok),
               invocationMode: 'python_orchestrated_call'
             });
@@ -1953,6 +1987,12 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                   typeof rawOutVarRaw === 'string' && rawOutVarRaw
                     ? { [rawOutVarRaw]: rawOutValRaw ?? '' }
                     : outObj ?? (rawOutVarRaw != null ? { __invalid_output_var__: rawOutVarRaw } : {});
+                const rawContrast =
+                  typeof tc.arguments.contrast_state === 'string'
+                    ? tc.arguments.contrast_state
+                    : typeof tc.arguments.alt_cause_state === 'string'
+                      ? tc.arguments.alt_cause_state
+                      : '';
                 const inf = await runPythonBridge<Record<string, unknown>>({
                   action: 'normalize_and_infer',
                   suiteId,
@@ -1960,7 +2000,8 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                   rawLabel: typeof rawLblVal === 'object' && rawLblVal !== null ? JSON.stringify(rawLblVal) : rawLbl,
                   rawPayload: {
                     input: rawInput,
-                    output: rawOutputPayload
+                    output: rawOutputPayload,
+                    ...(rawContrast ? { contrast_state: rawContrast } : {})
                   }
                 });
                 toolResult = inf;
@@ -2383,7 +2424,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                 completion_tokens: totalCompletionTokens
               }
             }),
-            signal: AbortSignal.timeout(10000)
+            signal: AbortSignal.timeout(captureBaselinePost ? 25000 : 10000)
           });
           bridgeClosed = true;
           if (fResp.ok) {
@@ -2487,6 +2528,14 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           ? taskMeta.evidence
           : taskMeta.intervention) || {};
         const isDirectNoTool = strategyMeta.track === 'C0';
+        const predictedContrastState =
+          typeof toolResult?.contrastState === 'string'
+            ? toolResult.contrastState
+            : typeof toolResult?.normalized_contrast_state === 'string'
+              ? toolResult.normalized_contrast_state
+              : typeof toolResult?.predictedContrastState === 'string'
+                ? toolResult.predictedContrastState
+                : null;
         verdict = await runPythonBridge<Record<string, unknown>>({
           action: 'evaluate',
           ramo: taskMeta.ramo,
@@ -2494,6 +2543,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           expectedInput: expIn,
           expectedTargetVar: taskMeta.targetVariable,
           expectedTargetState: taskMeta.targetState,
+          expectedContrastState: taskMeta.contrastState ?? null,
           expectedProbability: taskMeta.expectedProbability ?? null,
           expectedLower: taskMeta.expectedLower ?? null,
           expectedUpper: taskMeta.expectedUpper ?? null,
@@ -2502,6 +2552,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
           predictedInput,
           predictedTargetVar,
           predictedTargetState,
+          predictedContrastState,
           predictedProbability: toolResult?.probability ?? null,
           predictedLower: toolResult?.lower ?? null,
           predictedUpper: toolResult?.upper ?? null,

@@ -387,118 +387,134 @@
     },
     {
       "task_id": "SACHS_CF01",
-      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that Erk phosphorylation is LOW (rather than Erk phosphorylation is AVG) is both necessary and sufficient for Akt phosphorylation is LOW.",
+      "query": "Compute the Li-Pearl non-binary Probability of Necessity and Sufficiency (PNS) bounds that Erk phosphorylation is LOW (rather than Erk phosphorylation is AVG) is both necessary and sufficient for Akt phosphorylation is LOW.",
       "ramo": "counterfactual",
       "etichetta_attesa": "counterfactual",
       "evidence": {},
       "intervention": {
         "Erk": "LOW"
       },
+      "contrast_state": "AVG",
       "target_variable": "Akt",
       "target_state": "LOW",
       "expected_probability": null,
-      "expected_lower": 0.1070155248,
-      "expected_upper": 0.4359480742,
+      "expected_lower": 0.0,
+      "expected_upper": 0.2590900204,
       "expected_decision": null,
       "network_variant": "base",
       "network_sha256": "b7bd3931192f9e529f0f88bba15fca6cc61ba3c805d5c8ae57eba57ed3b332ec",
       "split": "dev",
-      "oracle_method": "tian_pearl_pns_bounds",
-      "estimand": "PNS"
+      "oracle_method": "li_pearl_2024_nonbinary_pns_bounds",
+      "estimand": "PNS_nonbinary_pairwise",
+      "estimand_formula": "P(Y_{x1} = y, Y_{x0} != y)",
+      "reference": "Li & Pearl (2024), AAAI-24 (arXiv:2208.09568)"
     },
     {
       "task_id": "SACHS_CF02",
-      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that Mek phosphorylation is LOW (rather than Mek phosphorylation is AVG) is both necessary and sufficient for Akt phosphorylation is LOW.",
+      "query": "Compute the Li-Pearl non-binary Probability of Necessity and Sufficiency (PNS) bounds that Mek phosphorylation is LOW (rather than Mek phosphorylation is AVG) is both necessary and sufficient for Akt phosphorylation is LOW.",
       "ramo": "counterfactual",
       "etichetta_attesa": "counterfactual",
       "evidence": {},
       "intervention": {
         "Mek": "LOW"
       },
+      "contrast_state": "AVG",
       "target_variable": "Akt",
       "target_state": "LOW",
       "expected_probability": null,
-      "expected_lower": 0.0087657441,
-      "expected_upper": 0.4081770681,
+      "expected_lower": 0.0,
+      "expected_upper": 0.4145886689,
       "expected_decision": null,
       "network_variant": "perturbed",
       "network_sha256": "4159c0d819ea00ccd623ac98d1c2d8fb478a76f996833bf1b07f504d366a8d50",
       "split": "dev",
-      "oracle_method": "tian_pearl_pns_bounds",
-      "estimand": "PNS"
+      "oracle_method": "li_pearl_2024_nonbinary_pns_bounds",
+      "estimand": "PNS_nonbinary_pairwise",
+      "estimand_formula": "P(Y_{x1} = y, Y_{x0} != y)",
+      "reference": "Li & Pearl (2024), AAAI-24 (arXiv:2208.09568)"
     },
     {
       "task_id": "SACHS_CF03",
-      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that Mek phosphorylation is LOW (rather than Mek phosphorylation is AVG) is both necessary and sufficient for Erk phosphorylation is LOW.",
+      "query": "Compute the Li-Pearl non-binary Probability of Necessity and Sufficiency (PNS) bounds that Mek phosphorylation is LOW (rather than Mek phosphorylation is AVG) is both necessary and sufficient for Erk phosphorylation is LOW.",
       "ramo": "counterfactual",
       "etichetta_attesa": "counterfactual",
       "evidence": {},
       "intervention": {
         "Mek": "LOW"
       },
+      "contrast_state": "AVG",
       "target_variable": "Erk",
       "target_state": "LOW",
       "expected_probability": null,
-      "expected_lower": 0.1735106373,
+      "expected_lower": 0.1455508174,
       "expected_upper": 0.2551614239,
       "expected_decision": null,
       "network_variant": "base",
       "network_sha256": "b7bd3931192f9e529f0f88bba15fca6cc61ba3c805d5c8ae57eba57ed3b332ec",
       "split": "dev",
-      "oracle_method": "tian_pearl_pns_bounds",
-      "estimand": "PNS"
+      "oracle_method": "li_pearl_2024_nonbinary_pns_bounds",
+      "estimand": "PNS_nonbinary_pairwise",
+      "estimand_formula": "P(Y_{x1} = y, Y_{x0} != y)",
+      "reference": "Li & Pearl (2024), AAAI-24 (arXiv:2208.09568)"
     },
     {
       "task_id": "SACHS_CF04",
-      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that PIP3 concentration is LOW (rather than PIP3 concentration is AVG) is both necessary and sufficient for PIP2 concentration is LOW.",
+      "query": "Compute the Li-Pearl non-binary Probability of Necessity and Sufficiency (PNS) bounds that PIP3 concentration is LOW (rather than PIP3 concentration is AVG) is both necessary and sufficient for PIP2 concentration is LOW.",
       "ramo": "counterfactual",
       "etichetta_attesa": "counterfactual",
       "evidence": {},
       "intervention": {
         "PIP3": "LOW"
       },
+      "contrast_state": "AVG",
       "target_variable": "PIP2",
       "target_state": "LOW",
       "expected_probability": null,
-      "expected_lower": 0.1453258398,
+      "expected_lower": 0.0,
       "expected_upper": 0.3219958199,
       "expected_decision": null,
       "network_variant": "perturbed",
       "network_sha256": "4159c0d819ea00ccd623ac98d1c2d8fb478a76f996833bf1b07f504d366a8d50",
       "split": "held-out",
-      "oracle_method": "tian_pearl_pns_bounds",
-      "estimand": "PNS"
+      "oracle_method": "li_pearl_2024_nonbinary_pns_bounds",
+      "estimand": "PNS_nonbinary_pairwise",
+      "estimand_formula": "P(Y_{x1} = y, Y_{x0} != y)",
+      "reference": "Li & Pearl (2024), AAAI-24 (arXiv:2208.09568)"
     },
     {
       "task_id": "SACHS_CF05",
-      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that PKA activity is LOW (rather than PKA activity is AVG) is both necessary and sufficient for Akt phosphorylation is LOW.",
+      "query": "Compute the Li-Pearl non-binary Probability of Necessity and Sufficiency (PNS) bounds that PKA activity is LOW (rather than PKA activity is AVG) is both necessary and sufficient for Akt phosphorylation is LOW.",
       "ramo": "counterfactual",
       "etichetta_attesa": "counterfactual",
       "evidence": {},
       "intervention": {
         "PKA": "LOW"
       },
+      "contrast_state": "AVG",
       "target_variable": "Akt",
       "target_state": "LOW",
       "expected_probability": null,
       "expected_lower": 0.0,
-      "expected_upper": 0.3117118224,
+      "expected_upper": 0.327830634,
       "expected_decision": null,
       "network_variant": "base",
       "network_sha256": "b7bd3931192f9e529f0f88bba15fca6cc61ba3c805d5c8ae57eba57ed3b332ec",
       "split": "held-out",
-      "oracle_method": "tian_pearl_pns_bounds",
-      "estimand": "PNS"
+      "oracle_method": "li_pearl_2024_nonbinary_pns_bounds",
+      "estimand": "PNS_nonbinary_pairwise",
+      "estimand_formula": "P(Y_{x1} = y, Y_{x0} != y)",
+      "reference": "Li & Pearl (2024), AAAI-24 (arXiv:2208.09568)"
     },
     {
       "task_id": "SACHS_CF06",
-      "query": "Compute the Tian-Pearl Probability of Necessity and Sufficiency (PNS) bounds that PKA activity is LOW (rather than PKA activity is AVG) is both necessary and sufficient for Erk phosphorylation is LOW.",
+      "query": "Compute the Li-Pearl non-binary Probability of Necessity and Sufficiency (PNS) bounds that PKA activity is LOW (rather than PKA activity is AVG) is both necessary and sufficient for Erk phosphorylation is LOW.",
       "ramo": "counterfactual",
       "etichetta_attesa": "counterfactual",
       "evidence": {},
       "intervention": {
         "PKA": "LOW"
       },
+      "contrast_state": "AVG",
       "target_variable": "Erk",
       "target_state": "LOW",
       "expected_probability": null,
@@ -508,8 +524,10 @@
       "network_variant": "perturbed",
       "network_sha256": "4159c0d819ea00ccd623ac98d1c2d8fb478a76f996833bf1b07f504d366a8d50",
       "split": "held-out",
-      "oracle_method": "tian_pearl_pns_bounds",
-      "estimand": "PNS"
+      "oracle_method": "li_pearl_2024_nonbinary_pns_bounds",
+      "estimand": "PNS_nonbinary_pairwise",
+      "estimand_formula": "P(Y_{x1} = y, Y_{x0} != y)",
+      "reference": "Li & Pearl (2024), AAAI-24 (arXiv:2208.09568)"
     }
   ]
 }

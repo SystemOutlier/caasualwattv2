@@ -1,8 +1,14 @@
 """Windows EMI (Energy Metering Interface) pure-ctypes backend & v2 adapter.
 
 No admin privileges required. Reads cumulative energy in picowatt-hours (pWh)
-via IOCTL_EMI_GET_MEASUREMENT on the CPU package device, selecting channels by
-name token (PKG), never by hardcoded array index. 1 pWh = 3.6e-9 J.
+via IOCTL_EMI_GET_MEASUREMENT on compatible Windows EMI v2 CPU package devices,
+selecting channels by driver-provided name token (PKG), never by hardcoded array
+index. 1 pWh = 3.6e-9 J.
+
+Compatibility limits:
+- Requires EMI version 2 (`EMI_VERSION_V2`); EMI v1 devices are intentionally rejected.
+- Depends on driver-exposed channel naming containing the `PKG` token; compatibility
+  is therefore hardware/driver-dependent and not guaranteed across all Windows 11 hosts.
 """
 from __future__ import annotations
 
@@ -423,6 +429,8 @@ class WindowsEMIEnergySource(EnergySource):
                 "cumulative counter; delta between two reads (1 pWh = 3.6e-9 J)",
                 "driver timestamp is 100-ns units (monotonic delta verified; not mapped to wall clock)",
                 "package-level CPU counter, not per-process; do not sum PP0/PP1 with PKG",
+                "requires EMI v2 device interface (EMI v1 devices rejected) and driver channel token 'PKG' (not guaranteed on all Windows 11 hosts)",
+                "VALID quality badge denotes internal quality-gate compliance, not ISO/IEC GUM external calibration",
             ),
             reason=None if self.available else (getattr(self._backend, "last_error", None) or "backend unavailable"),
         )

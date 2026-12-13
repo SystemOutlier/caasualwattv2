@@ -1257,6 +1257,8 @@ export interface McNemarExactResult {
   oddsRatioUndefinedReason: string | null;
   hasRepeatedReplicates: boolean;
   unitOfAnalysis: 'paired_task_replicate';
+  isConfirmatory: boolean;
+  suppressionReason: string | null;
   note: string | null;
 }
 
@@ -1290,6 +1292,7 @@ export interface PairedComparison {
   judgeCalibrationStatus: MaefJudgeCalibrationStatus | null;
   isVerifiedComparison: boolean;
   mcnemarExact: McNemarExactResult;
+  primaryConfirmatoryMethod?: 'task_cluster_bootstrap' | 'task_cluster_bootstrap_and_exact_mcnemar';
   candidateMeanPartialScore: number | null;
   referenceMeanPartialScore: number | null;
   partialScoreDifference: number | null;

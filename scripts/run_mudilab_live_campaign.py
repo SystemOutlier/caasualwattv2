@@ -5,13 +5,87 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import hashlib
 import json
 import math
 from pathlib import Path
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
 from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+MUDILAB_DATA_ROOT = REPO_ROOT / "mudilab_sut" / "data"
+
+BENCHMARK_TRACKED_FILES: dict[str, Path] = {
+    "insurance/insurance_grafo.bif": MUDILAB_DATA_ROOT / "insurance" / "insurance_grafo.bif",
+    "insurance/insurance_grafo_perturbato.bif": MUDILAB_DATA_ROOT / "insurance" / "insurance_grafo_perturbato.bif",
+    "insurance/benchmark_161.csv": MUDILAB_DATA_ROOT / "insurance" / "benchmark_161.csv",
+    "bnlearn/asia.bif": MUDILAB_DATA_ROOT / "bnlearn" / "asia.bif",
+    "bnlearn/asia_perturbed.bif": MUDILAB_DATA_ROOT / "bnlearn" / "asia_perturbed.bif",
+    "bnlearn/asia_benchmark.json": MUDILAB_DATA_ROOT / "bnlearn" / "asia_benchmark.json",
+    "bnlearn/sachs.bif": MUDILAB_DATA_ROOT / "bnlearn" / "sachs.bif",
+    "bnlearn/sachs_perturbed.bif": MUDILAB_DATA_ROOT / "bnlearn" / "sachs_perturbed.bif",
+    "bnlearn/sachs_benchmark.json": MUDILAB_DATA_ROOT / "bnlearn" / "sachs_benchmark.json",
+}
+
+
+def compute_benchmark_manifest() -> dict[str, Any]:
+    """Compute a deterministic SHA-256 manifest of all certified NCAS benchmark artifacts."""
+    files: dict[str, str] = {}
+    for rel_key, path in sorted(BENCHMARK_TRACKED_FILES.items()):
+        if path.exists():
+            files[rel_key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    oracle_version = "mudilab-oracle/2.3.0"
+    try:
+        if str(REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(REPO_ROOT))
+        from mudilab_sut.fixed_core.evaluator import ORACLE_VERSION  # type: ignore
+        oracle_version = str(ORACLE_VERSION)
+    except Exception:
+        pass
+    core_payload = {
+        "oracleVersion": oracle_version,
+        "pnsNonBinaryPolicy": "li_pearl_2024_explicit_pairwise",
+        "files": files,
+    }
+    manifest_sha = hashlib.sha256(
+        json.dumps(core_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return {
+        **core_payload,
+        "manifestSha256": manifest_sha,
+    }
+
+
+def build_task_snapshot(suite_id: str, task: dict[str, Any]) -> dict[str, Any]:
+    """Canonical ground-truth snapshot of a single benchmark task for cryptographic traceability."""
+    snap = {
+        "suiteId": suite_id,
+        "taskId": task.get("taskId"),
+        "networkVariant": task.get("networkVariant"),
+        "networkSha256": task.get("networkSha256"),
+        "query": task.get("query"),
+        "ramo": task.get("ramo"),
+        "expectedLabel": task.get("expectedLabel"),
+        "evidence": task.get("evidence") or {},
+        "intervention": task.get("intervention") or {},
+        "contrastState": task.get("contrastState") or None,
+        "targetVariable": task.get("targetVariable"),
+        "targetState": task.get("targetState"),
+        "expectedProbability": task.get("expectedProbability"),
+        "expectedLower": task.get("expectedLower"),
+        "expectedUpper": task.get("expectedUpper"),
+        "expectedDecision": task.get("expectedDecision"),
+        "oracleMethod": task.get("oracleMethod"),
+    }
+    snap_sha = hashlib.sha256(
+        json.dumps(snap, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    snap["taskSnapshotSha256"] = snap_sha
+    return snap
 
 STRATEGIES = [
     "C0_direct_llm",
@@ -24,6 +98,137 @@ STRATEGIES = [
     "B5_py_constrained_verified",
     "B6_py_energy_cascade",
 ]
+
+STRATEGY_ALIASES: dict[str, str] = {
+    "C0": "C0_direct_llm",
+    "A1": "A1_llm_tools_fixed",
+    "A2": "A2_llm_tools_typed",
+    "B1": "B1_py_number_only",
+    "B2": "B2_py_explained",
+    "B3": "B3_py_single_pass",
+    "B4": "B4_py_pgmpy_codegen",
+    "B5": "B5_py_constrained_verified",
+    "B6": "B6_py_energy_cascade",
+}
+
+
+def normalize_strategy_id(raw: str) -> str:
+    key = raw.strip()
+    return STRATEGY_ALIASES.get(key.upper(), key)
+
+
+def normalize_split_name(raw: str | None) -> str:
+    s = (raw or "all").strip().lower().replace("_", "-")
+    if s in ("held-out", "heldout", "test"):
+        return "held-out"
+    if s == "dev":
+        return "dev"
+    return "all"
+
+
+CODE_PROVENANCE_FILES: tuple[str, ...] = (
+    "mudilab_sut/fixed_core/bif_engine.py",
+    "mudilab_sut/fixed_core/evaluator.py",
+    "mudilab_sut/fixed_core/causal_tool.py",
+    "mudilab_sut/fixed_core/semantic_verifier.py",
+    "mudilab_sut/fixed_core/independent_certifier.py",
+    "mudilab_sut/fixed_core/bnlearn_generator.py",
+    "src/server/mudilabService.ts",
+    "scripts/run_mudilab_live_campaign.py",
+)
+
+
+def compute_code_provenance() -> dict[str, Any]:
+    """Capture git commit, dirty state, and SHA-256 of core NCAS execution files."""
+    git_commit: str | None = None
+    git_dirty: bool | None = None
+    try:
+        cp = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if cp.returncode == 0:
+            git_commit = cp.stdout.strip() or None
+        st = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if st.returncode == 0:
+            git_dirty = bool(st.stdout.strip())
+    except Exception:
+        pass
+    file_hashes: dict[str, str] = {}
+    for rel in CODE_PROVENANCE_FILES:
+        p = REPO_ROOT / rel
+        if p.exists():
+            file_hashes[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    bundle_sha = hashlib.sha256(
+        json.dumps(file_hashes, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return {
+        "gitCommit": git_commit,
+        "gitDirty": git_dirty,
+        "codeBundleSha256": bundle_sha,
+        "files": file_hashes,
+    }
+
+
+def probe_model_provenance(
+    execution_target: str,
+    models: list[str],
+    ollama_host: str,
+    llamacpp_host: str,
+    use_llguidance: bool,
+) -> dict[str, Any]:
+    """Best-effort runtime model digest/GGUF metadata probe for campaign reproducibility."""
+    info: dict[str, Any] = {
+        "executionTarget": execution_target,
+        "models": {},
+    }
+    if execution_target == "local_llamacpp":
+        info["llamacppHost"] = llamacpp_host
+        info["grammarBackend"] = "llguidance_lark" if use_llguidance else "native_gbnf_json_schema"
+        try:
+            raw = urllib.request.urlopen(f"{llamacpp_host.rstrip('/')}/props", timeout=5).read().decode("utf-8")
+            props = json.loads(raw)
+            info["llamacppProps"] = {
+                "model_path": props.get("model_path") or props.get("default_generation_settings", {}).get("model"),
+                "total_slots": props.get("total_slots"),
+                "n_ctx": props.get("default_generation_settings", {}).get("n_ctx"),
+                "build_info": props.get("build_info"),
+            }
+        except Exception:
+            info["llamacppProps"] = None
+    elif execution_target == "local_ollama":
+        info["ollamaHost"] = ollama_host
+        for m in models:
+            try:
+                req = urllib.request.Request(
+                    f"{ollama_host.rstrip('/')}/api/show",
+                    data=json.dumps({"name": m}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    meta = json.loads(resp.read().decode("utf-8"))
+                details = meta.get("details") if isinstance(meta.get("details"), dict) else {}
+                info["models"][m] = {
+                    "family": details.get("family"),
+                    "parameterSize": details.get("parameter_size"),
+                    "quantizationLevel": details.get("quantization_level"),
+                    "modifiedAt": meta.get("modified_at"),
+                }
+            except Exception:
+                info["models"][m] = None
+    return info
 
 BRANCHES = ["cond_prob", "inter", "coherence", "counterfactual"]
 DIFFICULTIES = ["L1_easy", "L2_medium", "L3_hard"]
@@ -96,34 +301,33 @@ def _classify_task_difficulty_fallback(task: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def select_stratified_tasks(
-    base_url: str,
-    suite_id: str,
+def filter_and_select_tasks(
+    tasks: list[dict[str, Any]],
     per_branch_per_variant: int,
     difficulties: list[str] | None = None,
     by_difficulty: int = 0,
+    split_filter: str = "all",
 ) -> list[dict[str, Any]]:
-    data = json.loads(urllib.request.urlopen(f"{base_url}/api/mudilab/suite/{suite_id}", timeout=20).read().decode())
-    tasks = data["tasks"]
-    missing_diff = any(not t.get("difficulty") for t in tasks)
-    if missing_diff:
-        print(
-            f"Note: {base_url} served {suite_id} without 'difficulty' fields (old backend); computing L1/L2/L3 locally.",
-            flush=True,
-        )
-        tasks = [t if t.get("difficulty") else {**t, **_classify_task_difficulty_fallback(t)} for t in tasks]
+    """Pure task-selection helper supporting split isolation (dev / held-out / all) before stratified slicing."""
+    norm_tasks = [t if t.get("difficulty") else {**t, **_classify_task_difficulty_fallback(t)} for t in tasks]
+
+    norm_split = normalize_split_name(split_filter)
+    if norm_split != "all":
+        norm_tasks = [
+            t for t in norm_tasks
+            if normalize_split_name(str(t.get("split") or "")) == norm_split
+        ]
 
     if difficulties and "all" not in difficulties:
         allowed = set(difficulties)
-        tasks = [t for t in tasks if t.get("difficulty") in allowed]
+        norm_tasks = [t for t in norm_tasks if t.get("difficulty") in allowed]
 
     selected: list[dict[str, Any]] = []
     if by_difficulty > 0:
         tiers = [d for d in DIFFICULTIES if not difficulties or "all" in difficulties or d in difficulties]
         for tier in tiers:
-            tier_pool = [t for t in tasks if t.get("difficulty") == tier]
+            tier_pool = [t for t in norm_tasks if t.get("difficulty") == tier]
             tier_pool.sort(key=lambda t: (0 if t["taskId"] == "CP1" else 1, 0 if t["networkVariant"] == "base" else 1, t["taskId"]))
-            # Alternate across branches/variants inside each difficulty tier
             picked_tier: list[dict[str, Any]] = []
             buckets = [
                 [t for t in tier_pool if t["ramo"] == br]
@@ -144,10 +348,42 @@ def select_stratified_tasks(
 
     for ramo in BRANCHES:
         for variant in ("base", "perturbed"):
-            pool = [t for t in tasks if t["ramo"] == ramo and t["networkVariant"] == variant]
-            # Keep CP1 first when available for continuity with the Oct 29 reference query
+            pool = [t for t in norm_tasks if t["ramo"] == ramo and t["networkVariant"] == variant]
+            # Keep CP1 first when available (in dev/all) for continuity with the reference query
             pool.sort(key=lambda t: (0 if t["taskId"] == "CP1" else 1, t["taskId"]))
             selected.extend(pool[:per_branch_per_variant])
+    return selected
+
+
+def select_stratified_tasks(
+    base_url: str,
+    suite_id: str,
+    per_branch_per_variant: int,
+    difficulties: list[str] | None = None,
+    by_difficulty: int = 0,
+    split_filter: str = "all",
+) -> list[dict[str, Any]]:
+    data = json.loads(urllib.request.urlopen(f"{base_url}/api/mudilab/suite/{suite_id}", timeout=20).read().decode())
+    tasks = data["tasks"]
+    if any(not t.get("difficulty") for t in tasks):
+        print(
+            f"Note: {base_url} served {suite_id} without 'difficulty' fields (old backend); computing L1/L2/L3 locally.",
+            flush=True,
+        )
+    selected = filter_and_select_tasks(
+        tasks,
+        per_branch_per_variant=per_branch_per_variant,
+        difficulties=difficulties,
+        by_difficulty=by_difficulty,
+        split_filter=split_filter,
+    )
+    expected_min = by_difficulty * len(DIFFICULTIES) if by_difficulty > 0 else per_branch_per_variant * len(BRANCHES) * 2
+    if len(selected) < expected_min:
+        print(
+            f"Warning: {suite_id} (split={normalize_split_name(split_filter)}) returned {len(selected)} tasks "
+            f"(requested up to {expected_min}).",
+            flush=True,
+        )
     return selected
 
 
@@ -166,6 +402,7 @@ def run_one(
     cascade_model: str = "",
     llamacpp_host: str = "http://127.0.0.1:8081",
     use_llguidance: bool = True,
+    capture_baseline_post: bool = False,
 ) -> dict[str, Any]:
     body_obj: dict[str, Any] = {
         "strategyId": strategy_id,
@@ -175,6 +412,7 @@ def run_one(
         "executionTarget": execution_target,
         "model": model,
         "taskMeta": task,
+        "captureBaselinePost": bool(capture_baseline_post),
     }
     if cascade_model:
         body_obj["cascadeModel"] = cascade_model
@@ -343,6 +581,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://127.0.0.1:3000")
     parser.add_argument("--suites", nargs="+", default=["insurance_161:2", "asia_bnlearn:1", "sachs_bnlearn:1"])
+    parser.add_argument(
+        "--split",
+        choices=["all", "dev", "held-out"],
+        default="all",
+        help="Filter benchmark split before stratified sampling. Use --split held-out for confirmatory thesis validation.",
+    )
     parser.add_argument("--difficulty", nargs="+", default=["all"], choices=["all", *DIFFICULTIES], help="Filter tasks by difficulty tier (L1_easy, L2_medium, L3_hard)")
     parser.add_argument("--by-difficulty", type=int, default=0, help="Sample N tasks per difficulty tier (overrides per-branch count)")
     parser.add_argument("--provider", default="cohere", help="Cloud provider (cohere, nvidia, openrouter, ...) or local_ollama / local_llamacpp")
@@ -350,17 +594,28 @@ def main() -> None:
     parser.add_argument("--ollama-host", default="http://localhost:11434")
     parser.add_argument("--llamacpp-host", default="http://127.0.0.1:8081", help="Optional llama-server host for local_llamacpp (llguidance) micro-benchmark")
     parser.add_argument("--no-llguidance", action="store_true", help="Disable llguidance Lark grammar on local_llamacpp (use native llama-server json_schema GBNF)")
+    parser.add_argument(
+        "--baseline-v2-full",
+        action="store_true",
+        help="Capture full baseline-v2 (both pre-load and post-load idle baselines, drift %, uncertainty, and session diagnostics) on local hardware runs.",
+    )
     parser.add_argument("--models", nargs="+", default=["command-r7b-12-2024", "command-a-03-2025"])
     parser.add_argument("--cascade-model", default="", help="Optional fallback model for B6_py_energy_cascade (e.g. qwen3:14b)")
-    parser.add_argument("--strategies", nargs="+", default=STRATEGIES, help="Subset of strategies to execute")
+    parser.add_argument("--strategies", nargs="+", default=STRATEGIES, help="Subset of strategies to execute (supports aliases like B3, B5, C0)")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--delay", type=float, default=3.0)
     parser.add_argument("--retries", type=int, default=2, help="Max attempts per run on transient errors (default 2)")
     parser.add_argument("--timeout", type=int, default=0, help="Per-run HTTP timeout in seconds (0=auto: 180s local, 180s cloud)")
     parser.add_argument("--max-jobs", type=int, default=0)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--allow-stale-resume",
+        action="store_true",
+        help="Allow --resume even if benchmarkManifest or taskSnapshotSha256 differs (NOT recommended for thesis runs).",
+    )
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
+    args.strategies = [normalize_strategy_id(s) for s in args.strategies]
 
     if args.target == "auto":
         prov_l = args.provider.lower()
@@ -374,18 +629,18 @@ def main() -> None:
         execution_target = args.target
     timeout_s = args.timeout if args.timeout > 0 else 180
 
-    out_path = Path(args.out)
-    existing_ok: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-    if args.resume and out_path.exists():
-        prev = json.loads(out_path.read_text(encoding="utf-8"))
-        for r in prev.get("runs", []):
-            if r.get("verdict") is not None and r.get("executionStatus") != "FAILED_BEFORE_INFERENCE":
-                k = (r.get("suiteId", ""), r.get("taskId", ""), r.get("strategyId", ""), r.get("model", ""))
-                existing_ok[k] = r
-        print(f"Resuming from {out_path}: keeping {len(existing_ok)} completed runs.", flush=True)
-
-    jobs: list[tuple[str, dict[str, Any], str, str]] = []
+    current_manifest = compute_benchmark_manifest()
+    code_provenance = compute_code_provenance()
+    model_provenance = probe_model_provenance(
+        execution_target=execution_target,
+        models=args.models,
+        ollama_host=args.ollama_host,
+        llamacpp_host=args.llamacpp_host,
+        use_llguidance=not args.no_llguidance,
+    )
+    split_counts: dict[str, int] = defaultdict(int)
     suite_tasks: dict[str, list[dict[str, Any]]] = {}
+    task_snapshots: dict[str, dict[str, Any]] = {}
     for spec in args.suites:
         sid, cnt_s = spec.split(":")
         tasks = select_stratified_tasks(
@@ -394,8 +649,56 @@ def main() -> None:
             int(cnt_s),
             difficulties=args.difficulty,
             by_difficulty=args.by_difficulty,
+            split_filter=args.split,
         )
         suite_tasks[sid] = tasks
+        for t in tasks:
+            sp = normalize_split_name(str(t.get("split") or "unknown")) if t.get("split") else "unknown"
+            split_counts[sp] += 1
+            snap = build_task_snapshot(sid, t)
+            snap["split"] = t.get("split")
+            task_snapshots[f"{sid}::{t['taskId']}"] = snap
+    if args.split != "held-out" and split_counts.get("dev", 0) > 0:
+        print(
+            f"Note: selected task pool includes {split_counts['dev']} 'dev' task(s) "
+            f"(splitCounts={dict(split_counts)}). Pass --split held-out for confirmatory held-out validation.",
+            flush=True,
+        )
+
+    out_path = Path(args.out)
+    existing_ok: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    if args.resume and out_path.exists():
+        prev = json.loads(out_path.read_text(encoding="utf-8"))
+        prev_manifest = prev.get("benchmarkManifest") if isinstance(prev.get("benchmarkManifest"), dict) else None
+        prev_manifest_sha = prev_manifest.get("manifestSha256") if prev_manifest else None
+        if prev_manifest_sha != current_manifest["manifestSha256"] and not args.allow_stale_resume:
+            raise SystemExit(
+                f"ABORT (--resume fail-closed): benchmarkManifest mismatch in {out_path}.\n"
+                f"  cached manifestSha256 : {prev_manifest_sha}\n"
+                f"  current manifestSha256: {current_manifest['manifestSha256']}\n"
+                f"Re-run to a fresh --out file (recommended) or pass --allow-stale-resume explicitly."
+            )
+        stale_skipped = 0
+        for r in prev.get("runs", []):
+            if r.get("verdict") is not None and r.get("executionStatus") != "FAILED_BEFORE_INFERENCE":
+                k = (r.get("suiteId", ""), r.get("taskId", ""), r.get("strategyId", ""), r.get("model", ""))
+                snap = task_snapshots.get(f"{k[0]}::{k[1]}")
+                if snap is not None and not args.allow_stale_resume:
+                    if (
+                        r.get("taskSnapshotSha256") != snap["taskSnapshotSha256"]
+                        or r.get("query") != snap["query"]
+                    ):
+                        stale_skipped += 1
+                        continue
+                existing_ok[k] = r
+        print(
+            f"Resuming from {out_path}: keeping {len(existing_ok)} hash-verified runs "
+            f"(skipped {stale_skipped} stale).",
+            flush=True,
+        )
+
+    jobs: list[tuple[str, dict[str, Any], str, str]] = []
+    for sid, tasks in suite_tasks.items():
         for model in args.models:
             for strat in args.strategies:
                 for t in tasks:
@@ -452,9 +755,17 @@ def main() -> None:
         doc = {
             "title": "MUDILab Live Experimental Campaign — C0, A1-A2, B1-B6 (Insurance + Asia + Sachs)",
             "provider": args.provider,
+            "executionTarget": execution_target,
             "models": all_models,
             "cascadeModel": args.cascade_model or None,
+            "splitFilter": args.split,
+            "splitCounts": dict(split_counts),
+            "baselineProtocol": "baseline_v2_pre_and_post" if args.baseline_v2_full else "baseline_v2_pre_only",
             "suites": {k: len(v) for k, v in suite_tasks.items()},
+            "benchmarkManifest": current_manifest,
+            "codeProvenance": code_provenance,
+            "modelProvenance": model_provenance,
+            "taskSnapshots": task_snapshots,
             "elapsedS": round(elapsed_s, 2),
             "summaries": summaries,
             "pairedMcNemar": paired,
@@ -463,7 +774,13 @@ def main() -> None:
         out_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
         return summaries, paired
 
-    print(f"Running {len(jobs)} live runs (plus {len(existing_ok)} cached)...", flush=True)
+    print(
+        f"Running {len(jobs)} live runs (plus {len(existing_ok)} cached) | "
+        f"split={args.split} ({dict(split_counts)}) | "
+        f"baseline={'pre+post' if args.baseline_v2_full else 'pre-only'} | "
+        f"manifestSha256={current_manifest['manifestSha256'][:12]}...",
+        flush=True,
+    )
     t0 = time.perf_counter()
     new_runs: list[dict[str, Any]] = []
     if args.workers <= 1:
@@ -475,7 +792,13 @@ def main() -> None:
                 cascade_model=args.cascade_model,
                 llamacpp_host=args.llamacpp_host,
                 use_llguidance=not args.no_llguidance,
+                capture_baseline_post=args.baseline_v2_full,
             )
+            snap = task_snapshots.get(f"{sid}::{task['taskId']}")
+            if snap:
+                res["taskSnapshotSha256"] = snap["taskSnapshotSha256"]
+                res["benchmarkManifestSha256"] = current_manifest["manifestSha256"]
+            res["split"] = task.get("split")
             new_runs.append(res)
             ok_flag = res.get("verdict") is not None
             corr_flag = bool(res.get("verdict", {}).get("overallCorrect")) if ok_flag else False
@@ -489,12 +812,19 @@ def main() -> None:
                     run_one, args.base_url, sid, task, strat, args.provider, model,
                     args.retries, args.delay, execution_target, args.ollama_host, timeout_s,
                     args.cascade_model, args.llamacpp_host, not args.no_llguidance,
-                ): (sid, task["taskId"], strat, model)
+                    args.baseline_v2_full,
+                ): (sid, task["taskId"], task.get("split"), strat, model)
                 for sid, task, strat, model in jobs
             }
             done = 0
             for fut in as_completed(futs):
+                sid_f, tid_f, split_f, _, _ = futs[fut]
                 res = fut.result()
+                snap = task_snapshots.get(f"{sid_f}::{tid_f}")
+                if snap:
+                    res["taskSnapshotSha256"] = snap["taskSnapshotSha256"]
+                    res["benchmarkManifestSha256"] = current_manifest["manifestSha256"]
+                res["split"] = split_f
                 new_runs.append(res)
                 done += 1
                 if done % 5 == 0 or done == len(jobs):

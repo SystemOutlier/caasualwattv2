@@ -56,8 +56,8 @@
   <text x="432.1" y="416" text-anchor="middle" font-size="10" font-weight="700" fill="#FFFFFF">206</text>
   <text x="522.5" y="416" font-size="10.5" font-weight="700" fill="#334155">390</text>
   <rect x="52" y="446" width="498" height="46" rx="6" fill="#ECFDF5" stroke="#0F766E" stroke-width="1"/>
-  <text x="62" y="465" font-size="10.4" font-weight="700" fill="#065F46">In B5 (Qwen3.5 4B, n=32): 0 errori in tutte le 5 categorie (32/32 = 100%)</text>
-  <text x="62" y="481" font-size="9.8" fill="#334155">Decodifica GBNF + soft linker + 6 invarianti eliminano il collo di bottiglia del grounding.</text>
+  <text x="62" y="465" font-size="10.2" font-weight="700" fill="#065F46">In B5 (Qwen3.5 4B, fc73d141): 0 errori su 32/32 (IC 95%: 89,3-100%)</text>
+  <text x="62" y="481" font-size="9.7" fill="#334155">Decodifica GBNF + soft linker + 8 invarianti (da rivalidare su split held-out).</text>
   <rect x="588" y="98" width="496" height="408" rx="8" fill="#FAFAFA" stroke="#CBD5E1" stroke-width="1.2"/>
   <rect x="588" y="98" width="496" height="28" rx="8" fill="#FAF5FF"/>
   <text x="600" y="117" font-size="11.5" font-weight="700" fill="#5B21B6">B. Token Generati per Ramo in B5: Overthinking Cloud vs 4B Locale</text>
@@ -103,6 +103,6 @@
   <text x="668" y="192" font-size="10.6" font-weight="700" fill="#991B1B">Overthinking Controfattuale (120B):</text>
   <text x="668" y="208" font-size="10" fill="#334155">• 2.887 tok medi (picco 6.141 tok su CF02)</text>
   <text x="668" y="223" font-size="10" fill="#334155">• 71,1% dell'energia totale sui soli 8 CF (8.983 J/q)</text>
-  <text x="668" y="237" font-size="10" font-weight="700" fill="#0F766E">• Qwen3.5 4B: 103 tok medi, 514 J/q (100%)</text>
-  <text x="36" y="542" font-size="10.5" fill="#64748B">Fonte dati: mudilab_live_local_pc.json (Pannello A) e b5_llamacpp_gbnf_qwen35_4b / b5_nvidia_nemotron_120b (Pannello B, n=32 ciascuno).</text>
+  <text x="668" y="237" font-size="10" font-weight="700" fill="#0F766E">• Qwen3.5 4B: 103 tok medi, 514 J/q (32/32)</text>
+  <text x="36" y="542" font-size="10.2" fill="#64748B">Fonti JSON: mudilab_live_local_pc.json (Pannello A) e b5_llamacpp_gbnf_qwen35_4b_ablation_fc73d141.json / b5_nvidia_nemotron_120b_f29933bd.json (Pannello B).</text>
 </svg>

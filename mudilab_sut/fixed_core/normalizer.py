@@ -70,6 +70,7 @@ class NormalizationTrace:
     output_var: str = ""
     output_val: str = ""
     canonical_label: str = ""
+    contrast_state: str = ""
     adjustments: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     failure_category: str = ""
@@ -354,6 +355,45 @@ def normalize_translation(
         trace.errors.append(f"Counterfactual requires exactly 1 cause variable, got {len(norm_input)}.")
         if not trace.failure_category:
             trace.failure_category = "grounding_arity_mismatch"
+
+    # 3. Optional contrast_state (alternative cause state x0 for Li & Pearl 2024 non-binary PNS)
+    raw_contrast = (
+        data.get("contrast_state")
+        if "contrast_state" in data
+        else data.get("alt_cause_state")
+        if "alt_cause_state" in data
+        else data.get("alt_state")
+        if "alt_state" in data
+        else data.get("counterfactual_alt_state")
+    )
+    if raw_contrast is not None:
+        if isinstance(raw_contrast, (dict, list)):
+            trace.errors.append("Field 'contrast_state' must be a scalar string.")
+            if not trace.failure_category:
+                trace.failure_category = "grounding_parse_error"
+        else:
+            cs_str = str(raw_contrast).strip()
+            if cs_str and cs_str.lower() not in ("none", "null", "n/a", "not necessary", "none_specified"):
+                if trace.canonical_label == "counterfactual" and len(norm_input) == 1:
+                    cause_var, cause_val = next(iter(norm_input.items()))
+                    c_val, c_note = match_state_value(cause_var, cs_str, net)
+                    if c_val is None:
+                        trace.errors.append(
+                            f"Contrast state '{cs_str}' is not a valid state for '{cause_var}'; "
+                            f"allowed: {list(net.nodes[cause_var].states)}."
+                        )
+                        if not trace.failure_category:
+                            trace.failure_category = "grounding_invalid_state"
+                    elif c_val == cause_val:
+                        trace.errors.append(
+                            f"Contrast state '{c_val}' for '{cause_var}' must differ from primary cause state '{cause_val}'."
+                        )
+                        if not trace.failure_category:
+                            trace.failure_category = "grounding_invalid_state"
+                    else:
+                        if c_note:
+                            trace.adjustments.append(f"contrast_state {c_note}")
+                        trace.contrast_state = c_val
 
     trace.ok = len(trace.errors) == 0
     return trace

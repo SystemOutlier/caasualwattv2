@@ -103,6 +103,8 @@ class McNemarExactResult:
     odds_ratio_undefined_reason: str | None
     has_repeated_replicates: bool
     unit_of_analysis: str = "paired_task_replicate"
+    is_confirmatory: bool = True
+    suppression_reason: str | None = None
     note: str | None = None
 
 
@@ -138,6 +140,7 @@ class PairedComparison:
     judge_calibration_status: str | None = None
     is_verified_comparison: bool = True
     mcnemar_exact: McNemarExactResult | None = None
+    primary_confirmatory_method: str = "task_cluster_bootstrap_and_exact_mcnemar"
     candidate_mean_partial_score: float | None = None
     reference_mean_partial_score: float | None = None
     partial_score_difference: float | None = None
@@ -159,7 +162,15 @@ def compute_exact_mcnemar_test(
     *,
     has_repeated_replicates: bool = False,
 ) -> McNemarExactResult:
-    """Exact two-sided binomial McNemar test over paired scored outcomes (valid for any n)."""
+    """Exact two-sided binomial McNemar test over paired scored outcomes.
+
+    Confirmatory p-values are computed ONLY when each task contributes a single
+    independent paired observation (`has_repeated_replicates=False`). When
+    multiple replicates per task are present, observations are clustered and
+    violate McNemar's independence assumption: p-values and odds ratios are
+    suppressed (`None`, `is_confirmatory=False`) so task-cluster bootstrap is
+    enforced as the primary confirmatory inference.
+    """
     if len(candidate_rows) != len(reference_rows):
         raise ValueError("candidate_rows and reference_rows must have equal length")
 
@@ -199,6 +210,26 @@ def compute_exact_mcnemar_test(
             odds_ratio=None,
             odds_ratio_undefined_reason="no_paired_scored_observations",
             has_repeated_replicates=has_repeated_replicates,
+            is_confirmatory=False,
+            suppression_reason="no_paired_scored_observations",
+            note=";".join(note_parts),
+        )
+
+    if has_repeated_replicates:
+        return McNemarExactResult(
+            n_paired_scored=n_paired_scored,
+            n_both_correct=a,
+            n_candidate_only_correct=b,
+            n_reference_only_correct=c,
+            n_both_incorrect=d,
+            discordant_pairs=discordant,
+            exact_p_value=None,
+            mid_p_value=None,
+            odds_ratio=None,
+            odds_ratio_undefined_reason="suppressed_due_to_repeated_replicates_per_task",
+            has_repeated_replicates=True,
+            is_confirmatory=False,
+            suppression_reason="multiple_replicates_per_task_violate_independence_use_task_cluster_bootstrap",
             note=";".join(note_parts),
         )
 
@@ -215,7 +246,9 @@ def compute_exact_mcnemar_test(
             mid_p_value=1.0,
             odds_ratio=None,
             odds_ratio_undefined_reason="no_discordant_pairs",
-            has_repeated_replicates=has_repeated_replicates,
+            has_repeated_replicates=False,
+            is_confirmatory=True,
+            suppression_reason=None,
             note=";".join(note_parts),
         )
 
@@ -247,7 +280,9 @@ def compute_exact_mcnemar_test(
         mid_p_value=mid_p,
         odds_ratio=odds_ratio,
         odds_ratio_undefined_reason=or_reason,
-        has_repeated_replicates=has_repeated_replicates,
+        has_repeated_replicates=False,
+        is_confirmatory=True,
+        suppression_reason=None,
         note=";".join(note_parts) if note_parts else None,
     )
 
@@ -415,6 +450,11 @@ def compare_paired_candidates(
         judge_calibration_status=judge_calibration_status,
         is_verified_comparison=is_verified_comparison,
         mcnemar_exact=mcnemar_exact,
+        primary_confirmatory_method=(
+            "task_cluster_bootstrap"
+            if mcnemar_exact.has_repeated_replicates
+            else "task_cluster_bootstrap_and_exact_mcnemar"
+        ),
         candidate_mean_partial_score=cm["partial_score"],
         reference_mean_partial_score=rm["partial_score"],
         partial_score_difference=differences["partial_score"],

@@ -1906,6 +1906,46 @@ class WorkloadsAndEvaluationTests(unittest.TestCase):
         self.assertIsNotNone(comp.partial_score_difference_ci95)
         assert comp.partial_score_difference_ci95 is not None
         self.assertGreater(comp.partial_score_difference_ci95.lower or 0.0, 0.0)
+        self.assertEqual(comp.primary_confirmatory_method, "task_cluster_bootstrap_and_exact_mcnemar")
+        self.assertTrue(comp.mcnemar_exact.is_confirmatory)
+        self.assertIsNone(comp.mcnemar_exact.suppression_reason)
+
+        # 3b. Multiple replicates per task -> suppress confirmatory McNemar p-values, keep task-cluster bootstrap
+        rep_obs = []
+        for i in range(10):
+            tid = f"rt{i:02d}"
+            for rep in ("r1", "r2"):
+                c_ok = i < 8
+                r_ok = i < 3
+                rep_obs.append(
+                    PairedTaskObservation(
+                        "cand", tid, rep, c_ok, 10.0, "trapezoidal-counter-delta", "host_rapl",
+                        evaluation_layer="L2_deterministic", partial_score=1.0 if c_ok else 0.0,
+                    )
+                )
+                rep_obs.append(
+                    PairedTaskObservation(
+                        "ref", tid, rep, r_ok, 14.0, "trapezoidal-counter-delta", "host_rapl",
+                        evaluation_layer="L2_deterministic", partial_score=1.0 if r_ok else 0.0,
+                    )
+                )
+        rep_comp = compare_paired_candidates(
+            rep_obs,
+            candidate_id="cand",
+            reference_id="ref",
+            seed=20261205,
+            resamples=300,
+        )
+        self.assertEqual(rep_comp.primary_confirmatory_method, "task_cluster_bootstrap")
+        self.assertIsNotNone(rep_comp.mcnemar_exact)
+        assert rep_comp.mcnemar_exact is not None
+        self.assertTrue(rep_comp.mcnemar_exact.has_repeated_replicates)
+        self.assertFalse(rep_comp.mcnemar_exact.is_confirmatory)
+        self.assertIsNone(rep_comp.mcnemar_exact.exact_p_value)
+        self.assertIsNone(rep_comp.mcnemar_exact.mid_p_value)
+        self.assertIsNone(rep_comp.mcnemar_exact.odds_ratio)
+        self.assertIsNotNone(rep_comp.mcnemar_exact.suppression_reason)
+        self.assertIsNotNone(rep_comp.accuracy_scored_difference_ci95.lower)
 
         # 4. Cross-layer mixing raises ValueError
         with self.assertRaises(ValueError):

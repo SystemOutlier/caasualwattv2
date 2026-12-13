@@ -19,7 +19,7 @@ from typing import Any
 from .normalizer import canonicalize_label, strip_thinking_blocks
 
 
-ORACLE_VERSION = "mudilab-oracle/2.2.0"
+ORACLE_VERSION = "mudilab-oracle/2.3.0"
 DEFAULT_TOL = 0.0005
 DIRECT_TOL = DEFAULT_TOL  # Strict unified tolerance across C0, Track A, and Track B (zero exceptions)
 
@@ -342,6 +342,7 @@ def evaluate_prediction(
     expected_input: dict[str, str],
     expected_target_var: str,
     expected_target_state: str,
+    expected_contrast_state: str | None = None,
     expected_probability: float | None = None,
     expected_lower: float | None = None,
     expected_upper: float | None = None,
@@ -350,6 +351,7 @@ def evaluate_prediction(
     predicted_input: dict[str, str] | None = None,
     predicted_target_var: str | None = None,
     predicted_target_state: str | None = None,
+    predicted_contrast_state: str | None = None,
     predicted_probability: float | None = None,
     predicted_lower: float | None = None,
     predicted_upper: float | None = None,
@@ -382,6 +384,16 @@ def evaluate_prediction(
             pred_in_norm[str(k).lower()] = str(v).lower()
     elif predicted_input is None:
         pred_in_valid = True
+    contrast_ok = True
+    if expected_contrast_state is not None and str(expected_contrast_state).strip() != "":
+        contrast_ok = (
+            str(predicted_contrast_state or "").strip().lower()
+            == str(expected_contrast_state).strip().lower()
+        )
+        if require_tool and not contrast_ok:
+            notes.append(
+                f"counterfactual contrast_state mismatch: expected={expected_contrast_state}, got={predicted_contrast_state}"
+            )
     mapping_ok: bool | None = (
         None
         if not require_tool
@@ -390,6 +402,7 @@ def evaluate_prediction(
             and pred_in_norm == exp_in_norm
             and str(predicted_target_var or "").lower() == expected_target_var.lower()
             and str(predicted_target_state or "").lower() == expected_target_state.lower()
+            and contrast_ok
         )
     )
 

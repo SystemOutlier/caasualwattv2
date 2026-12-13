@@ -1,0 +1,43 @@
+{
+  "schema_version": "ncas-bnlearn-manifest/1.0",
+  "pns_nonbinary_policy": "li_pearl_2024_explicit_pairwise",
+  "pns_reference": "Li & Pearl (2024), AAAI-24 (arXiv:2208.09568)",
+  "files": {
+    "asia.bif": {
+      "sha256": "9f770c96940dc4d860b581602120790ac538983b30b28d38631b8184dc7b5f89",
+      "bytes": 1074
+    },
+    "asia_perturbed.bif": {
+      "sha256": "a8c36c71334311e63691d46d198f27d9a932fdad26a81ae0eaefb1cd9ab3f6d1",
+      "bytes": 1330
+    },
+    "asia_benchmark.json": {
+      "sha256": "d5203547706bdb68f045f625d79e3457bb42e385ad379f44b3e121bc061fa848",
+      "bytes": 19895
+    },
+    "sachs.bif": {
+      "sha256": "b7bd3931192f9e529f0f88bba15fca6cc61ba3c805d5c8ae57eba57ed3b332ec",
+      "bytes": 5734
+    },
+    "sachs_perturbed.bif": {
+      "sha256": "4159c0d819ea00ccd623ac98d1c2d8fb478a76f996833bf1b07f504d366a8d50",
+      "bytes": 5574
+    },
+    "sachs_benchmark.json": {
+      "sha256": "f5d365812e310f1ba773c8339d023ec642ffaec9089d6eb893ef0f308e371731",
+      "bytes": 19772
+    }
+  },
+  "suites": {
+    "asia_bnlearn": {
+      "total_tasks": 24,
+      "base_bif_sha256": "9f770c96940dc4d860b581602120790ac538983b30b28d38631b8184dc7b5f89",
+      "perturbed_bif_sha256": "a8c36c71334311e63691d46d198f27d9a932fdad26a81ae0eaefb1cd9ab3f6d1"
+    },
+    "sachs_bnlearn": {
+      "total_tasks": 24,
+      "base_bif_sha256": "b7bd3931192f9e529f0f88bba15fca6cc61ba3c805d5c8ae57eba57ed3b332ec",
+      "perturbed_bif_sha256": "4159c0d819ea00ccd623ac98d1c2d8fb478a76f996833bf1b07f504d366a8d50"
+    }
+  }
+}

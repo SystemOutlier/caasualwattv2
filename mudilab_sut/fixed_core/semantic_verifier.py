@@ -317,6 +317,10 @@ def build_b5_json_schema(net: BifNetwork) -> dict[str, Any]:
             },
             "target_var": {"type": "string", "enum": node_names},
             "target_state": {"type": "string"},
+            "contrast_state": {
+                "type": "string",
+                "description": "For non-binary counterfactual PNS queries ('X=x1 rather than X=x0'), exact alternative state x0 of the cause variable; empty string otherwise.",
+            },
         },
         "required": ["reasoning", "label", "input_pairs", "target_var", "target_state"],
     }
@@ -350,14 +354,21 @@ def build_b5_llguidance_lark_grammar(net: BifNetwork) -> str:
 
     all_pairs = " | ".join(f"pair_{i}" for i in range(len(net.node_order)))
     all_targets = " | ".join(f"target_{i}" for i in range(len(net.node_order)))
+    all_states_unique: list[str] = []
+    for node_name in net.node_order:
+        for st in net.nodes[node_name].states:
+            if st not in all_states_unique:
+                all_states_unique.append(st)
+    contrast_alt = " | ".join(f'"{_lark_escape(st)}"' for st in all_states_unique)
 
     lines = [
-        'start: "{\\"reasoning\\":\\"" REASONING "\\",\\"label\\":\\"" LABEL "\\",\\"input_pairs\\":[" pair_list "]," target "}"',
+        'start: "{\\"reasoning\\":\\"" REASONING "\\",\\"label\\":\\"" LABEL "\\",\\"input_pairs\\":[" pair_list "]," target [",\\"contrast_state\\":\\"" contrast_val "\\""] "}"',
         'REASONING: /[^"\\\\\\n\\r\\t]{1,240}/',
         'LABEL: "backward_reasoning" | "intervention" | "coherence" | "counterfactual"',
         'pair_list: [pair ("," pair)*]',
         f"pair: {all_pairs}",
         f"target: {all_targets}",
+        f'contrast_val: "" | {contrast_alt}',
         *pair_rules,
         *target_rules,
     ]
@@ -491,16 +502,19 @@ def verify_semantic_invariants(
     output_val: str,
     net: BifNetwork,
     raw_input_pairs: list[dict[str, Any]] | None = None,
+    contrast_state: str | None = None,
 ) -> dict[str, Any]:
     """Zero-energy deterministic semantic self-check executed BEFORE returning the final answer.
 
-    Checks 6 black-box, ground-truth-free structural invariants:
+    Checks 8 black-box, ground-truth-free structural invariants:
     1. Counterfactual Factual-Cause Consistency (Tian-Pearl PNS observed factual cause).
     2. Evidence Arity Coverage (detects dropping clauses from multi-clause queries).
     3. High-Precision Lexical Anchor Consistency (detects substituting unrelated nodes).
     4. Branch Marker Sanity (explicit intervention/coherence/counterfactual cues vs label).
     5. Extra Ungrounded Variable Detection (detects hallucinated variables with zero query grounding).
     6. Duplicate / Conflicting Evidence & Target-in-Input Guard.
+    7. Query-Clause Target/Evidence Role-Swap Guard for coherence queries.
+    8. Non-Binary Counterfactual Pairwise Contrast Check (Li & Pearl 2024 `contrast_state`).
     """
     warnings: list[str] = []
     repair_hints: list[str] = []
@@ -589,7 +603,7 @@ def verify_semantic_invariants(
     elif (
         re.search(r"\bwhat would\b.+\bhad been\b", q_low)
         or re.search(
-            r"\btian[- ]pearl\b|\bpns\b|\bprobability of necessity and sufficiency\b|\bnecessary and sufficient\b",
+            r"\btian[- ]pearl\b|\bli[- ]pearl\b|\bpns\b|\bprobability of necessity and sufficiency\b|\bnecessary and sufficient\b",
             q_low,
         )
     ) and canonical_label != "counterfactual":
@@ -597,7 +611,7 @@ def verify_semantic_invariants(
             f"branch_marker_conflict: query has counterfactual/PNS form but label='{canonical_label}'."
         )
         repair_hints.append(
-            "The query asks for a counterfactual / Tian-Pearl Probability of Necessity and Sufficiency (PNS) -> label MUST be 'counterfactual' (NOT 'intervention')."
+            "The query asks for a counterfactual / Probability of Necessity and Sufficiency (PNS) -> label MUST be 'counterfactual' (NOT 'intervention')."
         )
 
     # Check 5: Extra ungrounded variable detection (catches hallucinated variables absent from query)
@@ -679,6 +693,41 @@ def verify_semantic_invariants(
                 repair_hints.append(
                     f"COHERENCE ROLE SWAP: Put the evidence variable '{output_var}' in 'input_pairs', "
                     f"and set 'target_var' to '{best_tgt_node}' (from the test/coherent clause) WITHOUT duplicating '{best_tgt_node}' in 'input_pairs'."
+                )
+
+    # Check 8: Non-binary counterfactual pairwise contrast_state check (Li & Pearl 2024)
+    if canonical_label == "counterfactual" and len(input_vars) == 1:
+        cause_var, cause_state = next(iter(input_vars.items()))
+        if cause_var in net.nodes and len(net.nodes[cause_var].states) > 2:
+            allowed_alts = [st for st in net.nodes[cause_var].states if st != cause_state]
+            cs_clean = str(contrast_state or "").strip()
+            # Try extracting expected contrast state from explicit '(rather than ...)' clause
+            expected_alt_from_query: str | None = None
+            m_rt = re.search(r"rather\s+than\s+([^\)\.\?\n]+)", str(query or ""), flags=re.I)
+            if m_rt:
+                rt_clause = m_rt.group(1)
+                for st in allowed_alts:
+                    if re.search(rf"\b{re.escape(st)}\b", rt_clause, flags=re.I):
+                        expected_alt_from_query = st
+                        break
+            if not cs_clean:
+                warnings.append(
+                    f"nonbinary_contrast_state_missing: cause '{cause_var}' is non-binary "
+                    f"(states={list(net.nodes[cause_var].states)}), so Li & Pearl (2024) pairwise PNS "
+                    f"requires explicit 'contrast_state' (e.g. one of {allowed_alts})."
+                )
+                hint_target = f"'{expected_alt_from_query}'" if expected_alt_from_query else f"one of {allowed_alts}"
+                repair_hints.append(
+                    f"NON-BINARY PNS CONTRAST: Because '{cause_var}' has {len(net.nodes[cause_var].states)} states, "
+                    f"you MUST include \"contrast_state\": {hint_target} matching the 'rather than ...' alternative state."
+                )
+            elif expected_alt_from_query and cs_clean != expected_alt_from_query:
+                warnings.append(
+                    f"nonbinary_contrast_state_mismatch: extracted contrast_state='{cs_clean}' "
+                    f"does not match query 'rather than' state '{expected_alt_from_query}' for '{cause_var}'."
+                )
+                repair_hints.append(
+                    f"Set \"contrast_state\" to \"{expected_alt_from_query}\" (from the 'rather than ...' clause for '{cause_var}')."
                 )
 
     confidence = max(0.0, round(1.0 - 0.35 * len(warnings), 2))

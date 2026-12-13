@@ -43,10 +43,10 @@ export const MUDILAB_STRATEGIES = [
     id: 'C0_direct_llm' as MudilabStrategyId,
     track: 'C0' as const,
     toolCaller: 'none' as const,
-    shortLabel: 'C0 · Senza MUDILab (Diretto)',
-    title: 'C0 · Baseline Diretta LLM (Senza MUDILab / Zero-Tool)',
+    shortLabel: 'C0 · Senza NCAS (Diretto)',
+    title: 'C0 · Baseline Diretta LLM (Senza NCAS / Zero-Tool)',
     description:
-      'Il modello risponde direttamente senza alcun motore causale né tool: baseline indispensabile per misurare il guadagno di accuratezza e la riduzione di ECPC introdotti da MUDILab.',
+      'Il modello risponde direttamente senza alcun motore causale né tool: baseline indispensabile per misurare il guadagno di accuratezza e la riduzione di ECPC introdotti da NCAS.',
     llmSteps: '1 passo diretto (zero tool)'
   },
   {
@@ -1078,7 +1078,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         thesisReportMarkdown
       });
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load MUDILab overview' });
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load NCAS overview' });
     }
   });
 
@@ -2567,7 +2567,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
         verdict
       });
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'MUDILab run failed' });
+      res.status(500).json({ error: err instanceof Error ? err.message : 'NCAS run failed' });
     } finally {
       if (bridgeSessionId && bridgeUrl && !bridgeClosed) {
         void fetch(`${bridgeUrl.replace(/\/$/, '')}/session/${encodeURIComponent(bridgeSessionId)}/finish`, {

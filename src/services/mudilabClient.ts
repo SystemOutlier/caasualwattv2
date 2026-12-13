@@ -1912,7 +1912,7 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
     });
   }
 
-  // Compute Δ Accuracy and Δ ECPC (%) vs C0_direct_llm (Senza MUDILab) per model
+  // Compute Δ Accuracy and Δ ECPC (%) vs C0_direct_llm (Senza NCAS) per model
   const c0ByModel = new Map<string, MudilabStrategyAggregate>();
   for (const item of list) {
     if (item.strategyId === 'C0_direct_llm') {
@@ -2068,10 +2068,10 @@ export function buildMudilabCsv(runs: MudilabRunTrace[]): string {
 
 export function buildMudilabLatexTable(aggregates: MudilabStrategyAggregate[], suiteTitle: string, modelName: string): string {
   const lines = [
-    '% Generato da CasualWatt · MUDILab SUT Workbench',
+    '% Generato da CasualWatt · NCAS SUT Workbench',
     '\\begin{table}[htbp]',
     '\\centering',
-    `\\caption{Confronto Senza MUDILab (C0) vs Track A (LLM Tools) vs Track B (Python) su ${suiteTitle} (${modelName}).}`,
+    `\\caption{Confronto Senza NCAS (C0) vs Track A (LLM Tools) vs Track B (Python) su ${suiteTitle} (${modelName}).}`,
     '\\begin{tabular}{llcccccc}',
     '\\hline',
     'Modello & Strategia & Tier & Corrette / Valutate & Acc. [Wilson 95\\%] & $\\Delta$Acc vs C0 & ECPC (J/c) & $\\Delta$ECPC \\\\',

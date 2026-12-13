@@ -327,7 +327,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
     [useDifferentModelB, availableModelTargets, modelBKey, modelATarget]
   );
 
-  // View 1: Live A/B Bench state (default C0 No-MUDILab vs B1 With-MUDILab!)
+  // View 1: Live A/B Bench state (default C0 No-NCAS vs B1 With-NCAS!)
   const [branchFilter, setBranchFilter] = useState<'all' | MudilabBranch>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | MudilabDifficulty>('all');
   const [selectedTaskId, setSelectedTaskId] = useState<string>('');
@@ -407,7 +407,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
         setSelectedSuiteId(data.suites[0].suiteId);
       }
     } catch (err) {
-      setOverviewError(err instanceof Error ? err.message : 'Failed to load MUDILab overview');
+      setOverviewError(err instanceof Error ? err.message : 'Failed to load NCAS overview');
     } finally {
       setLoadingOverview(false);
     }
@@ -747,7 +747,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
     return computePairedMcNemar(runsX, runsY);
   }, [batchRuns, mcNemarKeyX, mcNemarKeyY]);
 
-  // High-level thesis takeaways from current campaign (MUDILab vs C0 & SLM+MUDILab vs Cloud)
+  // High-level thesis takeaways from current campaign (NCAS vs C0 & SLM+NCAS vs Cloud)
   const campaignImpactSummary = useMemo(() => {
     if (batchAggregates.length === 0) return null;
     const withMudilab = batchAggregates.filter((a) => a.strategyId !== 'C0_direct_llm');
@@ -883,7 +883,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
       fileId,
       reportKind: 'mudilab_batch',
       type: 'mudilab_sut_campaign',
-      title: `MUDILab · ${suiteTitle} — ${modelsLabel} (${runsToSave.length} run)`,
+      title: `NCAS · ${suiteTitle} — ${modelsLabel} (${runsToSave.length} run)`,
       modelName: modelsLabel,
       suiteId: selectedSuiteId,
       suiteTitle,
@@ -995,7 +995,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
   const subTabs: Array<{ id: SubView; label: string; icon: React.ReactNode }> = [
     {
       id: 'ab_bench',
-      label: isIt ? 'Banco A/B (No-MUDILab vs MUDILab)' : 'A/B Bench (Direct vs MUDILab)',
+      label: isIt ? 'Banco A/B (No-NCAS vs NCAS)' : 'A/B Bench (Direct vs NCAS)',
       icon: <GitCompare className="w-3.5 h-3.5" />
     },
     {
@@ -1231,8 +1231,8 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                 {trace.track === 'C0' ? (
                   <div className="text-[11px] text-slate-400">
                     {isIt
-                      ? 'Baseline diretta senza MUDILab (nessun tool disponibile al modello).'
-                      : 'Direct baseline without MUDILab (no causal tool exposed to model).'}
+                      ? 'Baseline diretta senza NCAS (nessun tool disponibile al modello).'
+                      : 'Direct baseline without NCAS (no causal tool exposed to model).'}
                   </div>
                 ) : trace.toolCalls.length === 0 ? (
                   <div className="text-[11px] text-rose-400">
@@ -1359,13 +1359,13 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
             </div>
             <h1 className="text-lg sm:text-xl font-bold text-white tracking-tight">
               {isIt
-                ? 'MUDILab SUT · Verifica Funzionale, Audit Valutatore & Confronto SLM vs Cloud'
-                : 'MUDILab SUT · Functional Verification, Evaluator Audit & SLM vs Cloud Study'}
+                ? 'NCAS SUT · Verifica Funzionale, Audit Valutatore & Confronto SLM vs Cloud'
+                : 'NCAS SUT · Functional Verification, Evaluator Audit & SLM vs Cloud Study'}
             </h1>
             <p className="text-xs text-slate-400 max-w-3xl">
               {isIt
-                ? 'Verifica prima il funzionamento di MUDILab e l’accuratezza del valutatore CasualWatt, poi confronta Senza MUDILab (C0) vs Con MUDILab (Track A LLM Tools / Track B Python) tra SLM locali e modelli Cloud.'
-                : 'Verify MUDILab execution and CasualWatt evaluator accuracy first, then benchmark Without MUDILab (C0) vs With MUDILab (Track A LLM Tools / Track B Python) across local SLMs and Cloud models.'}
+                ? 'Verifica prima il funzionamento di NCAS e l’accuratezza del valutatore CasualWatt, poi confronta Senza NCAS (C0) vs Con NCAS (Track A LLM Tools / Track B Python) tra SLM locali e modelli Cloud.'
+                : 'Verify NCAS execution and CasualWatt evaluator accuracy first, then benchmark Without NCAS (C0) vs With NCAS (Track A LLM Tools / Track B Python) across local SLMs and Cloud models.'}
             </p>
           </div>
 
@@ -1646,7 +1646,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-mono uppercase text-cyan-400">
-                    {isIt ? 'Configurazione A (es. SLM Locale / Senza MUDILab)' : 'Setup A (e.g. Local SLM / No MUDILab)'}
+                    {isIt ? 'Configurazione A (es. SLM Locale / Senza NCAS)' : 'Setup A (e.g. Local SLM / No NCAS)'}
                   </label>
                 </div>
                 <select
@@ -1694,7 +1694,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-[11px] font-mono uppercase text-amber-400">
-                    {isIt ? 'Configurazione B (es. Con MUDILab o altro Modello)' : 'Setup B (e.g. With MUDILab or other Model)'}
+                    {isIt ? 'Configurazione B (es. Con NCAS o altro Modello)' : 'Setup B (e.g. With NCAS or other Model)'}
                   </label>
                   <label className="flex items-center gap-1.5 text-[11px] font-mono text-slate-300 cursor-pointer">
                     <input
@@ -1758,8 +1758,8 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="text-[11px] text-slate-400">
                 {isIt
-                  ? 'Confronto diretto con Audit Valutatore CasualWatt integrato: controlla subito se il modello migliora con MUDILab e se il valutatore legge correttamente il numero.'
-                  : 'Direct comparison with built-in CasualWatt Evaluator Audit: inspect immediately whether MUDILab helps and how CasualWatt parses and scores the output.'}
+                  ? 'Confronto diretto con Audit Valutatore CasualWatt integrato: controlla subito se il modello migliora con NCAS e se il valutatore legge correttamente il numero.'
+                  : 'Direct comparison with built-in CasualWatt Evaluator Audit: inspect immediately whether NCAS helps and how CasualWatt parses and scores the output.'}
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -2378,8 +2378,8 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
               <div className="space-y-2 flex-1">
                 <div className="text-[11px] font-mono uppercase text-slate-400">
                   {isIt
-                    ? '2. Seleziona Strategie (C0 Senza MUDILab vs Track A LLM Tools vs Track B Python)'
-                    : '2. Select Strategies (C0 No MUDILab vs Track A LLM Tools vs Track B Python)'}
+                    ? '2. Seleziona Strategie (C0 Senza NCAS vs Track A LLM Tools vs Track B Python)'
+                    : '2. Select Strategies (C0 No NCAS vs Track A LLM Tools vs Track B Python)'}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                   {overview.strategies.map((s) => {
@@ -2533,12 +2533,12 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
             )}
           </div>
 
-          {/* High-Level Thesis Impact KPIs (MUDILab vs C0 & SLM vs Cloud) */}
+          {/* High-Level Thesis Impact KPIs (NCAS vs C0 & SLM vs Cloud) */}
           {campaignImpactSummary && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 font-mono tabular-nums">
               <div className="bg-slate-900/75 border border-slate-800 rounded-xl p-4">
                 <div className="text-[10px] uppercase text-slate-400">
-                  {isIt ? 'Migliore Con MUDILab vs Senza (C0)' : 'Best With MUDILab vs Direct (C0)'}
+                  {isIt ? 'Migliore Con NCAS vs Senza (C0)' : 'Best With NCAS vs Direct (C0)'}
                 </div>
                 <div className="text-lg font-bold text-emerald-400 mt-1">
                   {campaignImpactSummary.bestMudilab
@@ -2587,7 +2587,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
 
               <div className="bg-slate-900/75 border border-slate-800 rounded-xl p-4">
                 <div className="text-[10px] uppercase text-slate-400">
-                  {isIt ? 'SLM Locale + MUDILab vs Cloud Diretto' : 'Local SLM + MUDILab vs Cloud Direct'}
+                  {isIt ? 'SLM Locale + NCAS vs Cloud Diretto' : 'Local SLM + NCAS vs Cloud Direct'}
                 </div>
                 <div className="text-lg font-bold text-cyan-300 mt-1">
                   {campaignImpactSummary.bestSlmMudilab
@@ -3753,7 +3753,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
               <div>
                 <h3 className="text-sm font-bold text-white">
-                  Relazione_MUDILab_Audit_e_Disegno_Sperimentale.md
+                  Relazione_NCAS_Audit_e_Disegno_Sperimentale.md
                 </h3>
                 <p className="text-[11px] text-slate-400">
                   {isIt
@@ -3773,7 +3773,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                   type="button"
                   onClick={() =>
                     triggerFileDownload(
-                      'Relazione_MUDILab_Audit_e_Disegno_Sperimentale.md',
+                      'Relazione_NCAS_Audit_e_Disegno_Sperimentale.md',
                       overview.thesisReportMarkdown
                     )
                   }

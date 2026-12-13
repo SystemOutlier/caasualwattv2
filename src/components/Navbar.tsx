@@ -56,7 +56,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     {
       id: 'mudilab',
       label: t.nav.mudilab,
-      title: lang === 'it' ? 'Banco sperimentale black-box MUDILab: Track A (LLM Tools) vs Track B (Python), batterie certificate, registro bug e relazione tesi' : 'MUDILab black-box SUT workbench: Track A (LLM Tools) vs Track B (Python), certified suites, bug register, and thesis report',
+      title: lang === 'it' ? 'Banco sperimentale black-box NCAS: Track A (LLM Tools) vs Track B (Python), batterie certificate, registro bug e relazione tesi' : 'NCAS black-box SUT workbench: Track A (LLM Tools) vs Track B (Python), certified suites, bug register, and thesis report',
       icon: <GitBranch className="w-3.5 h-3.5" />
     },
     {

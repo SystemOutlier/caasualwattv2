@@ -71,7 +71,7 @@ export const MudilabParetoChart: React.FC<ParetoChartProps> = ({ aggregates, his
         <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-300">
           <span className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block" />
-            C0 (No MUDILab)
+            C0 (No NCAS)
           </span>
           <span className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block" />

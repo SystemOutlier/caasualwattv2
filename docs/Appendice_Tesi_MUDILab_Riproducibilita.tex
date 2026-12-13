@@ -78,10 +78,13 @@ Per assicurare la massima ripetibilità delle misure hardware nel dominio \textt
     \item \textbf{Preparazione e quiescenza dell'host}: collegare il PC all'alimentazione AC in profilo energetico stabile (\textit{Prestazioni Bilanciate} o \textit{Alte Prestazioni} costante per tutta la campagna), chiudere browser, IDE non necessari, sincronizzazioni cloud (OneDrive/Dropbox) e aggiornamenti Windows, e attendere almeno $60\text{ s}$ di inattività prima di iniziare i rilievi.
     \item \textbf{Verifica dei modelli locali in Ollama}: assicurarsi che il demone Ollama sia attivo su \texttt{http://localhost:11434} e che i modelli target siano già scaricati localmente (ad esempio \texttt{ollama pull llama3.2:3b-instruct-q4\_K\_M}, \texttt{ollama pull qwen2.5:7b}, \texttt{ollama pull llama3.1:8b}).
     \item \textbf{Avvio del server CasualWatt e del Sensor Bridge (Windows EMI v2)}: avviare il server dell'applicazione sulla porta \texttt{3000} (\texttt{npm run dev}) e il ponte di telemetria hardware Windows EMI con privilegi idonei, verificando che \texttt{/api/hardware/status} riporti un sensore CPU attivo (\texttt{cpu\_package}). Si noti che \texttt{windows\_emi.py} supporta esclusivamente dispositivi \textbf{EMI versione~2} (rifiuta EMI~v1) e richiede che il driver esponga il token \texttt{PKG} nel nome del canale package (non garantito su tutti gli host Windows~11); inoltre il badge \texttt{VALID} attesta la conformità ai controlli interni di qualità del segnale e non equivale a taratura esterna ISO/IEC~GUM.
-    \item \textbf{Esecuzione della campagna locale congelata su split \texttt{held-out} con \texttt{baseline-v2} completo}: utilizzare \texttt{--workers 1}, \texttt{--split held-out} (isolando completamente i quesiti \texttt{held-out} dai \texttt{dev}) e \texttt{--baseline-v2-full} (acquisendo pre-baseline, post-baseline, deriva e diagnostica di sessione, oltre a \texttt{benchmarkManifest}, \texttt{codeProvenance} e \texttt{modelProvenance}):
+    \item \textbf{Campagne locali congelate su split \texttt{held-out} con \texttt{baseline-v2} completo (completate e certificate $128/128$)}: utilizzare \texttt{--workers 1}, \texttt{--split held-out} (isolando completamente i quesiti \texttt{held-out} dai \texttt{dev}) e \texttt{--baseline-v2-full} (acquisendo pre-baseline, post-baseline, deriva e diagnostica di sessione, oltre a \texttt{benchmarkManifest}, \texttt{codeProvenance} e \texttt{modelProvenance}). Per l'avvio portabile di \texttt{llama-server} con auto-risoluzione del GGUF da Ollama è disponibile \texttt{scripts/start\_llama\_server.py}:
 \begin{verbatim}
-# Confronto appaiato B3 vs B5 su held-out (32 task) + baseline-v2 pre/post
-python scripts/run_mudilab_live_campaign.py ^
+# Avvio portabile llama-server su http://127.0.0.1:8081
+py -3 scripts/start_llama_server.py --model qwen3.5:4b --port 8081 --ctx-size 8192 --ngl 0
+
+# Confronto appaiato B3 vs B5 su held-out (32 task, 64 run) + baseline-v2 pre/post
+py -3 scripts/run_mudilab_live_campaign.py ^
   --base-url http://127.0.0.1:3000 ^
   --provider local_ollama --target local_ollama ^
   --ollama-host http://localhost:11434 ^
@@ -89,10 +92,10 @@ python scripts/run_mudilab_live_campaign.py ^
   --split held-out --baseline-v2-full ^
   --suites insurance_161:2 asia_bnlearn:1 sachs_bnlearn:1 ^
   --workers 1 --delay 2.0 --timeout 180 ^
-  --out docs/results/ncas_heldout_paired_b3_b5_qwen35_4b.json
+  --out docs/results/ncas_heldout_paired_b3_b5_qwen35_4b_v2.json
 
-# Confronto GBNF (--no-llguidance) vs llguidance su llama-server (held-out)
-python scripts/run_mudilab_live_campaign.py ^
+# Confronto GBNF (--no-llguidance) vs llguidance su llama-server (held-out, 32+32 run)
+py -3 scripts/run_mudilab_live_campaign.py ^
   --base-url http://127.0.0.1:3000 ^
   --provider local_llamacpp --target local_llamacpp ^
   --llamacpp-host http://127.0.0.1:8081 ^
@@ -102,18 +105,28 @@ python scripts/run_mudilab_live_campaign.py ^
   --workers 1 --delay 2.0 --timeout 180 ^
   --out docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json
 
-# Verifica crittografica di allineamento
-python scripts/verify_ncas_campaign_alignment.py ^
-  docs/results/ncas_heldout_paired_b3_b5_qwen35_4b.json ^
-  docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json
+py -3 scripts/run_mudilab_live_campaign.py ^
+  --base-url http://127.0.0.1:3000 ^
+  --provider local_llamacpp --target local_llamacpp ^
+  --llamacpp-host http://127.0.0.1:8081 ^
+  --models qwen3.5:4b --strategies B5 ^
+  --split held-out --baseline-v2-full ^
+  --suites insurance_161:2 asia_bnlearn:1 sachs_bnlearn:1 ^
+  --workers 1 --delay 2.0 --timeout 180 ^
+  --out docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json
+
+# Verifica crittografica di allineamento (esito: 128/128 ALIGNED_CERTIFIED)
+python3 scripts/verify_ncas_campaign_alignment.py ^
+  docs/results/ncas_heldout_paired_b3_b5_qwen35_4b_v2.json ^
+  docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json ^
+  docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json
 \end{verbatim}
-    \item \textbf{Rigenerazione automatica di tabelle LaTeX, statistiche e grafici SVG da un unico insieme congelato}: al termine della campagna, un singolo comando ricalcola tutti gli intervalli di confidenza, i test di McNemar, il costo della prosa e le frontiere di Pareto aggiornate (mantenendo i domini \texttt{cloud\_server} e \texttt{cpu\_package} rigorosamente separati):
+    \item \textbf{Rigenerazione automatica delle statistiche congelate, delle figure SVG e degli archivi di consegna}: a partire dai tre file \texttt{held-out} certificati (\texttt{benchmarkManifestSha256 = 824ef191...}, \texttt{codeBundleSha256 = 5ef87bf0...}), i comandi seguenti rigenerano integralmente riepilogo statistico (\texttt{ALL} e \texttt{VALID}-only, Wilson 95\%, McNemar, Wilcoxon, diagnostica \texttt{baseline-v2}), figure SVG e pacchetti ZIP:
 \begin{verbatim}
-python scripts/generate_mudilab_thesis_pack.py ^
-  --inputs docs/results/mudilab_live_insurance_161.json ^
-           docs/results/mudilab_live_asia_sachs.json ^
-           docs/results/ncas_heldout_paired_b3_b5_qwen35_4b.json ^
-  --out-dir docs/tesi_mudilab
+python3 scripts/analyze_ncas_frozen_heldout.py
+python3 scripts/generate_ncas_report_figures.py
+python3 scripts/build_ncas_deliverable_zip.py
+python3 scripts/build_ncas_results_zip.py
 \end{verbatim}
 \end{enumerate}
 

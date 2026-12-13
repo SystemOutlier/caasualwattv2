@@ -27,54 +27,79 @@ OUT_ZIP = OUT_DIR / "NCAS_Risultati_Test_Significativi.zip"
 
 # (percorso_sorgente_relativo, percorso_pulito_nello_zip, dominio, descrizione)
 CURATED_DATASETS: list[tuple[str, str, str, str]] = [
-    # 01. Ablazione scalare completa B5 (32 task stratificati: 16 Insurance + 8 Asia + 8 Sachs)
+    # 00. Campagna confermativa congelata su split held-out (128 run, mudilab-oracle/2.3.0, baseline-v2 completo)
+    (
+        "docs/results/ncas_heldout_paired_b3_b5_qwen35_4b_v2.json",
+        "00_campagna_confermativa_heldout_certificata/ncas_heldout_paired_b3_b5_qwen35_4b_v2.json",
+        "cpu_package (EMI v2 baseline-v2)",
+        "CONFERMATIVA HELD-OUT appaiata (64 run, 100% ALIGNED): Ollama B3 28/32 (87,5%, 342,94 J) vs Ollama B5 32/32 (100,0%, 547,84 J).",
+    ),
+    (
+        "docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json",
+        "00_campagna_confermativa_heldout_certificata/ncas_heldout_b5_gbnf_qwen35_4b.json",
+        "cpu_package (EMI v2 baseline-v2)",
+        "CONFERMATIVA HELD-OUT (32 run, 100% ALIGNED): llama-server GBNF nativo B5 — 31/32 (96,88%), 568,81 J, VALID 29/32 (90,62%).",
+    ),
+    (
+        "docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json",
+        "00_campagna_confermativa_heldout_certificata/ncas_heldout_b5_llguidance_qwen35_4b.json",
+        "cpu_package (EMI v2 baseline-v2)",
+        "CONFERMATIVA HELD-OUT (32 run, 100% ALIGNED): llama-server llguidance Lark B5 — 31/32 (96,88%), 479,96 J (-15,62% vs GBNF, p=1,38e-5), VALID 30/32 (93,75%).",
+    ),
+    (
+        "docs/results/ncas_frozen_heldout_summary.json",
+        "00_campagna_confermativa_heldout_certificata/ncas_frozen_heldout_summary.json",
+        "Sintesi congelata (128 run held-out)",
+        "Riepilogo statistico congelato generato da analyze_ncas_frozen_heldout.py (ALL + VALID-only, Wilson 95%, McNemar, Wilcoxon, baseline-v2).",
+    ),
+    # 01. Ablazione scalare storica B5 (12 Dicembre; 32 task: Insurance aligned, Asia/Sachs split dev, baseline pre-load)
     (
         "public/assets/aistudio/b5_ollama_tinyllama_c07c59f7.json",
         "01_ablazione_b5_32task/b5_locale_rapl_tinyllama_1.1b_n32.json",
-        "cpu_package (RAPL VALID)",
-        "Ablazione B5 n=32: TinyLlama 1.1B Ollama — 2/32 (6,2%), E_gross 341,6 J, ECPC 5.465,8 J.",
+        "cpu_package (storico 12 Dic., pre-load)",
+        "Ablazione storica di scala B5 n=32: TinyLlama 1.1B Ollama — 2/32 (6,2%), E_gross 341,6 J, ECPC 5.465,8 J.",
     ),
     (
         "public/assets/aistudio/b5_ollama_qwen3_0.6b_7b56e0fd.json",
         "01_ablazione_b5_32task/b5_locale_rapl_qwen3_0.6b_q6k_n32.json",
-        "cpu_package (RAPL VALID)",
-        "Ablazione B5 n=32: Qwen3 0.6B Q6_K Ollama — 19/32 (59,4%), E_gross 193,4 J, ECPC 325,7 J (frontiera Pareto min energia).",
+        "cpu_package (storico 12 Dic., pre-load)",
+        "Ablazione storica di scala B5 n=32: Qwen3 0.6B Q6_K Ollama — 19/32 (59,4%), E_gross 193,4 J, ECPC 325,7 J.",
     ),
     (
         "public/assets/aistudio/b5_ollama_qwen2.5_1.5b_4f2b61ea.json",
         "01_ablazione_b5_32task/b5_locale_rapl_qwen2.5_1.5b_n32.json",
-        "cpu_package (RAPL VALID)",
-        "Ablazione B5 n=32: Qwen2.5 1.5B Ollama — 20/32 (62,5%), E_gross 233,7 J, ECPC 373,9 J (frontiera Pareto intermedio).",
+        "cpu_package (storico 12 Dic., pre-load)",
+        "Ablazione storica di scala B5 n=32: Qwen2.5 1.5B Ollama — 20/32 (62,5%), E_gross 233,7 J, ECPC 373,9 J.",
     ),
     (
         "public/assets/aistudio/b5_ollama_gemma2_2b_f3c7eec2.json",
         "01_ablazione_b5_32task/b5_locale_rapl_gemma2_2b_n32.json",
-        "cpu_package (RAPL VALID)",
-        "Ablazione B5 n=32: Gemma2 2B Ollama — 17/32 (53,1%), E_gross 484,3 J, ECPC 911,6 J.",
+        "cpu_package (storico 12 Dic., pre-load)",
+        "Ablazione storica di scala B5 n=32: Gemma2 2B Ollama — 17/32 (53,1%), E_gross 484,3 J, ECPC 911,6 J.",
     ),
     (
         "public/assets/aistudio/b5_ollama_llama3.2_3b_q8_32b2f67e.json",
         "01_ablazione_b5_32task/b5_locale_rapl_llama3.2_3b_q8_n32.json",
-        "cpu_package (RAPL VALID)",
-        "Ablazione B5 n=32: Llama3.2 3B Q8_0 Ollama — 25/32 (78,1%), E_gross 764,3 J, ECPC 978,4 J (paradosso Q8_0).",
+        "cpu_package (storico 12 Dic., pre-load)",
+        "Ablazione storica di scala B5 n=32: Llama3.2 3B Q8_0 Ollama — 25/32 (78,1%), E_gross 764,3 J, ECPC 978,4 J (paradosso Q8_0).",
     ),
     (
         "public/assets/aistudio/b5_ollama_nemotron_nano_4b_dd91a224.json",
         "01_ablazione_b5_32task/b5_locale_rapl_nemotron_nano_4b_n32.json",
-        "cpu_package (RAPL VALID 29/32)",
-        "Ablazione B5 n=32: Nemotron-3-Nano 4B Ollama — 28/32 (87,5%), E_gross 935,5 J, ECPC 1.069,1 J (8/8 controfattuali).",
+        "cpu_package (storico 12 Dic., VALID 29/32)",
+        "Ablazione storica di scala B5 n=32: Nemotron-3-Nano 4B Ollama — 28/32 (87,5%), E_gross 935,5 J, ECPC 1.069,1 J.",
     ),
     (
         "public/assets/aistudio/b5_llamacpp_gbnf_qwen35_4b_ablation_fc73d141.json",
-        "01_ablazione_b5_32task/b5_locale_rapl_qwen3.5_4b_gbnf_n32.json",
-        "cpu_package (RAPL VALID)",
-        "Ablazione B5 n=32: Qwen3.5 4B llama.cpp GBNF — 32/32 (100,0%), E_gross 471,0 J, ECPC 471,0 J (PARETO OTTIMO).",
+        "01_ablazione_b5_32task/b5_locale_rapl_qwen3.5_4b_gbnf_n32_storico_12dic.json",
+        "cpu_package (storico 12 Dic., dev Asia/Sachs)",
+        "Archivio storico 12 Dic. (pre-held-out, baseline pre-load): Qwen3.5 4B GBNF — 32/32, 471,0 J. Superato per le conclusioni da 00_campagna_confermativa_heldout_certificata/.",
     ),
     (
         "public/assets/aistudio/b5_llamacpp_llguidance_qwen35_4b_e138ba0b.json",
-        "01_ablazione_b5_32task/b5_locale_rapl_qwen3.5_4b_llguidance_n32.json",
-        "cpu_package (RAPL VALID)",
-        "Ablazione B5 n=32: Qwen3.5 4B llama-server llguidance Lark — 32/32 (100,0%), E_gross 543,8 J (+15,5% vs GBNF).",
+        "01_ablazione_b5_32task/b5_locale_rapl_qwen3.5_4b_llguidance_n32_storico_12dic.json",
+        "cpu_package (storico 12 Dic., dev Asia/Sachs)",
+        "Archivio storico 12 Dic. (pre-held-out, baseline pre-load): Qwen3.5 4B llguidance — 32/32, 543,8 J. Superato per le conclusioni da 00_campagna_confermativa_heldout_certificata/.",
     ),
     (
         "public/assets/aistudio/b5_nvidia_nemotron_120b_f29933bd.json",
@@ -190,7 +215,7 @@ def build_index_md(rows: list[tuple[str, str, str, str, str]]) -> str:
     lines = [
         "# NCAS — Archivio Risultati Sperimentali Significativi e Verificati",
         "",
-        "Questo archivio raccoglie **esclusivamente i 22 file JSON di campagne sperimentali complete, validate e prive di errori di infrastruttura**, organizzati per esperimento e con rigorosa separazione dei domini metrologici (`cpu_package` Intel RAPL `VALID` vs `cloud_server` Roofline Tier-2 `UNCERTAIN`).",
+        f"Questo archivio raccoglie **esclusivamente i {len(rows)} file JSON di campagne sperimentali complete, validate e prive di errori di infrastruttura**, con in testa la **campagna confermativa congelata `held-out` (`00_campagna_confermativa_heldout_certificata/`, 128/128 ALIGNED_CERTIFIED, `baseline-v2` completo)**, rigorosamente separata dall'ablazione storica del 12 dicembre (`01_ablazione_b5_32task/`) e dal dominio cloud (`cloud_server` Roofline Tier-2 `UNCERTAIN`).",
         "",
         "## 1. Inventario dei Dataset Inclusi",
         "",

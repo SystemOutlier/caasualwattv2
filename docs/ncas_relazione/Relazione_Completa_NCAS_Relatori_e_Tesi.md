@@ -19,9 +19,9 @@ I risultati raccolti su **3 reti bayesiane canoniche** (*Insurance*, *Asia*, *Sa
 1. **Separazione dei ruoli (Via B / Architettura Neuro-Simbolica):** l'SLM non deve eseguire aritmetica probabilistica né redigere prosa ridondante, bensì tradurre la domanda naturale in una specifica strutturata verificabile, delegando il calcolo esatto a un solver deterministico su grafo `.bif`.
 2. **Soglia di *grounding* e decodifica vincolata (Pipeline `B5`):** una decodifica vincolata da grammatica formale (`GBNF` / `llguidance`), affiancata da un *soft schema-linker* deterministico (`<1 ms`, `0 J`) e da un verificatore simbolico a **8 invarianti** (incluso il controllo dell'estimando controfattuale non binario a coppia Li–Pearl 2024) con micro-repair selettivo, elimina gli errori sintattici e di allucinazione dei nodi.
 
-Sulla batteria stratificata multi-dominio a **32 task** (`16 Insurance + 8 Asia + 8 Sachs`), nella campagna storica del 12 dicembre il modello locale **`Qwen3.5:4b`** (`Q4_K_M`, motore `llama.cpp` con grammatica `GBNF`, misurazione hardware Intel RAPL `VALID`) raggiunge **`32/32` (100,0%, CI 95% [89,3%–100%])** con un costo energetico medio lordo di **471,0 J/query** (incrementale **379,4 J/query**, `89,8` token generati, latenza media **14,58 s**). Nello stesso scenario, il modello di frontiera **`Nemotron 3.5 Super 120B MoE`** in cloud ottiene la medesima accuratezza **`32/32` (100,0%)**, ma con una stima energetica media **Roofline Tier-2** (`UNCERTAIN`, H100 SXM5, PUE 1,2) pari a **3.158,8 J/query** — circa **6,7× superiore** — a causa del fenomeno di ***overthinking* sui controfattuali** (`2.886,8` token/query e `8.983,3 J/query` sugli 8 task di Rung 3, pari al **71,1%** dell'intera energia di campagna). L'allineamento deterministico del prefisso **KV-cache** riduce inoltre del **41,4%** il consumo locale di `Qwen3.5:4b` su *Insurance* (`934,6 J → 548,1 J`), e la modalità `B6` con cache calda scende fino a **261,5 J/query** mantenendo il **100%** di accuratezza.
+Sulla **campagna confermativa congelata `held-out`** (32 task mai visti in sviluppo: `16 Insurance + 8 Asia + 8 Sachs`, inclusi i 2 controfattuali non binari a coppia **Li & Pearl 2024** su *Sachs*, 128 run totali su Windows 11 i9-13900HK con protocollo completo **`baseline-v2` pre+post** su Windows EMI v2 / `RAPL_Package0_PKG`), il modello locale **`Qwen3.5:4b`** (`4.2B`, `Q4_K_M`, `Ollama B5`) raggiunge **`32/32` (`100,0%`, IC 95% Wilson `[89,3%–100,0%]`)** — `16/16` su reti canoniche e `16/16` su gemelle perturbate $\text{Dirichlet}(1)$ — con energia media lorda **`547,8 J/query`** (mediana `500,9 J`, incrementale **`463,7 J/query`**, `98,3` token medi, latenza media `17,63 s`; sui soli `22/32` run `VALID`: `532,5 J` lordi / `452,8 J` incrementali). Nel confronto appaiato sugli stessi 32 task `held-out`, `Ollama B3` si ferma a **`28/32` (`87,5%`, IC `[71,9%–95,0%]`)** a `342,9 J` (`ECPC 391,9 J`; McNemar `4–0`, $p = 0,125$, zero regressioni). Sul server isolato **`llama-server` (`build b1-59b716523`)** con `90,6%–93,8%` di run `VALID` e `0` `UNAVAILABLE`, **`llguidance` (Lark)** e **`GBNF` nativo** conseguono entrambi **`31/32` (`96,9%`, IC `[84,3%–99,5%]`)** con identico singolo errore su `SACHS_CF04` (`McNemar 0–0`, $p = 1,0$), ma **`llguidance` riduce l'energia lorda del `-15,6%`** (`480,0 J` vs `568,8 J`, `ECPC 495,4 J` vs `587,2 J`, Wilcoxon $p = 1,38 \times 10^{-5}$; su `27` coppie `VALID`: `-9,5%`, $p = 0,000104$) e la latenza del `-15,1%` (`15,52 s` vs `18,29 s`, $p = 4,42 \times 10^{-6}$), mentre l'energia incrementale scende del `-12,3%` (`430,0 J` vs `490,2 J`, $p = 0,084$). Rispetto al riferimento cloud separato **`Nemotron 3.5 Super 120B MoE`** (`32/32`, stima **Roofline Tier-2** `UNCERTAIN` pari a **`3.158,8 J/query`**, H100 SXM5, PUE 1,2), `Qwen3.5:4b` locale richiede circa **`5,8×`** (`Ollama B5`) fino a **`6,6×`** (`llguidance B5`) meno energia lorda, eliminando l'***overthinking* sui controfattuali** (`558,6 J/query` in locale vs `8.983,3 J/query` sul 120B, rapporto **`16,1×`**). L'allineamento deterministico del prefisso **KV-cache** riduce inoltre del **`41,4%`** il consumo locale su *Insurance* (`934,6 J → 548,1 J`), e la modalità `B6` con cache calda scende fino a **`261,5 J/query`** (`16/16`).
 
-> **Nota metodologica di tracciabilità crittografica (stato di riallineamento dei `32/32` del 12 dicembre):** a seguito dell'audit del motore causale e del benchmark, NCAS (`mudilab-oracle/2.3.0`) ha introdotto la certificazione indipendente a 4 motori (`Exact-VE`, enumerazione congiunta + Simplex LP, `pgmpy`, `pyAgrum`), l'ordinamento deterministico dei descrittori su *Asia* e il contrasto esplicito a coppia **Li & Pearl (2024)** per i controfattuali non binari su *Sachs*, sigillando tutti i dataset nel manifest SHA-256 `632a9514500e0804873cfe5e0ddd4ff513cb1df7bac79ed41f09f5f03c68e4e3`. La verifica automatica (`scripts/verify_ncas_campaign_alignment.py`) conferma che i **16/16 task di `insurance_161`** delle campagne del 12 dicembre sono **100% allineati** al benchmark certificato attuale, mentre gli **8 task *Asia* e gli 8 task *Sachs*** riflettono la revisione precedente dei quesiti/estimandi e vanno quindi classificati come **risultati storici pre-riallineamento da rieseguire in locale** prima del congelamento definitivo delle tabelle di tesi (comandi pronti nella Sezione 10.3).
+> **Certificazione crittografica congelata (`128/128 [ALIGNED_CERTIFIED]`):** tutte e tre le campagne confermative locali `held-out` (`docs/results/ncas_heldout_paired_b3_b5_qwen35_4b_v2.json`, `ncas_heldout_b5_gbnf_qwen35_4b.json`, `ncas_heldout_b5_llguidance_qwen35_4b.json`) sono state verificate da `scripts/verify_ncas_campaign_alignment.py` con corrispondenza `100%` su `mudilab-oracle/2.3.0`, certificazione indipendente a 4 motori (`Exact-VE`, Enum+LP, `pgmpy`, `pyAgrum`), contrasto Li–Pearl (2024), `benchmarkManifestSha256 = 824ef191f23f911c3eb98807c67f670e9fb532846c93a699cc60e936ab9122c2` e identico `codeBundleSha256 = 5ef87bf05fa7d524...` (`gitCommit = 5fa64f16c6c1`). Tutti gli aggregati, intervalli di Wilson, test di McNemar/Wilcoxon e grafici sono generati deterministicamente da `docs/results/ncas_frozen_heldout_summary.json`. Le campagne storiche di ablazione scalare del 12 dicembre (`0,6B–120B`, split `dev` su *Asia*/*Sachs* e sola baseline pre-load) restano documentate in sezione separata come contesto scalare pre-riallineamento e non vengono mai fuse con il dataset confermativo `held-out`.
 
 ---
 
@@ -72,10 +72,10 @@ In tutta la relazione, le misure appartenenti a domini fisici differenti **non v
 
 | Dominio Fisico | Sorgente Misura | Confine Hardware | Stato Metrologico | Uso nella Relazione |
 | :--- | :--- | :--- | :---: | :--- |
-| **`cpu_package`** (Locale) | Intel RAPL (`EMI` / contatori MSR hardware) | Pacchetto CPU + memoria locale su workstation PC | **`VALID`** | Confronti diretti tra strategie e SLM locali (`0,6B–14B`) |
+| **`cpu_package`** (Locale) | Windows 11 **EMI v2** (`RAPL_Package0_PKG` su hardware compatibile) | Pacchetto CPU su workstation PC Windows 11 (protocollo `baseline-v2` pre+post, gate `real_world_desktop`) | **`VALID` / `UNCERTAIN`** *(gate interno)* | Confronti diretti tra strategie e SLM locali (`0,6B–14B`); riportate sempre sia le medie su tutti i run sia il sottoinsieme `VALID`-only |
 | **`cloud_server`** (Cloud API) | Modello analitico **Roofline Tier-2** / EcoLogits (GPU H100 SXM5, PUE 1,2) | Stima lato server basata su token e latenza | **`UNCERTAIN`** | Riferimento d'ordine di grandezza per LLM di frontiera (`7B–120B`) |
 
-Per ogni tasso di accuratezza su campioni finiti vengono riportati gli **intervalli di confidenza di Wilson al 95%**, e per tutti i confronti accoppiati sugli stessi task si applica il **test esatto di McNemar** a due code.
+Per ogni tasso di accuratezza su campioni finiti vengono riportati denominatore esplicito e **intervalli di confidenza di Wilson al 95%**, per i confronti appaiati di accuratezza il **test esatto di McNemar** a due code, e per i confronti appaiati di energia e latenza il **test dei ranghi con segno di Wilcoxon** a due code.
 
 ---
 
@@ -273,7 +273,7 @@ La ricerca ha proceduto in modo incrementale, progettando **9 strategie ordinate
 | **`B2`** | Track B (Via B + Prosa *Agent 3*) | Identica a `B1`, ma reintroduce uno stadio finale di generazione narrativa discorsiva (*Agent 3*) | Esperimento controllato sul **costo della prosa**: a parità di accuratezza (`100%` su 111B, `46,9%` su 7B locale), aumenta l'energia del **+50% ÷ +100,7%** senza alcun beneficio matematico | Tam et al. (2024) (*Let Me Speak Freely?*) |
 | **`B3`** | Track B (2-Step Router + Estrattore) | Decomposizione del compito in due micro-chiamate leggere: (1) classificazione del ramo di Pearl, (2) estrazione degli argomenti con prompt specializzato per ramo | Aumenta l'accuratezza su tutti gli SLM piccoli (`Llama3.2 3B`: `28,1% → 53,1%`; `Qwen2.5 7B`: `46,9% → 56,2%`) e riduce la latenza media | Decomposizione modulare; Maamari et al. (2024) |
 | **`B4`** | Track B (*Program-of-Thought* / Sandbox `pgmpy`) | L'LLM genera codice Python (`pgmpy`) eseguito in una sandbox AST strettamente confinata (`pgmpy_sandbox.py`) con auto-riparazione su `Traceback` | Verifica l'ipotesi *code-as-tool*: su SLM 4B–14B genera invece **calo di accuratezza** (`Qwen3.5 4B`: `68,8%` vs `87,5%` di `B3`) e aumento energetico (`707 J`) per errori di API `pgmpy` e auto-correzione intrinseca debole | Chen et al. (*PoT*, TMLR 2023); Huang et al. (ICLR 2024); Kamoi et al. (TACL 2024) |
-| **`B5`** | Track B (Neuro-Simbolica Vincolata + Verificatore) | Prefisso statico KV-aligned + *Soft Schema-Linker* (`0 J`) + *Constrained Decoding* (`GBNF` / `llguidance` Lark) + Verificatore simbolico a **8 invarianti** + *Micro-Repair* 1-shot con rollback | **Salto prestazionale chiave nel perimetro BN:** abbatte gli errori di formato a zero, porta `Qwen3.5:4b` a **`32/32` (`100,0%`, IC 95% Wilson `[89,3%–100,0%]`)** con `471,0 J` (`fc73d141`, campagna 12 Dic.*) e migliora significativamente ogni SLM testato (`p < 0,0003` McNemar) | Geng et al. (EMNLP 2023); Geng et al. (*JSONSchemaBench*, 2025); Banerjee et al. (*CRANE*, ICML 2025); Suzgun et al. (*Nature MI*, 2025); Wilhelm et al. (*EuroMLSys*, 2025) |
+| **`B5`** | Track B (Neuro-Simbolica Vincolata + Verificatore) | Prefisso statico KV-aligned + *Soft Schema-Linker* (`0 J`) + *Constrained Decoding* (`GBNF` / `llguidance` Lark) + Verificatore simbolico a **8 invarianti** + *Micro-Repair* 1-shot con rollback | **Salto prestazionale chiave confermato su `held-out`:** abbatte gli errori di formato a zero, porta `Qwen3.5:4b` a **`32/32` (`100,0%`, IC 95% `[89,3%–100,0%]`)** su Ollama (`547,8 J` lordi / `463,7 J` inc.) e **`31/32` (`96,9%`)** su `llama-server` (`480,0 J` con `llguidance`, `-15,6%` vs `GBNF`), migliorando significativamente ogni SLM testato (`p < 0,0002` McNemar su `0,6B–3B`) | Geng et al. (EMNLP 2023); Geng et al. (*JSONSchemaBench*, 2025); Banerjee et al. (*CRANE*, ICML 2025); Suzgun et al. (*Nature MI*, 2025); Wilhelm et al. (*EuroMLSys*, 2025) |
 | **`B6`** | Track B (Escalation Selettiva & Cache Calda) | Esegue `B5` su SLM locale con prefisso KV-cache caldo; scala a un modello superiore solo se il verificatore simbolico rileva fallimento residuo dopo il micro-repair | Dimostra la sinergia tra verifica deterministica e routing a cascata: `Qwen3.5:4b` su *Insurance* mantiene **`16/16` (`100,0%`, IC 95% `[80,6%–100,0%]`)** con **0 escalation** e scende a **`261,5 J/query`** (`9,38 s`) | Chen et al. (*FrugalGPT*, 2024); Aggarwal et al. (*AutoMix*, NeurIPS 2024); Kurtic et al. (ACL 2025) |
 
 ### Nota Metodologica sul Fallimento Controllato di `B4` e sul Valore di `B5`
@@ -290,22 +290,22 @@ Nel corso dell'indagine sono stati valutati **11 modelli locali** (da `0,6B` a `
 
 ### Dimostrazione in 5 Punti del Primato di `Qwen3.5:4b`
 
-Dall'insieme delle campagne emergono cinque ragioni quantitative e architetturali che collocano **`Qwen3.5:4b` (`Q4_K_M`, motore `llama.cpp` con `GBNF` e prefisso KV-aligned)** sul punto ottimale della frontiera di Pareto:
+Dall'insieme delle campagne (confermative `held-out` e ablazione scalare) emergono cinque ragioni quantitative e architetturali che collocano **`Qwen3.5:4b` (`4.2B`, `Q4_K_M`, prefisso KV-aligned)** sul punto ottimale della frontiera di Pareto locale:
 
-1. **Soglia critica di *grounding* semantico a 4B (`100%` su tutti e 3 i domini):**  
-   Sotto i 4 miliardi di parametri, la grammatica `B5` azzera gli errori sintattici ma non basta ad azzerare gli errori di mappatura semantica (es. confondere `ThisCarCost` con `PropCost` su *Insurance* o `tub` con `lung` su *Asia*): `Qwen3 0.6B` si ferma al `59,4%`, `Qwen2.5 1.5B` al `62,5%`, `Llama3.2 3B` al `78,1%`. A **4B**, `Qwen3.5:4b` raggiunge **`100,0%` di Label Accuracy, `100,0%` di Map Accuracy e `32/32` (100,0%) di accuratezza end-to-end** su *Insurance*, *Asia* e *Sachs*, con `0` riparazioni fallite e output ultracompatto (`89,8` token medi, massimo `118`).
+1. **Soglia critica di *grounding* semantico a 4B (`100%` `held-out` su tutti e 3 i domini):**  
+   Sotto i 4 miliardi di parametri, la grammatica `B5` azzera gli errori sintattici ma non basta ad azzerare gli errori di mappatura semantica (es. confondere `ThisCarCost` con `PropCost` su *Insurance* o `tub` con `lung` su *Asia*): `Qwen3 0.6B` si ferma al `59,4%`, `Qwen2.5 1.5B` al `62,5%`, `Llama3.2 3B` al `78,1%`. A **4B**, `Qwen3.5:4b` (`Ollama B5`) raggiunge sullo split confermativo **`held-out`** **`100,0%` di Label Accuracy, `100,0%` di Map Accuracy e `32/32` (`100,0%`, IC 95% `[89,3%–100,0%]`)** end-to-end su *Insurance* (`16/16`), *Asia* (`8/8`) e *Sachs* (`8/8`, inclusi i 2 controfattuali non binari Li–Pearl 2024), con output compatto (`98,3` token medi) e `1` sola riparazione risolta con successo. Su `llama-server`, sia `llguidance` sia `GBNF` chiudono a **`31/32` (`96,9%`, IC `[84,3%–99,5%]`)**, con `llguidance` che scende a **`480,0 J`** (`ECPC 495,4 J`, `15,52 s`).
 2. **Vittoria netta nello scontro diretto 4B vs 4B contro `Nemotron-3-Nano:4b`:**  
-   A parità di scala nominale (`4B`) e di pipeline `B5` sui medesimi 32 task locali (RAPL):
-   - **`Qwen3.5:4b` (`GBNF`):** **`32/32` (`100,0%`)**, latenza media **`14,58 s`**, `E_gross = 471,0 J`, **`ECPC = 471,0 J`**, `89,8` tok out.
-   - **`Nemotron-3-Nano:4b` (Ollama):** `28/32` (`87,5%`, 4 errori su *Insurance* e *Asia*, pur eccellendo `8/8` sui controfattuali), latenza media `29,53 s` (mediana `23,41 s`), `E_gross = 935,5 J`, **`ECPC = 1.069,1 J`** (`+127%` di costo energetico per risposta corretta rispetto a `Qwen3.5:4b`, con 4 riparazioni e 3 query marcate non ottimali da jitter RAPL).
+   A parità di scala nominale (`4B`) e di pipeline `B5` (32 task, misure RAPL):
+   - **`Qwen3.5:4b` (`Ollama B5` `held-out`):** **`32/32` (`100,0%`)**, latenza media **`17,63 s`**, `E_gross = 547,8 J` (`VALID`-only `532,5 J`), **`ECPC = 547,8 J`** (`ECPC_inc = 463,7 J`); su `llama-server llguidance` **`31/32` (`96,9%`)**, **`E_gross = 480,0 J`**, **`ECPC = 495,4 J`** (`15,52 s`).
+   - **`Nemotron-3-Nano:4b` (Ollama, ablazione 12 dic.):** `28/32` (`87,5%`, 4 errori su *Insurance* e *Asia*), latenza media `29,53 s` (mediana `23,41 s`), `E_gross = 935,5 J`, **`ECPC = 1.069,1 J`** (`+95%` rispetto a `Qwen3.5:4b` `Ollama B5` `held-out` e `+116%` rispetto a `llguidance`, con 4 riparazioni).
 3. **Immunità dal paradosso della quantizzazione ad alta precisione (`Llama3.2 3B Q8_0`):**  
-   `Llama3.2 3B Q8_0` occupa circa la stessa banda di memoria RAM di un modello 4B a 4 bit (`Q4_K_M`), ma ha minore capacità semantica e innesca `10/32` cicli di riparazione: risultato, **`ECPC = 978,4 J`** per un'accuratezza del solo `78,1%`. È **strettamente dominato su Pareto** da `Qwen3.5:4b` (più del doppio dell'ECPC per 21,9 punti percentuali di accuratezza in meno).
+   `Llama3.2 3B Q8_0` occupa circa la stessa banda di memoria RAM di un modello 4B a 4 bit (`Q4_K_M`), ma ha minore capacità semantica e innesca `10/32` cicli di riparazione: risultato, **`ECPC = 978,4 J`** per un'accuratezza del solo `78,1%`. È **strettamente dominato su Pareto** da tutte le configurazioni `held-out` di `Qwen3.5:4b` (`B3`, `llguidance B5`, `Ollama B5`, `GBNF B5`).
 4. **Dominio energetico sui modelli locali più grandi (`7B–14B`) e sui modelli *thinking* incontrollati (`Qwen3-VL 8B`):**  
    - `Qwen3-VL 8B` collassa a `0/3` (`4.411 J/query`) per esaurimento del budget token in ragionamento `<think>` non vincolato.
    - `Command-R7B 7B` locale raggiunge il `93,8%` in `B5` su *Insurance*, ma a un ECPC di `1.269,5 J` (contro `548,1 J` di `Qwen3.5:4b` al `100%`).
    - `Qwen3 14B` raggiunge il `100%` su *Insurance* (`16/16` dopo il fix KV-cache), ma consuma **`1.607,5 J/query`** (`54,61 s`, quasi **3× più energia e latenza** rispetto ai `548,1 J` e `18,01 s` di `Qwen3.5:4b`).
-5. **Parità di accuratezza con il gigante cloud `120B` a ~6,7× meno energia stimata:**  
-   `Qwen3.5:4b` eguaglia esattamente **`Nemotron 3.5 Super 120B MoE`** (`32/32` = `100,0%`), ma richiede **`471,0 J`** misurati su CPU contro **`3.158,8 J`** stimati lato data center — ed elimina completamente il picco di *overthinking* sui controfattuali (`514,1 J` vs `8.983,3 J/query`).
+5. **Parità di accuratezza con il gigante cloud `120B` a `~5,8×–6,6×` meno energia stimata:**  
+   `Qwen3.5:4b` (`Ollama B5` `held-out`) eguaglia esattamente **`Nemotron 3.5 Super 120B MoE`** (`32/32` = `100,0%`), ma richiede **`547,8 J`** (`463,7 J` incrementali) misurati su CPU (`480,0 J` con `llguidance` al `96,9%`) contro **`3.158,8 J`** stimati lato data center — ed elimina completamente il picco di *overthinking* sui controfattuali (`558,6 J` vs `8.983,3 J/query`, rapporto **`16,1×`**).
 
 ---
 
@@ -337,39 +337,74 @@ Nel test accoppiato aggregato cloud ($n=48$), **`B3` batte `C0`** (`40–0`, $p 
 
 ---
 
-### 8.3 Ablazione Scalare Completa `B5` (`0,6B → 120B`, 9 Configurazioni su 32 Task — Campagna Storica del 12 Dicembre)
-È l'esperimento centrale della relazione: fissa l'architettura **`B5`** e varia scala del modello, quantizzazione e motore di decodifica sugli stessi **32 task stratificati** (`16 Insurance + 8 Asia + 8 Sachs`). Questa campagna `B5` da 32 run (`public/assets/aistudio/*.json`) è mantenuta **rigorosamente separata** dal pacchetto statistico NCAS da `1.078` run (`docs/tesi_mudilab/riepilogo_statistico_mudilab.json`) e i due insiemi non vengono mai sommati.
+### 8.3 Campagna Confermativa Congelata `Held-Out` con `baseline-v2` Completo (`Qwen3.5:4b`, 128 Run Certificati)
 
-> **Audit di Tracciabilità Sperimentale (Split `dev`, Artefatti Grezzi `GBNF`/`llguidance`, Baseline pre-load e Riallineamento SHA-256):**
-> 1. **Split *Asia*/*Sachs* (`dev`, non `held-out`) e riallineamento:** nei 32 task della campagna del 12 dicembre, i `16/16` task di `insurance_161` sono pienamente allineati al benchmark corrente (`mudilab-oracle/2.3.0`), mentre i `16` task *Asia* + *Sachs* erano stati selezionati dallo split **`dev`** (non `held-out`) e precedevano l'ordinamento deterministico di *Asia* e i bound PNS non binari a coppia **Li & Pearl (2024)** su *Sachs*. Per sostenere il `32/32` (IC 95% Wilson `[89,3%–100,0%]`) come validazione indipendente nella tesi definitiva, occorre rieseguire in locale con `--split held-out --baseline-v2-full` e verificare l'allineamento con `verify_ncas_campaign_alignment.py`.
-> 2. **Tracciabilità dei file grezzi `GBNF` e `llguidance`:** in `public/assets/aistudio/` coesistono due coppie di artefatti grezzi per `Qwen3.5:4b`: i run preliminari pre-fix (`b5_llamacpp_gbnf_qwen35_4b_5809cac9.json`: **`28/32` = `87,5%`**, IC 95% `[71,9%–95,0%]`, `463,84 J`, `14,49 s`; `b5_llamacpp_llguidance_qwen35_4b_6c6f3e76.json`: **`28/32` = `87,5%`**, `543,23 J`, `16,68 s`) e i successivi run di ablazione aggiornati usati nelle tabelle e figure (`b5_llamacpp_gbnf_qwen35_4b_ablation_fc73d141.json`: **`32/32` = `100,0%`**, IC 95% `[89,3%–100,0%]`, `471,01 J`, `14,58 s`; `b5_llamacpp_llguidance_qwen35_4b_e138ba0b.json`: **`32/32` = `100,0%`**, `543,84 J`, `16,51 s`).
-> 3. **Baseline pre-load nei run storici e compatibilità Windows EMI:** nei file del 12 dicembre è stato acquisito solo il baseline idle pre-carico (`postMedianW = null`, `driftPercent = null`), quindi quei run **non** costituiscono dimostrazione sperimentale del protocollo `baseline-v2` completo (pre + post + deriva), ora attivabile tramite `--baseline-v2-full`. Inoltre `windows_emi.py` supporta solo **EMI v2** (escludendo EMI v1) e richiede il token `PKG` nel nome del canale driver; il badge `VALID` attesta esclusivamente la conformità ai controlli interni di qualità del segnale di CasualWatt e **non** equivale a taratura esterna ISO/IEC GUM.
+Questo blocco rappresenta il **dataset confermativo primario e congelato della tesi**. Tutte e tre le campagne sono state eseguite localmente su Windows 11 (`Intel Core i9-13900HK`, sensore hardware Windows **EMI v2** `RAPL_Package0_PKG`, `--workers 1`, `--delay 2.0`, `--split held-out --baseline-v2-full`, `cooldown_s = 3,0 s`, gate `real_world_desktop` `25%` CV / `20%` drift) sui medesimi **32 task `held-out`** (`16 Insurance + 8 Asia + 8 Sachs`, `16` rete base + `16` gemella $\text{Dirichlet}(1)$, `8` per ramo di Pearl, inclusi i `2` controfattuali non binari a coppia **Li & Pearl 2024** su *Sachs*).
 
-#### Parte A — Dominio Locale Hardware (`cpu_package`, Intel RAPL `VALID`)
+Tutte e `128/128` le esecuzioni risultano **`[ALIGNED_CERTIFIED]`** (`0` mismatch) tramite `scripts/verify_ncas_campaign_alignment.py` con identico `benchmarkManifestSha256` (`824ef191f23f911c3eb98807c67f670e9fb532846c93a699cc60e936ab9122c2`), identico `codeBundleSha256` (`5ef87bf05fa7d524...`, `gitCommit = 5fa64f16c6c1`), oracolo **`mudilab-oracle/2.3.0`** e medesimi pesi quantizzati `qwen3.5:4b` (`4.2B`, `Q4_K_M`, GGUF SHA-256 `a9d0a3e1d8c91732...e2ac50`).
 
-| Modello & Motore (`B5`, $n=32$) | Acc (`n/32`) | Wilson CI 95% | Lbl / Map Acc | Ins / Asia / Sachs | Lat. Media | `E_gross` (J) | `ECPC` (J) | `E_inc` ECPC (J) | Tok Out | Repair | Stato Pareto |
+#### Tabella 8.3a — Prestazioni ed Energia su `Held-Out` (`n=32` task per configurazione; sia **Tutti i Run** sia **`VALID`-only**)
+
+| Configurazione (`qwen3.5:4b`, `held-out`, $n=32$) | Acc (`n/32`) | Wilson CI 95% | Ins / Asia / Sachs | Base / Pert | `E_gross` Media (Mediana; IQR) | `E_inc` Media (Med.) | `ECPC` Lordo / Inc. | Lat. Media (Med.) | Tok Out (Max) | Rep. | `VALID` (`n/32`) · `E_gross` / `E_inc` / `ECPC` (`VALID`-only) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`Ollama B3`** *(appaiato)* | `87,5%` (28/32) | `[71,9–95,0]` | `15/16` · `7/8` · `6/8` | `13/16` · `15/16` | `342,9 J` (`313,7`; `300,0–326,5`) | `286,8 J` (`260,9`) | `391,9 J` / `327,7 J` | `10,52 s` (`9,63 s`) | `32,8` (56) | 2 | **`20/32` (`62,5%`)** · `340,6 J` / `288,0 J` / `400,7 J` *(17/20)* |
+| **`Ollama B5`** *(appaiato)* | **`100,0%` (32/32)** | **`[89,3–100,0]`** | **`16/16` · `8/8` · `8/8`** | **`16/16` · `16/16`** | `547,8 J` (`500,9`; `449,2–553,6`) | `463,7 J` (`424,2`) | `547,8 J` / `463,7 J` | `17,63 s` (`16,42 s`) | `98,3` (225) | 1 | **`22/32` (`68,8%`)** · `532,5 J` / `452,8 J` / `532,5 J` *(22/22)* |
+| **`llama-server GBNF B5`** (`--no-llg`) | `96,9%` (31/32) | `[84,3–99,5]` | `16/16` · `8/8` · `7/8` | `16/16` · `15/16` | `568,8 J` (`508,6`; `454,7–580,6`) | `490,2 J` (`438,6`) | `587,2 J` / `506,0 J` | `18,29 s` (`16,58 s`) | `104,8` (236) | 2 | **`29/32` (`90,6%`)** · `555,4 J` / `482,7 J` / `575,2 J` *(28/29)* |
+| **`llama-server llguidance B5`** (`Lark`) | `96,9%` (31/32) | `[84,3–99,5]` | `16/16` · `8/8` · `7/8` | `16/16` · `15/16` | **`480,0 J`** (`437,3`; `414,2–502,3`) | **`430,0 J`** (`392,2`) | **`495,4 J` / `443,9 J`** | **`15,52 s`** (`13,92 s`) | `104,1` (234) | 2 | **`30/32` (`93,8%`)** · **`484,7 J` / `434,6 J` / `501,4 J`** *(29/30)* |
+
+#### Tabella 8.3b — Diagnostica Metrologica Completa `baseline-v2` (Pre+Post Idle, Deriva, CV e Bound Parziale)
+
+| Configurazione (`held-out`, `0 UNAVAILABLE`) | `VALID` / `UNCERTAIN` | Mediana `Pre` / `Post` Idle (W) | Mediana `Pre` / `Post` CV (%) | Mediana / Max `|Drift|` (%) | Mediana Bound Basale Parziale (J) | Cause `UNCERTAIN` (Gate `25%` CV / `20%` Drift) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| `Ollama B3` (`f77f4eae...`) | `20` / `12` (`62,5%`) | `4,90 W` / `4,93 W` | `16,96%` / `18,16%` | `5,79%` / `81,20%` | `18,23 J` | `8` CV > 25%, `4` Drift > 20% |
+| `Ollama B5` (`f77f4eae...`) | `22` / `10` (`68,8%`) | `4,75 W` / `4,72 W` | `17,12%` / `15,11%` | `2,31%` / `70,17%` | `20,97 J` | `5` CV > 25%, `5` Drift > 20% |
+| `llama-server GBNF B5` (`83e42714...`) | **`29` / `3` (`90,6%`)** | `3,79 W` / `3,76 W` | `6,17%` / `5,50%` | `1,21%` / `71,03%` | `5,36 J` | `2` Drift > 20%, `1` CV > 25% |
+| `llama-server llguidance B5` (`7c3c8775...`) | **`30` / `2` (`93,8%`)** | `3,22 W` / `3,23 W` | `6,63%` / `5,43%` | `1,04%` / `17,68%` | `5,03 J` | `2` CV > 25%, `0` Drift > 20% |
+
+#### Tabella 8.3c — Test Statistici Appaiati Non Parametrici (`McNemar` esatto & `Wilcoxon` a due code su $n=32$ task `held-out`)
+
+| Confronto Appaiato (`B` vs `A`) | McNemar (`b–c`, $p_{\text{esatto}}$) | $\Delta E_{\text{gross}}$ (Tutti, Wilcoxon $p$) | $\Delta E_{\text{inc}}$ (Tutti, Wilcoxon $p$) | $\Delta$ Latenza (Tutti, Wilcoxon $p$) | Coppie `VALID` ($n$) · $\Delta E_{\text{gross}}$ ($p$) / $\Delta E_{\text{inc}}$ ($p$) |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **`Ollama B5` vs `Ollama B3`** | `4–0` ($p = 0,125$) | `+59,8%` ($p = 1,11 \times 10^{-6}$, med. `+182,0 J`) | `+61,7%` ($p = 1,11 \times 10^{-6}$) | `+67,6%` ($p = 1,01 \times 10^{-6}$) | `n=15` · `+61,3%` ($p = 0,00012$) / `+63,0%` ($p = 0,00012$) |
+| **`llguidance` vs `GBNF`** (`llama-server`) | `0–0` ($p = 1,000$) | **`-15,6%`** ($p = 1,38 \times 10^{-5}$, med. `-13,5 J`) | `-12,3%` ($p = 0,084$) | **`-15,1%`** ($p = 4,42 \times 10^{-6}$) | **`n=27`** · **`-9,5%`** ($p = 0,00010$) / `-7,6%` ($p = 0,190$) |
+| **`llguidance B5` vs `Ollama B5`** | `0–1` ($p = 1,000$) | **`-12,4%`** ($p = 0,00185$, med. `-27,0 J`) | `-7,3%` ($p = 0,543$) | **`-12,0%`** ($p = 0,00090$) | `n=20` · `-8,8%` ($p = 0,0172$) / `-3,6%` ($p = 0,729$) |
+| **`GBNF B5` vs `Ollama B5`** | `0–1` ($p = 1,000$) | `+3,8%` ($p = 0,701$, med. `+1,4 J`) | `+5,7%` ($p = 0,0354$) | `+3,7%` ($p = 0,701$) | `n=20` · `+0,1%` ($p = 0,812$) / `+1,8%` ($p = 0,261$) |
+
+**Quattro risultati empirici decisivi della campagna `held-out` congelata:**
+1. **Conferma `100,0%` (`32/32`) su dati mai visti e superamento di `B3` senza regressioni:** `Ollama B5` risolve integralmente tutti e `4` i fallimenti di `Ollama B3` (`CF07`, `ASIA_COH05`, `SACHS_CF04`, `SACHS_CF05`, di cui `3` controfattuali) con zero regressioni (`McNemar 4–0`, $p = 0,125$), al prezzo di un sovraccarico energetico misurato e statistico (`+59,8%` lordo, $p = 1,11 \times 10^{-6}$) dovuto al campo `reasoning` esplicito (`98,3` vs `32,8` token). Su Pareto, `B3` (`87,5%`, `ECPC 391,9 J`) e `B5` (`100,0%`, `ECPC 547,8 J`) definiscono due punti distinti e non dominati.
+2. **Analisi forense dell'unico errore su `llama-server` (`SACHS_CF04`):** sia `GBNF` sia `llguidance` centrano `31/32` (`96,9%`), fallendo esclusivamente sullo stesso controfattuale non binario perturbato `SACHS_CF04` (`grounding_missing_evidence`: rimozione del target duplicato `'PIP3'` dagli input e mancata emissione di `contrast_state='AVG'` anche dopo il passo di micro-repair), che invece `Ollama B5` risolve al primo tentativo (`119` token, `0` repair).
+3. **Inversione empirica `llguidance` vs `GBNF` a parità di binario `llama-server` (`b1-59b716523`):** diversamente dai run esplorativi `dev` del 12 dicembre (che presentavano sola baseline pre-load), nel confronto confermativo `held-out` con `baseline-v2` completo e identica build `b1-59b716523`, **`llguidance` risulta significativamente più veloce (`-15,1%`, $p = 4,42 \times 10^{-6}$) e meno energivoro in energia lorda (`-15,6%`, $p = 1,38 \times 10^{-5}$; `-9,5%` sulle `27` coppie `VALID`, $p = 0,00010$)** rispetto a `GBNF` nativo (`--no-llguidance`), riducendo in particolare i picchi di compilazione/prefill freddo sulle prime query di rete (`CND03`: `359,7 J` vs `1.004,7 J`; `CND04`: `433,8 J` vs `1.057,0 J`; `SACHS_CND04`: `386,0 J` vs `663,0 J`). Sottratta la potenza di idle (`3,79 W` durante `GBNF` vs `3,22 W` durante `llguidance`), la riduzione di energia incrementale (`-12,3%` su tutti i run, `-7,6%` sulle `27` coppie `VALID`) rimane favorevole a `llguidance` pur risultando statisticamente non significativa al test di Wilcoxon ($p = 0,084$ / $p = 0,190$).
+4. **Robustezza metrologica `ALL` vs `VALID`-only e confini del sensore:** il confronto tra le medie su tutti i `32` run e quelle ristrette ai soli run `VALID` evidenzia scostamenti minimi (`547,8 J` vs `532,5 J` su `Ollama B5`; `480,0 J` vs `484,7 J` su `llguidance`), confermando che la conclusione non dipende da outlier di rumore di fondo. Su `llama-server`, la stabilità di idle raggiunge `90,6%–93,8%` `VALID` con deriva mediana `1,04%–1,21%` e bound conservativo parziale di baseline di soli `5,0–5,4 J`. Resta esplicito che `windows_emi.py` supporta solo **EMI v2** con canale `PKG` su hardware compatibile e che il badge `VALID` attesta la conformità ai controlli interni di qualità del segnale di CasualWatt (e **non** taratura esterna ISO/IEC GUM).
+
+---
+
+### 8.4 Ablazione Scalare Storica `B5` (`0,6B → 120B`, Campagna Esplorativa del 12 Dicembre)
+
+Per documentare l'andamento completo lungo la scala dei parametri (`0,6B → 4B` in locale e `120B` in cloud), si riporta separatamente la campagna esplorativa di ablazione scalare del 12 dicembre (`n=32`, `16 Insurance` allineati + `8 Asia` / `8 Sachs` dallo split `dev` pre-riallineamento con sola baseline pre-load, mantenuta rigorosamente separata sia dal dataset confermativo `held-out` di Sezione 8.3 sia dal pacchetto statistico da `1.078` run in `riepilogo_statistico_mudilab.json`).
+
+#### Parte A — Dominio Locale Hardware (`cpu_package`, ablazione scalare storica `0,6B–4B`, 12 dicembre)
+
+| Modello & Motore (`B5`, $n=32$ `dev`*) | Acc (`n/32`) | Wilson CI 95% | Lbl / Map Acc | Ins / Asia* / Sachs* | Lat. Media | `E_gross` (J) | `ECPC` (J) | `E_inc` ECPC (J) | Tok Out | Repair | Stato Pareto |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
 | `TinyLlama 1.1B` (Ollama) | `6,2%` (2/32) | `[1,7–20,2]` | `21,9%` / `21,9%` | `0/16` · `0/8` · `2/8` | 10,96 s | 341,6 | 5.465,8 | 4.505,8 | 210,5 | 26/32 | Dominato |
 | `Gemma2 2B` (Ollama) | `53,1%` (17/32) | `[36,4–69,1]` | `87,5%` / `62,5%` | `6/16` · `3/8` · `8/8` | 15,95 s | 484,3 | 911,6 | 766,4 | 144,8 | 13/32 | Dominato |
 | **`Qwen3 0.6B Q6_K`** (Ollama) | **`59,4%`** (19/32) | `[42,3–74,5]` | `84,4%` / `68,8%` | `10/16` · `3/8` · `6/8` | **6,68 s** | **193,4** | **325,7** | **277,5** | 186,6 | 13/32 | **Pareto** (min E) |
 | **`Qwen2.5 1.5B`** (Ollama) | **`62,5%`** (20/32) | `[45,2–77,1]` | `100%` / `62,5%` | `8/16` · `5/8` · `7/8` | 8,18 s | 233,7 | **373,9** | **297,1** | 142,0 | 12/32 | **Pareto** (interm.) |
 | `Llama3.2 3B Q8_0` (Ollama) | `78,1%` (25/32) | `[61,3–89,0]` | `100%` / `78,1%` | `12/16` · `6/8` · `7/8` | 26,89 s | 764,3 | 978,4 | 766,2 | 147,4 | 10/32 | Dominato (`Q8_0`) |
-| `Nemotron-3-Nano 4B` (Ollama)* | `87,5%` (28/32) | `[71,9–95,0]` | `100%` / `87,5%` | `14/16` · `6/8` · `8/8` | 29,53 s | 935,5 | 1.069,1 | 877,1 | 106,9 | 4/32 | Dominato da Qwen 4B |
-| **`Qwen3.5 4B` (`llama.cpp` GBNF)**† | **`100,0%`** (**32/32**) | **`[89,3–100]`** | **`100%` / `100%`** | **`16/16` · `8/8`† · `8/8`†** | **14,58 s** | **471,0** | **471,0** | **379,4** | **89,8** | **0/32** | **PARETO OTTIMO (100%†)** |
-| `Qwen3.5 4B` (`llguidance` Lark)† | `100,0%` (32/32) | `[89,3–100]` | `100%` / `100%` | `16/16` · `8/8`† · `8/8`† | 16,51 s | 543,8 | 543,8 | 445,8 | 90,0 | 0/32 | +15,5% vs GBNF |
+| `Nemotron-3-Nano 4B` (Ollama)† | `87,5%` (28/32) | `[71,9–95,0]` | `100%` / `87,5%` | `14/16` · `6/8` · `8/8` | 29,53 s | 935,5 | 1.069,1 | 877,1 | 106,9 | 4/32 | Dominato da Qwen 4B |
 
-*\*Nota metrologica: `Nemotron-3-Nano 4B` registra 29/32 run `VALID` su RAPL (3 run con jitter di sistema; mediana `23,41 s` e `729,4 J`), conseguendo comunque `8/8` sui controfattuali. †Campagna storica del 12 dicembre: `16/16` su `insurance_161` certificati e allineati; gli `8` task `Asia` + `8` task `Sachs` sono da rieseguire in locale sul manifest SHA-256 `632a9514...`.*
+*\*Nota di tracciabilità: i run `Qwen3.5:4b` esplorativi del 12 dicembre (`fc73d141`, `e138ba0b` e i preliminari `5809cac9`, `6c6f3e76`) sono integralmente sostituiti dai risultati confermativi congelati `held-out` con `baseline-v2` completo riportati in Tabella 8.3a. †`Nemotron-3-Nano 4B` registra 29/32 run `VALID` (mediana `23,41 s`, `729,4 J`).*
 
 #### Parte B — Riferimento Cloud Separato (`cloud_server`, Roofline Tier-2 `UNCERTAIN`)
 
-| Modello Cloud (`B5`, $n=32$) | Acc (`n/32`) | Wilson CI 95% | Lat. Media (Mediana) | `E_gross` Stima (Mediana) | `ECPC` Stima | `E_inc` Stima | Tok Out Medi | Note |
+| Modello Cloud (`B5`, $n=32$*) | Acc (`n/32`) | Wilson CI 95% | Lat. Media (Mediana) | `E_gross` Stima (Mediana) | `ECPC` Stima | `E_inc` Stima | Tok Out Medi | Note |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`Nemotron 3.5 Super 120B MoE`** (NVIDIA Cloud)† | **`100,0%`** (32/32) | `[89,3–100]` | 10,75 s (4,26 s) | **3.158,8 J** (1.321,3 J) | **3.158,8 J** | 2.632,3 J | **1.011,5** | 71,1% energia su 8 task CF; †Asia/Sachs pre-riallineamento |
+| **`Nemotron 3.5 Super 120B MoE`** (NVIDIA Cloud)* | **`100,0%`** (32/32) | `[89,3–100,0]` | 10,75 s (4,26 s) | **3.158,8 J** (1.321,3 J) | **3.158,8 J** | 2.632,3 J | **1.011,5** | 71,1% energia su 8 task CF; *Asia/Sachs split `dev` 12 dic. |
 
 ---
 
-### 8.4 Ottimizzazioni Ingegneristiche: Audit KV-Cache (`-41,4%`), `B6` Cache Calda e `GBNF vs llguidance`
-Sulla batteria *Insurance* (`n=16`, RAPL `VALID`), l'analisi dei profili di potenza CPU ha rivelato un fatto fisico cruciale: il **prefill AVX** assorbe mediamente **32,7 W**, contro **28,0 W** della fase di **decode GEMV**. Prima del riordino deterministico del prefisso di sistema (`B5` pre-fix), ogni query invalidava la KV-cache costringendo la CPU a ricalcolare l'intero schema del grafo a `32,7 W`.
+### 8.5 Ottimizzazioni Ingegneristiche: Audit KV-Cache (`-41,4%`) e `B6` Cache Calda (Su *Insurance*, $n=16$)
+Sulla batteria certificata *Insurance* (`n=16`, RAPL `VALID`), l'analisi dei profili di potenza CPU ha rivelato un fatto fisico cruciale: il **prefill AVX** assorbe mediamente **32,7 W**, contro **28,0 W** della fase di **decode GEMV**. Prima del riordino deterministico del prefisso di sistema (`B5` pre-fix), ogni query invalidava la KV-cache costringendo la CPU a ricalcolare l'intero schema del grafo a `32,7 W`.
 
 | Configurazione su *Insurance* (`n=16`, RAPL `VALID`) | Acc (`n/16`) | Latenza Media | `E_gross` (J) | `ECPC` (J) | Variazione vs `B5` Pre-Fix |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -382,39 +417,38 @@ Sulla batteria *Insurance* (`n=16`, RAPL `VALID`), l'analisi dei profili di pote
 | `Qwen3 14B` — `B5` KV-Aligned (0 timeout) | `100,0%` (16/16) | 54,61 s | 1.607,5 | 1.607,5 | **`-40,5%` energia, 0 timeout** |
 | `Qwen3 14B` — `B6` Warm KV-Cache | `100,0%` (16/16) | 31,24 s | 876,6 | 876,6 | `-67,6%` vs pre-fix |
 
-**Confronto motori di decodifica (`GBNF` vs `llguidance` su `Qwen3.5 4B`, `n=32`, campagne 12 Dic.):**  
-Su CPU, nell'ablazione aggiornata `llama.cpp` con grammatica **`GBNF` nativa** (`b5_llamacpp_gbnf_qwen35_4b_ablation_fc73d141.json`) osserva `32/32` (`100,0%`, IC 95% `[89,3%–100,0%]`) a **`471,01 J`** (`14,58 s`), mentre `llama-server` con grammatica **`llguidance` Lark accoppiata nodo–stato** (`b5_llamacpp_llguidance_qwen35_4b_e138ba0b.json`) osserva `32/32` a **`543,84 J`** (`16,51 s`), introducendo un sovraccarico medio del **+15,5%** (+`72,8 J` / +`1,93 s`) dovuto al calcolo delle maschere lessicali dinamiche per nodo. Per trasparenza si documenta che i run preliminari pre-fix avevano registrato entrambi `28/32` (`87,5%`, `[71,9%–95,0%]`): `5809cac9.json` (`463,84 J`, `14,49 s`) per `GBNF` e `6c6f3e76.json` (`543,23 J`, `16,68 s`) per `llguidance`. Entrambi i motori vanno rieseguiti in locale su `--split held-out --baseline-v2-full` per confermare il differenziale su dati congelati.
-
 ---
 
-### 8.5 Anti-Memorizzazione (Rete Base vs Perturbata) e *Overthinking* Cloud sui Controfattuali
+### 8.6 Anti-Memorizzazione (Rete Base vs Perturbata) e *Overthinking* Cloud sui Controfattuali
 
-1. **Verifica anti-memorizzazione (`Dirichlet(1)`):**  
-   Nelle configurazioni `B5` con `Qwen3.5:4b` e `Nemotron 120B`, l'accuratezza è **`16/16` (100%) sulle reti canoniche** e **`16/16` (100%) sulle gemelle perturbate $\text{Dirichlet}(1)$**: lo scarto è esattamente **0,0 punti percentuali**, provando che la pipeline non attinge a numeri memorizzati durante il pre-addestramento ma esegue un autentico *grounding* neuro-simbolico.
-2. **Analisi forense dell'*overthinking* sui controfattuali (`Nemotron 120B` vs `Qwen3.5 4B`):**  
+1. **Verifica anti-memorizzazione (`Dirichlet(1)`) su `held-out`:**  
+   Nella campagna confermativa `held-out`, `Qwen3.5:4b` (`Ollama B5`) ottiene **`16/16` (`100,0%`) sulle reti canoniche** e **`16/16` (`100,0%`) sulle gemelle perturbate $\text{Dirichlet}(1)$** (scarto **`0,0` pp**; su `llama-server` `GBNF`/`llguidance`: `16/16` base vs `15/16` perturbata per il solo `SACHS_CF04`; su `Ollama B3`: `13/16` base vs `15/16` perturbata). Ciò dimostra che la pipeline non attinge a probabilità memorizzate durante il pre-addestramento ma esegue un autentico *grounding* neuro-simbolico.
+2. **Analisi forense dell'*overthinking* sui controfattuali (`Nemotron 120B` vs `Qwen3.5 4B` `held-out`):**  
    Disaggregando i 32 task per ramo della Scala di Pearl emerge un fenomeno strutturale di grande rilevanza energetica:
 
-| Ramo di Pearl (`n=8` task per ramo) | `Qwen3.5 4B` (`GBNF`, RAPL) Tok Out | `Qwen3.5 4B` (`GBNF`, RAPL) `E_gross` (J) | `Nemotron 120B` (Cloud, Tier-2) Tok Out | `Nemotron 120B` (Cloud, Tier-2) `E_gross` (J) | Rapporto Energia (`120B / 4B`) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **`cond_prob`** (Rung 1) | 79,2 | 426,6 J | 311,5 | 988,7 J | 2,3× |
-| **`inter`** (Rung 2) | 82,8 | 465,1 J | 385,2 | 1.214,0 J | 2,6× |
-| **`coherence`** (Rung 1) | 93,6 | 478,2 J | 462,5 | 1.449,2 J | 3,0× |
-| **`counterfactual`** (Rung 3 — PNS) | **103,4** *(max 118)* | **514,1 J** | **2.886,8** *(max 6.141 su `CF02`)* | **8.983,3 J** | **17,5×** |
-| **Media Globale (32 task)** | **89,8** | **471,0 J** | **1.011,5** | **3.158,8 J** | **6,7×** |
+| Ramo di Pearl (`n=8` task per ramo) | `Qwen3.5 4B` (`Ollama B5` `held-out`) Tok Out | `Qwen3.5 4B` (`Ollama B5` `held-out`) `E_gross` (J) | `Qwen3.5 4B` (`llguidance` `held-out`) `E_gross` (J) | `Nemotron 120B` (Cloud Tier-2*) Tok Out | `Nemotron 120B` (Cloud Tier-2*) `E_gross` (J) | Rapporto (`120B / 4B Ollama`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`cond_prob`** (Rung 1) | 87,9 | 681,1 J† | 400,8 J | 311,5 | 988,7 J | 1,5× |
+| **`inter`** (Rung 2) | 86,2 | 467,0 J | 422,7 J | 385,2 | 1.214,0 J | 2,6× |
+| **`coherence`** (Rung 1) | 100,6 | 484,7 J | 462,9 J | 462,5 | 1.449,2 J | 3,0× |
+| **`counterfactual`** (Rung 3 — PNS) | **118,4** *(max 225)* | **558,6 J** | **633,5 J** | **2.886,8** *(max 6.141 su `CF02`)* | **8.983,3 J** | **16,1×** |
+| **Media Globale (32 task)** | **98,3** | **547,8 J** | **480,0 J** | **1.011,5** | **3.158,8 J** | **5,8×** *(6,6× vs llg)* |
 
-Sebbene `Nemotron 120B` abbia a disposizione lo stesso solver deterministico `B5`, sui soli **8 task controfattuali** innesca lunghe catene di ragionamento latente (fino a **6.141 token** su `CF02`), bruciando **71.866,5 J** su **101.081,6 J** totali di campagna — ossia il **71,1%** dell'intera energia sui soli 8 controfattuali (e il **63,1%** sui soli 4 controfattuali di *Insurance* `CF01–CF04`, pari a `63.809 J`). Al contrario, la decodifica vincolata `GBNF` su `Qwen3.5:4b` mantiene l'output quasi costante tra tutti e quattro i rami (`79 → 103` token), garantendo tempi ed energie pienamente prevedibili.
+*†Su `Ollama B5` `cond_prob` include il prefill freddo iniziale di ogni nuova rete (primo caricamento KV-cache); su `llguidance` `cond_prob` scende a `400,8 J`.*
+
+Sebbene `Nemotron 120B` abbia a disposizione lo stesso solver deterministico `B5`, sui soli **8 task controfattuali** innesca lunghe catene di ragionamento latente (fino a **6.141 token** su `CF02`), bruciando **71.866,5 J** su **101.081,6 J** totali di campagna — ossia il **71,1%** dell'intera energia sui soli 8 controfattuali (e il **63,1%** sui soli 4 controfattuali di *Insurance* `CF01–CF04`, pari a `63.809 J`). Al contrario, la decodifica vincolata `B5` su `Qwen3.5:4b` mantiene l'output compatto su tutti e quattro i rami (`86 → 118` token), con un consumo controfattuale **`16,1×`** inferiore (`558,6 J` vs `8.983,3 J`).
 
 ---
 
 ## 9. Grafici di Pareto e Analisi Visiva
 
-Tutti i 4 grafici sperimentali che seguono sono generati programmaticamente in formato vettoriale SVG da `scripts/generate_ncas_report_figures.py` leggendo direttamente i file JSON certificati delle campagne, mantenendo la rigorosa separazione grafica dei domini metrologici (`cpu_package` RAPL `VALID` vs `cloud_server` Roofline Tier-2 `UNCERTAIN`).
+Tutti i 4 grafici sperimentali che seguono sono generati programmaticamente in formato vettoriale SVG da `scripts/generate_ncas_report_figures.py` leggendo direttamente il riepilogo congelato `docs/results/ncas_frozen_heldout_summary.json` e i JSON delle campagne, mantenendo la rigorosa separazione grafica dei domini metrologici (`cpu_package` EMI/RAPL vs `cloud_server` Roofline Tier-2 `UNCERTAIN`).
 
-### 9.1 Frontiera di Pareto dell'Ablazione Scalare `B5` (`0,6B → 120B`)
+### 9.1 Frontiera di Pareto Locale (`Held-Out` Certificato + Ablazione Scalare) vs Cloud `120B`
 
 ![Frontiera di Pareto Ablazione B5](figure/fig_exp_1_pareto_ablazione_b5.svg)
 
-**Lettura critica:** Nel pannello sinistro (misure hardware Intel RAPL `VALID`, scala logaritmica su ECPC), la frontiera di Pareto locale unisce tre soli modelli: **`Qwen3 0.6B`** (`325,7 J`, `59,4%`), **`Qwen2.5 1.5B`** (`373,9 J`, `62,5%`) e **`Qwen3.5 4B (GBNF)`** (**`471,0 J`, `100,0%`**). Tutti gli altri modelli (`TinyLlama 1.1B`, `Gemma2 2B`, `Llama3.2 3B Q8_0`, `Nemotron-3-Nano 4B` e `Qwen3.5 4B llguidance`) giacciono strettamente a destra/sotto la frontiera e risultano Pareto-dominati. Il riquadro destro, separato da barriera metrologica esplicita, mostra `Nemotron 120B MoE` in cloud (`3.158,8 J` stimati, `100,0%`), evidenziando il divario di ~6,7× a parità di accuratezza perfetta.
+**Lettura critica:** Nel pannello sinistro (misure hardware locali, scala logaritmica su ECPC, con cerchi doppi per le 4 configurazioni confermative `held-out`), la frontiera di Pareto non dominata congiunge cinque punti: **`Qwen3 0.6B*`** (`325,7 J`, `59,4%`), **`Qwen2.5 1.5B*`** (`373,9 J`, `62,5%`), **`Qwen3.5 4B (Ollama B3 held-out)`** (`391,9 J`, `87,5%`), **`Qwen3.5 4B (llguidance B5 held-out)`** (`495,4 J`, `96,9%`) e **`Qwen3.5 4B (Ollama B5 held-out)`** (**`547,8 J`, `100,0%`**). Tutti gli altri modelli (`TinyLlama 1.1B`, `Gemma2 2B`, `Llama3.2 3B Q8_0`, `Nemotron-3-Nano 4B` e `llama.cpp GBNF B5` a `587,2 J` / `96,9%`) giacciono a destra/sotto la frontiera e risultano Pareto-dominati. Il riquadro destro, separato da barriera metrologica esplicita, mostra `Nemotron 120B MoE` in cloud (`3.158,8 J` stimati, `100,0%`), evidenziando il divario di `~5,8×` rispetto a `Ollama B5` (`~6,6×` rispetto a `llguidance`).
 
 ---
 
@@ -422,15 +456,15 @@ Tutti i 4 grafici sperimentali che seguono sono generati programmaticamente in f
 
 ![Confronto C0 vs Track A vs Track B](figure/fig_exp_2_confronto_c0_track_a_b.svg)
 
-**Lettura critica:** Il grafico affianca la progressione longitudinale sugli SLM locali (`n=32`, pannello sinistro) e sugli LLM cloud (`n=24`, pannello destro). Su entrambi i domini si osserva lo stesso gradiente monotono: `C0` è bloccato sullo zero; `Track A` (`A1–A2`) sblocca solo i modelli molto grandi pagando costi alti; `Track B` (`B1–B3`) trasforma anche i modelli medi (`3B–7B`) e abbatte l'ECPC; `B5` porta infine la curva degli SLM locali a una discontinuità positiva che culmina nel 100% di `Qwen3.5:4b`.
+**Lettura critica:** Il grafico affianca la progressione longitudinale sugli SLM locali (`n=32`, pannello sinistro, con i valori confermativi `held-out` per `Qwen3.5 4B` `B3 = 87,5%` e `B5 = 100,0%`) e sugli LLM cloud (`n=24`, pannello destro). Su entrambi i domini si osserva lo stesso gradiente monotono: `C0` è prossimo allo zero; `Track A` (`A1–A2`) sblocca solo i modelli molto grandi pagando costi alti; `Track B` (`B1–B3`) trasforma anche i modelli medi (`3B–7B`) e abbatte l'ECPC; `B5` porta infine la curva degli SLM locali a una discontinuità positiva che culmina nel **`32/32` (`100,0%`) `held-out`** di `Qwen3.5:4b`.
 
 ---
 
-### 9.3 Impatto Ingegneristico della KV-Cache e di `GBNF` vs `llguidance`
+### 9.3 Impatto Ingegneristico della KV-Cache e Confronto `Held-Out` tra Motori `B5`
 
 ![Impatto KV-Cache e GBNF vs llguidance](figure/fig_exp_3_kv_cache_e_gbnf_vs_llguidance.svg)
 
-**Lettura critica:** Il pannello sinistro quantifica l'impatto dell'ingegneria di sistema su *Insurance* (`n=16`, RAPL): l'allineamento deterministico del prefisso statico risparmia il **41,4%** su `Qwen3.5 4B` (`934,6 J → 548,1 J`) e il **40,5%** su `Qwen3 14B` (`2.703,5 J → 1.607,5 J`, azzerando inoltre i 4 timeout a 90 s); il riutilizzo della cache calda in `B6` porta `Qwen3.5 4B` a **`261,5 J/query`**. Il pannello destro isola il confronto tra i motori di *constrained decoding* su `n=32`: entrambi centrano `32/32`, ma `GBNF` nativo risparmia `72,8 J/query` (`-13,4%` rispetto a `llguidance`, ovvero `llguidance` costa `+15,5%` su CPU).
+**Lettura critica:** Il pannello sinistro quantifica l'impatto dell'ingegneria di sistema su *Insurance* (`n=16`, RAPL): l'allineamento deterministico del prefisso statico risparmia il **41,4%** su `Qwen3.5 4B` (`934,6 J → 548,1 J`) e il **40,5%** su `Qwen3 14B` (`2.703,5 J → 1.607,5 J`, azzerando i 4 timeout a 90 s); il riutilizzo della cache calda in `B6` porta `Qwen3.5 4B` a **`261,5 J/query`**. Il pannello destro isola il confronto **confermativo `held-out` (`n=32`, `baseline-v2` completo)** tra i tre backend `B5` (`Ollama B5`: `32/32`, `547,8 J` / `463,7 J` inc., `22/32 VALID`; `llama-server GBNF`: `31/32`, `568,8 J` / `490,2 J` inc., `29/32 VALID`; `llama-server llguidance`: `31/32`, `480,0 J` / `430,0 J` inc., `30/32 VALID`), documentando il vantaggio energetico (`-15,6%` `E_gross`, Wilcoxon $p = 1,38 \times 10^{-5}$) e di latenza (`-15,1%`, $p = 4,42 \times 10^{-6}$) di `llguidance` su `GBNF` a parità di binario `b1-59b716523`.
 
 ---
 
@@ -438,7 +472,7 @@ Tutti i 4 grafici sperimentali che seguono sono generati programmaticamente in f
 
 ![Errori e Overthinking sui Controfattuali](figure/fig_exp_4_errori_e_overthinking_controfattuali.svg)
 
-**Lettura critica:** Il pannello sinistro mostra come i fallimenti cambino natura lungo l'evoluzione progettuale: in `C0` dominano gli errori di calcolo/allucinazione numerica; in `Track A` (`A1–A2`) dominano i fallimenti di protocollo *ReAct* e chiamate tool malformate; in `B4` emergono errori di sintassi/API `pgmpy`; in `B5` gli errori sintattici spariscono completamente lasciando solo residui di *grounding* nei modelli `<4B` fino allo **zero assoluto** a `4B`. Il pannello destro confronta per ramo di Pearl i token e l'energia di `Nemotron 120B` rispetto a `Qwen3.5 4B`, rendendo visivamente inequivocabile l'esplosione energetica sui controfattuali (`8.983,3 J/query` vs `514,1 J/query`).
+**Lettura critica:** Il pannello sinistro mostra come i fallimenti cambino natura lungo l'evoluzione progettuale (`n=768` run locali): in `C0` dominano gli errori di calcolo/allucinazione numerica; in `Track A` (`A1–A2`) dominano i fallimenti di protocollo *ReAct* e chiamate tool malformate; in `B4` emergono errori di sintassi/API `pgmpy`; in `B5` gli errori sintattici spariscono completamente fino allo **zero assoluto** (`32/32` `held-out` su `Ollama B5`; `1` solo errore su `SACHS_CF04` su `llama-server`). Il pannello destro confronta per ramo di Pearl i token e l'energia di `Nemotron 120B` rispetto a **`Qwen3.5 4B` (`Ollama B5` `held-out`)**, rendendo visivamente inequivocabile l'esplosione energetica sui controfattuali (`8.983,3 J/query` vs `558,6 J/query`, rapporto **`16,1×`**).
 
 ---
 
@@ -480,24 +514,27 @@ Alla presente relazione è allegato l'archivio riproducibile **`NCAS_Pacchetto_A
 | Percorso Script / Modulo | Righe | Responsabilità, Input e Output |
 | :--- | :---: | :--- |
 | `mudilab_sut/tests/test_mudilab_sut.py` | 1.320 | **Suite di 27 test unitari e di regressione NCAS.** Verifica `BUG-01..07`, cross-check `161/161` su *Insurance*, integrità SHA-256 dei `.bif`, casi *golden* dell'oracolo, tolleranza `0.0005`, sandbox `B4`, verificatore a 8 invarianti, grammatica `llguidance`, bound non binari Li–Pearl (2024) *fail-closed*, certificatore indipendente a 4 motori su *Asia*/*Sachs* e isolamento dello split `held-out`. |
-| `scripts/run_mudilab_live_campaign.py` | ~790 | **Runner CLI riproducibile per campagne sperimentali live con pinning SHA-256 e provenienza completa.** Supporta `--split {all,dev,held-out}`, `--baseline-v2-full` (pre + post idle), alias strategie (`B3`, `B5`), salva `benchmarkManifest`, `codeProvenance` (commit Git + SHA-256 sorgenti), `modelProvenance` e `taskSnapshotSha256`, impone `--resume` *fail-closed* e calcola accuratezza, Wilson CI ed ECPC. |
-| `scripts/verify_ncas_campaign_alignment.py` | 215 | **Auditor di allineamento dataset–campagna.** Confronta qualsiasi file JSON di risultati sperimentali con il manifest SHA-256 corrente e con ogni singolo task (`query`, `target`, `input`, `contrast_state`, `ground_truth`), segnalando i run storici pre-riallineamento. |
-| `scripts/generate_ncas_report_figures.py` | ~930 | **Generatore programmatico delle 6 figure SVG di questa relazione.** Legge direttamente i JSON certificati delle campagne e produce i 2 diagrammi architetturali e i 4 grafici sperimentali con validazione XML automatica. |
+| `scripts/run_mudilab_live_campaign.py` | 859 | **Runner CLI riproducibile per campagne sperimentali live con pinning SHA-256 e provenienza completa.** Supporta `--split {all,dev,held-out}`, `--baseline-v2-full` (pre + post idle), alias strategie (`B3`, `B5`), salva `benchmarkManifest`, `codeProvenance` (commit Git + SHA-256 sorgenti), `modelProvenance` e `taskSnapshotSha256`, impone `--resume` *fail-closed* e calcola accuratezza, Wilson CI ed ECPC. |
+| `scripts/start_llama_server.py` | 293 | **Launcher portabile cross-platform per `llama-server`.** Rileva automaticamente l'eseguibile e il blob GGUF da Ollama (filtrando il proiettore multimodale `mmproj`), risolve `llguidance` / `GBNF` e avvia il server su `127.0.0.1:8081` con `ctx=8192` e `--reasoning-budget 0`. |
+| `scripts/verify_ncas_campaign_alignment.py` | 317 | **Auditor di allineamento dataset–campagna.** Confronta qualsiasi file JSON di risultati sperimentali con il manifest SHA-256 corrente e con ogni singolo task (`query`, `target`, `input`, `contrast_state`, `ground_truth`), certificando `128/128 [ALIGNED_CERTIFIED]` sulle tre campagne `held-out`. |
+| `scripts/analyze_ncas_frozen_heldout.py` | 543 | **Analizzatore statistico e metrologico deterministico del dataset `held-out` congelato.** Legge i 3 JSON certificati e genera `docs/results/ncas_frozen_heldout_summary.json` (metriche `ALL` e `VALID`-only, Wilson CI 95%, McNemar esatto, Wilcoxon a due code, diagnostica `baseline-v2` e provenienza). |
+| `scripts/generate_ncas_report_figures.py` | 960 | **Generatore programmatico delle 6 figure SVG di questa relazione.** Legge direttamente `ncas_frozen_heldout_summary.json` e i JSON certificati producendo i 2 diagrammi architetturali e i 4 grafici sperimentali con validazione XML automatica. |
 | `scripts/generate_mudilab_thesis_pack.py` | 810 | **Generatore del pacchetto tabelle/figure LaTeX di tesi.** Aggrega i JSON sperimentali in tabelle `booktabs`, test di McNemar e grafici ausiliari in `docs/tesi_mudilab/`. |
-| `scripts/build_ncas_deliverable_zip.py` | 180 | **Script di confezionamento dell'archivio allegato.** Crea `NCAS_Pacchetto_Allegato_Relazione.zip` escludendo ogni segreto/file temporaneo e generando `README_PACCHETTO_NCAS.md` e `MANIFEST_SHA256.txt`. |
+| `scripts/build_ncas_deliverable_zip.py` | ~195 | **Script di confezionamento dell'archivio allegato.** Crea `NCAS_Pacchetto_Allegato_Relazione.zip` includendo anche i 3 JSON `held-out` certificati e `ncas_frozen_heldout_summary.json`, escludendo ogni segreto/file temporaneo e generando `README_PACCHETTO_NCAS.md` e `MANIFEST_SHA256.txt`. |
 | `scripts/test_evaluation_methods.ts` | 3.000 | **Suite di verifica TypeScript dei metodi di valutazione e metrologia CasualWatt.** Verifica modelli energetici (`EMI/RAPL`, `Roofline Tier-2`), separazione domini e metriche ECPC. |
-| `scripts/test_server_and_contracts.ts` | 1.266 | **Test automatici dei contratti API, della parità statistica Python↔TS e del confine *black-box*.** Garantisce che gli endpoint NCAS, la soppressione di McNemar su repliche ripetute e la telemetria rispettino gli schemi previsti senza regressioni. |
+| `scripts/test_server_and_contracts.ts` | 1.265 | **Test automatici dei contratti API, della parità statistica Python↔TS e del confine *black-box*.** Garantisce che gli endpoint NCAS, la soppressione di McNemar su repliche ripetute e la telemetria rispettino gli schemi previsti senza regressioni. |
 
-#### D. Dati Certificati e Riferimento Storico Immutabile (`mudilab_sut/data/` e `mudilab_sut/original_ref/`)
+#### D. Dati Certificati, Campagne `Held-Out` Congelate e Riferimento Storico Immutabile
 
 | Percorso | Contenuto e Ruolo |
 | :--- | :--- |
 | `mudilab_sut/data/insurance/` | `insurance_grafo.bif` (SHA-256 `39f9e706...`), `insurance_grafo_perturbato.bif` (`8b572235...`), `benchmark_161.csv` (`91a5a809...`), `dati.csv`, `manifest.json` |
-| `mudilab_sut/data/bnlearn/` | `asia.bif`, `asia_perturbed.bif`, `asia_benchmark.json` (24 task: 12 `dev`, 12 `held-out`), `sachs.bif`, `sachs_perturbed.bif`, `sachs_benchmark.json` (24 task: 12 `dev`, 12 `held-out`), `manifest.json` (SHA-256 dei 6 file) |
+| `mudilab_sut/data/bnlearn/` | `asia.bif`, `asia_perturbed.bif`, `asia_benchmark.json` (24 task: 12 `dev`, 12 `held-out`), `sachs.bif`, `sachs_perturbed.bif`, `sachs_benchmark.json` (24 task: 12 `dev`, 12 `held-out`), `manifest.json` |
+| `docs/results/ncas_heldout_*.json` | I 3 dataset confermativi congelati (`128` run `held-out`, `baseline-v2` completo) + riepilogo aggregato `docs/results/ncas_frozen_heldout_summary.json` |
 | `mudilab_sut/original_ref/` | Copia immutabile in sola lettura dei 6 file originali (`agents.py`, `tools.py`, `funtions.py`, `insurance_grafo.bif`, `dati.csv`, `FINAL.ipynb`) |
 
-### 10.3 Comandi Rapidi per la Verifica e la Riesecuzione Locale Congelata (`held-out` + `baseline-v2` Completo)
-Dopo l'estrazione dell'archivio `NCAS_Pacchetto_Allegato_Relazione.zip`, è possibile verificare l'integrità dell'intero nucleo causale, la certificazione multi-motore ed eseguire le campagne locali confermative su split `held-out` con acquisizione completa `baseline-v2` (pre + post):
+### 10.3 Comandi Rapidi per la Verifica del Dataset Congelato (`128/128 [ALIGNED_CERTIFIED]`)
+Dopo l'estrazione dell'archivio `NCAS_Pacchetto_Allegato_Relazione.zip`, è possibile riprodurre integralmente i test unitari, la certificazione a 4 motori, l'audit crittografico dei 128 run `held-out`, il ricalcolo delle statistiche e la rigenerazione delle 6 figure SVG:
 
 ```bash
 # 1. Eseguire tutti i 27 test unitari e di regressione (inclusi Li-Pearl 2024, split held-out e 161/161)
@@ -506,41 +543,15 @@ PYTHONPATH=. python3 -m unittest discover -s mudilab_sut/tests -v
 # 2. Eseguire il certificatore indipendente a 4 motori (con pgmpy e pyAgrum installati)
 PYTHONPATH=. python3 -m mudilab_sut.fixed_core.independent_certifier --require-external
 
-# 3. Rieseguire in locale il confronto appaiato B3 vs B5 su 32 task HELD-OUT con baseline-v2 completo (pre+post)
-python3 scripts/run_mudilab_live_campaign.py \
-  --base-url http://127.0.0.1:3000 \
-  --provider local_ollama --target local_ollama \
-  --suites insurance_161:2 asia_bnlearn:1 sachs_bnlearn:1 \
-  --split held-out --baseline-v2-full \
-  --strategies B3 B5 \
-  --models qwen3.5:4b \
-  --workers 1 --delay 2.0 \
-  --out docs/results/ncas_heldout_paired_b3_b5_qwen35_4b.json
-
-# 4. Rieseguire GBNF (--no-llguidance) vs llguidance su llama-server (held-out + baseline-v2 completo)
-python3 scripts/run_mudilab_live_campaign.py \
-  --base-url http://127.0.0.1:3000 \
-  --provider local_llamacpp --target local_llamacpp \
-  --suites insurance_161:2 asia_bnlearn:1 sachs_bnlearn:1 \
-  --split held-out --baseline-v2-full \
-  --strategies B5 --no-llguidance --models qwen3.5:4b \
-  --workers 1 --delay 2.0 \
-  --out docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json
-
-python3 scripts/run_mudilab_live_campaign.py \
-  --base-url http://127.0.0.1:3000 \
-  --provider local_llamacpp --target local_llamacpp \
-  --suites insurance_161:2 asia_bnlearn:1 sachs_bnlearn:1 \
-  --split held-out --baseline-v2-full \
-  --strategies B5 --models qwen3.5:4b \
-  --workers 1 --delay 2.0 \
-  --out docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json
-
-# 5. Verificare crittograficamente l'allineamento 32/32 tra nuove campagne e benchmark corrente
+# 3. Verificare crittograficamente l'allineamento 128/128 delle 3 campagne held-out archiviate
 python3 scripts/verify_ncas_campaign_alignment.py \
-  docs/results/ncas_heldout_paired_b3_b5_qwen35_4b.json \
+  docs/results/ncas_heldout_paired_b3_b5_qwen35_4b_v2.json \
   docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json \
   docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json
+
+# 4. Ricalcolare tutte le statistiche congelate (ALL & VALID-only, Wilson, McNemar, Wilcoxon) e rigenerare i 6 SVG
+python3 scripts/analyze_ncas_frozen_heldout.py
+python3 scripts/generate_ncas_report_figures.py
 ```
 
 ---
@@ -548,16 +559,16 @@ python3 scripts/verify_ncas_campaign_alignment.py \
 ## 11. Conclusioni, Risposta alla Domanda Scientifica, Minacce alla Validità, Sviluppi Futuri e Bibliografia
 
 ### 11.1 Risposta Finale alla Domanda Scientifica Iniziale (RQ0)
-Alla luce di tutte le campagne condotte su 3 domini causali (`Insurance`, `Asia`, `Sachs`), reti perturbate anti-memorizzazione e 14 configurazioni di modelli da `0,6B` a `120B`, la risposta alla domanda iniziale — *«Un modello SLM, utilizzando tool e strumenti esterni, può eguagliare o superare le prestazioni di un LLM di frontiera risparmiando energia?»* — è **SÌ nel perimetro delle reti bayesiane discrete valutate, sotto due condizioni necessarie e sperimentalmente caratterizzate**:
+Alla luce delle campagne confermative `held-out` congelate (`128/128` run certificati con `baseline-v2` completo), della campagna longitudinale locale (`768` run), dei confronti cloud accoppiati e dell'ablazione scalare da `0,6B` a `120B`, la risposta alla domanda iniziale — *«Un modello SLM, utilizzando tool e strumenti esterni, può eguagliare o superare le prestazioni di un LLM di frontiera risparmiando energia?»* — è **SÌ nel perimetro delle reti bayesiane discrete valutate, sotto due condizioni necessarie e sperimentalmente caratterizzate**:
 
 1. **Condizione architetturale (delega simbolica + vincolo formale):** L'SLM non riesce a competere in modalità *closed-book* (`C0`: `0%`) né in agenti *ReAct* liberi (`A1–A2`: `0–12,5%` sotto `3B`). Diventa invece pari ai modelli di frontiera quando inserito in una **pipeline neuro-simbolica vincolata (`B5`/`B6`)** che separa rigorosamente il *grounding* semantico (JSON vincolato da `GBNF`/`llguidance`, verificatore a 8 invarianti, prefisso KV-aligned) dal calcolo matematico esatto (solver deterministico `.bif`, certificato da 4 motori indipendenti).
-2. **Condizione di scala (soglia di *grounding* a `4B`):** Sotto i `4B` parametri, anche con grammatica perfetta, permangono ambiguità di mappatura nodo–stato (`59,4%` a `0,6B`, `62,5%` a `1,5B`, `78,1%` a `3B`). A **`4B` (`Qwen3.5:4b`, `Q4_K_M`, `GBNF`)**, la soglia viene superata raggiungendo **`16/16` (`100,0%`, IC 95% `[80,6%–100,0%]`) allineati e certificati su *Insurance*** (`548,1 J/query` in `B5` KV-aligned, `261,5 J/query` con cache calda in `B6`) e **`32/32` (`100,0%`, Wilson CI `[89,3%–100,0%]`)** nella campagna storica multi-dominio del 12 dicembre (`fc73d141`, **`471,0 J/query`**, Windows EMI v2 / Intel RAPL `VALID`), eguagliando **`Nemotron 3.5 Super 120B MoE`** (`32/32`, `3.158,8 J/query`, ~**6,7×** più alto, con picchi di **17,5×** sui controfattuali per *overthinking*). Per sostenere definitivamente il punteggio complessivo `32/32` nella tesi finale, gli `8` task *Asia* e gli `8` task *Sachs* (storicamente `dev` e con sola baseline pre-load) vanno rieseguiti in locale con `--split held-out --baseline-v2-full` e sigillati tramite `scripts/verify_ncas_campaign_alignment.py`.
+2. **Condizione di scala (soglia di *grounding* a `4B` confermata su `held-out`):** Sotto i `4B` parametri, anche con grammatica perfetta, permangono ambiguità di mappatura nodo–stato (`59,4%` a `0,6B`, `62,5%` a `1,5B`, `78,1%` a `3B`). A **`4B` (`Qwen3.5:4b`, `Q4_K_M`)**, la soglia viene superata anche sullo **split confermativo `held-out` con `mudilab-oracle/2.3.0` e contrasto non binario Li–Pearl 2024**: **`Ollama B5`** consegue **`32/32` (`100,0%`, IC 95% `[89,3%–100,0%]`)** a **`547,8 J/query`** (`463,7 J` incrementali; `VALID`-only `532,5 J` / `452,8 J`), mentre **`llama-server` `llguidance`** consegue **`31/32` (`96,9%`, IC `[84,3%–99,5%]`)** a **`480,0 J/query`** (`430,0 J` incrementali; `30/32 VALID`, `-15,6%` `E_gross` rispetto a `GBNF` sullo stesso binario `b1-59b716523`, Wilcoxon $p = 1,38 \times 10^{-5}$), e **`B6` a cache calda** su *Insurance* scende fino a **`261,5 J/query`** (`16/16`). Rispetto a **`Nemotron 3.5 Super 120B MoE`** (`32/32`, `3.158,8 J/query` Roofline Tier-2 `UNCERTAIN`), lo SLM locale abbatte il consumo di **`~5,8×`–`6,6×`** in media e di **`~16,1×`** sui controfattuali, eliminando il fenomeno dell'*overthinking*.
 
 ### 11.2 Minacce alla Validità (*Wohlin et al.*)
-- **Validità interna:** Su workstation locali, eventuali processi in background possono introdurre jitter nei contatori Intel RAPL (come segnalato per 3/32 run di `Nemotron-3-Nano 4B`); inoltre, le campagne multi-dominio del 12 dicembre hanno campionato lo split `dev` su *Asia*/*Sachs*, precedono il riallineamento Li–Pearl (2024) e hanno acquisito solo il baseline idle pre-carico (`postMedianW = null`, `driftPercent = null`). Mitigazione: campionamento del baseline pre+post tramite `--baseline-v2-full`, isolamento `--split held-out`, calcolo di `E_inc`, certificazione a 4 motori indipendenti (`independent_certifier.py`), pinning `benchmarkManifest`/`codeProvenance`/`modelProvenance` in `run_mudilab_live_campaign.py` e audit esplicito con `verify_ncas_campaign_alignment.py`.
-- **Validità di costrutto:** L'energia dei modelli cloud non è misurabile direttamente a livello di morsetto hardware dall'esterno e dipende dal modello **Roofline Tier-2** (H100 SXM5, PUE 1,2). Sul fronte locale Windows 11, `windows_emi.py` supporta esclusivamente **EMI versione 2** (non EMI v1) e dipende dal token `PKG` esposto dal driver hardware (non garantito su ogni host); il badge `VALID` rappresenta la conformità ai controlli interni di qualità del segnale di CasualWatt e **non** costituisce taratura metrologica esterna ISO/IEC GUM. Mitigazione: separazione tassativa di `cpu_package` e `cloud_server` e separazione netta fra campagna `B5` da 32 run e pacchetto statistico NCAS da 1.078 run.
-- **Validità esterna:** I 3 domini valutati (*Insurance*, *Asia*, *Sachs*) sono esclusivamente reti bayesiane discrete di dimensione piccola/media (8–27 nodi) con 32 task nella fetta comparativa unificata. La generalizzazione dei risultati oltre le reti bayesiane discrete (verso altri domini simbolici, modelli causali continui o compiti aperti privi di oracolo formale) **non è ancora dimostrata sperimentalmente** e richiede verifiche dedicate in lavori futuri. Mitigazione nel perimetro studiato: diversificazione su tre domini distinti (assicurativo, medico, biologico), gemelle perturbate $\text{Dirichlet}(1)$ e verifica completa `161/161` su *Insurance* + `24/24` su *Asia* + `24/24` su *Sachs* contro `pgmpy`, `pyAgrum` ed enumerazione congiunta + Simplex LP.
-- **Validità delle conclusioni:** Su $n=32$, una prestazione osservata di `32/32` (`100%`) corrisponde a un intervallo di confidenza di Wilson al 95% pari a `[89,3%–100,0%]` e non dimostra un'accuratezza universale. Mitigazione: affiancamento sistematico di denominatore e Wilson CI 95%, test esatti di McNemar su disegni a singolo replicato (con soppressione automatica dei *p*-value di McNemar e uso del *task-cluster bootstrap* come metodo confermativo primario in presenza di repliche ripetute per task).
+- **Validità interna:** Su workstation Windows 11 in condizioni reali (`real_world_desktop`), processi di sistema in background possono elevare CV o deriva del baseline di idle (come rilevato in `10–12/32` run della campagna Ollama e `2–3/32` run su `llama-server`). Mitigazione: acquisizione sistematica **`baseline-v2` completa pre+post** (`--baseline-v2-full`, `0 UNAVAILABLE`), analisi di sensibilità esplicita **tutti i run vs `VALID`-only** (scostamento `<3%` sui medi di `Ollama B5` e `llguidance`), isolamento rigoroso `--split held-out`, certificazione indipendente a 4 motori (`independent_certifier.py`), pinning crittografico (`benchmarkManifestSha256 = 824ef191...`, `codeBundleSha256 = 5ef87bf0...`, `modelProvenance`) e verifica automatica `128/128 [ALIGNED_CERTIFIED]`.
+- **Validità di costrutto:** L'energia dei modelli cloud non è misurabile direttamente a livello di morsetto hardware dall'esterno e dipende dal modello **Roofline Tier-2** (H100 SXM5, PUE 1,2, esplicitamente `UNCERTAIN`). Sul fronte locale Windows 11, `windows_emi.py` supporta esclusivamente **EMI versione 2** (escludendo EMI v1) e richiede un canale driver con token `PKG` esposto da hardware compatibile (non garantito su tutti i PC Windows 11); il badge `VALID` attesta la conformità ai controlli interni di qualità del segnale di CasualWatt e **non** equivale a taratura metrologica esterna ISO/IEC GUM (l'incertezza riportata è un bound conservativo parziale di baseline). Mitigazione: separazione tassativa di `cpu_package` e `cloud_server`, separazione del dataset confermativo `held-out` (`128` run) sia dall'ablazione storica `dev` del 12 dicembre sia dal pacchetto statistico da `1.078` run.
+- **Validità esterna:** I 3 domini valutati (*Insurance*, *Asia*, *Sachs*) sono reti bayesiane discrete di dimensione piccola/media (`8–27` nodi) con `32` task nella fetta confermativa `held-out`. La generalizzazione dei risultati oltre le reti bayesiane discrete (verso altri domini simbolici, modelli causali continui o compiti aperti privi di oracolo formale) **non è ancora dimostrata sperimentalmente** e resta oggetto di lavori futuri. Mitigazione nel perimetro studiato: diversificazione su tre domini reali (assicurativo, medico, biologico), gemelle perturbate $\text{Dirichlet}(1)$ con scarto `0,0 pp` su `Ollama B5` `held-out`, e certificazione a 4 motori su `161/161` *Insurance* + `24/24` *Asia* + `24/24` *Sachs*.
+- **Validità delle conclusioni:** Su $n=32$ task `held-out`, `32/32` (`100,0%`) corrisponde a un intervallo di Wilson 95% pari a `[89,3%–100,0%]` e `31/32` (`96,9%`) a `[84,3%–99,5%]`; il test di McNemar `B5 vs B3` (`4–0`, $p = 0,125$) riflette la potenza finita del campione `n=32` pur mostrando zero regressioni, e su `llguidance vs GBNF` la significatività forte su `E_gross` ($p = 1,38 \times 10^{-5}$) si attenua su `E_inc` ($p = 0,084$) per effetto della differenza di potenza di idle tra le due sessioni (`3,22 W` vs `3,79 W`). Mitigazione: riporto sistematico di denominatori, Wilson CI 95%, medie + mediane/IQR, `E_gross` + `E_inc`, e test non parametrici appaiati (McNemar esatto + Wilcoxon, con soppressione automatica di McNemar e *task-cluster bootstrap* su repliche ripetute).
 
 ### 11.3 Sviluppi Futuri
 1. **Estensione a reti di grande scala (`50–200+` nodi):** integrare un *retriever* gerarchico di sottografi prima del *soft schema-linker* per mantenere compatto il prefisso KV-aligned anche su reti industriali (*Alarm*, *Win95pts*, *Pathfinder*).

@@ -38,12 +38,19 @@ FORBIDDEN_FILE_PATTERNS = [
 EXPLICIT_FILES = [
     "src/server/mudilabService.ts",
     "scripts/run_mudilab_live_campaign.py",
+    "scripts/start_llama_server.py",
     "scripts/verify_ncas_campaign_alignment.py",
+    "scripts/analyze_ncas_frozen_heldout.py",
     "scripts/generate_mudilab_thesis_pack.py",
     "scripts/generate_ncas_report_figures.py",
     "scripts/build_ncas_deliverable_zip.py",
+    "scripts/build_ncas_results_zip.py",
     "scripts/test_evaluation_methods.ts",
     "scripts/test_server_and_contracts.ts",
+    "docs/results/ncas_frozen_heldout_summary.json",
+    "docs/results/ncas_heldout_paired_b3_b5_qwen35_4b_v2.json",
+    "docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json",
+    "docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json",
     "docs/ncas_relazione/Relazione_Completa_NCAS_Relatori_e_Tesi.md",
     "docs/ncas_relazione/Relazione_Completa_NCAS_Tesi.tex",
 ]
@@ -106,16 +113,17 @@ Questo archivio accompagna la relazione tecnico-scientifica su **NCAS** (evoluzi
 
 ## Contenuto dell'archivio ({file_count} file verificati + manifest SHA-256)
 
-- `docs/ncas_relazione/Relazione_Completa_NCAS_Relatori_e_Tesi.md` — Relazione completa in Markdown (11 sezioni).
+- `docs/ncas_relazione/Relazione_Completa_NCAS_Relatori_e_Tesi.md` — Relazione completa in Markdown (11 sezioni), allineata al dataset congelato `held-out` (`128/128 [ALIGNED_CERTIFIED]`).
 - `docs/ncas_relazione/Relazione_Completa_NCAS_Tesi.tex` — Sorgente LaTeX modulare pronto per la tesi.
-- `docs/ncas_relazione/figure/*.svg` — 6 figure vettoriali SVG (2 diagrammi architetturali + 4 grafici sperimentali).
+- `docs/ncas_relazione/figure/*.svg` — 6 figure vettoriali SVG rigenerate direttamente da `docs/results/ncas_frozen_heldout_summary.json` (2 diagrammi architetturali + 4 grafici sperimentali).
+- `docs/results/ncas_heldout_*.json` e `docs/results/ncas_frozen_heldout_summary.json` — I 3 artefatti confermativi `held-out` (`128` run totali, `baseline-v2` completo pre+post, `qwen3.5:4b`, `mudilab-oracle/2.3.0`) e il riepilogo statistico congelato (`ALL` + `VALID`-only, Wilson 95%, McNemar, Wilcoxon).
 - `mudilab_sut/fixed_core/` — Nucleo causale esatto (`.bif`, PNS Li–Pearl 2024), certificatore indipendente a 4 motori (`independent_certifier.py`), normalizzatore, soft schema-linker, verificatore simbolico a 8 invarianti, sandbox AST `B4`, oracolo `mudilab-oracle/2.3.0` e bridge JSON-CLI.
 - `mudilab_sut/strategies/` — Runner Python delle strategie `C0`, `A1..B6`.
 - `mudilab_sut/data/` — Reti bayesiane certificate da `bnlearn` (*Insurance*, *Asia*, *Sachs*), gemelle perturbate Dirichlet(1), dataset benchmark e `manifest.json` SHA-256.
 - `mudilab_sut/original_ref/` — Copia immutabile in sola lettura dei 6 file originali di riferimento.
 - `mudilab_sut/tests/test_mudilab_sut.py` — Suite da 27 test unitari e di regressione (inclusi Li–Pearl 2024, certificazione 4-motori, isolamento `held-out`, cross-check 161/161 e verifica SHA-256).
-- `src/server/mudilabService.ts` — Orchestratore backend Dual-Engine (`Ollama GBNF`, `llama-server llguidance`, Cloud API, prefisso KV-aligned, supporto `baseline-v2` pre+post).
-- `scripts/` — Runner campagne live con pinning SHA-256, `--split held-out` e `--baseline-v2-full` (`run_mudilab_live_campaign.py`), audit di allineamento (`verify_ncas_campaign_alignment.py`), generatori figure/tesi, test TypeScript di metrologia/contratti e script di confezionamento.
+- `src/server/mudilabService.ts` — Orchestratore backend Dual-Engine (`Ollama`, `llama-server` GBNF/`llguidance`, Cloud API, prefisso KV-aligned, supporto `baseline-v2` pre+post).
+- `scripts/` — Runner campagne live con pinning SHA-256, `--split held-out` e `--baseline-v2-full` (`run_mudilab_live_campaign.py`), launcher cross-platform `start_llama_server.py`, audit crittografico (`verify_ncas_campaign_alignment.py`), analizzatore congelato (`analyze_ncas_frozen_heldout.py`), generatori figure/tesi, test TypeScript di metrologia/contratti e script di confezionamento.
 - `MANIFEST_SHA256.txt` — Impronte crittografiche SHA-256 di ogni file incluso nell'archivio.
 
 ## Garanzie di sicurezza e igiene
@@ -128,13 +136,20 @@ L'archivio **non contiene** file `.env`, chiavi API, credenziali, `node_modules/
 # 1. Eseguire tutti i 27 test unitari e di regressione (< 15 secondi)
 PYTHONPATH=. python3 -m unittest discover -s mudilab_sut/tests -v
 
-# 2. Eseguire il certificatore indipendente a 4 motori (con --require-external se pgmpy e pyAgrum sono installati)
+# 2. Verificare l'allineamento crittografico 128/128 dei 3 dataset confermativi held-out
+python3 scripts/verify_ncas_campaign_alignment.py \
+  docs/results/ncas_heldout_paired_b3_b5_qwen35_4b_v2.json \
+  docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json \
+  docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json
+
+# 3. Ricalcolare tutte le statistiche congelate e rigenerare le 6 figure SVG
+python3 scripts/analyze_ncas_frozen_heldout.py
+python3 scripts/generate_ncas_report_figures.py
+
+# 4. Eseguire il certificatore indipendente a 4 motori (con --require-external se pgmpy e pyAgrum sono installati)
 PYTHONPATH=. python3 -m mudilab_sut.fixed_core.independent_certifier
 
-# 3. Verificare la sintassi Python di tutti i moduli NCAS e degli script di campagna/audit
-python3 -m py_compile mudilab_sut/fixed_core/*.py mudilab_sut/strategies/*.py scripts/run_mudilab_live_campaign.py scripts/verify_ncas_campaign_alignment.py
-
-# 4. Verificare le impronte SHA-256 dei file inclusi
+# 5. Verificare le impronte SHA-256 dei file inclusi
 sha256sum -c MANIFEST_SHA256.txt
 ```
 """

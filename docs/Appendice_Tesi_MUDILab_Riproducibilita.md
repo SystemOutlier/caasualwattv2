@@ -59,13 +59,16 @@ Avvia il server CasualWatt (`npm run dev` sulla porta `3000`) e il Sensor Bridge
 
 > **Nota di compatibilità Windows EMI:** il modulo `windows_emi.py` supporta esclusivamente dispositivi **Windows EMI versione 2** (rifiuta EMI v1) e identifica il canale del package CPU tramite il token `PKG` esposto dal driver hardware (non garantito su tutti i sistemi Windows 11). Inoltre, il badge `VALID` indica il superamento dei controlli interni di qualità del segnale di CasualWatt e **non** equivale a una taratura metrologica esterna ISO/IEC GUM.
 
-### Step 4 — Riesecuzioni locali congelate su split `held-out` con `baseline-v2` completo (pre + post)
-Tutti i comandi seguenti attivano `--split held-out` (azzerando qualsiasi contaminazione da quesiti `dev`), `--baseline-v2-full` (acquisizione completa di baseline pre-carico e post-carico, deriva `%`, incertezza e diagnostica di sessione) e registrano automaticamente `benchmarkManifest`, `codeProvenance` (commit Git + SHA-256 sorgenti) e `modelProvenance`.
+### Step 4 — Campagne locali congelate su split `held-out` con `baseline-v2` completo (Completate e Certificate `128/128`)
+Tutti i comandi seguenti attivano `--split held-out` (azzerando qualsiasi contaminazione da quesiti `dev`), `--baseline-v2-full` (acquisizione completa di baseline pre-carico e post-carico, deriva `%`, incertezza e diagnostica di sessione) e registrano automaticamente `benchmarkManifest`, `codeProvenance` (commit Git + SHA-256 sorgenti) e `modelProvenance`. Per avviare `llama-server` su qualsiasi macchina (con auto-risoluzione del GGUF da Ollama e `--reasoning-budget 0`) è disponibile `scripts/start_llama_server.py`.
 
 In **PowerShell** dalla root del progetto:
 ```powershell
-# (a) Confronto appaiato B3 vs B5 sullo stesso insieme held-out (32 task), stesso modello e stesso hardware
-python scripts/run_mudilab_live_campaign.py `
+# (0) Avvio portabile di llama-server su http://127.0.0.1:8081 (opzionale --no-llguidance per GBNF)
+py -3 scripts/start_llama_server.py --model qwen3.5:4b --port 8081 --ctx-size 8192 --ngl 0
+
+# (a) Confronto appaiato B3 vs B5 sullo stesso insieme held-out (32 task), stesso modello e stesso hardware (64 run)
+py -3 scripts/run_mudilab_live_campaign.py `
   --base-url http://127.0.0.1:3000 `
   --provider local_ollama --target local_ollama `
   --ollama-host http://localhost:11434 `
@@ -74,10 +77,10 @@ python scripts/run_mudilab_live_campaign.py `
   --split held-out --baseline-v2-full `
   --suites insurance_161:2 asia_bnlearn:1 sachs_bnlearn:1 `
   --workers 1 --delay 2.0 --timeout 180 `
-  --out docs/results/ncas_heldout_paired_b3_b5_qwen35_4b.json
+  --out docs/results/ncas_heldout_paired_b3_b5_qwen35_4b_v2.json
 
-# (b) Confronto GBNF nativo vs llguidance (Lark) su llama-server (held-out + baseline-v2 completo)
-python scripts/run_mudilab_live_campaign.py `
+# (b) Confronto GBNF nativo vs llguidance (Lark) su llama-server (held-out + baseline-v2 completo, 32 + 32 run)
+py -3 scripts/run_mudilab_live_campaign.py `
   --base-url http://127.0.0.1:3000 `
   --provider local_llamacpp --target local_llamacpp `
   --llamacpp-host http://127.0.0.1:8081 `
@@ -87,7 +90,7 @@ python scripts/run_mudilab_live_campaign.py `
   --workers 1 --delay 2.0 --timeout 180 `
   --out docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json
 
-python scripts/run_mudilab_live_campaign.py `
+py -3 scripts/run_mudilab_live_campaign.py `
   --base-url http://127.0.0.1:3000 `
   --provider local_llamacpp --target local_llamacpp `
   --llamacpp-host http://127.0.0.1:8081 `
@@ -97,28 +100,36 @@ python scripts/run_mudilab_live_campaign.py `
   --workers 1 --delay 2.0 --timeout 180 `
   --out docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json
 
-# (c) Verifica crittografica di allineamento 100% rispetto al benchmark certificato mudilab-oracle/2.3.0
-python scripts/verify_ncas_campaign_alignment.py `
-  docs/results/ncas_heldout_paired_b3_b5_qwen35_4b.json `
+# (c) Verifica crittografica di allineamento 128/128 rispetto a mudilab-oracle/2.3.0
+python3 scripts/verify_ncas_campaign_alignment.py `
+  docs/results/ncas_heldout_paired_b3_b5_qwen35_4b_v2.json `
   docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json `
   docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json
 ```
-*(In caso di interruzione con `Ctrl+C`, rilanciare il comando aggiungendo `--resume`: il runner verifica in modo fail-closed che `benchmarkManifestSha256` e `taskSnapshotSha256` coincidano esattamente prima di riutilizzare qualsiasi run.)*
+*(In caso di interruzione con `Ctrl+C`, rilanciare il comando aggiungendo `--resume`: il runner verifica in modo fail-closed che `benchmarkManifestSha256` e `taskSnapshotSha256` coincidano esattamente prima di riutilizzare qualsiasi run. Sui tre file congelati archiviati, la verifica produce `128/128 [ALIGNED_CERTIFIED]` con `benchmarkManifestSha256 = 824ef191f23f911c3eb98807c67f670e9fb532846c93a699cc60e936ab9122c2` e `codeBundleSha256 = 5ef87bf05fa7d524af483d7540668da5bfd6a1dfa05decf0284d3cb6853fc0d4`.)*
 
-### Step 5 — Rigenerazione automatica di tabelle LaTeX, statistiche e figure SVG da un unico insieme congelato
-Al termine delle campagne congelate, rigenerare tabelle e figure senza correzioni manuali nel testo:
+### Step 5 — Rigenerazione automatica di statistiche congelate, figure SVG e archivi ZIP
+A partire dai tre file JSON `held-out` congelati, la pipeline rigenera deterministicamente riepilogo statistico, figure SVG e pacchetti di consegna senza interventi manuali:
 ```powershell
-python scripts/generate_mudilab_thesis_pack.py `
+# 1. Statistiche congelate (ALL + VALID-only, Wilson 95%, McNemar, Wilcoxon, baseline-v2)
+python3 scripts/analyze_ncas_frozen_heldout.py
+# -> genera docs/results/ncas_frozen_heldout_summary.json
+
+# 2. Rigenerazione delle 6 figure vettoriali SVG della Relazione NCAS
+python3 scripts/generate_ncas_report_figures.py
+
+# 3. Ricostruzione degli archivi ZIP allegati con MANIFEST_SHA256.txt
+python3 scripts/build_ncas_deliverable_zip.py
+python3 scripts/build_ncas_results_zip.py
+```
+Per rigenerare anche il pacchetto storico cloud + esplorativo `docs/tesi_mudilab/`:
+```powershell
+python3 scripts/generate_mudilab_thesis_pack.py `
   --inputs docs/results/mudilab_live_insurance_161.json `
            docs/results/mudilab_live_asia_sachs.json `
-           docs/results/ncas_heldout_paired_b3_b5_qwen35_4b.json `
+           docs/results/ncas_heldout_paired_b3_b5_qwen35_4b_v2.json `
   --out-dir docs/tesi_mudilab
 ```
-Questo rigenera automaticamente:
-- `docs/tesi_mudilab/tabelle_tesi_mudilab.tex`
-- `docs/tesi_mudilab/figura_pareto_cloud.svg`, `figura_base_vs_perturbata_cloud.svg`, `figura_errori_cloud.svg`
-- `docs/tesi_mudilab/figura_pareto_locale_cpu.svg`, `figura_errori_locale_cpu.svg`
-- `docs/tesi_mudilab/riepilogo_statistico_mudilab.json`
 
 ---
 

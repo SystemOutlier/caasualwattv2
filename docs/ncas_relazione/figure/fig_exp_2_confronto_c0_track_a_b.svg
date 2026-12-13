@@ -17,8 +17,8 @@
     </filter>
   </defs>
   <rect x="0" y="0" width="1120" height="580" fill="#FFFFFF"/>
-  <text x="36" y="38" font-size="19" font-weight="700" fill="#0F172A">Confronto Completo di Accuratezza: Controllo (C0) vs Track A (A1–A2) vs Track B (B1–B6)</text>
-  <text x="36" y="60" font-size="12.5" fill="#475569">Progressione sugli stessi task certificati in Locale (sinistra) e Cloud (destra): Track B domina Track A su ogni taglia di modello</text>
+  <text x="36" y="38" font-size="18.5" font-weight="700" fill="#0F172A">Confronto Completo di Accuratezza: Controllo (C0) vs Track A (A1–A2) vs Track B (B1–B6)</text>
+  <text x="36" y="60" font-size="12.2" fill="#475569">Progressione sugli stessi task certificati in Locale (sinistra) e Cloud (destra): Track B domina Track A su ogni taglia di modello</text>
   <line x1="36" y1="74" x2="1084" y2="74" stroke="#E2E8F0" stroke-width="1.2"/>
   <rect x="36" y="86" width="12" height="12" rx="2" fill="#DC2626"/>
   <text x="52" y="96" font-size="10.8" fill="#334155">C0 (Senza tool)</text>
@@ -109,7 +109,7 @@
   <rect x="555.5" y="166.0" width="20.0" height="312.0" rx="3" fill="#059669"/>
   <text x="565.5" y="162.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">100</text>
   <text x="565.5" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B6</text>
-  <text x="531.0" y="509.0" text-anchor="middle" font-size="11.2" font-weight="700" fill="#0F172A">Qwen3.5 4B</text>
+  <text x="531.0" y="509.0" text-anchor="middle" font-size="11.2" font-weight="700" fill="#0F172A">Qwen3.5 4B†</text>
   <rect x="632" y="114" width="452" height="408" rx="8" fill="#FAFAFA" stroke="#CBD5E1" stroke-width="1.2"/>
   <rect x="632" y="114" width="452" height="28" rx="8" fill="#F5F3FF"/>
   <text x="644" y="133" font-size="11.5" font-weight="700" fill="#5B21B6">MODELLI CLOUD (7B–120B) — Confronto Accoppiato</text>
@@ -171,6 +171,6 @@
   <text x="1048.0" y="162.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1E293B">100</text>
   <text x="1048.0" y="491.0" text-anchor="middle" font-size="8.8" fill="#475569">B5</text>
   <text x="1002.0" y="509.0" text-anchor="middle" font-size="11.2" font-weight="700" fill="#0F172A">Nemotron 120B</text>
-  <text x="36" y="544" font-size="10.6" fill="#475569">*Llama3.2 3B: Q4_K_M su C0–B3, Q8_0 su B5 (n=32). Qwen3.5 4B: B3/B4/B6 su Insurance (n=16), B5 GBNF su tutte e 3 le reti (n=32).</text>
-  <text x="36" y="562" font-size="10.6" fill="#0F766E" font-weight="700">McNemar esatto (n=32): B5 supera A2 su Qwen3-0.6B (p=0,000145), Gemma2-2B (p=1,5e-5) e Llama3.2-3B (p=1,9e-5); Cloud B3 vs A2: p=0,000061.</text>
+  <text x="36" y="544" font-size="10.4" fill="#475569">*Llama3.2 3B: Q4_K_M su C0–B3, Q8_0 su B5 (n=32). †Qwen3.5 4B: B3 (28/32) e B5 Ollama (32/32) da campagna held-out certificata; B4/B6 su Insurance (n=16).</text>
+  <text x="36" y="562" font-size="10.4" fill="#0F766E" font-weight="700">McNemar esatto: B5 vs A2 p&lt;0,0002 (0,6B–3B); Cloud B3 vs A2 p=0,000061; Qwen3.5 4B held-out B5 vs B3: 4–0 (p=0,125, zero regressioni).</text>
 </svg>

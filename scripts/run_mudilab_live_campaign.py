@@ -32,12 +32,17 @@ BENCHMARK_TRACKED_FILES: dict[str, Path] = {
 }
 
 
+def _canonical_file_sha256(path: Path) -> str:
+    """Hash text-based benchmark/code artifacts with LF-normalized line endings across OSes."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def compute_benchmark_manifest() -> dict[str, Any]:
     """Compute a deterministic SHA-256 manifest of all certified NCAS benchmark artifacts."""
     files: dict[str, str] = {}
     for rel_key, path in sorted(BENCHMARK_TRACKED_FILES.items()):
         if path.exists():
-            files[rel_key] = hashlib.sha256(path.read_bytes()).hexdigest()
+            files[rel_key] = _canonical_file_sha256(path)
     oracle_version = "mudilab-oracle/2.3.0"
     try:
         if str(REPO_ROOT) not in sys.path:
@@ -60,6 +65,12 @@ def compute_benchmark_manifest() -> dict[str, Any]:
     }
 
 
+def _canon_opt_float(v: Any) -> float | None:
+    if v is None:
+        return None
+    return float(v)
+
+
 def build_task_snapshot(suite_id: str, task: dict[str, Any]) -> dict[str, Any]:
     """Canonical ground-truth snapshot of a single benchmark task for cryptographic traceability."""
     snap = {
@@ -75,9 +86,9 @@ def build_task_snapshot(suite_id: str, task: dict[str, Any]) -> dict[str, Any]:
         "contrastState": task.get("contrastState") or None,
         "targetVariable": task.get("targetVariable"),
         "targetState": task.get("targetState"),
-        "expectedProbability": task.get("expectedProbability"),
-        "expectedLower": task.get("expectedLower"),
-        "expectedUpper": task.get("expectedUpper"),
+        "expectedProbability": _canon_opt_float(task.get("expectedProbability")),
+        "expectedLower": _canon_opt_float(task.get("expectedLower")),
+        "expectedUpper": _canon_opt_float(task.get("expectedUpper")),
         "expectedDecision": task.get("expectedDecision"),
         "oracleMethod": task.get("oracleMethod"),
     }
@@ -169,7 +180,7 @@ def compute_code_provenance() -> dict[str, Any]:
     for rel in CODE_PROVENANCE_FILES:
         p = REPO_ROOT / rel
         if p.exists():
-            file_hashes[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+            file_hashes[rel] = _canonical_file_sha256(p)
     bundle_sha = hashlib.sha256(
         json.dumps(file_hashes, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()

@@ -1,6 +1,15 @@
-# Preserve exact byte-for-byte fidelity of SHA-256-verified Bayesian networks
-# and benchmark artifacts across Linux, macOS, and Windows (prevents core.autocrlf
-# from mutating LF <-> CRLF and invalidating manifest SHA-256 digests).
+# Preserve exact bytes of certified Bayesian network (.bif) and benchmark datasets
+# across Linux, macOS, and Windows checkouts (prevent Git CRLF conversion).
 *.bif -text
 mudilab_sut/data/**/*.csv -text
 mudilab_sut/data/**/*.json -text
+
+# Enforce LF line endings on source and documentation files.
+*.py text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.md text eol=lf
+*.tex text eol=lf
+*.sh text eol=lf

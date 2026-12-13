@@ -401,6 +401,7 @@ class BridgeCoordinator:
             "max_cv_percent": max_cv_percent,
             "max_drift_percent": max_drift_percent,
             "capture_post": capture_post,
+            "cooldown_s": cooldown_s,
             "curve_interval_s": curve_interval_s if record_curve else None,
             "gate_config": gate_config_dict,
         }

@@ -78,7 +78,7 @@ def _strip_comments(text: str) -> str:
 
 
 def parse_bif_text(text: str, source_path: str | None = None) -> BifNetwork:
-    raw_bytes = text.encode("utf-8")
+    raw_bytes = text.replace("\r\n", "\n").encode("utf-8")
     sha256 = hashlib.sha256(raw_bytes).hexdigest()
     cleaned = _strip_comments(text)
 
@@ -176,10 +176,11 @@ def load_bif_file(path: str | Path) -> BifNetwork:
     if cached is not None:
         return cached
     raw = p.read_bytes()
-    text = raw.decode("utf-8", errors="replace")
+    canonical_raw = raw.replace(b"\r\n", b"\n")
+    text = canonical_raw.decode("utf-8", errors="replace")
     net = parse_bif_text(text, source_path=str(p))
-    # Preserve exact file byte hash
-    net.sha256 = hashlib.sha256(raw).hexdigest()
+    # Preserve cross-platform LF-canonical file byte hash (identical on Linux/macOS/Windows)
+    net.sha256 = hashlib.sha256(canonical_raw).hexdigest()
     _BIF_FILE_CACHE[cache_key] = net
     return net
 

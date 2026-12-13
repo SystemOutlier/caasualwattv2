@@ -1327,10 +1327,17 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
       if (!fData) return 'UNCERTAIN';
       const raw = String(fData.raw_status ?? fData.quality_badge ?? '').trim().toUpperCase();
       const verdict = String(fData.quality_verdict ?? '').trim().toLowerCase();
-      if (raw === 'UNAVAILABLE' || raw === 'INVALID' || verdict === 'unavailable' || verdict === 'invalid') {
+      if (raw === 'UNAVAILABLE' || verdict === 'unavailable') {
         return 'UNAVAILABLE';
       }
-      if (raw === 'INCONCLUSIVE' || raw === 'QUALIFIED' || verdict === 'uncertain' || verdict === 'inconclusive') {
+      if (
+        raw === 'INVALID' ||
+        raw === 'INCONCLUSIVE' ||
+        raw === 'QUALIFIED' ||
+        verdict === 'uncertain' ||
+        verdict === 'inconclusive' ||
+        verdict === 'invalid'
+      ) {
         return 'UNCERTAIN';
       }
       if ((verdict === 'valid' || raw === 'VALID') && hasVerifiableHardwareProvenance(fData)) return 'VALID';
@@ -1351,20 +1358,21 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
             body: JSON.stringify({
               profile_id: `mudilab:${strategyId}:${taskMeta?.taskId || 'custom'}`,
               baseline_protocol: 'baseline_v2',
-              environment_mode: captureBaselinePost ? 'controlled' : 'real_world',
-              execution_mode: captureBaselinePost ? 'campaign_batch' : 'live_interactive',
+              environment_mode: 'real_world',
+              execution_mode: captureBaselinePost ? 'benchmark_headless' : 'live_interactive',
               ui_active: !captureBaselinePost,
               web_server_active: true,
               capture_post: captureBaselinePost,
+              cooldown_s: captureBaselinePost ? 3.0 : 0.0,
               baseline_blocks: captureBaselinePost ? 2 : 1,
-              baseline_max_blocks: captureBaselinePost ? 4 : 2,
-              min_samples: captureBaselinePost ? 5 : 3,
-              sample_interval_s: 0.15,
-              min_duration_s: captureBaselinePost ? 1.5 : 0.45,
-              max_duration_s: captureBaselinePost ? 4.0 : 1.2,
+              baseline_max_blocks: captureBaselinePost ? 3 : 2,
+              min_samples: captureBaselinePost ? 6 : 3,
+              sample_interval_s: captureBaselinePost ? 0.5 : 0.25,
+              min_duration_s: captureBaselinePost ? 3.0 : 0.75,
+              max_duration_s: captureBaselinePost ? 5.0 : 1.5,
               record_curve: false
             }),
-            signal: AbortSignal.timeout(captureBaselinePost ? 20000 : 10000)
+            signal: AbortSignal.timeout(captureBaselinePost ? 30000 : 10000)
           });
           if (bResp.ok) {
             const bData = (await bResp.json()) as Record<string, unknown>;
@@ -2424,7 +2432,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                 completion_tokens: totalCompletionTokens
               }
             }),
-            signal: AbortSignal.timeout(captureBaselinePost ? 25000 : 10000)
+            signal: AbortSignal.timeout(captureBaselinePost ? 35000 : 10000)
           });
           bridgeClosed = true;
           if (fResp.ok) {
@@ -2434,6 +2442,7 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
               const dom = String(fData.domain || 'host_emi');
               const baseline = (fData.baseline && typeof fData.baseline === 'object' ? fData.baseline : null) as Record<string, unknown> | null;
               const prov = (fData.provenance && typeof fData.provenance === 'object' ? fData.provenance : null) as Record<string, unknown> | null;
+              const rawBudget = fData.incremental_uncertainty_budget ?? fData.uncertainty_budget;
               energyPayload = {
                 grossJ: Math.round(gJ * 1000) / 1000,
                 incrementalJ: fData.incremental_energy_j != null ? Math.round(Number(fData.incremental_energy_j) * 1000) / 1000 : null,
@@ -2453,7 +2462,9 @@ export function registerMudilabRoutes(app: Express, cloudAdapter: MudilabCloudAd
                 postCvPercent: asFiniteNum(fData.post_cv_percent ?? baseline?.post_cv_percent),
                 driftPercent: asFiniteNum(fData.drift_percent ?? baseline?.drift_percent),
                 snr: asFiniteNum(fData.snr),
-                uncertaintyBudget: (fData.uncertainty_budget && typeof fData.uncertainty_budget === 'object' ? fData.uncertainty_budget : null),
+                uncertaintyBudget: (rawBudget && typeof rawBudget === 'object' ? rawBudget : null),
+                gateConfig: (fData.gate_config && typeof fData.gate_config === 'object' ? fData.gate_config : null),
+                protocol: (fData.protocol && typeof fData.protocol === 'object' ? fData.protocol : null),
                 provenance: prov
               };
             }

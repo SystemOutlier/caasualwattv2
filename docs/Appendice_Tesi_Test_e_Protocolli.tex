@@ -13,14 +13,14 @@
 \chapter{Suite di Test di Validazione Software, Protocolli Sperimentali e Dettaglio delle Prove}
 \label{app:test_protocolli}
 
-La presente appendice documenta integralmente l'infrastruttura di verifica di \textbf{CasualWatt V4} allo scopo di garantire la piena riproducibilità scientifica della prima parte della tesi: (i) la suite automatica di \textbf{105 test unitari e di integrazione} sui contratti metrologici e software; (ii) la specifica dei task \emph{clean-room} \textbf{MAEF v1.0.1}; (iii) i profili hardware/software e i comandi CLI esatti di tutte le campagne; (iv) il dettaglio per-prompt della campagna comparativa multi-strumento Windows 11 ($270$ record locali) e (v) i registri completi di audit \texttt{baseline-v2} vs \texttt{v1}, prospetto \textbf{Dual-ECPC} vs $\bar{E}_{\text{correct}}$, diagnostica \textbf{SweetSpot} LOOCV ed eventi transitori Cloud.
+La presente appendice documenta integralmente l'infrastruttura di verifica di \textbf{CasualWatt V4} allo scopo di garantire la piena riproducibilità scientifica della prima parte della tesi: (i) la suite automatica di \textbf{106 test unitari e di integrazione} sui contratti metrologici e software (affiancata dalla suite separata di \textbf{27 test NCAS / MUDILab} in \texttt{mudilab\_sut/tests/}); (ii) la specifica dei task \emph{clean-room} \textbf{MAEF v1.0.1}; (iii) i profili hardware/software e i comandi CLI esatti di tutte le campagne; (iv) il dettaglio per-prompt della campagna comparativa multi-strumento Windows 11 ($270$ record locali) e (v) i registri completi di audit \texttt{baseline-v2} vs \texttt{v1}, prospetto \textbf{Dual-ECPC} vs $\bar{E}_{\text{correct}}$, diagnostica \textbf{SweetSpot} LOOCV ed eventi transitori Cloud.
 
 % ==============================================================================
 \section{Suite Automatica di Verifica Software (\texttt{casualwatt\_core})}
 \label{app:sec_unit_tests}
 % ==============================================================================
 
-L'integrità degli invarianti metrologici di \texttt{casualwatt\_core} (conservazione telescopica dei contatori, divieto di \emph{clamping} a zero, separazione dei domini fisici, blocco \emph{fail-closed}, schema \textbf{Dual-ECPC}, fallback canonico EcoLogits e modelli \emph{clean-room}) è verificata continuativamente tramite una suite Python \texttt{unittest} composta da \textbf{105 test distribuiti su 13 moduli}, eseguita integralmente con esito positivo (\textbf{105/105 OK, 0 errori, 0 fallimenti}) tramite il comando:
+L'integrità degli invarianti metrologici di \texttt{casualwatt\_core} (conservazione telescopica dei contatori, divieto di \emph{clamping} a zero, separazione dei domini fisici, blocco \emph{fail-closed}, schema \textbf{Dual-ECPC}, fallback canonico EcoLogits, isolamento modulare di \texttt{casualwatt\_core} e modelli \emph{clean-room}) è verificata continuativamente tramite una suite Python \texttt{unittest} composta da \textbf{106 test distribuiti su 13 moduli}, eseguita integralmente con esito positivo (\textbf{106/106 OK, 0 errori, 0 fallimenti}) tramite il comando:
 
 \begin{verbatim}
 PYTHONPATH=casualwatt_core/src python3 -m unittest discover \
@@ -31,7 +31,7 @@ La Tabella~\ref{tab:app_unit_tests} sintetizza la copertura funzionale e metrolo
 
 \begin{table}[htbp]
 \centering
-\caption{Inventario completo della suite automatica di test unitari e di integrazione di \texttt{casualwatt\_core} (105/105 superati).}
+\caption{Inventario completo della suite automatica di test unitari e di integrazione di \texttt{casualwatt\_core} (106/106 superati; suite separata NCAS \texttt{mudilab\_sut/tests}: 27/27).}
 \label{tab:app_unit_tests}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lrl}
@@ -48,11 +48,11 @@ Modulo di Test (\texttt{casualwatt\_core/tests/}) & N.\ Test & Invarianti e Cont
 \texttt{test\_cloud\_orchestrator.py} & 7 & Motore Cloud unificato Tier 1--5, routing Roofline/EcoLogits, inviluppo analitico, \texttt{tier\_5\_unavailable} \\
 \texttt{test\_phase\_measurement.py} & 7 & Misura per-fase LLM (5 fasi), conservazione telescopica $\Delta_{\text{tel}}=0$, endpoint Bridge \texttt{/mark} \\
 \texttt{test\_bridge\_http.py} & 4 & Integrazione HTTP locale del Sensor Bridge (\texttt{/probe}, \texttt{/session/begin}, \texttt{/session/\{id\}/finish}) \\
-\texttt{test\_service\_and\_storage.py} & 4 & Attribuzione energetica, \texttt{MeasurementService}, confronti \texttt{CounterInterval}, storage \emph{hash-chained} \\
+\texttt{test\_service\_and\_storage.py} & 5 & Attribuzione energetica, \texttt{MeasurementService}, confronti \texttt{CounterInterval}, storage \emph{hash-chained}, isolamento \texttt{casualwatt\_core} \\
 \texttt{test\_phase2\_study.py} & 3 & Orchestrazione Fase 2 (repliche a 5 fasi + burst consecutivi + curva ammortamento $E_{\text{eff}}(N)$) \\
 \texttt{test\_experiment\_orchestrator.py} & 2 & \texttt{PairedExperimentOrchestrator}, validazione schema, isolamento \emph{cold-load}, campo \texttt{raw\_status} \\
 \midrule
-\textbf{Totale Suite Automatica} & \textbf{105} & \textbf{100\% superati (0 errori, 0 fallimenti)} \\
+\textbf{Totale Suite Automatica (\texttt{casualwatt\_core})} & \textbf{106} & \textbf{100\% superati (0 errori, 0 fallimenti); suite NCAS separata: 27/27} \\
 \bottomrule
 \end{tabular}%
 }

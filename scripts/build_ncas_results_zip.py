@@ -215,7 +215,7 @@ def build_index_md(rows: list[tuple[str, str, str, str, str]]) -> str:
     lines = [
         "# NCAS — Archivio Risultati Sperimentali Significativi e Verificati",
         "",
-        f"Questo archivio raccoglie **esclusivamente i {len(rows)} file JSON di campagne sperimentali complete, validate e prive di errori di infrastruttura**, con in testa la **campagna confermativa congelata `held-out` (`00_campagna_confermativa_heldout_certificata/`, 128/128 ALIGNED_CERTIFIED, `baseline-v2` completo)**, rigorosamente separata dall'ablazione storica del 12 dicembre (`01_ablazione_b5_32task/`) e dal dominio cloud (`cloud_server` Roofline Tier-2 `UNCERTAIN`).",
+        f"Questo archivio raccoglie **esclusivamente i {len(rows)} file JSON di campagne sperimentali complete, validate e prive di errori di infrastruttura**, con in testa la **campagna confermativa congelata `held-out` (`00_campagna_confermativa_heldout_certificata/`, 128/128 ALIGNED_CERTIFIED, `baseline-v2` pre+post con bound conservativo parziale di baseline 128/128 — non budget GUM completo — `101/128` `VALID` / `27/128` `UNCERTAIN` / `0/128` `UNAVAILABLE`)**, rigorosamente separata dall'ablazione storica del 12 dicembre (`01_ablazione_b5_32task/`) e dal dominio cloud (`cloud_server` Roofline Tier-2 `UNCERTAIN`).",
         "",
         "## 1. Inventario dei Dataset Inclusi",
         "",

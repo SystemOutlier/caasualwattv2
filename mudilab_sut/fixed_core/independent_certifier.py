@@ -492,10 +492,14 @@ class PgmpyOracleEngine:
 
 def _try_import_pyagrum() -> Any | None:
     try:
-        import pyAgrum as gum  # type: ignore
+        import pyagrum as gum  # type: ignore[import-not-found]
         return gum
     except Exception:
-        return None
+        try:
+            import pyAgrum as gum  # type: ignore[import-not-found]
+            return gum
+        except Exception:
+            return None
 
 
 class PyAgrumOracleEngine:
@@ -710,7 +714,9 @@ def certify_suite_independently(
         engines_base["pyagrum"] = PyAgrumOracleEngine(base_bif, gum)
         engines_pert["pyagrum"] = PyAgrumOracleEngine(pert_bif, gum)
     elif require_external:
-        raise RuntimeError("External engine 'pyAgrum' is required (--require-external) but not installed.")
+        raise RuntimeError(
+            "External engine 'pyagrum' (pyAgrum) is required (--require-external) but not installed."
+        )
 
     engine_names = list(engines_base.keys())
     per_engine_max_err: dict[str, float] = {e: 0.0 for e in engine_names}

@@ -116,8 +116,8 @@ Questo archivio accompagna la relazione tecnico-scientifica su **NCAS** (evoluzi
 - `docs/ncas_relazione/Relazione_Completa_NCAS_Relatori_e_Tesi.md` — Relazione completa in Markdown (11 sezioni), allineata al dataset congelato `held-out` (`128/128 [ALIGNED_CERTIFIED]`).
 - `docs/ncas_relazione/Relazione_Completa_NCAS_Tesi.tex` — Sorgente LaTeX modulare pronto per la tesi.
 - `docs/ncas_relazione/figure/*.svg` — 6 figure vettoriali SVG rigenerate direttamente da `docs/results/ncas_frozen_heldout_summary.json` (2 diagrammi architetturali + 4 grafici sperimentali).
-- `docs/results/ncas_heldout_*.json` e `docs/results/ncas_frozen_heldout_summary.json` — I 3 artefatti confermativi `held-out` (`128` run totali, `baseline-v2` completo pre+post, `qwen3.5:4b`, `mudilab-oracle/2.3.0`) e il riepilogo statistico congelato (`ALL` + `VALID`-only, Wilson 95%, McNemar, Wilcoxon).
-- `mudilab_sut/fixed_core/` — Nucleo causale esatto (`.bif`, PNS Li–Pearl 2024), certificatore indipendente a 4 motori (`independent_certifier.py`), normalizzatore, soft schema-linker, verificatore simbolico a 8 invarianti, sandbox AST `B4`, oracolo `mudilab-oracle/2.3.0` e bridge JSON-CLI.
+- `docs/results/ncas_heldout_*.json` e `docs/results/ncas_frozen_heldout_summary.json` — I 3 artefatti confermativi `held-out` (`128` run totali, `baseline-v2` completo pre+post, `qwen3.5:4b`, `mudilab-oracle/2.3.0`, **`101/128` `VALID` / `27/128` `UNCERTAIN` / `0/128` `UNAVAILABLE`** con profilo `real_world_desktop`) e il riepilogo statistico congelato (`ALL` + `VALID`-only, Wilson 95%, McNemar, Wilcoxon). Nota metrologica: `--baseline-v2-full` acquisisce baseline pre/post (`128/128`), deriva (`128/128`) e **bound conservativo parziale di baseline** (`128/128`), ma non costituisce un budget completo ISO/IEC GUM (`full standard uncertainty = 0/128`, `full conservative bound = 0/128`).
+- `mudilab_sut/fixed_core/` — Nucleo causale esatto (`.bif`, PNS Li–Pearl 2024), certificatore indipendente a 4 motori (`independent_certifier.py`, compatibile con `pyagrum >= 2.0` / `3.5.1` e legacy `pyAgrum`), normalizzatore, soft schema-linker, verificatore simbolico a 8 invarianti, sandbox AST `B4`, oracolo `mudilab-oracle/2.3.0` e bridge JSON-CLI.
 - `mudilab_sut/strategies/` — Runner Python delle strategie `C0`, `A1..B6`.
 - `mudilab_sut/data/` — Reti bayesiane certificate da `bnlearn` (*Insurance*, *Asia*, *Sachs*), gemelle perturbate Dirichlet(1), dataset benchmark e `manifest.json` SHA-256.
 - `mudilab_sut/original_ref/` — Copia immutabile in sola lettura dei 6 file originali di riferimento.
@@ -125,6 +125,10 @@ Questo archivio accompagna la relazione tecnico-scientifica su **NCAS** (evoluzi
 - `src/server/mudilabService.ts` — Orchestratore backend Dual-Engine (`Ollama`, `llama-server` GBNF/`llguidance`, Cloud API, prefisso KV-aligned, supporto `baseline-v2` pre+post).
 - `scripts/` — Runner campagne live con pinning SHA-256, `--split held-out` e `--baseline-v2-full` (`run_mudilab_live_campaign.py`), launcher cross-platform `start_llama_server.py`, audit crittografico (`verify_ncas_campaign_alignment.py`), analizzatore congelato (`analyze_ncas_frozen_heldout.py`), generatori figure/tesi, test TypeScript di metrologia/contratti e script di confezionamento.
 - `MANIFEST_SHA256.txt` — Impronte crittografiche SHA-256 di ogni file incluso nell'archivio.
+
+## Tracciabilità `codeProvenance` e `gitDirty = true`
+
+Tutte e tre le campagne confermative `held-out` condividono lo stesso `gitCommit` (`5fa64f16c6c1c5ee192c14cb506786cf1f39a022`, `gitDirty = true`) e lo stesso `codeBundleSha256` (`5ef87bf05fa7d524af483d7540668da5bfd6a1dfa05decf0284d3cb6853fc0d4`). Tutti i **5 file di runtime, oracolo e valutazione** (`mudilab_sut/fixed_core/bif_engine.py`, `evaluator.py`, `semantic_verifier.py`, `src/server/mudilabService.ts`, `scripts/run_mudilab_live_campaign.py`) inclusi in questo archivio sono **byte-identici** agli SHA-256 registrati nei tre JSON congelati; il solo file offline `mudilab_sut/fixed_core/independent_certifier.py` è stato successivamente aggiornato da `a5651150dc5ddf6112a2250cb0251f3a55a00f740b4bb03f6d95532801a2c5c4` a `fdcdc8a2e7255fb8086cc616bb961585d9782f755aaddc77fedcdd4d1d92a46c` unicamente per supportare l'import minuscolo `import pyagrum` introdotto da `pyAgrum >= 2.0` (`3.5.1`) nella CI.
 
 ## Garanzie di sicurezza e igiene
 

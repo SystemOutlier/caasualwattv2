@@ -6,14 +6,14 @@
 
 ## A.1 Suite Automatica di Verifica Software (`casualwatt_core`)
 
-L'integrità degli invarianti metrologici di `casualwatt_core` (conservazione telescopica dei contatori, divieto di *clamping* a zero, separazione dei domini fisici, blocco *fail-closed*, schema **Dual-ECPC**, fallback canonico EcoLogits e implementazioni *clean-room*) è verificata da una suite Python `unittest` di **`105` test distribuiti su `13` moduli**, eseguita con esito **`105/105` OK (`0` errori, `0` fallimenti)**:
+L'integrità degli invarianti metrologici di `casualwatt_core` (conservazione telescopica dei contatori, divieto di *clamping* a zero, separazione dei domini fisici, blocco *fail-closed*, schema **Dual-ECPC**, fallback canonico EcoLogits, isolamento modulare di `casualwatt_core` e implementazioni *clean-room*) è verificata da una suite Python `unittest` di **`106` test distribuiti su `13` moduli**, eseguita con esito **`106/106` OK (`0` errori, `0` fallimenti)** (a cui si affianca la suite separata di **`27/27` test NCAS / MUDILab** in `mudilab_sut/tests/`, documentata nell'appendice di riproducibilità MUDILab):
 
 ```bash
 PYTHONPATH=casualwatt_core/src python3 -m unittest discover \
     -s casualwatt_core/tests -t casualwatt_core -v
 ```
 
-### Tabella A.1 — Inventario Completo dei Test Unitari e di Integrazione (`105/105` superati)
+### Tabella A.1 — Inventario Completo dei Test Unitari e di Integrazione (`106/106` superati)
 
 | Modulo di Test (`casualwatt_core/tests/`) | N. Test | Invarianti e Contratti Verificati |
 | :--- | :---: | :--- |
@@ -27,10 +27,10 @@ PYTHONPATH=casualwatt_core/src python3 -m unittest discover \
 | `test_cloud_orchestrator.py` | `7` | Motore Cloud unificato Tier 1–5, routing Roofline/EcoLogits, inviluppo analitico, `tier_5_unavailable` |
 | `test_phase_measurement.py` | `7` | Misura per-fase LLM (5 fasi), conservazione telescopica $\Delta_{\text{tel}}=0$, endpoint Bridge `/mark` |
 | `test_bridge_http.py` | `4` | Integrazione HTTP locale del Sensor Bridge (`/probe`, `/session/begin`, `/session/{id}/finish`) |
-| `test_service_and_storage.py` | `4` | Attribuzione energetica, `MeasurementService`, confronti `CounterInterval`, storage *hash-chained* |
+| `test_service_and_storage.py` | `5` | Attribuzione energetica, `MeasurementService`, confronti `CounterInterval`, storage *hash-chained*, isolamento `casualwatt_core` (`test_casualwatt_core_excludes_mudilab_and_pyagrum`) |
 | `test_phase2_study.py` | `3` | Orchestrazione Fase 2 (repliche a 5 fasi + burst consecutivi + curva ammortamento $E_{\text{eff}}(N)$) |
 | `test_experiment_orchestrator.py` | `2` | `PairedExperimentOrchestrator`, validazione schema, isolamento *cold-load*, campo `raw_status` |
-| **Totale Suite Automatica** | **`105`** | **`100%` superati (`0` errori, `0` fallimenti)** |
+| **Totale Suite Automatica (`casualwatt_core`)** | **`106`** | **`100%` superati (`0` errori, `0` fallimenti); suite separata NCAS `mudilab_sut/tests`: `27/27`** |
 
 ---
 

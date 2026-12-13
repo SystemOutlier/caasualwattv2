@@ -1261,10 +1261,19 @@ class MudilabSutRegressionTests(unittest.TestCase):
 
     def test_independent_multi_engine_oracle_certification(self) -> None:
         import os
+        import sys
+        import types
+        from unittest.mock import patch
         from mudilab_sut.fixed_core.independent_certifier import (
+            _try_import_pyagrum,
             certify_all_suites,
             verify_bnlearn_manifest,
         )
+
+        # Regression guard: pyAgrum >= 2.0 (e.g. 3.5.1) exposes lowercase `pyagrum`.
+        sentinel_pyagrum = types.ModuleType("pyagrum")
+        with patch.dict(sys.modules, {"pyagrum": sentinel_pyagrum, "pyAgrum": None}):
+            self.assertIs(_try_import_pyagrum(), sentinel_pyagrum)
 
         require_ext = os.environ.get("NCAS_REQUIRE_EXTERNAL_ORACLES") == "1"
         manifest = verify_bnlearn_manifest()

@@ -52,27 +52,33 @@ def find_llama_server(explicit_bin: str | None = None) -> Path | None:
     # Common install directories
     home = Path.home()
     search_roots: list[Path] = [
+        Path.cwd(),
+        Path.cwd() / "llama.cpp",
         home / "llama.cpp",
+        home / "Desktop",
         home / "Downloads",
         home / "Documents",
         home / "bin",
         home / ".local" / "bin",
     ]
     if _is_windows():
-        local_app = os.environ.get("LOCALAPPDATA")
-        prog_files = os.environ.get("ProgramFiles")
-        if local_app:
-            search_roots.insert(0, Path(local_app) / "Microsoft" / "WinGet" / "Packages")
-            search_roots.insert(1, Path(local_app) / "Microsoft" / "WinGet" / "Links")
-            search_roots.append(Path(local_app) / "Programs")
-        if prog_files:
-            search_roots.append(Path(prog_files) / "llama.cpp")
+        local_app = os.environ.get("LOCALAPPDATA") or str(home / "AppData" / "Local")
+        prog_files = os.environ.get("ProgramFiles") or "C:/Program Files"
+        prog_data = os.environ.get("ProgramData") or "C:/ProgramData"
+        search_roots.insert(0, Path(local_app) / "Microsoft" / "WinGet" / "Links")
+        search_roots.insert(1, Path(local_app) / "Microsoft" / "WinGet" / "Packages")
+        search_roots.append(Path(local_app) / "Programs")
+        search_roots.append(home / "scoop" / "shims")
+        search_roots.append(home / "scoop" / "apps" / "llama.cpp")
+        search_roots.append(Path(prog_files) / "llama.cpp")
+        search_roots.append(Path(prog_data) / "chocolatey" / "bin")
         search_roots.extend([Path("C:/llama.cpp"), Path("C:/tools")])
     else:
         search_roots.extend([Path("/usr/local/bin"), Path("/opt/homebrew/bin"), Path("/opt/llama.cpp")])
 
     # Quick direct checks first, then bounded recursive scan (depth <= 4)
     target_name = "llama-server.exe" if _is_windows() else "llama-server"
+    target_lower = target_name.lower()
     for root in search_roots:
         if not root.exists():
             continue
@@ -95,10 +101,11 @@ def find_llama_server(explicit_bin: str | None = None) -> Path | None:
             else:
                 dirnames[:] = [
                     d for d in dirnames
-                    if d.lower() not in {"node_modules", ".git", ".venv", "venv", "__pycache__", "appdata"}
+                    if d.lower() not in {"node_modules", ".git", ".venv", "venv", "__pycache__", "appdata", "dist"}
                 ]
-            if target_name in filenames:
-                return (cur / target_name).resolve()
+            for fn in filenames:
+                if fn.lower() == target_lower:
+                    return (cur / fn).resolve()
 
     return None
 
@@ -106,6 +113,11 @@ def find_llama_server(explicit_bin: str | None = None) -> Path | None:
 def resolve_gguf_from_ollama(model_name: str) -> Path | None:
     """Resolve the main GGUF blob path from Ollama, choosing the largest FROM file."""
     ollama_bin = shutil.which("ollama.exe" if _is_windows() else "ollama") or shutil.which("ollama")
+    if not ollama_bin and _is_windows():
+        local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        cand = Path(local_app) / "Programs" / "Ollama" / "ollama.exe"
+        if cand.is_file():
+            ollama_bin = str(cand)
     if not ollama_bin:
         return None
     try:

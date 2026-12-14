@@ -1455,11 +1455,30 @@ async function ensureLlamaServerRunning(rawParams: Record<string, unknown> = {})
       '0'
     ];
 
+    const llamaEnvExtra: Record<string, string> = {};
+    for (const key of [
+      'HOME',
+      'USERPROFILE',
+      'HOMEDRIVE',
+      'HOMEPATH',
+      'LOCALAPPDATA',
+      'APPDATA',
+      'ProgramFiles',
+      'ProgramFiles(x86)',
+      'ProgramData',
+      'LLAMA_SERVER_BIN',
+      'OLLAMA_MODELS',
+      'OLLAMA_HOST'
+    ]) {
+      const val = process.env[key];
+      if (val) llamaEnvExtra[key] = val;
+    }
+
     let child: ChildProcess;
     try {
       child = spawn(py.cmd, spawnArgs, {
         cwd: cwdRoot,
-        env: buildPythonChildEnv({}),
+        env: buildPythonChildEnv(llamaEnvExtra),
         shell: false,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true

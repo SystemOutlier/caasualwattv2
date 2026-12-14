@@ -1,0 +1,605 @@
+{
+  "suiteType": "scm_continuous",
+  "suiteId": "scm_continuous_24",
+  "oracleVersion": "ncas-scm-oracle/1.0.0",
+  "model": "qwen3.5:4b",
+  "backend": "llamacpp",
+  "split": "held-out",
+  "variant": "all",
+  "strategies": [
+    "C0_direct_llm",
+    "B3_py_single_pass",
+    "B5_py_constrained_verified"
+  ],
+  "summaryByStrategy": {
+    "C0_direct_llm": {
+      "n": 4,
+      "correct": 1,
+      "accuracy": 0.25,
+      "meanLatencyMs": 57451.88,
+      "totalEnergyJ": 6975.8796,
+      "totalIncrementalEnergyJ": 5500.8375,
+      "ecpcJoulesPerCorrect": 6975.8796,
+      "incrementalEcpcJoulesPerCorrect": 5500.8375,
+      "repairsTotal": 0,
+      "byVariant": {
+        "base": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0
+        },
+        "perturbed": {
+          "n": 2,
+          "correct": 1,
+          "accuracy": 0.5
+        }
+      }
+    },
+    "B3_py_single_pass": {
+      "n": 4,
+      "correct": 4,
+      "accuracy": 1,
+      "meanLatencyMs": 16671.76,
+      "totalEnergyJ": 2144.4824,
+      "totalIncrementalEnergyJ": 1697.7987,
+      "ecpcJoulesPerCorrect": 536.1206,
+      "incrementalEcpcJoulesPerCorrect": 424.4497,
+      "repairsTotal": 0,
+      "byVariant": {
+        "base": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1
+        },
+        "perturbed": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1
+        }
+      }
+    },
+    "B5_py_constrained_verified": {
+      "n": 4,
+      "correct": 4,
+      "accuracy": 1,
+      "meanLatencyMs": 10593.51,
+      "totalEnergyJ": 1304.3158,
+      "totalIncrementalEnergyJ": 1012.2127,
+      "ecpcJoulesPerCorrect": 326.079,
+      "incrementalEcpcJoulesPerCorrect": 253.0532,
+      "repairsTotal": 0,
+      "byVariant": {
+        "base": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1
+        },
+        "perturbed": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1
+        }
+      }
+    }
+  },
+  "pairwiseMcNemar": [
+    {
+      "strategyA": "C0_direct_llm",
+      "strategyB": "B3_py_single_pass",
+      "nPaired": 4,
+      "aOnlyCorrect": 0,
+      "bOnlyCorrect": 3,
+      "pValueExact": 0.25
+    },
+    {
+      "strategyA": "C0_direct_llm",
+      "strategyB": "B5_py_constrained_verified",
+      "nPaired": 4,
+      "aOnlyCorrect": 0,
+      "bOnlyCorrect": 3,
+      "pValueExact": 0.25
+    },
+    {
+      "strategyA": "B3_py_single_pass",
+      "strategyB": "B5_py_constrained_verified",
+      "nPaired": 4,
+      "aOnlyCorrect": 0,
+      "bOnlyCorrect": 0,
+      "pValueExact": 1
+    }
+  ],
+  "runs": [
+    {
+      "taskId": "scm_05_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": null,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "number_ok": false,
+        "decision_ok": null,
+        "overall_correct": false,
+        "failure_category": "math_error",
+        "abs_error": 44.679527,
+        "tolerance_used": 0.715193,
+        "expected_value": 47.679527,
+        "extracted_value": 3,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 459,
+      "completionTokens": 600,
+      "latencyMs": 56132.28,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 56130.76,
+          "preview": "To find the posterior conditional expectation $E[\\text{WorkloadRps} \\mid \\text{SlaPenaltyEur}=180.0]$, we need to analyze the causal structure and the relationships between the variables involved.\n\n### 1. Identify the Relevant Variables and Equations\n\nLet's denote the variables a"
+        }
+      ],
+      "energyJoules": 1687.6036,
+      "incrementalEnergyJoules": 1364.36,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-fae4e678ff19",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_05_perturbed",
+      "suiteType": "scm_continuous",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": null,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "number_ok": false,
+        "decision_ok": null,
+        "overall_correct": false,
+        "failure_category": "math_error",
+        "abs_error": 34.909728,
+        "tolerance_used": 0.703646,
+        "expected_value": 46.909728,
+        "extracted_value": 12,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 507,
+      "completionTokens": 600,
+      "latencyMs": 60402.83,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 60402.42,
+          "preview": "To compute the posterior conditional expectation $E[\\text{WorkloadRps} \\mid \\text{SlaPenaltyEur} = 180.0]$, we treat the observed variables as fixed and propagate the constraint backward through the causal graph to find the expected value of the upstream variable.\n\n### 1. Identif"
+        }
+      ],
+      "energyJoules": 1846.1797,
+      "incrementalEnergyJoules": 1372.0761,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-787c3018ff7c",
+      "variant": "perturbed",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_06_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": null,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "number_ok": false,
+        "decision_ok": null,
+        "overall_correct": false,
+        "failure_category": "math_error",
+        "abs_error": 0.178425,
+        "tolerance_used": 0.05,
+        "expected_value": 0.371575,
+        "extracted_value": 0.55,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 452,
+      "completionTokens": 600,
+      "latencyMs": 53394.22,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 53393.77,
+          "preview": "To find the conditional exceedance probability $P(\\text{StockoutRiskPct} > 28.0 \\mid \\text{TransitDays}=18.0)$, we must first determine the structural relationship between the variables and then calculate the probability based on the noise distribution.\n\n### Step 1: Analyze the S"
+        }
+      ],
+      "energyJoules": 1604.3318,
+      "incrementalEnergyJoules": 1287.6895,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-b64d3fb19638",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_06_perturbed",
+      "suiteType": "scm_continuous",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": null,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0.000002,
+        "tolerance_used": 0.05,
+        "expected_value": 0.999998,
+        "extracted_value": 1,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 497,
+      "completionTokens": 600,
+      "latencyMs": 59878.19,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 59877.78,
+          "preview": "To find the conditional exceedance probability $P(\\text{StockoutRiskPct} > 28.0 \\mid \\text{TransitDays}=18.0)$, we must first determine the distribution of the variable $\\text{StockoutRiskPct}$ under the condition that $\\text{TransitDays} = 18.0$.\n\n**Step 1: Analyze the Structura"
+        }
+      ],
+      "energyJoules": 1837.7645,
+      "incrementalEnergyJoules": 1476.7119,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-67a475b13dad",
+      "variant": "perturbed",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_05_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0,
+        "tolerance_used": 0.715193,
+        "expected_value": 47.679527,
+        "extracted_value": 47.679527,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 650,
+      "completionTokens": 106,
+      "latencyMs": 18606.42,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 18605.24,
+          "preview": "{\n  \"reasoning\": \"observational conditional expectation E[Y | X=x]\",\n  \"label\": \"backward_reasoning\",\n  \"input_pairs\": [\n    {\n      \"var\": \"SlaPenaltyEur\",\n      \"value\": 180.0\n    }\n  ],\n  \"factual_pairs\": [],\n  \"target_var\": \"WorkloadRps\",\n  \"proposed_target_value\": null,\n  \"t"
+        }
+      ],
+      "energyJoules": 601.3518,
+      "incrementalEnergyJoules": 492.3704,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-225ccba7e877",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_05_perturbed",
+      "suiteType": "scm_continuous",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0,
+        "tolerance_used": 0.703646,
+        "expected_value": 46.909728,
+        "extracted_value": 46.909728,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 698,
+      "completionTokens": 93,
+      "latencyMs": 16377.79,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 16377.26,
+          "preview": "{\n  \"reasoning\": \"backward_reasoning\",\n  \"label\": \"backward_reasoning\",\n  \"input_pairs\": [\n    {\"var\": \"SlaPenaltyEur\", \"value\": 180.0}\n  ],\n  \"factual_pairs\": [],\n  \"target_var\": \"WorkloadRps\",\n  \"proposed_target_value\": null,\n  \"threshold\": null\n}"
+        }
+      ],
+      "energyJoules": 527.6956,
+      "incrementalEnergyJoules": 417.9621,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-400ab3cfe3e3",
+      "variant": "perturbed",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_06_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0,
+        "tolerance_used": 0.05,
+        "expected_value": 0.371575,
+        "extracted_value": 0.371575,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 643,
+      "completionTokens": 102,
+      "latencyMs": 15674.69,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 15673.55,
+          "preview": "{\n  \"reasoning\": \"conditional exceedance probability P(Y > cutoff | X=x)\",\n  \"label\": \"backward_reasoning\",\n  \"input_pairs\": [\n    {\n      \"var\": \"TransitDays\",\n      \"value\": 18.0\n    }\n  ],\n  \"target_var\": \"StockoutRiskPct\",\n  \"proposed_target_value\": null,\n  \"threshold\": 28.0\n"
+        }
+      ],
+      "energyJoules": 501.8754,
+      "incrementalEnergyJoules": 376.4438,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "uncertain",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-09a3b6cc23b1",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_06_perturbed",
+      "suiteType": "scm_continuous",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0,
+        "tolerance_used": 0.05,
+        "expected_value": 0.999998,
+        "extracted_value": 0.999998,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 688,
+      "completionTokens": 102,
+      "latencyMs": 16028.12,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 16027.6,
+          "preview": "{\n  \"reasoning\": \"conditional exceedance probability P(Y > cutoff | X=x)\",\n  \"label\": \"backward_reasoning\",\n  \"input_pairs\": [\n    {\n      \"var\": \"TransitDays\",\n      \"value\": 18.0\n    }\n  ],\n  \"target_var\": \"StockoutRiskPct\",\n  \"proposed_target_value\": null,\n  \"threshold\": 28.0\n"
+        }
+      ],
+      "energyJoules": 513.5596,
+      "incrementalEnergyJoules": 411.0224,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-09a3d2acea2b",
+      "variant": "perturbed",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_05_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0,
+        "tolerance_used": 0.715193,
+        "expected_value": 47.679527,
+        "extracted_value": 47.679527,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 672,
+      "completionTokens": 92,
+      "latencyMs": 9763.05,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 9762.18,
+          "preview": "{\n  \"reasoning\": \"backward_reasoning\",\n  \"label\": \"backward_reasoning\",\n  \"input_pairs\": [\n    {\n      \"var\": \"SlaPenaltyEur\",\n      \"value\": 180.0\n    }\n  ],\n  \"target_var\": \"WorkloadRps\",\n  \"proposed_target_value\": null,\n  \"threshold\": null\n}"
+        }
+      ],
+      "energyJoules": 299.913,
+      "incrementalEnergyJoules": 238.4731,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-b5f2e810f004",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_05_perturbed",
+      "suiteType": "scm_continuous",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0,
+        "tolerance_used": 0.703646,
+        "expected_value": 46.909728,
+        "extracted_value": 46.909728,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 720,
+      "completionTokens": 92,
+      "latencyMs": 10066.56,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 10066.12,
+          "preview": "{\n  \"reasoning\": \"backward_reasoning\",\n  \"label\": \"backward_reasoning\",\n  \"input_pairs\": [\n    {\n      \"var\": \"SlaPenaltyEur\",\n      \"value\": 180.0\n    }\n  ],\n  \"target_var\": \"WorkloadRps\",\n  \"proposed_target_value\": null,\n  \"threshold\": null\n}"
+        }
+      ],
+      "energyJoules": 310.0032,
+      "incrementalEnergyJoules": 241.7729,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-48f4683c659c",
+      "variant": "perturbed",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_06_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0,
+        "tolerance_used": 0.05,
+        "expected_value": 0.371575,
+        "extracted_value": 0.371575,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 669,
+      "completionTokens": 112,
+      "latencyMs": 11681.22,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 11680.73,
+          "preview": "{\n  \"reasoning\": \"P(StockoutRiskPct > 28.0 | TransitDays=18.0)\",\n  \"label\": \"backward_reasoning\",\n  \"input_pairs\": [\n    {\n      \"var\": \"TransitDays\",\n      \"value\": 18.0\n    }\n  ],\n  \"target_var\": \"StockoutRiskPct\",\n  \"proposed_target_value\": null,\n  \"threshold\": 28.0\n}"
+        }
+      ],
+      "energyJoules": 360.391,
+      "incrementalEnergyJoules": 268.2084,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-7748fbfa4165",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_06_perturbed",
+      "suiteType": "scm_continuous",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0,
+        "tolerance_used": 0.05,
+        "expected_value": 0.999998,
+        "extracted_value": 0.999998,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 714,
+      "completionTokens": 102,
+      "latencyMs": 10863.2,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 10862.62,
+          "preview": "{\n  \"reasoning\": \"conditional exceedance probability P(Y > cutoff | X=x)\",\n  \"label\": \"backward_reasoning\",\n  \"input_pairs\": [\n    {\n      \"var\": \"TransitDays\",\n      \"value\": 18.0\n    }\n  ],\n  \"target_var\": \"StockoutRiskPct\",\n  \"proposed_target_value\": null,\n  \"threshold\": 28.0\n"
+        }
+      ],
+      "energyJoules": 334.0086,
+      "incrementalEnergyJoules": 263.7583,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-f7c5bd9a3b2b",
+      "variant": "perturbed",
+      "split": "held-out"
+    }
+  ]
+}

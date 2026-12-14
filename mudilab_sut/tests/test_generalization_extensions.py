@@ -435,6 +435,253 @@ class GeneralizationSuitesAndPipelineTests(unittest.TestCase):
         self.assertEqual(out["energyQuality"], "valid")
         self.assertEqual(out["energyDomain"], "host_emi")
 
+    def test_smt_check_sat_find_model_compatibility_and_b5_verifier_repairs(self) -> None:
+        from mudilab_sut.extensions.generalization_runner import (
+            run_smt_task,
+            verify_smt_extraction_semantics,
+        )
+
+        smt_bundle = load_smt_benchmark()
+
+        # 1) smt_01_base: query mentions t_a & t_b; evaluator accepts check_sat when SAT model is valid,
+        #    while B5 verifier still nudges check_sat -> find_model and evaluator still rejects optimize/verify mismatches
+        task_01 = next(t for t in smt_bundle["tasks"] if t["taskId"] == "smt_01_base")
+        self.assertIn("t_a", task_01["query"])
+        self.assertIn("t_b", task_01["query"])
+        prob_01 = ConstraintProblem.from_dict(smt_bundle["problems"]["base"][task_01["problemId"]])
+
+        v_compat = evaluate_smt_prediction(
+            problem=prob_01,
+            expected_status="SAT",
+            expected_objective=None,
+            predicted_status="SAT",
+            predicted_model={"t_a": 2, "t_b": 8},
+            predicted_problem_spec={
+                "query_type": "check_sat",
+                "variables": [{"name": "t_a"}, {"name": "t_b"}],
+            },
+            tool_called=True,
+            require_tool=True,
+        )
+        self.assertTrue(v_compat["mapping_ok"])
+        self.assertTrue(v_compat["model_ok"])
+        self.assertTrue(v_compat["overall_correct"])
+
+        v_wrong_qt = evaluate_smt_prediction(
+            problem=prob_01,
+            expected_status="SAT",
+            expected_objective=None,
+            predicted_status="SAT",
+            predicted_model={"t_a": 2, "t_b": 8},
+            predicted_problem_spec={
+                "query_type": "optimize",
+                "variables": [{"name": "t_a"}, {"name": "t_b"}],
+            },
+            tool_called=True,
+            require_tool=True,
+        )
+        self.assertFalse(v_wrong_qt["mapping_ok"])
+        self.assertFalse(v_wrong_qt["overall_correct"])
+
+        parsed_01_check_sat = {
+            "query_type": "check_sat",
+            "variables": [
+                {"name": "t_a", "var_type": "int", "min": 0, "max": 12},
+                {"name": "t_b", "var_type": "int", "min": 0, "max": 12},
+            ],
+            "constraints": [
+                {"kind": "linear", "terms": [{"var": "t_a", "coef": 1}], "op": ">=", "rhs": 2},
+                {"kind": "linear", "terms": [{"var": "t_b", "coef": 1}, {"var": "t_a", "coef": -1}], "op": ">=", "rhs": 6},
+                {"kind": "linear", "terms": [{"var": "t_a", "coef": 1}, {"var": "t_b", "coef": 1}], "op": "<=", "rhs": 14},
+            ],
+            "objective_sense": "none",
+        }
+        ok_01, issues_01, _ = verify_smt_extraction_semantics(parsed_01_check_sat, prob_01, query=task_01["query"])
+        self.assertFalse(ok_01)
+        self.assertTrue(any("find_model" in i for i in issues_01))
+
+        # 2) smt_02_base: catch dropped unconditional active_a == 1, missing implies, and bool+int mixing;
+        #    verify kind='and' compiles cleanly and B5 repair yields UNSAT
+        task_02 = next(t for t in smt_bundle["tasks"] if t["taskId"] == "smt_02_base")
+        prob_02 = ConstraintProblem.from_dict(smt_bundle["problems"]["base"][task_02["problemId"]])
+
+        bad_dropped_bool = {
+            "query_type": "check_sat",
+            "variables": [
+                {"name": "active_a", "var_type": "bool"},
+                {"name": "active_b", "var_type": "bool"},
+                {"name": "backup_on", "var_type": "bool"},
+                {"name": "load", "var_type": "int", "min": 0, "max": 10},
+            ],
+            "constraints": [
+                {
+                    "kind": "implies",
+                    "if_atom": {"terms": [{"var": "active_a", "coef": 1}], "op": "==", "rhs": 1},
+                    "then_atom": {"terms": [{"var": "active_b", "coef": 1}], "op": "==", "rhs": 1},
+                },
+                {
+                    "kind": "implies",
+                    "if_atom": {"terms": [{"var": "active_b", "coef": 1}], "op": "==", "rhs": 1},
+                    "then_atom": {"terms": [{"var": "load", "coef": 1}], "op": "<=", "rhs": 4},
+                },
+                {"kind": "linear", "terms": [{"var": "load", "coef": 1}], "op": ">=", "rhs": 6},
+            ],
+            "objective_sense": "none",
+        }
+        ok_drop, issues_drop, _ = verify_smt_extraction_semantics(bad_dropped_bool, prob_02, query=task_02["query"])
+        self.assertFalse(ok_drop)
+        self.assertTrue(any("active_a" in i for i in issues_drop))
+
+        bad_mixed_bool_int = {
+            "query_type": "check_sat",
+            "variables": bad_dropped_bool["variables"],
+            "constraints": bad_dropped_bool["constraints"][:2] + [
+                {"kind": "linear", "terms": [{"var": "active_a", "coef": 1}, {"var": "load", "coef": 1}], "op": ">=", "rhs": 7},
+            ],
+            "objective_sense": "none",
+        }
+        ok_mix, issues_mix, _ = verify_smt_extraction_semantics(bad_mixed_bool_int, prob_02, query=task_02["query"])
+        self.assertFalse(ok_mix)
+        self.assertTrue(any("mixes boolean and numeric" in i for i in issues_mix))
+
+        fixed_with_and = {
+            "query_type": "check_sat",
+            "variables": bad_dropped_bool["variables"],
+            "constraints": bad_dropped_bool["constraints"][:2] + [
+                {
+                    "kind": "and",
+                    "atoms": [
+                        {"terms": [{"var": "active_a", "coef": 1}], "op": "==", "rhs": 1},
+                        {"terms": [{"var": "load", "coef": 1}], "op": ">=", "rhs": 6},
+                    ],
+                },
+            ],
+            "objective_sense": "none",
+        }
+        ok_and, issues_and, _ = verify_smt_extraction_semantics(fixed_with_and, prob_02, query=task_02["query"])
+        self.assertTrue(ok_and, msg=f"Unexpected issues: {issues_and}")
+        compiled_02 = compile_llm_smt_spec_to_problem(fixed_with_and, fallback_template=prob_02)
+        self.assertEqual(solve_constraint_problem(compiled_02)["status"], "UNSAT")
+
+        def fake_llm_02(*, messages=None, **kwargs):
+            user_txt = (messages or [])[-1]["content"]
+            if "PREVIOUS FORMALIZATION TRIGGERED VERIFIER DIAGNOSTICS" not in user_txt:
+                return {"content": json.dumps(bad_dropped_bool), "prompt_tokens": 100, "completion_tokens": 60, "latency_ms": 20.0}
+            return {"content": json.dumps(fixed_with_and), "prompt_tokens": 120, "completion_tokens": 70, "latency_ms": 22.0}
+
+        res_02 = run_smt_task(
+            task=task_02,
+            problem=prob_02,
+            strategy_id="B5_py_constrained_verified",
+            model="qwen3.5:4b",
+            llm_caller=fake_llm_02,
+        )
+        self.assertTrue(res_02["verdict"]["overall_correct"], msg=str(res_02["verdict"]))
+        self.assertEqual(res_02["repairs"], 1)
+        self.assertEqual(res_02["verdict"]["extracted_status"], "UNSAT")
+
+    def test_smt_verifier_zero_false_positives_across_all_24_tasks(self) -> None:
+        from mudilab_sut.extensions.generalization_runner import verify_smt_extraction_semantics
+
+        smt_bundle = load_smt_benchmark()
+
+        def _linear_to_atom(expr) -> dict:
+            if isinstance(expr, str):
+                return {"terms": [{"var": expr, "coef": 1.0}], "op": "==", "rhs": 1.0}
+            if isinstance(expr, dict) and expr.get("op") == "not":
+                inner = expr.get("arg")
+                if isinstance(inner, str):
+                    return {"terms": [{"var": inner, "coef": 1.0}], "op": "==", "rhs": 0.0}
+            op = str(expr.get("op"))
+            lhs = expr.get("lhs")
+            rhs = expr.get("rhs")
+            terms: dict[str, float] = {}
+            const = 0.0
+
+            def _accum(node, sign: float) -> None:
+                nonlocal const
+                if isinstance(node, bool):
+                    const += sign * (1.0 if node else 0.0)
+                elif isinstance(node, (int, float)):
+                    const += sign * float(node)
+                elif isinstance(node, str):
+                    terms[node] = terms.get(node, 0.0) + sign
+                elif isinstance(node, dict):
+                    if "linear" in node:
+                        for vn, c in node["linear"].items():
+                            terms[vn] = terms.get(vn, 0.0) + sign * float(c)
+                        const += sign * float(node.get("const", 0.0))
+                    elif node.get("op") == "+":
+                        for a in node["args"]:
+                            _accum(a, sign)
+                    elif node.get("op") == "-":
+                        _accum(node["args"][0], sign)
+                        for a in node["args"][1:]:
+                            _accum(a, -sign)
+                    elif node.get("op") == "*":
+                        a0, a1 = node["args"]
+                        if isinstance(a0, (int, float)) and isinstance(a1, str):
+                            terms[a1] = terms.get(a1, 0.0) + sign * float(a0)
+                        elif isinstance(a1, (int, float)) and isinstance(a0, str):
+                            terms[a0] = terms.get(a0, 0.0) + sign * float(a1)
+
+            _accum(lhs, 1.0)
+            _accum(rhs, -1.0)
+            return {
+                "terms": [{"var": k, "coef": v} for k, v in terms.items() if abs(v) > 1e-12],
+                "op": op,
+                "rhs": -const,
+            }
+
+        def _constraint_to_flat(c: dict) -> dict:
+            op = str(c.get("op"))
+            if op in ("<=", "<", ">=", ">", "==", "!="):
+                return {"kind": "linear", **_linear_to_atom(c)}
+            if op == "implies":
+                return {
+                    "kind": "implies",
+                    "if_atom": _linear_to_atom(c["if"]),
+                    "then_atom": _linear_to_atom(c["then"]),
+                }
+            if op in ("and", "or", "xor"):
+                return {
+                    "kind": op,
+                    "atoms": [_linear_to_atom(a) for a in c["args"]],
+                }
+            if op == "all_different":
+                return {"kind": "all_different", "vars": list(c["vars"])}
+            raise AssertionError(f"Unexpected op: {op}")
+
+        for task in smt_bundle["tasks"]:
+            variant = task["variant"]
+            prob = ConstraintProblem.from_dict(smt_bundle["problems"][variant][task["problemId"]])
+            flat = {
+                "query_type": prob.query_type,
+                "variables": [
+                    {
+                        "name": v.name,
+                        "var_type": v.var_type,
+                        **({"min": v.min_val} if v.min_val is not None else {}),
+                        **({"max": v.max_val} if v.max_val is not None else {}),
+                    }
+                    for v in prob.variables.values()
+                ],
+                "constraints": [_constraint_to_flat(c) for c in prob.constraints],
+                "objective_sense": prob.objective["sense"] if prob.objective else "none",
+                "objective_terms": (
+                    _linear_to_atom({"op": "==", "lhs": prob.objective["expr"], "rhs": 0})["terms"]
+                    if prob.objective
+                    else []
+                ),
+                "candidate_assignment": (
+                    [{"var": k, "value": v} for k, v in prob.candidate_assignment.items()]
+                    if prob.candidate_assignment
+                    else []
+                ),
+            }
+            ok, issues, _ = verify_smt_extraction_semantics(flat, prob, query=task["query"])
+            self.assertTrue(ok, msg=f"False positive on {task['taskId']}: {issues}")
+
 
 if __name__ == "__main__":
     unittest.main()

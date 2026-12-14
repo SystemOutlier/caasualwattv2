@@ -9,10 +9,20 @@ export interface TerminalLogEntry {
   detail?: string;
 }
 
+export interface TerminalProgressState {
+  done: number;
+  total: number;
+  label?: string;
+  passed?: number;
+  failed?: number;
+  indeterminate?: boolean;
+}
+
 interface ExecutionTerminalProps {
   title?: string;
   logs: TerminalLogEntry[];
   isRunning: boolean;
+  progress?: TerminalProgressState | null;
   onClear?: () => void;
   maxHeight?: string;
 }
@@ -21,16 +31,17 @@ export const ExecutionTerminal: React.FC<ExecutionTerminalProps> = ({
   title = 'casualwatt-cli ~ live execution stream',
   logs,
   isRunning,
+  progress,
   onClear,
   maxHeight = 'max-h-72'
 }) => {
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = React.useState(false);
   const [autoScroll, setAutoScroll] = React.useState(true);
 
   useEffect(() => {
-    if (autoScroll && bottomRef.current) {
-      bottomRef.current.scrollIntoView({ behavior: 'smooth' });
+    if (autoScroll && bodyRef.current) {
+      bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
     }
   }, [logs, autoScroll]);
 
@@ -61,29 +72,35 @@ export const ExecutionTerminal: React.FC<ExecutionTerminalProps> = ({
     }
   };
 
+  const showProgress = Boolean(progress && (isRunning || progress.total > 0));
+  const pct =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.done / progress.total) * 100))
+      : 0;
+
   return (
     <div className="bg-slate-950 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden font-mono text-xs">
       {/* Terminal Header Chrome */}
       <div className="bg-slate-900/90 border-b border-slate-800/90 px-4 py-2.5 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 mr-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 mr-2 shrink-0">
             <span className="w-2.5 h-2.5 rounded-full bg-rose-500/80 inline-block" />
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80 inline-block" />
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80 inline-block" />
           </div>
-          <Terminal className="w-3.5 h-3.5 text-slate-400" />
+          <Terminal className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <span className="text-[11px] font-bold text-slate-300 tracking-wide truncate max-w-xs sm:max-w-md">
             {title}
           </span>
           {isRunning && (
-            <span className="flex items-center gap-1 text-[10px] text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-full animate-pulse ml-2">
+            <span className="flex items-center gap-1 text-[10px] text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-full animate-pulse ml-2 shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
               LIVE
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1 text-slate-400 text-[11px]">
+        <div className="flex items-center gap-1 text-slate-400 text-[11px] shrink-0">
           <button
             type="button"
             onClick={() => setAutoScroll(!autoScroll)}
@@ -113,8 +130,43 @@ export const ExecutionTerminal: React.FC<ExecutionTerminalProps> = ({
         </div>
       </div>
 
+      {/* Integrated Progress Bar */}
+      {showProgress && progress && (
+        <div className="px-4 py-2.5 bg-slate-900/55 border-b border-slate-800/90 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="text-slate-200 truncate max-w-full sm:max-w-[65%]">
+              {progress.label || (isRunning ? 'In esecuzione...' : 'Completato')}
+            </span>
+            <div className="flex items-center gap-2.5 tabular-nums shrink-0">
+              {typeof progress.passed === 'number' && (
+                <span className="text-emerald-400 font-bold">PASS {progress.passed}</span>
+              )}
+              {typeof progress.failed === 'number' && progress.failed > 0 && (
+                <span className="text-rose-400 font-bold">FAIL {progress.failed}</span>
+              )}
+              {progress.total > 0 && (
+                <span className="text-cyan-300 font-bold">
+                  {progress.done}/{progress.total} ({pct}%)
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+            <div
+              className={`h-full transition-all duration-300 ${
+                isRunning ? 'bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400' : 'bg-emerald-500'
+              } ${progress.indeterminate && isRunning ? 'animate-pulse' : ''}`}
+              style={{ width: `${progress.indeterminate && isRunning && pct < 15 ? 35 : pct}%` }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Terminal Body */}
-      <div className={`p-4 ${maxHeight} overflow-y-auto space-y-1.5 text-[11px] leading-relaxed selection:bg-emerald-500 selection:text-slate-950`}>
+      <div
+        ref={bodyRef}
+        className={`p-4 ${maxHeight} overflow-y-auto space-y-1.5 text-[11px] leading-relaxed selection:bg-emerald-500 selection:text-slate-950`}
+      >
         {logs.length === 0 ? (
           <div className="text-slate-600 italic py-2 flex items-center gap-2">
             <span className="text-emerald-500 font-bold">casualwatt:~$</span>
@@ -129,7 +181,7 @@ export const ExecutionTerminal: React.FC<ExecutionTerminalProps> = ({
               <span className={`px-1.5 py-0.2 rounded border text-[9px] font-bold uppercase shrink-0 font-mono ${getLevelColor(log.level)}`}>
                 {log.level}
               </span>
-              <div className="text-slate-200 flex-1 break-all">
+              <div className="text-slate-200 flex-1 break-words">
                 <span>{log.message}</span>
                 {log.detail && (
                   <span className="text-slate-400 text-[10px] ml-1.5 font-mono block sm:inline">
@@ -140,7 +192,6 @@ export const ExecutionTerminal: React.FC<ExecutionTerminalProps> = ({
             </div>
           ))
         )}
-        <div ref={bottomRef} />
       </div>
     </div>
   );

@@ -283,9 +283,45 @@ def verify_scm_extraction_semantics(
     return (len(issues) == 0, issues, hints)
 
 
+def _validate_smt_atom(
+    atom: Any,
+    template: ConstraintProblem,
+    ctx: str,
+    issues: list[str],
+    hints: list[str],
+) -> None:
+    if not isinstance(atom, dict):
+        issues.append(f"{ctx}: expected atom object {{terms, op, rhs}}")
+        return
+    terms = atom.get("terms")
+    if not isinstance(terms, list) or len(terms) == 0:
+        issues.append(f"{ctx}: empty 'terms' list")
+        hints.append("Every linear atom must have non-empty terms: [{var, coef}], op, and numeric rhs.")
+        return
+    op = str(atom.get("op") or "").strip()
+    if op not in ("<=", "<", ">=", ">", "==", "!="):
+        issues.append(f"{ctx}: invalid operator '{op}'")
+    if atom.get("rhs") is None or not isinstance(atom.get("rhs"), (int, float)):
+        issues.append(f"{ctx}: missing numeric 'rhs'")
+    term_types: set[str] = set()
+    for t in terms:
+        vn = str((t or {}).get("var") or "").strip()
+        if vn not in template.variables:
+            issues.append(f"{ctx}: unknown variable '{vn}'")
+        else:
+            term_types.add(template.variables[vn].var_type)
+    if "bool" in term_types and (term_types - {"bool"}):
+        issues.append(f"{ctx}: mixes boolean and numeric variables in one linear expression")
+        hints.append(
+            "NEVER add a boolean variable and an int/real variable in the same linear terms. "
+            "For conjunctions like 'b is true AND x >= 6', emit TWO separate constraints (or kind='and' with atoms)."
+        )
+
+
 def verify_smt_extraction_semantics(
     parsed: dict[str, Any],
     template: ConstraintProblem,
+    query: str | None = None,
 ) -> tuple[bool, list[str], list[str]]:
     issues: list[str] = []
     hints: list[str] = []
@@ -298,16 +334,73 @@ def verify_smt_extraction_semantics(
         issues.append("variables list is empty")
         hints.append(f"Declare all problem variables: {list(template.variables.keys())}.")
     else:
-        declared = {str(v.get("name")) for v in vars_decl if isinstance(v, dict)}
+        declared: set[str] = set()
+        for v in vars_decl:
+            if not isinstance(v, dict) or not v.get("name"):
+                continue
+            vn = str(v["name"]).strip()
+            declared.add(vn)
+            if vn in template.variables:
+                vt = str(v.get("var_type") or v.get("type") or "").lower()
+                exp_vt = template.variables[vn].var_type
+                if vt and vt != exp_vt:
+                    issues.append(f"Variable '{vn}' declared as '{vt}' instead of '{exp_vt}'")
+                    hints.append(f"Declare '{vn}' with var_type='{exp_vt}'.")
         missing = sorted(set(template.variables.keys()) - declared)
         if missing:
             issues.append(f"Missing variable declarations: {missing}")
             hints.append(f"Include declarations and bounds for missing variables: {missing}.")
 
     cons = parsed.get("constraints") or []
+    implies_count = 0
+    xor_count = 0
+    all_diff_count = 0
+    unconditional_bool_vars: set[str] = set()
     if not isinstance(cons, list) or len(cons) == 0:
         issues.append("constraints list is empty")
-        hints.append("Formalize EVERY constraint in the problem using linear/implies/or/xor/all_different items.")
+        hints.append("Formalize EVERY constraint in the problem using linear/implies/and/or/xor/all_different items.")
+    else:
+        for idx, c in enumerate(cons, start=1):
+            if not isinstance(c, dict):
+                issues.append(f"Constraint #{idx} is not an object")
+                continue
+            kind = str(c.get("kind") or "").strip().lower()
+            if kind == "linear":
+                _validate_smt_atom(c, template, f"Constraint #{idx} (linear)", issues, hints)
+                for t in c.get("terms") or []:
+                    vn = str((t or {}).get("var") or "").strip()
+                    if vn in template.variables and template.variables[vn].var_type == "bool":
+                        unconditional_bool_vars.add(vn)
+            elif kind == "implies":
+                implies_count += 1
+                _validate_smt_atom(c.get("if_atom"), template, f"Constraint #{idx} (implies.if_atom)", issues, hints)
+                _validate_smt_atom(c.get("then_atom"), template, f"Constraint #{idx} (implies.then_atom)", issues, hints)
+            elif kind in ("and", "or", "xor"):
+                if kind == "xor":
+                    xor_count += 1
+                atoms = c.get("atoms")
+                if not isinstance(atoms, list) or len(atoms) < 2:
+                    issues.append(f"Constraint #{idx} ({kind}) requires at least 2 atoms")
+                    hints.append(f"Populate 'atoms' with >= 2 {{terms, op, rhs}} items for kind='{kind}'.")
+                else:
+                    for a_idx, atom in enumerate(atoms, start=1):
+                        _validate_smt_atom(atom, template, f"Constraint #{idx} ({kind}.atoms[{a_idx}])", issues, hints)
+                        if kind == "and":
+                            for t in (atom or {}).get("terms") or []:
+                                vn = str((t or {}).get("var") or "").strip()
+                                if vn in template.variables and template.variables[vn].var_type == "bool":
+                                    unconditional_bool_vars.add(vn)
+            elif kind == "all_different":
+                all_diff_count += 1
+                vs = c.get("vars")
+                if not isinstance(vs, list) or len(vs) < 2:
+                    issues.append(f"Constraint #{idx} (all_different) requires at least 2 variable names in 'vars'")
+                else:
+                    for vn in vs:
+                        if str(vn) not in template.variables:
+                            issues.append(f"Constraint #{idx} (all_different): unknown variable '{vn}'")
+            else:
+                issues.append(f"Constraint #{idx} has unsupported kind '{kind}'")
 
     if qt == "optimize":
         sense = str(parsed.get("objective_sense") or "none").lower()
@@ -321,6 +414,86 @@ def verify_smt_extraction_semantics(
         if not isinstance(cand, list) or len(cand) == 0:
             issues.append("verify_assignment requires candidate_assignment")
             hints.append("Extract each variable assignment into candidate_assignment.")
+
+    # Query-structure semantic invariants (domain-general, zero ground-truth peeking)
+    if query:
+        q_low = query.lower()
+        has_opt_min = bool(re.search(r"\bminim(?:ize|ise)\b", q_low))
+        has_opt_max = bool(re.search(r"\bmaxim(?:ize|ise)\b", q_low))
+        has_verify_cue = (
+            "verify candidate assignment" in q_low
+            or "valid_sat" in q_low
+            or "invalid_unsat" in q_low
+            or "query type: verify_assignment" in q_low
+        )
+        has_find_model_cue = (
+            "query type: find_model" in q_low
+            or bool(re.search(r"\b(?:what valid model|find (?:a )?valid (?:satisfying )?model|find integer start times)\b", q_low))
+        )
+
+        if has_verify_cue and qt != "verify_assignment":
+            issues.append(f"Assignment verification query misclassified as '{qt}' instead of 'verify_assignment'")
+            hints.append("Use query_type='verify_assignment' and populate candidate_assignment.")
+        elif (has_opt_min or has_opt_max) and not has_verify_cue:
+            if qt != "optimize":
+                issues.append(f"Optimization query misclassified as '{qt}' instead of 'optimize'")
+                hints.append("Use query_type='optimize' with objective_sense and objective_terms.")
+            expected_sense = "minimize" if has_opt_min and not has_opt_max else ("maximize" if has_opt_max and not has_opt_min else None)
+            actual_sense = str(parsed.get("objective_sense") or "none").lower()
+            if expected_sense and actual_sense != expected_sense:
+                issues.append(f"Expected objective_sense='{expected_sense}', got '{actual_sense}'")
+                hints.append(f"Set objective_sense='{expected_sense}'.")
+        elif has_find_model_cue and not has_verify_cue and qt != "find_model":
+            issues.append(f"Model-finding query misclassified as '{qt}' instead of 'find_model'")
+            hints.append("Use query_type='find_model' when asked to find a valid satisfying assignment/model.")
+
+        # Implication count invariant (handles 'A implies B', 'if A then B', and 'A => B')
+        expected_implies_mentions = (
+            len(re.findall(r"\bimplies\b", q_low))
+            + len(re.findall(r"\bif\b[^.;:\n]{1,80}\bthen\b", q_low))
+            + len(re.findall(r"=>", query))
+        )
+        if expected_implies_mentions > 0 and implies_count < expected_implies_mentions:
+            issues.append(
+                f"Query states {expected_implies_mentions} implication(s), but only {implies_count} kind='implies' constraint(s) were formalized"
+            )
+            hints.append(
+                "Formalize EVERY 'A implies B' or 'if A then B' rule as its own kind='implies' constraint with non-empty if_atom and then_atom."
+            )
+
+        if re.search(r"\bxor\b", q_low) and xor_count == 0:
+            issues.append("Query requires XOR constraint, but no kind='xor' constraint was formalized")
+            hints.append("Use kind='xor' with atoms for the XOR condition.")
+
+        if (
+            ("all_different" in q_low or "pairwise distinct" in q_low)
+            and all_diff_count == 0
+        ):
+            issues.append("Query requires all_different/pairwise distinct variables, but no kind='all_different' constraint was formalized")
+            hints.append("Include a kind='all_different' constraint listing all distinct variables in 'vars'.")
+
+        # Unconditional boolean assertion invariant: e.g. 'active_a is true AND load >= 6' or 'audit_flag == true'
+        for vname, var_obj in template.variables.items():
+            if var_obj.var_type != "bool":
+                continue
+            pat = re.compile(rf"\b{re.escape(vname)}\s*(?:is\s+(?:true|false)|==\s*(?:true|false))\b", flags=re.IGNORECASE)
+            for m in pat.finditer(query):
+                before = query[max(0, m.start() - 16):m.start()].lower()
+                after = query[m.end():min(len(query), m.end() + 24)].lower()
+                is_antecedent_or_consequent = (
+                    bool(re.search(r"\b(?:if|either)\s*\(?\s*$", before))
+                    or bool(re.search(r"^\s*(?:\)\s*)?(?:(?:implies|then|xor|or)\b|=>)", after))
+                    or bool(re.search(r"(?:(?:implies|then|xor|or)\b|=>)\s*\(?\s*$", before))
+                )
+                if not is_antecedent_or_consequent and vname not in unconditional_bool_vars:
+                    issues.append(
+                        f"Unconditional boolean assertion on '{vname}' in query is missing as a standalone linear/'and' constraint"
+                    )
+                    hints.append(
+                        f"Emit a standalone linear constraint for '{vname}' (terms:[{{var:'{vname}', coef:1}}], op:'==', rhs:1 for true or 0 for false), "
+                        "and split 'A AND B' into separate constraints."
+                    )
+                    break
 
     return (len(issues) == 0, issues, hints)
 
@@ -681,11 +854,13 @@ def run_smt_task(
         "You formalize natural-language constraint problems into declarative SMT JSON for an exact solver.\n"
         f"Allowed variable names for this problem: {list(problem.variables.keys())}.\n"
         "Formalization rules:\n"
+        "- Choose `query_type`: 'find_model' (find a valid satisfying model/assignment), 'check_sat' (only SAT/UNSAT check), "
+        "'optimize' (minimize/maximize objective), or 'verify_assignment' (verify a given candidate assignment).\n"
         "- Declare every variable with its `var_type` ('int'|'bool'|'real') and bounds `min`/`max` (use null for booleans).\n"
         "- Encode EVERY constraint in `constraints` using items with `kind`:\n"
-        "  * 'linear': `terms`: [{var, coef}], `op` ('<='|'<'|'>='|'>'|'=='|'!='), `rhs` (number). For boolean b==true use [{var:b, coef:1}], op:'==', rhs:1.\n"
-        "  * 'implies': `if_atom` and `then_atom`, each {terms, op, rhs}.\n"
-        "  * 'or' or 'xor': `atoms`: list of {terms, op, rhs}.\n"
+        "  * 'linear': `terms`: [{var, coef}], `op` ('<='|'<'|'>='|'>'|'=='|'!='), `rhs` (number). For boolean b==true use [{var:b, coef:1}], op:'==', rhs:1 (and rhs:0 for false).\n"
+        "  * 'implies': `if_atom` and `then_atom`, each {terms, op, rhs} with non-empty terms.\n"
+        "  * 'and', 'or', or 'xor': `atoms`: list of >=2 {terms, op, rhs}. For conjunctions ('A AND B'), prefer emitting TWO separate constraints or kind:'and' — NEVER use 'or' and NEVER add a bool variable and a numeric variable in the same linear terms.\n"
         "  * 'all_different': `vars`: [var1, var2, ...].\n"
         "- If optimizing, set `objective_sense` ('minimize'|'maximize') and `objective_terms` ([{var, coef}]).\n"
         "- If verifying an assignment, set `candidate_assignment` ([{var, num_val, bool_val}]).\n"
@@ -718,7 +893,11 @@ def run_smt_task(
         parse_err = str(exc)
 
     if is_b5:
-        ok_sem, issues, hints = (False, [parse_err or "invalid JSON"], ["Return valid JSON matching schema."]) if parse_err else verify_smt_extraction_semantics(parsed, problem)
+        ok_sem, issues, hints = (
+            (False, [parse_err or "invalid JSON"], ["Return valid JSON matching schema."])
+            if parse_err
+            else verify_smt_extraction_semantics(parsed, problem, query=task["query"])
+        )
         if not ok_sem:
             repairs = 1
             repair_user = (

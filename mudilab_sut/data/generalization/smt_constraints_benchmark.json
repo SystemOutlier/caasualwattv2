@@ -1659,7 +1659,7 @@
       "difficulty": "L1_easy",
       "domain": "edge_scheduling",
       "queryType": "find_model",
-      "query": "Find integer start times for tasks A (in [0, 12]) and B (in [0, 12]) in hours such that B starts at least 4 hours after A ends (duration of A is 2h, so B >= A + 6), A starts at least at hour 2, and A + B <= 14. Is the system SAT, and what valid model (A, B) satisfies all constraints?",
+      "query": "Find integer start times for tasks A (t_a in [0, 12]) and B (t_b in [0, 12]) in hours such that B starts at least 4 hours after A ends (duration of A is 2h, so t_b >= t_a + 6), t_a >= 2, and t_a + t_b <= 14. Is the system SAT, and what valid model (t_a, t_b) satisfies all constraints?",
       "expectedStatus": "SAT",
       "expectedDecision": "SAT",
       "expectedObjective": null,

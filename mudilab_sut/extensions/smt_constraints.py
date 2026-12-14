@@ -1681,8 +1681,21 @@ def evaluate_smt_prediction(
                 notes.append(f"Variable set mismatch: expected {sorted(gt_vars)}, got {sorted(pred_vars)}.")
             pred_qt = str(predicted_problem_spec.get("query_type") or "")
             if pred_qt and pred_qt != problem.query_type:
-                mapping_ok = False
-                notes.append(f"Query type mismatch: expected '{problem.query_type}', got '{pred_qt}'.")
+                # In SMT-LIB2, check_sat and find_model invoke the identical satisfiability
+                # solver and both return a full model verified against GT constraints below.
+                sat_family = {"check_sat", "find_model"}
+                compatible_sat_qt = (
+                    pred_qt in sat_family
+                    and problem.query_type in sat_family
+                    and (
+                        expected_status.upper() == "UNSAT"
+                        or problem.query_type == "check_sat"
+                        or predicted_model is not None
+                    )
+                )
+                if not compatible_sat_qt:
+                    mapping_ok = False
+                    notes.append(f"Query type mismatch: expected '{problem.query_type}', got '{pred_qt}'.")
 
     # Independent formal verification of any predicted assignment against GT constraints!
     model_ok: bool | None = None

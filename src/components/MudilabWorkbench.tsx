@@ -52,6 +52,11 @@ import { MudilabParetoChart, SimpleMarkdownViewer } from './MudilabChartsAndDocs
 import { MudilabEvaluatorAuditPanel } from './MudilabEvaluatorAuditPanel';
 import { LlamaServerControlCard, type LlamaServerStatusSnapshot } from './LlamaServerControlCard';
 import { GeneralizationLabPanel } from './GeneralizationLabPanel';
+import {
+  ExecutionTerminal,
+  type TerminalLogEntry,
+  type TerminalProgressState
+} from './ExecutionTerminal';
 import { getQualityDisplayDescriptor, normalizeRawQualityStatus } from '../utils/energyCalculator';
 
 interface MudilabWorkbenchProps {
@@ -357,6 +362,8 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
   const [abError, setAbError] = useState<string | null>(null);
   const [traceA, setTraceA] = useState<MudilabRunTrace | null>(null);
   const [traceB, setTraceB] = useState<MudilabRunTrace | null>(null);
+  const [abLogs, setAbLogs] = useState<TerminalLogEntry[]>([]);
+  const [abProgress, setAbProgress] = useState<TerminalProgressState | null>(null);
 
   // View 2: Multi-Model Batch & Pareto state
   const [batchStrategies, setBatchStrategies] = useState<MudilabStrategyId[]>([
@@ -378,14 +385,37 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
     }
   });
   const [batchRunning, setBatchRunning] = useState(false);
-  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; currentLabel: string; lastMs?: number }>({
+  const [batchProgress, setBatchProgress] = useState<{
+    done: number;
+    total: number;
+    currentLabel: string;
+    lastMs?: number;
+    passed: number;
+    failed: number;
+  }>({
     done: 0,
     total: 0,
-    currentLabel: ''
+    currentLabel: '',
+    passed: 0,
+    failed: 0
   });
+  const [batchLogs, setBatchLogs] = useState<TerminalLogEntry[]>([]);
   const [batchError, setBatchError] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const batchAbortRef = useRef<AbortController | null>(null);
+
+  const pushTerminalLog = (
+    setter: React.Dispatch<React.SetStateAction<TerminalLogEntry[]>>,
+    level: TerminalLogEntry['level'],
+    message: string,
+    detail?: string
+  ) => {
+    const timestamp = new Date().toTimeString().slice(0, 8);
+    setter((prev) => [
+      ...prev.slice(-299),
+      { id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, timestamp, level, message, detail }
+    ]);
+  };
   const [mcNemarKeyX, setMcNemarKeyX] = useState<string>('');
   const [mcNemarKeyY, setMcNemarKeyY] = useState<string>('');
   const [runAuditFilter, setRunAuditFilter] = useState<'all' | 'wrong' | 'correct'>('all');
@@ -501,10 +531,28 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
   const handleRunAB = async (mode: 'singleA' | 'compareAB') => {
     const q = customQuery.trim();
     if (!q || !modelATarget) return;
+    const totalSteps = mode === 'compareAB' && modelBTarget ? 2 : 1;
+    let passed = 0;
+    let failed = 0;
     setRunningAB(true);
     setAbError(null);
+    setAbLogs([]);
+    setAbProgress({
+      done: 0,
+      total: totalSteps,
+      label: `Config A · ${modelATarget.model} (${strategyA})`,
+      passed: 0,
+      failed: 0
+    });
+    pushTerminalLog(
+      setAbLogs,
+      'info',
+      `START A/B · suite=${selectedSuiteId} (${networkVariant})`,
+      `A: ${modelATarget.model}/${strategyA}${totalSteps === 2 && modelBTarget ? ` | B: ${modelBTarget.model}/${strategyB}` : ''}`
+    );
     try {
       const taskMeta = selectedTask && selectedTask.query === q ? selectedTask : null;
+      pushTerminalLog(setAbLogs, 'phase', `[1/${totalSteps}] Esecuzione Config A → ${modelATarget.model} · ${strategyA}`);
       const resA = await runMudilabStrategy({
         strategyId: strategyA,
         suiteId: selectedSuiteId,
@@ -521,8 +569,28 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
         taskMeta
       });
       setTraceA(resA);
+      const okA = resA.verdict?.overallCorrect === true;
+      if (resA.verdict) {
+        if (okA) passed++;
+        else failed++;
+      }
+      const energyA = resA.energy?.grossJ != null ? `${resA.energy.grossJ.toFixed(2)} J` : '— J';
+      pushTerminalLog(
+        setAbLogs,
+        resA.verdict ? (okA ? 'success' : 'warn') : 'info',
+        `[1/${totalSteps}] Config A ${resA.verdict ? (okA ? 'PASS' : 'FAIL') : 'DONE'} · ${(resA.totalLatencyMs / 1000).toFixed(2)}s · ${energyA}`,
+        `answer=${String(resA.finalAnswer || '').slice(0, 90)}${resA.verdict?.failureCategory && resA.verdict.failureCategory !== 'none' ? ` | err=${resA.verdict.failureCategory}` : ''}`
+      );
+      setAbProgress({
+        done: 1,
+        total: totalSteps,
+        label: totalSteps === 2 && modelBTarget ? `Config B · ${modelBTarget.model} (${strategyB})` : 'Completato',
+        passed,
+        failed
+      });
 
       if (mode === 'compareAB' && modelBTarget) {
+        pushTerminalLog(setAbLogs, 'phase', `[2/${totalSteps}] Esecuzione Config B → ${modelBTarget.model} · ${strategyB}`);
         const resB = await runMudilabStrategy({
           strategyId: strategyB,
           suiteId: selectedSuiteId,
@@ -539,11 +607,32 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
           taskMeta
         });
         setTraceB(resB);
+        const okB = resB.verdict?.overallCorrect === true;
+        if (resB.verdict) {
+          if (okB) passed++;
+          else failed++;
+        }
+        const energyB = resB.energy?.grossJ != null ? `${resB.energy.grossJ.toFixed(2)} J` : '— J';
+        pushTerminalLog(
+          setAbLogs,
+          resB.verdict ? (okB ? 'success' : 'warn') : 'info',
+          `[2/${totalSteps}] Config B ${resB.verdict ? (okB ? 'PASS' : 'FAIL') : 'DONE'} · ${(resB.totalLatencyMs / 1000).toFixed(2)}s · ${energyB}`,
+          `answer=${String(resB.finalAnswer || '').slice(0, 90)}${resB.verdict?.failureCategory && resB.verdict.failureCategory !== 'none' ? ` | err=${resB.verdict.failureCategory}` : ''}`
+        );
+        setAbProgress({
+          done: 2,
+          total: totalSteps,
+          label: isIt ? 'Confronto A vs B completato' : 'A vs B comparison completed',
+          passed,
+          failed
+        });
       } else {
         setTraceB(null);
       }
     } catch (err) {
-      setAbError(err instanceof Error ? err.message : 'Run failed');
+      const msg = err instanceof Error ? err.message : 'Run failed';
+      setAbError(msg);
+      pushTerminalLog(setAbLogs, 'error', `Errore esecuzione A/B: ${msg}`);
     } finally {
       setRunningAB(false);
     }
@@ -615,13 +704,22 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
     setBatchError(null);
     setSaveMessage(null);
     setBatchRuns([]);
+    setBatchLogs([]);
     setInspectedRunId(null);
 
     const total = tasks.length * batchStrategies.length * modelsToRun.length;
-    setBatchProgress({ done: 0, total, currentLabel: '' });
+    setBatchProgress({ done: 0, total, currentLabel: '', passed: 0, failed: 0 });
+    pushTerminalLog(
+      setBatchLogs,
+      'info',
+      `START Campagna NCAS · suite=${selectedSuiteId} · ${total} run (${tasks.length} task × ${batchStrategies.length} strategie × ${modelsToRun.length} modelli)`,
+      `Strategie: ${batchStrategies.join(', ')} | Bridge: ${serverConfig.sensorBridgeConnected ? 'ON' : 'OFF'}`
+    );
 
     const collected: MudilabRunTrace[] = [];
     let done = 0;
+    let passed = 0;
+    let failed = 0;
 
     try {
       await fetchMudilabSuite(selectedSuiteId).catch(() => undefined);
@@ -629,12 +727,20 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
         for (const strat of batchStrategies) {
           for (const task of tasks) {
             if (controller.signal.aborted) break;
+            const runIdx = done + 1;
             setBatchProgress((prev) => ({
               done,
               total,
               currentLabel: `${mt.model} · ${strat} · ${task.taskId} (${task.ramo})`,
-              lastMs: prev.lastMs
+              lastMs: prev.lastMs,
+              passed,
+              failed
             }));
+            pushTerminalLog(
+              setBatchLogs,
+              'phase',
+              `[${String(runIdx).padStart(2, '0')}/${String(total).padStart(2, '0')}] RUN ${mt.model} · ${strat} · ${task.taskId} (${task.ramo})`
+            );
             const variantToUse =
               task.networkVariant === 'base' || task.networkVariant === 'perturbed'
                 ? task.networkVariant
@@ -712,6 +818,33 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
             }
             collected.push(trace);
             done++;
+            const isOpFail = trace.executionStatus === 'FAILED_BEFORE_INFERENCE';
+            const isOk = trace.verdict?.overallCorrect === true;
+            if (isOpFail || !isOk) failed++;
+            else passed++;
+
+            const eStr =
+              trace.energy?.grossJ != null
+                ? `${trace.energy.grossJ.toFixed(2)} J${trace.energy.incrementalJ != null ? ` (inc ${trace.energy.incrementalJ.toFixed(2)} J)` : ''}`
+                : '— J';
+            const latStr = trace.totalLatencyMs > 0 ? `${(trace.totalLatencyMs / 1000).toFixed(2)}s` : '—';
+            pushTerminalLog(
+              setBatchLogs,
+              isOpFail ? 'error' : isOk ? 'success' : 'warn',
+              `[${String(done).padStart(2, '0')}/${String(total).padStart(2, '0')}] ${isOpFail ? 'ERROR' : isOk ? 'PASS' : 'FAIL'} ${mt.model} · ${strat} · ${task.taskId} · ${latStr} · ${eStr}`,
+              isOpFail
+                ? String(trace.errorReason || 'Operational error')
+                : [
+                    trace.verdict?.failureCategory && trace.verdict.failureCategory !== 'none'
+                      ? `cat=${trace.verdict.failureCategory}`
+                      : null,
+                    trace.verdict?.expectedSummary ? `exp=${trace.verdict.expectedSummary}` : null,
+                    `tok=${trace.totalPromptTokens}/${trace.totalCompletionTokens}`
+                  ]
+                    .filter(Boolean)
+                    .join(' | ')
+            );
+
             const snapshot = [...collected];
             setBatchRuns(snapshot);
             try {
@@ -726,16 +859,31 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
               done,
               total,
               currentLabel: `${mt.model} · ${strat} · ${task.taskId}`,
-              lastMs: trace.totalLatencyMs
+              lastMs: trace.totalLatencyMs,
+              passed,
+              failed
             });
           }
           if (controller.signal.aborted) break;
         }
         if (controller.signal.aborted) break;
       }
+      if (controller.signal.aborted) {
+        pushTerminalLog(setBatchLogs, 'warn', `Campagna interrotta dall'utente (${done}/${total} completati · PASS ${passed} / FAIL ${failed})`);
+      } else {
+        pushTerminalLog(
+          setBatchLogs,
+          'success',
+          `COMPLETE Campagna NCAS terminata: ${done}/${total} · PASS ${passed} (${total > 0 ? ((passed / total) * 100).toFixed(1) : '0.0'}%) · FAIL ${failed}`
+        );
+      }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
-        setBatchError(err instanceof Error ? err.message : 'Batch execution error');
+        const msg = err instanceof Error ? err.message : 'Batch execution error';
+        setBatchError(msg);
+        pushTerminalLog(setBatchLogs, 'error', `Errore batch: ${msg}`);
+      } else {
+        pushTerminalLog(setBatchLogs, 'warn', `Campagna interrotta (${done}/${total} salvati)`);
       }
     } finally {
       setBatchRunning(false);
@@ -1828,6 +1976,22 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                 {abError}
               </div>
             )}
+
+            {(runningAB || abLogs.length > 0) && (
+              <div className="pt-2 border-t border-slate-800">
+                <ExecutionTerminal
+                  title="casualwatt-ncas ~ confronto A vs B live stream"
+                  logs={abLogs}
+                  isRunning={runningAB}
+                  progress={abProgress}
+                  onClear={() => {
+                    setAbLogs([]);
+                    setAbProgress(null);
+                  }}
+                  maxHeight="max-h-52"
+                />
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
@@ -2538,25 +2702,26 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
               </div>
             </div>
 
-            {(batchRunning || batchProgress.total > 0) && (
-              <div className="space-y-1.5 pt-2 border-t border-slate-800">
-                <div className="flex items-center justify-between text-[11px] font-mono text-slate-300">
-                  <span>{batchProgress.currentLabel || (isIt ? 'Completato' : 'Completed')}</span>
-                  <span className="tabular-nums">
-                    {batchProgress.done} / {batchProgress.total}
-                    {batchProgress.lastMs != null && batchProgress.done > 0
-                      ? ` · ultima ${(batchProgress.lastMs / 1000).toFixed(1)}s`
-                      : ''}
-                  </span>
-                </div>
-                <div className="w-full h-1.5 bg-slate-950 rounded-sm overflow-hidden border border-slate-800">
-                  <div
-                    className="h-full bg-emerald-500 transition-all duration-200"
-                    style={{
-                      width: `${batchProgress.total > 0 ? Math.round((batchProgress.done / batchProgress.total) * 100) : 0}%`
-                    }}
-                  />
-                </div>
+            {(batchRunning || batchProgress.total > 0 || batchLogs.length > 0) && (
+              <div className="pt-2 border-t border-slate-800">
+                <ExecutionTerminal
+                  title={`casualwatt-ncas ~ campagna ${selectedSuiteId} live stream`}
+                  logs={batchLogs}
+                  isRunning={batchRunning}
+                  progress={{
+                    done: batchProgress.done,
+                    total: batchProgress.total,
+                    label:
+                      (batchProgress.currentLabel || (isIt ? 'Completato' : 'Completed')) +
+                      (batchProgress.lastMs != null && batchProgress.done > 0
+                        ? ` · ultima ${(batchProgress.lastMs / 1000).toFixed(1)}s`
+                        : ''),
+                    passed: batchProgress.passed,
+                    failed: batchProgress.failed
+                  }}
+                  onClear={() => setBatchLogs([])}
+                  maxHeight="max-h-64"
+                />
               </div>
             )}
 

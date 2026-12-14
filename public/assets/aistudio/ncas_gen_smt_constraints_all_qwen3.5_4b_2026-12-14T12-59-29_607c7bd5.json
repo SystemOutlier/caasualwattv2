@@ -1,0 +1,886 @@
+{
+  "suiteType": "smt_constraints",
+  "suiteId": "smt_constraints_24",
+  "oracleVersion": "ncas-smt-oracle/1.0.0",
+  "model": "qwen3.5:4b",
+  "backend": "llamacpp",
+  "split": "all",
+  "variant": "all",
+  "strategies": [
+    "C0_direct_llm",
+    "B3_py_single_pass",
+    "B5_py_constrained_verified"
+  ],
+  "summaryByStrategy": {
+    "C0_direct_llm": {
+      "n": 6,
+      "correct": 3,
+      "accuracy": 0.5,
+      "meanLatencyMs": 4759.1,
+      "totalEnergyJ": 924.3402,
+      "totalIncrementalEnergyJ": 729.0554,
+      "ecpcJoulesPerCorrect": 308.1134,
+      "incrementalEcpcJoulesPerCorrect": 243.0185,
+      "repairsTotal": 0,
+      "byVariant": {
+        "base": {
+          "n": 3,
+          "correct": 1,
+          "accuracy": 0.3333
+        },
+        "isomorphic": {
+          "n": 3,
+          "correct": 2,
+          "accuracy": 0.6667
+        }
+      }
+    },
+    "B3_py_single_pass": {
+      "n": 6,
+      "correct": 0,
+      "accuracy": 0,
+      "meanLatencyMs": 41712.31,
+      "totalEnergyJ": 7642.1419,
+      "totalIncrementalEnergyJ": 6213.5086,
+      "ecpcJoulesPerCorrect": null,
+      "incrementalEcpcJoulesPerCorrect": null,
+      "repairsTotal": 0,
+      "byVariant": {
+        "base": {
+          "n": 3,
+          "correct": 0,
+          "accuracy": 0
+        },
+        "isomorphic": {
+          "n": 3,
+          "correct": 0,
+          "accuracy": 0
+        }
+      }
+    },
+    "B5_py_constrained_verified": {
+      "n": 6,
+      "correct": 4,
+      "accuracy": 0.6667,
+      "meanLatencyMs": 40259.57,
+      "totalEnergyJ": 7320.8697,
+      "totalIncrementalEnergyJ": 5869.6347,
+      "ecpcJoulesPerCorrect": 1830.2174,
+      "incrementalEcpcJoulesPerCorrect": 1467.4087,
+      "repairsTotal": 0,
+      "byVariant": {
+        "base": {
+          "n": 3,
+          "correct": 1,
+          "accuracy": 0.3333
+        },
+        "isomorphic": {
+          "n": 3,
+          "correct": 3,
+          "accuracy": 1
+        }
+      }
+    }
+  },
+  "pairwiseMcNemar": [
+    {
+      "strategyA": "C0_direct_llm",
+      "strategyB": "B3_py_single_pass",
+      "nPaired": 6,
+      "aOnlyCorrect": 3,
+      "bOnlyCorrect": 0,
+      "pValueExact": 0.25
+    },
+    {
+      "strategyA": "C0_direct_llm",
+      "strategyB": "B5_py_constrained_verified",
+      "nPaired": 6,
+      "aOnlyCorrect": 1,
+      "bOnlyCorrect": 2,
+      "pValueExact": 1
+    },
+    {
+      "strategyA": "B3_py_single_pass",
+      "strategyB": "B5_py_constrained_verified",
+      "nPaired": 6,
+      "aOnlyCorrect": 0,
+      "bOnlyCorrect": 4,
+      "pValueExact": 0.125
+    }
+  ],
+  "runs": [
+    {
+      "taskId": "smt_01_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "model_ok": false,
+        "objective_ok": null,
+        "overall_correct": false,
+        "failure_category": "constraint_violation_error",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Model violates GT constraints/domains: [\"Missing variable 't_a'\", \"Missing variable 't_b'\"]"
+        ]
+      },
+      "promptTokens": 210,
+      "completionTokens": 48,
+      "latencyMs": 6439.78,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 6439.05,
+          "preview": "```json\n{\n  \"status\": \"SAT\",\n  \"model\": {\n    \"A\": 2,\n    \"B\": 6\n  },\n  \"objective_value\": null\n}\n```"
+        }
+      ],
+      "energyJoules": 203.4311,
+      "incrementalEnergyJoules": 146.0297,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "uncertain",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-3507ff99fad7",
+      "variant": "base",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_01_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "model_ok": true,
+        "objective_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 279,
+      "completionTokens": 25,
+      "latencyMs": 4557.65,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 4557.46,
+          "preview": "{\"status\": \"SAT\", \"model\": {\"sym_a\": 4, \"sym_b\": 16}}"
+        }
+      ],
+      "energyJoules": 153.9492,
+      "incrementalEnergyJoules": 123.2601,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-e3d8f1dd0e84",
+      "variant": "isomorphic",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_02_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "model_ok": null,
+        "objective_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "expected_status": "UNSAT",
+        "extracted_status": "UNSAT",
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 186,
+      "completionTokens": 19,
+      "latencyMs": 2854.43,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 2853.67,
+          "preview": "{\"status\": \"UNSAT\", \"model\": null, \"objective_value\": null}"
+        }
+      ],
+      "energyJoules": 92.8872,
+      "incrementalEnergyJoules": 75.4898,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-bbee407fd4b6",
+      "variant": "base",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_02_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "model_ok": null,
+        "objective_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "expected_status": "UNSAT",
+        "extracted_status": "UNSAT",
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 316,
+      "completionTokens": 8,
+      "latencyMs": 3482.66,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 3482.49,
+          "preview": "{\"status\": \"UNSAT\"}"
+        }
+      ],
+      "energyJoules": 120.813,
+      "incrementalEnergyJoules": 99.0818,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-eb5cede8a77b",
+      "variant": "isomorphic",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_03_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "model_ok": false,
+        "objective_ok": false,
+        "overall_correct": false,
+        "failure_category": "constraint_violation_error",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": 143,
+        "extracted_objective": 190,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Model violates GT constraints/domains: ['C1: 3*x_small + 7*x_large >= 28']",
+          "Objective value mismatch: expected 143.0, got 190.0."
+        ]
+      },
+      "promptTokens": 193,
+      "completionTokens": 53,
+      "latencyMs": 5817.91,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 5817.75,
+          "preview": "```json\n{\n  \"status\": \"SAT\",\n  \"model\": {\n    \"x_small\": 4,\n    \"x_large\": 2\n  },\n  \"objective_value\": 190\n}\n```"
+        }
+      ],
+      "energyJoules": 180.9805,
+      "incrementalEnergyJoules": 146.0709,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-4c54dcb3e111",
+      "variant": "base",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_03_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "model_ok": true,
+        "objective_ok": false,
+        "overall_correct": false,
+        "failure_category": "suboptimal_objective_error",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": 286,
+        "extracted_objective": 238,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Suboptimal objective: expected 286.0, got 302.0."
+        ]
+      },
+      "promptTokens": 283,
+      "completionTokens": 34,
+      "latencyMs": 5402.17,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 5402.04,
+          "preview": "{\"status\": \"SAT\", \"model\": {\"sym_a\": 10, \"sym_b\": 4}, \"objective_value\": 238}"
+        }
+      ],
+      "energyJoules": 172.2792,
+      "incrementalEnergyJoules": 139.1231,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-e7d6a7cf6ff6",
+      "variant": "isomorphic",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_01_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": false,
+        "mapping_ok": false,
+        "tool_ok": true,
+        "model_ok": false,
+        "objective_ok": null,
+        "overall_correct": false,
+        "failure_category": "solver_execution_error",
+        "expected_status": "SAT",
+        "extracted_status": null,
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Variable set mismatch: expected ['t_a', 't_b'], got [].",
+          "Query type mismatch: expected 'find_model', got 'solve'.",
+          "No model/assignment provided for SAT task.",
+          "'t_a'"
+        ]
+      },
+      "promptTokens": 411,
+      "completionTokens": 459,
+      "latencyMs": 46015.84,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 46011.73,
+          "preview": "{\n  \"reasoning\": \"We need to find integer start times t_a and t_b for tasks A and B respectively. Constraints: 1) t_a is in [0, 12], 2) t_b is in [0, 12], 3) B starts at least 4 hours after A ends. Since A starts at t_a and has duration 2, A ends at t_a + 2. So t_b >= t_a + 2 + 4"
+        }
+      ],
+      "energyJoules": 1406.5565,
+      "incrementalEnergyJoules": 1141.1829,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-e2dbadb9199d",
+      "variant": "base",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_01_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": false,
+        "mapping_ok": false,
+        "tool_ok": true,
+        "model_ok": false,
+        "objective_ok": null,
+        "overall_correct": false,
+        "failure_category": "solver_execution_error",
+        "expected_status": "SAT",
+        "extracted_status": null,
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Variable set mismatch: expected ['sym_a', 'sym_b'], got [].",
+          "No model/assignment provided for SAT task.",
+          "'sym_a'"
+        ]
+      },
+      "promptTokens": 480,
+      "completionTokens": 353,
+      "latencyMs": 37235.08,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 37234.49,
+          "preview": "{\n  \"reasoning\": \"The problem requires finding a model for two integer variables, sym_a and sym_b, within the domain [0, 24]. Three linear constraints are provided: sym_a must be at least 4; sym_b must be at least sym_a plus 12; and the sum of sym_a and sym_b must be at most 28. "
+        }
+      ],
+      "energyJoules": 1148.3515,
+      "incrementalEnergyJoules": 950.5593,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-47a276d86766",
+      "variant": "isomorphic",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_02_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": false,
+        "mapping_ok": false,
+        "tool_ok": true,
+        "model_ok": null,
+        "objective_ok": null,
+        "overall_correct": false,
+        "failure_category": "solver_execution_error",
+        "expected_status": "UNSAT",
+        "extracted_status": null,
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Variable set mismatch: expected ['active_a', 'active_b', 'backup_on', 'load'], got [].",
+          "Query type mismatch: expected 'check_sat', got 'sat'.",
+          "'active_a'"
+        ]
+      },
+      "promptTokens": 394,
+      "completionTokens": 573,
+      "latencyMs": 55456.47,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 55455.86,
+          "preview": "{\n  \"reasoning\": \"The problem defines a set of logical and arithmetic constraints over boolean variables (active_a, active_b, backup_on) and an integer variable (load). Constraint (1) states active_a implies active_b. Constraint (2) states if active_b is true, load must be <= 4. "
+        }
+      ],
+      "energyJoules": 1690.6024,
+      "incrementalEnergyJoules": 1388.5303,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-abb48256c4a2",
+      "variant": "base",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_02_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": false,
+        "mapping_ok": false,
+        "tool_ok": true,
+        "model_ok": null,
+        "objective_ok": null,
+        "overall_correct": false,
+        "failure_category": "solver_execution_error",
+        "expected_status": "UNSAT",
+        "extracted_status": null,
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Variable set mismatch: expected ['sym_a', 'sym_b', 'sym_c', 'sym_d'], got [].",
+          "'sym_a'"
+        ]
+      },
+      "promptTokens": 525,
+      "completionTokens": 498,
+      "latencyMs": 46474.17,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 46473.6,
+          "preview": "{\n  \"reasoning\": \"The problem requires checking the satisfiability of a set of boolean and integer constraints. Variables sym_a, sym_b, and sym_c are booleans, while sym_d is an integer bounded between 0 and 10. The constraints form a logical chain: sym_a is true, which implies s"
+        }
+      ],
+      "energyJoules": 1406.7172,
+      "incrementalEnergyJoules": 1134.5875,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-e4ec730e14ed",
+      "variant": "isomorphic",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_03_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": false,
+        "mapping_ok": false,
+        "tool_ok": true,
+        "model_ok": false,
+        "objective_ok": false,
+        "overall_correct": false,
+        "failure_category": "solver_execution_error",
+        "expected_status": "SAT",
+        "extracted_status": null,
+        "expected_objective": 143,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Variable set mismatch: expected ['x_large', 'x_small'], got [].",
+          "No model/assignment provided for SAT task.",
+          "Missing optimal objective value.",
+          "'x_large'"
+        ]
+      },
+      "promptTokens": 394,
+      "completionTokens": 361,
+      "latencyMs": 36807.88,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 36807.01,
+          "preview": "{\n  \"reasoning\": \"The problem requires optimizing two integer variables, x_small and x_large, within specific bounds. There are two linear constraints: one for minimum throughput (3*x_small + 7*x_large >= 28) and one for maximum rack slots (x_small + 2*x_large <= 10). The objecti"
+        }
+      ],
+      "energyJoules": 1131.1187,
+      "incrementalEnergyJoules": 914.4773,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-b1f8d3a2d413",
+      "variant": "base",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_03_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": false,
+        "mapping_ok": false,
+        "tool_ok": true,
+        "model_ok": false,
+        "objective_ok": false,
+        "overall_correct": false,
+        "failure_category": "solver_execution_error",
+        "expected_status": "SAT",
+        "extracted_status": null,
+        "expected_objective": 286,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Variable set mismatch: expected ['sym_a', 'sym_b'], got [].",
+          "No model/assignment provided for SAT task.",
+          "Missing optimal objective value.",
+          "'sym_b'"
+        ]
+      },
+      "promptTokens": 484,
+      "completionTokens": 296,
+      "latencyMs": 28284.44,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 28284.12,
+          "preview": "{\n  \"reasoning\": \"The problem requires minimizing a linear objective function subject to two linear inequality constraints. Variables sym_a and sym_b are integers with specific bounds. The constraints are encoded as 'linear' type. The objective is 'minimize' with the given coeffi"
+        }
+      ],
+      "energyJoules": 858.7956,
+      "incrementalEnergyJoules": 684.1713,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-77262e5c8bcf",
+      "variant": "isomorphic",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_01_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": false,
+        "tool_ok": true,
+        "model_ok": true,
+        "objective_ok": null,
+        "overall_correct": false,
+        "failure_category": "formalization_mapping_error",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Query type mismatch: expected 'find_model', got 'check_sat'."
+        ]
+      },
+      "promptTokens": 424,
+      "completionTokens": 426,
+      "latencyMs": 39333.26,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 39332.59,
+          "preview": "{\n  \"reasoning\": \"We define two integer variables t_a and t_b within bounds [0, 12]. Constraints: 1) t_a >= 2 (A starts at least at hour 2). 2) t_b >= t_a + 6 (B starts at least 4 hours after A ends, since A duration is 2h, end time is t_a+2, so start time t_b >= t_a+2+4 = t_a+6)"
+        }
+      ],
+      "energyJoules": 1198.3171,
+      "incrementalEnergyJoules": 968.1977,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-b2af2a589ced",
+      "variant": "base",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_01_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "model_ok": true,
+        "objective_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 493,
+      "completionTokens": 348,
+      "latencyMs": 33564.6,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 33564.05,
+          "preview": "{\n  \"reasoning\": \"The problem requires finding integer values for sym_a and sym_b within the domain [0, 24] that satisfy three linear constraints: sym_a >= 4, sym_b >= sym_a + 12, and sym_a + sym_b <= 28. These are encoded as linear constraints in the SMT JSON format.\",\n  \"query_"
+        }
+      ],
+      "energyJoules": 1023.1071,
+      "incrementalEnergyJoules": 760.6107,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-6068ebd7e6ba",
+      "variant": "isomorphic",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_02_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": false,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "model_ok": null,
+        "objective_ok": null,
+        "overall_correct": false,
+        "failure_category": "sat_unsat_error",
+        "expected_status": "UNSAT",
+        "extracted_status": "SAT",
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 417,
+      "completionTokens": 549,
+      "latencyMs": 49950.24,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 49949.48,
+          "preview": "{\n  \"reasoning\": \"We formalize the problem with variables active_a, active_b, backup_on (bool) and load (int in [0, 10]). Constraints: (1) active_a -> active_b; (2) active_b -> load <= 4; (3) active_a AND load >= 6. From (3), active_a is true, which implies active_b is true via ("
+        }
+      ],
+      "energyJoules": 1505.042,
+      "incrementalEnergyJoules": 1213.0037,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-26d1477e9d3c",
+      "variant": "base",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_02_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "model_ok": null,
+        "objective_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "expected_status": "UNSAT",
+        "extracted_status": "UNSAT",
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 549,
+      "completionTokens": 521,
+      "latencyMs": 49290.55,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 49289.91,
+          "preview": "{\n  \"reasoning\": \"The problem requires checking satisfiability for a system of boolean and integer variables with specific implications and bounds. Variables sym_a, sym_b, and sym_c are booleans, while sym_d is an integer between 0 and 10. Constraints include implications (C1, C2"
+        }
+      ],
+      "energyJoules": 1497.1126,
+      "incrementalEnergyJoules": 1223.5357,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-6d0c5b999d40",
+      "variant": "isomorphic",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_03_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "model_ok": true,
+        "objective_ok": true,
+        "overall_correct": true,
+        "failure_category": "none",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": 143,
+        "extracted_objective": 143,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 407,
+      "completionTokens": 395,
+      "latencyMs": 36052.24,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 36051.49,
+          "preview": "{\n  \"reasoning\": \"The problem requires optimizing integer variables x_small and x_large within specific bounds. We have two linear constraints: one for throughput (3*x_small + 7*x_large >= 28) and one for rack slots (x_small + 2*x_large <= 10). The objective is to minimize the po"
+        }
+      ],
+      "energyJoules": 1087.0385,
+      "incrementalEnergyJoules": 884.9242,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-e18c7a8c7ccb",
+      "variant": "base",
+      "split": "dev"
+    },
+    {
+      "taskId": "smt_03_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "model_ok": true,
+        "objective_ok": true,
+        "overall_correct": true,
+        "failure_category": "none",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": 286,
+        "extracted_objective": 286,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 497,
+      "completionTokens": 352,
+      "latencyMs": 33366.51,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 33365.68,
+          "preview": "{\n  \"reasoning\": \"The problem requires minimizing a linear objective function subject to two linear inequality constraints. Variables sym_a and sym_b are integers with specific bounds. The constraints are encoded as 'linear' type. The objective is 'minimize'.\",\n  \"query_type\": \"o"
+        }
+      ],
+      "energyJoules": 1010.2524,
+      "incrementalEnergyJoules": 819.3627,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-3f259b73cb68",
+      "variant": "isomorphic",
+      "split": "dev"
+    }
+  ]
+}

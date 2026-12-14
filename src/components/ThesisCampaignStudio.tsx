@@ -32,6 +32,7 @@ import {
 } from '../utils/energyCalculator';
 import { SensorCalibrationNotice } from './SensorCalibrationNotice';
 import { GoogleDriveExporter, DriveExportArtifact } from './GoogleDriveExporter';
+import { ExecutionTerminal, type TerminalLogEntry } from './ExecutionTerminal';
 import {
   buildMultiEnvThesisReportClient,
   CampaignEnvironmentProfile,
@@ -181,9 +182,23 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
   const [liveProgress, setLiveProgress] = useState<{
     done: number;
     total: number;
+    passed: number;
+    failed: number;
     currentLabel: string;
-    logs: string[];
-  }>({ done: 0, total: 0, currentLabel: '', logs: [] });
+    logs: TerminalLogEntry[];
+  }>({ done: 0, total: 0, passed: 0, failed: 0, currentLabel: '', logs: [] });
+
+  const appendLiveLog = (level: TerminalLogEntry['level'], message: string, detail?: string) => {
+    const timestamp =
+      new Date().toTimeString().split(' ')[0] + '.' + String(Date.now() % 1000).padStart(3, '0');
+    setLiveProgress((prev) => ({
+      ...prev,
+      logs: [
+        ...prev.logs.slice(-199),
+        { id: Math.random().toString(36).slice(2, 9), timestamp, level, message, detail }
+      ]
+    }));
+  };
 
   // Report studio state (multi-environment campaigns)
   const [loadedCampaigns, setLoadedCampaigns] = useState<LoadedThesisCampaign[]>([]);
@@ -449,13 +464,22 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
     setLiveProgress({
       done: 0,
       total: totalSteps,
+      passed: 0,
+      failed: 0,
       currentLabel: isIt ? 'Inizializzazione campagna locale...' : 'Initializing local campaign...',
       logs: []
     });
+    appendLiveLog(
+      'info',
+      `START Campagna locale "${config.environment}" (${totalSteps} run)`,
+      `Modelli: ${config.models.join(', ')} · Task: ${tasks.length} · Repliche: ${config.replicates}`
+    );
 
     const collectedRuns: CampaignRunRecord[] = [];
     const collectedPhaseProfiles: CampaignPhaseProfile[] = [];
     let stepDone = 0;
+    let passedCount = 0;
+    let failedCount = 0;
 
     try {
       for (const proto of protocols) {
@@ -483,7 +507,8 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
             for (let rep = 1; rep <= config.replicates; rep++) {
               if (abortLiveRef.current) break;
               const label = `${modelName} · ${task.id} · r${rep}/${config.replicates} · ${protoLabel}`;
-              setLiveProgress((prev) => ({ ...prev, currentLabel: label }));
+              setLiveProgress((prev) => ({ ...prev, currentLabel: `[${stepDone + 1}/${totalSteps}] ${label}` }));
+              appendLiveLog('info', `[${String(stepDone + 1).padStart(2, '0')}/${totalSteps}] RUN ${label}`);
 
               try {
                 const res = await OllamaService.runInference({
@@ -502,7 +527,9 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                   callbacks: {
                     onToken: () => {},
                     onPowerTick: () => {},
-                    onPhaseChange: () => {}
+                    onPhaseChange: (newPhase) => {
+                      appendLiveLog('phase', `[${modelName} · ${task.id}] Fase → ${newPhase}`);
+                    }
                   }
                 });
 
@@ -597,24 +624,47 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
                 }
 
                 stepDone += 1;
+                if (outcome.isCorrect === true) {
+                  passedCount += 1;
+                } else if (
+                  outcome.correctnessVerdict === 'incorrect' ||
+                  outcome.correctnessVerdict === 'partially_correct'
+                ) {
+                  failedCount += 1;
+                }
+                const verdictTag =
+                  outcome.isCorrect === true
+                    ? 'PASS'
+                    : outcome.correctnessVerdict === 'incorrect'
+                      ? 'FAIL'
+                      : (outcome.correctnessVerdict || 'UNVERIFIED').toUpperCase();
                 setLiveProgress((prev) => ({
                   ...prev,
                   done: stepDone,
-                  logs: [
-                    `OK ${label} · gross=${fmtNum(runRec.gross_energy_j, 2, 'J')} · net=${fmtNum(runRec.net_or_modelled_energy_j, 2, 'J')} · prefill=${fmtNum(runRec.prefill_energy_j, 2, 'J')} · decode=${fmtNum(runRec.decode_energy_j, 2, 'J')}`,
-                    ...prev.logs.slice(0, 49)
-                  ]
+                  passed: passedCount,
+                  failed: failedCount,
+                  currentLabel: `${label} → ${verdictTag}`
                 }));
+                appendLiveLog(
+                  outcome.isCorrect === true ? 'success' : outcome.correctnessVerdict === 'incorrect' ? 'error' : 'warn',
+                  `[${String(stepDone).padStart(2, '0')}/${totalSteps}] ${verdictTag} · ${label} (${Math.round(res.totalDurationMs)} ms)`,
+                  `gross=${fmtNum(runRec.gross_energy_j, 2, 'J')} · net=${fmtNum(runRec.net_or_modelled_energy_j, 2, 'J')} · prefill=${fmtNum(runRec.prefill_energy_j, 2, 'J')} · decode=${fmtNum(runRec.decode_energy_j, 2, 'J')}`
+                );
               } catch (err) {
                 stepDone += 1;
+                failedCount += 1;
                 setLiveProgress((prev) => ({
                   ...prev,
                   done: stepDone,
-                  logs: [
-                    `ERR ${label} · ${err instanceof Error ? err.message : 'failed'}`,
-                    ...prev.logs.slice(0, 49)
-                  ]
+                  passed: passedCount,
+                  failed: failedCount,
+                  currentLabel: `${label} → ERROR`
                 }));
+                appendLiveLog(
+                  'error',
+                  `[${String(stepDone).padStart(2, '0')}/${totalSteps}] ERROR · ${label}`,
+                  err instanceof Error ? err.message : 'failed'
+                );
               }
               if (config.cooldownS > 0 && !abortLiveRef.current) {
                 const isLastTask = task === tasks[tasks.length - 1];
@@ -666,6 +716,11 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
           // keep in browser memory even if server write fails
         }
 
+        appendLiveLog(
+          'success',
+          `COMPLETE Campagna salvata (${collectedRuns.length} run)`,
+          `File: ${fileId}.json · PASS: ${passedCount} · FAIL: ${failedCount}`
+        );
         setLoadedCampaigns((prev) => [...prev, campaignObj]);
         setStage('report');
       }
@@ -1688,31 +1743,39 @@ export const ThesisCampaignStudio: React.FC<ThesisCampaignStudioProps> = ({
               </button>
             </div>
 
-            {(isRunningLive || liveProgress.logs.length > 0) && (
-              <div className="space-y-2 pt-2 border-t border-slate-800">
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="text-slate-300 truncate">{liveProgress.currentLabel}</span>
-                  <span className="text-emerald-400 tabular-nums shrink-0 ml-2">
-                    {liveProgress.done}/{liveProgress.total}
-                  </span>
-                </div>
-                <div className="w-full h-1.5 bg-slate-950 rounded overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-500 transition-all"
-                    style={{
-                      width: `${liveProgress.total > 0 ? Math.min(100, (liveProgress.done / liveProgress.total) * 100) : 0}%`
-                    }}
-                  />
-                </div>
-                <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 max-h-48 overflow-y-auto font-mono text-[11px] text-slate-300 space-y-1">
-                  {liveProgress.logs.map((line, i) => (
-                    <div key={i} className="truncate">
-                      {line}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            <div className="pt-2 border-t border-slate-800">
+              <ExecutionTerminal
+                title="casualwatt-campaign ~ raccolta campagna tesi live"
+                logs={liveProgress.logs}
+                isRunning={isRunningLive}
+                progress={
+                  isRunningLive || liveProgress.total > 0
+                    ? {
+                        done: liveProgress.done,
+                        total: liveProgress.total,
+                        label: liveProgress.currentLabel,
+                        passed: liveProgress.passed,
+                        failed: liveProgress.failed
+                      }
+                    : null
+                }
+                onClear={() => {
+                  if (!isRunningLive) {
+                    setLiveProgress({
+                      done: 0,
+                      total: 0,
+                      passed: 0,
+                      failed: 0,
+                      currentLabel: '',
+                      logs: []
+                    });
+                  } else {
+                    setLiveProgress((prev) => ({ ...prev, logs: [] }));
+                  }
+                }}
+                maxHeight="max-h-56"
+              />
+            </div>
           </div>
         </div>
       )}

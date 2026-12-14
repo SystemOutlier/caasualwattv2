@@ -72,7 +72,7 @@ import {
 } from '../utils/energyCalculator';
 import { OllamaService } from '../services/ollamaService';
 import { TRANSLATIONS } from '../data/translations';
-import { ExecutionTerminal, TerminalLogEntry } from './ExecutionTerminal';
+import { ExecutionTerminal, TerminalLogEntry, type TerminalProgressState } from './ExecutionTerminal';
 import { ExecutionModeAdvisory } from './ExecutionModeAdvisory';
 import { CloudEnvStatusPanel } from './CloudEnvStatusPanel';
 import { PhaseBreakdownPanel } from './PhaseBreakdownPanel';
@@ -168,6 +168,7 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
   }, [selectedModel, setSelectedQuant]);
 
   const [terminalLogs, setTerminalLogs] = useState<TerminalLogEntry[]>([]);
+  const [benchProgress, setBenchProgress] = useState<TerminalProgressState | null>(null);
   const addLog = (level: TerminalLogEntry['level'], message: string, detail?: string) => {
     const timestamp = new Date().toTimeString().split(' ')[0] + '.' + String(Date.now() % 1000).padStart(3, '0');
     setTerminalLogs(prev => [...prev, { id: Math.random().toString(36).slice(2, 9), timestamp, level, message, detail }]);
@@ -387,6 +388,12 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
     setTokensCount(0);
     setPowerPoints([{ timestamp: 0, watts: selectedHardware.idleWatts, tokens: 0 }]);
     setLastResult(null);
+    setBenchProgress({
+      done: 0,
+      total: 5,
+      label: lang === 'it' ? `Avvio test su ${selectedModel.name}...` : `Starting benchmark on ${selectedModel.name}...`,
+      indeterminate: true
+    });
 
     addLog('info', `Avvio inferenza su modello: ${selectedModel.name}`, `Target: ${executionTarget}, Hardware: ${selectedHardware.name}, Quant: ${selectedQuant.name}`);
 
@@ -495,12 +502,32 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
             currentPhaseRef.current = newPhase;
             setPhase(newPhase);
             addLog('phase', `Fase → ${newPhase}`);
+            const phaseStepMap: Record<string, { done: number; label: string }> = {
+              baseline_pre: { done: 1, label: lang === 'it' ? '1/5 · Baseline energetica pre-inferenza' : '1/5 · Pre-inference energy baseline' },
+              cold_load: { done: 1, label: lang === 'it' ? '1/5 · Cold load modello in memoria' : '1/5 · Model cold load' },
+              warmup: { done: 2, label: lang === 'it' ? '2/5 · Warm-up runtime' : '2/5 · Runtime warm-up' },
+              prefilling: { done: 2, label: lang === 'it' ? '2/5 · Prefill prompt' : '2/5 · Prompt prefill' },
+              decoding: { done: 3, label: lang === 'it' ? '3/5 · Generazione token (decoding)' : '3/5 · Token generation (decoding)' },
+              teardown: { done: 4, label: lang === 'it' ? '4/5 · Teardown & power tail' : '4/5 · Teardown & power tail' },
+              baseline_post: { done: 4, label: lang === 'it' ? '4/5 · Baseline energetica post-inferenza' : '4/5 · Post-inference energy baseline' },
+              completed: { done: 5, label: lang === 'it' ? '5/5 · Completato' : '5/5 · Completed' }
+            };
+            const mapped = phaseStepMap[newPhase];
+            if (mapped) {
+              setBenchProgress({
+                done: mapped.done,
+                total: 5,
+                label: `${selectedModel.name} · ${mapped.label}`,
+                indeterminate: newPhase !== 'completed'
+              });
+            }
           }
         }
       });
 
       const completedEnergyStr = result.totalJoules !== null ? `${result.totalJoules.toFixed(2)} J` : 'UNAVAILABLE';
-      addLog('success', `Inferenza completata: ${completedEnergyStr} (${result.grossEnergy.domain})`, `Token generati: ${result.completionTokens}, Durata: ${result.totalDurationMs} ms, Status: ${result.rawStatus}`);
+      const incEnergyStr = result.incrementalJoules !== null ? `${result.incrementalJoules.toFixed(2)} J` : 'N/A';
+      addLog('telemetry', `Inferenza completata: Gross ${completedEnergyStr} | Inc ${incEnergyStr} (${result.grossEnergy.domain})`, `Token: ${result.completionTokens}, Durata: ${result.totalDurationMs} ms, Status: ${result.rawStatus}`);
 
       const validationTask: TestTaskItem = {
         id: 'single-bench-check',
@@ -569,6 +596,26 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
         setSavedFileMsg(`${persisted.fileId}.json`);
       }
 
+      const verdictTag =
+        outcome.isCorrect === true
+          ? 'PASS'
+          : outcome.correctnessVerdict === 'incorrect'
+            ? 'FAIL'
+            : (outcome.correctnessVerdict || 'UNVERIFIED').toUpperCase();
+      addLog(
+        outcome.isCorrect === true ? 'success' : outcome.correctnessVerdict === 'incorrect' ? 'error' : 'warn',
+        `Valutazione completata: ${verdictTag} (${selectedModel.name})`,
+        `${outcome.correctnessReason || outcome.complianceReason}${persisted.fileId ? ` | Salvato: ${persisted.fileId}.json` : ''}`
+      );
+      setBenchProgress({
+        done: 5,
+        total: 5,
+        label: `${selectedModel.name} · ${verdictTag} (${result.totalDurationMs} ms)`,
+        passed: outcome.isCorrect === true ? 1 : 0,
+        failed: outcome.correctnessVerdict === 'incorrect' ? 1 : 0,
+        indeterminate: false
+      });
+
       setLastResult(savedResult);
       onSaveResult(savedResult);
       setCurrentWatts(selectedHardware.idleWatts);
@@ -578,6 +625,13 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
       setPhase('idle');
       setCurrentWatts(selectedHardware.idleWatts);
       addLog('error', `Benchmark execution failed: ${err?.message || err}`);
+      setBenchProgress({
+        done: 5,
+        total: 5,
+        label: `${selectedModel.name} · ERROR`,
+        failed: 1,
+        indeterminate: false
+      });
     } finally {
       setIsRunning(false);
     }
@@ -1465,7 +1519,11 @@ export const LiveTestBench: React.FC<LiveTestBenchProps> = ({
           title="casualwatt-metrology ~ live test bench execution stream"
           logs={terminalLogs}
           isRunning={isRunning}
-          onClear={() => setTerminalLogs([])}
+          progress={benchProgress}
+          onClear={() => {
+            setTerminalLogs([]);
+            if (!isRunning) setBenchProgress(null);
+          }}
           maxHeight="max-h-60"
         />
       </div>

@@ -426,7 +426,7 @@ def _base_smt_problems() -> list[dict[str, Any]]:
             "difficulty": "L1_easy",
             "domain": "edge_scheduling",
             "scale_iso": 2,
-            "query": "Find integer start times for tasks A (in [0, 12]) and B (in [0, 12]) in hours such that B starts at least 4 hours after A ends (duration of A is 2h, so B >= A + 6), A starts at least at hour 2, and A + B <= 14. Is the system SAT, and what valid model (A, B) satisfies all constraints?",
+            "query": "Find integer start times for tasks A (t_a in [0, 12]) and B (t_b in [0, 12]) in hours such that B starts at least 4 hours after A ends (duration of A is 2h, so t_b >= t_a + 6), t_a >= 2, and t_a + t_b <= 14. Is the system SAT, and what valid model (t_a, t_b) satisfies all constraints?",
             "problem": {
                 "problem_id": "edge_sched_sat",
                 "title": "Two-Stage Edge Task Precedence",
@@ -905,7 +905,7 @@ def build_smt_json_schema(problem: ConstraintProblem) -> dict[str, Any]:
         "properties": {
             "kind": {
                 "type": "string",
-                "enum": ["linear", "implies", "or", "xor", "all_different"],
+                "enum": ["linear", "implies", "and", "or", "xor", "all_different"],
             },
             "terms": {"type": "array", "items": linear_term},
             "op": {"type": "string", "enum": ["<=", "<", ">=", ">", "==", "!="]},
@@ -1007,13 +1007,18 @@ def compile_llm_smt_spec_to_problem(
             if c.get("terms"):
                 compiled_constraints.append(_atom_dict_to_constraint(c))
         elif kind == "implies":
-            if isinstance(c.get("if_atom"), dict) and isinstance(c.get("then_atom"), dict):
+            if (
+                isinstance(c.get("if_atom"), dict)
+                and isinstance(c.get("then_atom"), dict)
+                and c["if_atom"].get("terms")
+                and c["then_atom"].get("terms")
+            ):
                 compiled_constraints.append({
                     "op": "implies",
                     "if": _atom_dict_to_constraint(c["if_atom"]),
                     "then": _atom_dict_to_constraint(c["then_atom"]),
                 })
-        elif kind in ("or", "xor"):
+        elif kind in ("and", "or", "xor"):
             atoms = [_atom_dict_to_constraint(a) for a in (c.get("atoms") or []) if isinstance(a, dict) and a.get("terms")]
             if atoms:
                 compiled_constraints.append({"op": kind, "args": atoms})

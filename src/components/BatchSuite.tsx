@@ -19,7 +19,8 @@ import {
   Copy,
   Filter,
   Network,
-  CheckSquare
+  CheckSquare,
+  Square
 } from 'lucide-react';
 import {
   OllamaModelInfo,
@@ -42,6 +43,11 @@ import { CLOUD_MODELS, ECOLOGITS_SIMULATION_MODELS } from '../data/models';
 import { resolveQuantForModel } from '../data/quantization';
 import { OllamaService } from '../services/ollamaService';
 import { CloudEnvStatusPanel } from './CloudEnvStatusPanel';
+import {
+  ExecutionTerminal,
+  type TerminalLogEntry,
+  type TerminalProgressState
+} from './ExecutionTerminal';
 import {
   evaluateTaskOutcomeAsync,
   computeEcpcMetrics,
@@ -125,6 +131,18 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [showSchemaEditor, setShowSchemaEditor] = useState(false);
+  const [terminalLogs, setTerminalLogs] = useState<TerminalLogEntry[]>([]);
+  const [suiteProgress, setSuiteProgress] = useState<TerminalProgressState | null>(null);
+  const abortSuiteRef = useRef(false);
+
+  const addLog = (level: TerminalLogEntry['level'], message: string, detail?: string) => {
+    const timestamp =
+      new Date().toTimeString().split(' ')[0] + '.' + String(Date.now() % 1000).padStart(3, '0');
+    setTerminalLogs(prev => [
+      ...prev,
+      { id: Math.random().toString(36).slice(2, 9), timestamp, level, message, detail }
+    ]);
+  };
 
   // Library filters
   const [domainFilter, setDomainFilter] = useState<SuiteDomainGroup>('all');
@@ -468,20 +486,60 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
 
   const handleRunSuite = async () => {
     if (isRunning || activeSuite.tasks.length === 0 || effectiveModels.length === 0) return;
+    abortSuiteRef.current = false;
     setIsRunning(true);
     setEvaluatedItems([]);
     setOperationalFailures(0);
     setSavedNotice(null);
 
+    const totalRuns = effectiveModels.length * activeSuite.tasks.length;
+    let completedRuns = 0;
+    let passedRuns = 0;
+    let failedRuns = 0;
+
+    setTerminalLogs([]);
+    setSuiteProgress({
+      done: 0,
+      total: totalRuns,
+      label:
+        lang === 'it'
+          ? `Inizializzazione suite "${activeSuite.name}" (${totalRuns} run)...`
+          : `Initializing suite "${activeSuite.name}" (${totalRuns} runs)...`,
+      passed: 0,
+      failed: 0
+    });
+    addLog(
+      'info',
+      `START Suite "${activeSuite.name}" · ${effectiveModels.length} ${effectiveModels.length === 1 ? 'modello' : 'modelli'} × ${activeSuite.tasks.length} task (${totalRuns} run)`,
+      `Hardware: ${selectedHardware.name} · Target: ${effectiveModels.map(m => m.name).join(', ')}`
+    );
+
     const allItems: EvaluatedBatchItem[] = [];
     let opFailuresCount = 0;
 
     for (const effModel of effectiveModels) {
+      if (abortSuiteRef.current) break;
       const effectiveQuant = resolveQuantForModel(effModel);
 
       for (let i = 0; i < activeSuite.tasks.length; i++) {
+        if (abortSuiteRef.current) break;
         setCurrentTaskIndex(i);
         const task = activeSuite.tasks[i];
+        const runStep = completedRuns + 1;
+        const stepLabel = `[${runStep}/${totalRuns}] ${effModel.name} · ${task.id} (${task.name})`;
+
+        setSuiteProgress({
+          done: completedRuns,
+          total: totalRuns,
+          label: stepLabel,
+          passed: passedRuns,
+          failed: failedRuns
+        });
+        addLog(
+          'info',
+          `[${String(runStep).padStart(2, '0')}/${totalRuns}] RUN ${effModel.name} · ${task.id}`,
+          `${task.name} · Quant: ${effectiveQuant.id} · Mode: ${task.validationMode}`
+        );
 
         try {
           const modeTag = isBayesianSuite ? ` [${bayesianMode}]` : '';
@@ -501,7 +559,9 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
             callbacks: {
               onToken: () => {},
               onPowerTick: () => {},
-              onPhaseChange: () => {}
+              onPhaseChange: (newPhase) => {
+                addLog('phase', `[${effModel.name} · ${task.id}] Fase → ${newPhase}`);
+              }
             }
           });
 
@@ -574,10 +634,56 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           });
           setEvaluatedItems([...allItems]);
           onSaveResult(enrichedResult);
+
+          completedRuns += 1;
+          if (outcome.isCorrect === true) {
+            passedRuns += 1;
+          } else if (
+            outcome.correctnessVerdict === 'incorrect' ||
+            outcome.correctnessVerdict === 'partially_correct'
+          ) {
+            failedRuns += 1;
+          }
+
+          const grossStr = typeof res.totalJoules === 'number' ? `${res.totalJoules.toFixed(2)} J` : 'N/A';
+          const incStr = typeof res.incrementalJoules === 'number' ? `${res.incrementalJoules.toFixed(2)} J` : 'N/A';
+          const verdictTag =
+            outcome.isCorrect === true
+              ? 'PASS'
+              : outcome.correctnessVerdict === 'incorrect'
+                ? 'FAIL'
+                : (outcome.correctnessVerdict || 'UNVERIFIED').toUpperCase();
+          addLog(
+            outcome.isCorrect === true ? 'success' : outcome.correctnessVerdict === 'incorrect' ? 'error' : 'warn',
+            `[${String(completedRuns).padStart(2, '0')}/${totalRuns}] ${verdictTag} · ${effModel.name} · ${task.id} (${res.totalDurationMs} ms)`,
+            `Gross: ${grossStr} | Inc: ${incStr} | Tok: ${res.completionTokens} | ${outcome.correctnessReason || outcome.complianceReason}`
+          );
+          setSuiteProgress({
+            done: completedRuns,
+            total: totalRuns,
+            label: `${effModel.name} · ${task.id} → ${verdictTag}`,
+            passed: passedRuns,
+            failed: failedRuns
+          });
         } catch (err) {
           console.error('Task error:', err);
           opFailuresCount += 1;
+          completedRuns += 1;
+          failedRuns += 1;
           setOperationalFailures(opFailuresCount);
+          const errMsg = err instanceof Error ? err.message : String(err);
+          addLog(
+            'error',
+            `[${String(completedRuns).padStart(2, '0')}/${totalRuns}] ERROR · ${effModel.name} · ${task.id}`,
+            errMsg
+          );
+          setSuiteProgress({
+            done: completedRuns,
+            total: totalRuns,
+            label: `${effModel.name} · ${task.id} → ERROR`,
+            passed: passedRuns,
+            failed: failedRuns
+          });
         }
       }
 
@@ -648,9 +754,14 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
           energyPerOutputTokenCorrectResponsesAvailableJ: maef.energyPerOutputTokenCorrectResponsesAvailableJ,
           runs: batchRuns
         };
-        await OllamaService.persistResultFile(
+        const persisted = await OllamaService.persistResultFile(
           reportPayload,
           serverConfig.sensorBridgeConnected ? serverConfig.sensorBridgeHost : undefined
+        );
+        addLog(
+          'telemetry',
+          `Scorecard salvata per ${effModel.name}`,
+          persisted.fileId ? `File: ${persisted.fileId}.json (${modelItems.length} run)` : `${modelItems.length} run`
         );
       }
     }
@@ -658,6 +769,24 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
     if (allItems.length > 0) {
       setSavedNotice(`Saved scorecards for ${effectiveModels.length} models.`);
     }
+
+    const wasAborted = abortSuiteRef.current;
+    addLog(
+      wasAborted ? 'warn' : 'success',
+      wasAborted
+        ? `Suite interrotta dall'utente (${completedRuns}/${totalRuns} completate)`
+        : `COMPLETE Suite "${activeSuite.name}" (${completedRuns}/${totalRuns})`,
+      `PASS: ${passedRuns} | FAIL: ${failedRuns} | Errori op.: ${opFailuresCount}`
+    );
+    setSuiteProgress({
+      done: completedRuns,
+      total: totalRuns,
+      label: wasAborted
+        ? (lang === 'it' ? `Interrotto (${completedRuns}/${totalRuns})` : `Stopped (${completedRuns}/${totalRuns})`)
+        : (lang === 'it' ? `Suite completata (${completedRuns}/${totalRuns})` : `Suite completed (${completedRuns}/${totalRuns})`),
+      passed: passedRuns,
+      failed: failedRuns
+    });
 
     setIsRunning(false);
     setCurrentTaskIndex(-1);
@@ -886,8 +1015,35 @@ export const BatchSuite: React.FC<BatchSuiteProps> = ({
                 </>
               )}
             </button>
+
+            {isRunning && (
+              <button
+                type="button"
+                onClick={() => {
+                  abortSuiteRef.current = true;
+                  addLog('warn', lang === 'it' ? 'Arresto richiesto: termine dopo il task corrente...' : 'Stop requested: halting after current task...');
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold shadow-lg transition-all"
+              >
+                <Square className="w-3.5 h-3.5 fill-white" />
+                {lang === 'it' ? 'Ferma' : 'Stop'}
+              </button>
+            )}
           </div>
         </div>
+
+        {/* Live Progress Bar & Execution Terminal */}
+        <ExecutionTerminal
+          title="casualwatt-suite ~ esecuzione suite schema live"
+          logs={terminalLogs}
+          isRunning={isRunning}
+          progress={suiteProgress}
+          onClear={() => {
+            setTerminalLogs([]);
+            if (!isRunning) setSuiteProgress(null);
+          }}
+          maxHeight="max-h-56"
+        />
 
         {/* Library Filters */}
         <div className="pt-3 border-t border-slate-800/80 space-y-3">

@@ -1,0 +1,627 @@
+{
+  "suiteType": "smt_constraints",
+  "suiteId": "smt_constraints_24",
+  "oracleVersion": "ncas-smt-oracle/1.0.0",
+  "model": "qwen3.5:4b",
+  "backend": "llamacpp",
+  "split": "held-out",
+  "variant": "all",
+  "strategies": [
+    "C0_direct_llm",
+    "B3_py_single_pass",
+    "B5_py_constrained_verified"
+  ],
+  "summaryByStrategy": {
+    "C0_direct_llm": {
+      "n": 4,
+      "correct": 1,
+      "accuracy": 0.25,
+      "meanLatencyMs": 3713.8,
+      "totalEnergyJ": 444.6827,
+      "totalIncrementalEnergyJ": 359.238,
+      "ecpcJoulesPerCorrect": 444.6827,
+      "incrementalEcpcJoulesPerCorrect": 359.238,
+      "repairsTotal": 0,
+      "byVariant": {
+        "base": {
+          "n": 2,
+          "correct": 1,
+          "accuracy": 0.5
+        },
+        "isomorphic": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0
+        }
+      }
+    },
+    "B3_py_single_pass": {
+      "n": 4,
+      "correct": 0,
+      "accuracy": 0,
+      "meanLatencyMs": 39443.18,
+      "totalEnergyJ": 4729.2753,
+      "totalIncrementalEnergyJ": 3854.3862,
+      "ecpcJoulesPerCorrect": null,
+      "incrementalEcpcJoulesPerCorrect": null,
+      "repairsTotal": 0,
+      "byVariant": {
+        "base": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0
+        },
+        "isomorphic": {
+          "n": 2,
+          "correct": 0,
+          "accuracy": 0
+        }
+      }
+    },
+    "B5_py_constrained_verified": {
+      "n": 4,
+      "correct": 4,
+      "accuracy": 1,
+      "meanLatencyMs": 38003.6,
+      "totalEnergyJ": 4566.8312,
+      "totalIncrementalEnergyJ": 3651.7129,
+      "ecpcJoulesPerCorrect": 1141.7078,
+      "incrementalEcpcJoulesPerCorrect": 912.9282,
+      "repairsTotal": 0,
+      "byVariant": {
+        "base": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1
+        },
+        "isomorphic": {
+          "n": 2,
+          "correct": 2,
+          "accuracy": 1
+        }
+      }
+    }
+  },
+  "pairwiseMcNemar": [
+    {
+      "strategyA": "C0_direct_llm",
+      "strategyB": "B3_py_single_pass",
+      "nPaired": 4,
+      "aOnlyCorrect": 1,
+      "bOnlyCorrect": 0,
+      "pValueExact": 1
+    },
+    {
+      "strategyA": "C0_direct_llm",
+      "strategyB": "B5_py_constrained_verified",
+      "nPaired": 4,
+      "aOnlyCorrect": 0,
+      "bOnlyCorrect": 3,
+      "pValueExact": 0.25
+    },
+    {
+      "strategyA": "B3_py_single_pass",
+      "strategyB": "B5_py_constrained_verified",
+      "nPaired": 4,
+      "aOnlyCorrect": 0,
+      "bOnlyCorrect": 4,
+      "pValueExact": 0.125
+    }
+  ],
+  "runs": [
+    {
+      "taskId": "smt_05_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "model_ok": true,
+        "objective_ok": false,
+        "overall_correct": false,
+        "failure_category": "suboptimal_objective_error",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": 5,
+        "extracted_objective": 7,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Suboptimal objective: expected 5.0, got 7.0."
+        ]
+      },
+      "promptTokens": 197,
+      "completionTokens": 60,
+      "latencyMs": 5252.72,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 5252.3,
+          "preview": "```json\n{\n  \"status\": \"SAT\",\n  \"model\": {\n    \"s1\": 2,\n    \"s2\": 5,\n    \"s3\": 7\n  },\n  \"objective_value\": 7\n}\n```"
+        }
+      ],
+      "energyJoules": 153.7423,
+      "incrementalEnergyJoules": 122.8355,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-02aa71b4a131",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "smt_05_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "model_ok": true,
+        "objective_ok": false,
+        "overall_correct": false,
+        "failure_category": "suboptimal_objective_error",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": 10,
+        "extracted_objective": 14,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Suboptimal objective: expected 10.0, got 14.0."
+        ]
+      },
+      "promptTokens": 325,
+      "completionTokens": 58,
+      "latencyMs": 5168.53,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 5168.36,
+          "preview": "{\n  \"status\": \"SAT\",\n  \"model\": {\n    \"sym_a\": 4,\n    \"sym_b\": 10,\n    \"sym_c\": 14\n  },\n  \"objective_value\": 14\n}"
+        }
+      ],
+      "energyJoules": 152.6373,
+      "incrementalEnergyJoules": 123.5131,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-ef277f30bef5",
+      "variant": "isomorphic",
+      "split": "held-out"
+    },
+    {
+      "taskId": "smt_06_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "model_ok": null,
+        "objective_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "expected_status": "UNSAT",
+        "extracted_status": "UNSAT",
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 181,
+      "completionTokens": 19,
+      "latencyMs": 2720.81,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 2719.7,
+          "preview": "{\"status\": \"UNSAT\", \"model\": null, \"objective_value\": null}"
+        }
+      ],
+      "energyJoules": 87.5074,
+      "incrementalEnergyJoules": 72.1552,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-6521bf0efd14",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "smt_06_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": false,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "model_ok": null,
+        "objective_ok": null,
+        "overall_correct": false,
+        "failure_category": "sat_unsat_error",
+        "expected_status": "SAT",
+        "extracted_status": "UNSAT",
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 313,
+      "completionTokens": 19,
+      "latencyMs": 1713.13,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 1713.02,
+          "preview": "{\"status\": \"UNSAT\", \"model\": null, \"objective_value\": null}"
+        }
+      ],
+      "energyJoules": 50.7957,
+      "incrementalEnergyJoules": 40.7342,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-61329ceea682",
+      "variant": "isomorphic",
+      "split": "held-out"
+    },
+    {
+      "taskId": "smt_05_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": false,
+        "mapping_ok": false,
+        "tool_ok": true,
+        "model_ok": false,
+        "objective_ok": false,
+        "overall_correct": false,
+        "failure_category": "solver_execution_error",
+        "expected_status": "SAT",
+        "extracted_status": null,
+        "expected_objective": 5,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Variable set mismatch: expected ['s1', 's2', 's3'], got [].",
+          "Query type mismatch: expected 'optimize', got 'optimization'.",
+          "No model/assignment provided for SAT task.",
+          "Missing optimal objective value.",
+          "'s1'"
+        ]
+      },
+      "promptTokens": 402,
+      "completionTokens": 446,
+      "latencyMs": 40347.66,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 40346.56,
+          "preview": "{\n  \"reasoning\": \"The problem requires minimizing the completion time (s3) of three tasks s1, s2, s3 within the range [0, 20]. Constraints include: all tasks must start at distinct time slots (all_different), s2 must be at least 3 units after s1, s3 must be at least 2 units after"
+        }
+      ],
+      "energyJoules": 1206.2661,
+      "incrementalEnergyJoules": 988.277,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-ed2c1e4659c6",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "smt_05_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": false,
+        "mapping_ok": false,
+        "tool_ok": true,
+        "model_ok": false,
+        "objective_ok": false,
+        "overall_correct": false,
+        "failure_category": "solver_execution_error",
+        "expected_status": "SAT",
+        "extracted_status": null,
+        "expected_objective": 10,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Variable set mismatch: expected ['sym_a', 'sym_b', 'sym_c'], got [].",
+          "No model/assignment provided for SAT task.",
+          "Missing optimal objective value.",
+          "'sym_a'"
+        ]
+      },
+      "promptTokens": 530,
+      "completionTokens": 507,
+      "latencyMs": 47569.56,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 47568.96,
+          "preview": "{\n  \"reasoning\": \"Formalized the 3-Stage Distinct-Slot Pipeline constraints into SMT JSON. Declared three integer variables sym_a, sym_b, sym_c within [0, 40]. Encoded the all-different constraint, the sequential inequality chain (sym_b >= sym_a + 6, sym_c >= sym_b + 4), and the "
+        }
+      ],
+      "energyJoules": 1430.8786,
+      "incrementalEnergyJoules": 1173.0933,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-32f0b535b512",
+      "variant": "isomorphic",
+      "split": "held-out"
+    },
+    {
+      "taskId": "smt_06_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": false,
+        "mapping_ok": false,
+        "tool_ok": true,
+        "model_ok": null,
+        "objective_ok": null,
+        "overall_correct": false,
+        "failure_category": "solver_execution_error",
+        "expected_status": "UNSAT",
+        "extracted_status": null,
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Variable set mismatch: expected ['c1', 'c2', 'c3', 'c4'], got [].",
+          "Query type mismatch: expected 'check_sat', got 'solve'.",
+          "'c2'"
+        ]
+      },
+      "promptTokens": 390,
+      "completionTokens": 338,
+      "latencyMs": 30685.25,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 30684.81,
+          "preview": "{\n  \"reasoning\": \"We have 4 variables c1, c2, c3, c4 in domain [1, 3]. The constraint 'all_different' requires all 4 values to be distinct. However, the pigeonhole principle states that it is impossible to select 4 distinct integers from a set of only 3 available values (1, 2, 3)"
+        }
+      ],
+      "energyJoules": 915.7978,
+      "incrementalEnergyJoules": 744.2132,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-1ecc5f6ea879",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "smt_06_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": false,
+        "mapping_ok": false,
+        "tool_ok": true,
+        "model_ok": null,
+        "objective_ok": null,
+        "overall_correct": false,
+        "failure_category": "solver_execution_error",
+        "expected_status": "SAT",
+        "extracted_status": null,
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": [
+          "Variable set mismatch: expected ['sym_a', 'sym_b', 'sym_c', 'sym_d'], got [].",
+          "'sym_b'"
+        ]
+      },
+      "promptTokens": 522,
+      "completionTokens": 412,
+      "latencyMs": 39170.23,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 39169.74,
+          "preview": "{\n  \"reasoning\": \"The problem requires checking satisfiability for four integer variables (sym_a, sym_b, sym_c, sym_d) within the range [3, 9]. The constraints specify that all four variables must be distinct (C1) and the sum of sym_a and sym_b must be at most 15 (C2). Since ther"
+        }
+      ],
+      "energyJoules": 1176.3328,
+      "incrementalEnergyJoules": 948.8027,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-d3cc43839221",
+      "variant": "isomorphic",
+      "split": "held-out"
+    },
+    {
+      "taskId": "smt_05_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "model_ok": true,
+        "objective_ok": true,
+        "overall_correct": true,
+        "failure_category": "none",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": 5,
+        "extracted_objective": 5,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 419,
+      "completionTokens": 431,
+      "latencyMs": 39753.2,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 39749.98,
+          "preview": "{\n  \"reasoning\": \"The problem requires minimizing s3 subject to integer constraints on s1, s2, s3 within [0, 20]. Constraints include: s1, s2, s3 must be distinct (all_different), s2 >= s1 + 3, s3 >= s2 + 2, and a disjunction (s1 >= 2 OR s3 <= 9). The objective is to minimize s3."
+        }
+      ],
+      "energyJoules": 1197.1683,
+      "incrementalEnergyJoules": 989.4898,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-30f01d9b661d",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "smt_05_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "model_ok": true,
+        "objective_ok": true,
+        "overall_correct": true,
+        "failure_category": "none",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": 10,
+        "extracted_objective": 10,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 547,
+      "completionTokens": 445,
+      "latencyMs": 42659.39,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 42653.35,
+          "preview": "{\n  \"reasoning\": \"Formalized a 3-stage distinct-slot pipeline optimization problem. Declared three integer variables sym_a, sym_b, sym_c within [0, 40]. Encoded the all-different constraint, linear inequalities for stage dependencies (sym_b >= sym_a + 6, sym_c >= sym_b + 4), and "
+        }
+      ],
+      "energyJoules": 1283.2281,
+      "incrementalEnergyJoules": 980.5134,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-6ea522753348",
+      "variant": "isomorphic",
+      "split": "held-out"
+    },
+    {
+      "taskId": "smt_06_base",
+      "suiteType": "smt_constraints",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "model_ok": null,
+        "objective_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "expected_status": "UNSAT",
+        "extracted_status": "UNSAT",
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 411,
+      "completionTokens": 394,
+      "latencyMs": 36116.49,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 36115.01,
+          "preview": "{\n  \"reasoning\": \"The problem requires assigning four integer variables c1, c2, c3, c4 from the domain [1, 3] such that all values are distinct. Since there are only 3 available values (1, 2, 3) and 4 distinct variables, it is mathematically impossible to assign 4 distinct intege"
+        }
+      ],
+      "energyJoules": 1077.2637,
+      "incrementalEnergyJoules": 872.7347,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-7919ad7d338a",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "smt_06_iso",
+      "suiteType": "smt_constraints",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "status_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "model_ok": null,
+        "objective_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "expected_status": "SAT",
+        "extracted_status": "SAT",
+        "expected_objective": null,
+        "extracted_objective": null,
+        "oracle_version": "ncas-smt-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 543,
+      "completionTokens": 342,
+      "latencyMs": 33485.33,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "formalize_json",
+          "latency_ms": 33484.49,
+          "preview": "{\n  \"reasoning\": \"Formalized a 4-variable integer constraint problem with domain [3,9]. Encoded the all-different constraint for sym_a, sym_b, sym_c, sym_d and the linear inequality (sym_a + sym_b) <= 15. Set query type to check_sat.\",\n  \"query_type\": \"check_sat\",\n  \"variables\": "
+        }
+      ],
+      "energyJoules": 1009.1711,
+      "incrementalEnergyJoules": 808.975,
+      "energySource": "casualwatt_bridge",
+      "energyQuality": "valid",
+      "energyDomain": "cpu_package",
+      "bridgeSessionId": "cw-24e2a589dbd3",
+      "variant": "isomorphic",
+      "split": "held-out"
+    }
+  ]
+}

@@ -13,7 +13,8 @@ import {
   Play,
   RefreshCw,
   FileBarChart2,
-  Save
+  Save,
+  Square
 } from 'lucide-react';
 import {
   OllamaModelInfo,
@@ -29,7 +30,7 @@ import {
 } from '../types';
 import { CLOUD_MODELS, ECOLOGITS_SIMULATION_MODELS } from '../data/models';
 import { QUANTIZATION_LEVELS, resolveQuantForModel } from '../data/quantization';
-import { ExecutionTerminal, TerminalLogEntry } from './ExecutionTerminal';
+import { ExecutionTerminal, TerminalLogEntry, type TerminalProgressState } from './ExecutionTerminal';
 import { ExecutionModeAdvisory } from './ExecutionModeAdvisory';
 import {
   calculateModelMemoryGB,
@@ -86,6 +87,8 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
   const [savedFileNotice, setSavedFileNotice] = useState<string | null>(null);
 
   const [terminalLogs, setTerminalLogs] = useState<TerminalLogEntry[]>([]);
+  const [comparisonProgress, setComparisonProgress] = useState<TerminalProgressState | null>(null);
+  const abortComparisonRef = useRef(false);
   const addLog = (level: TerminalLogEntry['level'], message: string, detail?: string) => {
     const timestamp = new Date().toTimeString().split(' ')[0] + '.' + String(Date.now() % 1000).padStart(3, '0');
     setTerminalLogs(prev => [...prev, { id: Math.random().toString(36).slice(2, 9), timestamp, level, message, detail }]);
@@ -157,103 +160,180 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
 
   const handleRunLiveComparison = async () => {
     if (isRunningComparison || !activeSuite || activeSuite.tasks.length === 0) return;
+    abortComparisonRef.current = false;
     setIsRunningComparison(true);
     setLiveReport(null);
     setSavedFileNotice(null);
+    setTerminalLogs([]);
 
-    addLog('info', `Starting Pareto multi-model comparison suite: ${activeSuite.name}`, `Candidates: ${slots.length}, Replicates: ${replicates}`);
+    const totalSteps = slots.length * activeSuite.tasks.length * replicates;
+    let step = 0;
+    let doneSteps = 0;
+    let passedSteps = 0;
+    let failedSteps = 0;
+
+    setComparisonProgress({
+      done: 0,
+      total: totalSteps,
+      label:
+        lang === 'it'
+          ? `Avvio confronto Pareto "${activeSuite.name}" (${totalSteps} run)...`
+          : `Starting Pareto comparison "${activeSuite.name}" (${totalSteps} runs)...`,
+      passed: 0,
+      failed: 0
+    });
+    addLog(
+      'info',
+      `START Confronto multi-modello Pareto: "${activeSuite.name}" (${totalSteps} run)`,
+      `Modelli: ${slots.map(s => s.model.name).join(', ')} • Repliche: ${replicates}`
+    );
 
     const allRuns: BenchmarkResult[] = [];
     const bySlot = new Map<string, BenchmarkResult[]>();
     slots.forEach(s => bySlot.set(s.id, []));
 
-    const totalSteps = slots.length * activeSuite.tasks.length * replicates;
-    let step = 0;
-
     for (let rep = 1; rep <= replicates; rep++) {
+      if (abortComparisonRef.current) break;
       for (const task of activeSuite.tasks) {
+        if (abortComparisonRef.current) break;
         for (const slot of slots) {
+          if (abortComparisonRef.current) break;
           step++;
-          setProgressText(`Rep ${rep}/${replicates} • ${task.name} • ${slot.model.name} (${step}/${totalSteps})`);
+          const label = `Rep ${rep}/${replicates} • ${slot.model.name} • ${task.name} (${step}/${totalSteps})`;
+          setProgressText(label);
+          setComparisonProgress({
+            done: doneSteps,
+            total: totalSteps,
+            label,
+            passed: passedSteps,
+            failed: failedSteps
+          });
 
           const q = resolveQuantForModel(slot.model);
-          addLog('info', `[${step}/${totalSteps}] Avvio task "${task.name}" su ${slot.model.name}`, `Replicate ${rep}/${replicates} • Quant: ${q.id}`);
-          const res = await OllamaService.runInference({
-            prompt: task.prompt,
-            model: slot.model,
-            hardware: selectedHardware,
-            quant: q,
-            gridRegion: selectedRegion,
-            baselineProtocol: 'baseline_v2',
-            envMode: 'quiet_lab',
-            goal: `Paired Comparison (${activeSuite.name}) rep=${rep} task=${task.id}`,
-            host: serverConfig.host,
-            bridgeHost: serverConfig.sensorBridgeHost,
-            forceSimulation: slot.model.isCloud ? false : !serverConfig.isConnected,
-            allowCloudSimulatorFallback: false,
-            callbacks: {
-              onToken: () => {},
-              onPowerTick: () => {},
-              onPhaseChange: (newPhase) => {
-                addLog('phase', `[${slot.model.name}] Fase → ${newPhase}`);
+          addLog('info', `[${String(step).padStart(2, '0')}/${totalSteps}] RUN ${slot.model.name} · ${task.id}`, `Task: ${task.name} • Replicate ${rep}/${replicates} • Quant: ${q.id}`);
+
+          try {
+            const res = await OllamaService.runInference({
+              prompt: task.prompt,
+              model: slot.model,
+              hardware: selectedHardware,
+              quant: q,
+              gridRegion: selectedRegion,
+              baselineProtocol: 'baseline_v2',
+              envMode: 'quiet_lab',
+              goal: `Paired Comparison (${activeSuite.name}) rep=${rep} task=${task.id}`,
+              host: serverConfig.host,
+              bridgeHost: serverConfig.sensorBridgeHost,
+              forceSimulation: slot.model.isCloud ? false : !serverConfig.isConnected,
+              allowCloudSimulatorFallback: false,
+              callbacks: {
+                onToken: () => {},
+                onPowerTick: () => {},
+                onPhaseChange: (newPhase) => {
+                  addLog('phase', `[${slot.model.name} · ${task.id}] Fase → ${newPhase}`);
+                }
               }
-            }
-          });
+            });
 
-          const resEnergyLabel = res.totalJoules !== null ? `${res.totalJoules.toFixed(1)} J` : 'UNAVAILABLE';
-          addLog('success', `[${task.id}] ${slot.model.name} completato: ${resEnergyLabel}`, `Tokens: ${res.completionTokens}, Status: ${res.rawStatus}`);
-
-          const outcome = await evaluateTaskOutcomeAsync(res.responseSnippet, task, {
-            sandboxRunner: (p) => OllamaService.evaluateCodeInSandbox(p)
-          });
-          const {
-            ecpcJ,
-            ecpcGrossJ,
-            ecpcIncrementalJ,
-            energyPerOutputTokenCorrectResponsesJ
-          } = computeEcpcMetrics({
-            totalJoules: res.totalJoules,
-            incrementalJoules: res.incrementalJoules,
-            isCorrect: outcome.isCorrect,
-            completionTokens: res.completionTokens
-          });
-          const enriched: BenchmarkResult = {
-            ...res,
-            evaluation: {
-              taskId: task.id,
-              taskClass: outcome.taskClass,
-              executionStatus: 'completed',
-              activeEvaluationLayer: outcome.activeEvaluationLayer,
-              isCorrect: outcome.isCorrect,
-              correctnessVerdict: outcome.correctnessVerdict,
-              partialScore: outcome.partialScore,
-              complianceStatus: outcome.complianceStatus,
-              complianceDetails: outcome.complianceDetails,
-              originEvaluations: outcome.originEvaluations,
-              lexicalOverlapScore: outcome.lexicalOverlapScore,
-              lexicalOverlapMethod: outcome.lexicalOverlapMethod,
-              scorerId: `schema-validator:${task.validationMode}`,
-              validationReason: outcome.complianceReason,
-              complianceReason: outcome.complianceReason,
-              correctnessReason: outcome.correctnessReason,
-              judgeEnergyJ: null,
+            const outcome = await evaluateTaskOutcomeAsync(res.responseSnippet, task, {
+              sandboxRunner: (p) => OllamaService.evaluateCodeInSandbox(p)
+            });
+            const {
               ecpcJ,
               ecpcGrossJ,
               ecpcIncrementalJ,
-              energyPerOutputTokenCorrectResponsesJ,
-              posteriorMae: outcome.posteriorMae,
-              posteriorRmse: outcome.posteriorRmse,
-              evidenceConsistency: outcome.evidenceConsistency,
-              topStateMatch: outcome.topStateMatch,
-              distributionValid: outcome.distributionValid,
-              testsPassed: outcome.testsPassed,
-              testsTotal: outcome.testsTotal
-            }
-          };
+              energyPerOutputTokenCorrectResponsesJ
+            } = computeEcpcMetrics({
+              totalJoules: res.totalJoules,
+              incrementalJoules: res.incrementalJoules,
+              isCorrect: outcome.isCorrect,
+              completionTokens: res.completionTokens
+            });
+            const enriched: BenchmarkResult = {
+              ...res,
+              evaluation: {
+                taskId: task.id,
+                taskClass: outcome.taskClass,
+                executionStatus: 'completed',
+                activeEvaluationLayer: outcome.activeEvaluationLayer,
+                isCorrect: outcome.isCorrect,
+                correctnessVerdict: outcome.correctnessVerdict,
+                partialScore: outcome.partialScore,
+                complianceStatus: outcome.complianceStatus,
+                complianceDetails: outcome.complianceDetails,
+                originEvaluations: outcome.originEvaluations,
+                lexicalOverlapScore: outcome.lexicalOverlapScore,
+                lexicalOverlapMethod: outcome.lexicalOverlapMethod,
+                scorerId: `schema-validator:${task.validationMode}`,
+                validationReason: outcome.complianceReason,
+                complianceReason: outcome.complianceReason,
+                correctnessReason: outcome.correctnessReason,
+                judgeEnergyJ: null,
+                ecpcJ,
+                ecpcGrossJ,
+                ecpcIncrementalJ,
+                energyPerOutputTokenCorrectResponsesJ,
+                posteriorMae: outcome.posteriorMae,
+                posteriorRmse: outcome.posteriorRmse,
+                evidenceConsistency: outcome.evidenceConsistency,
+                topStateMatch: outcome.topStateMatch,
+                distributionValid: outcome.distributionValid,
+                testsPassed: outcome.testsPassed,
+                testsTotal: outcome.testsTotal
+              }
+            };
 
-          allRuns.push(enriched);
-          bySlot.get(slot.id)?.push(enriched);
-          onSaveResult(enriched);
+            allRuns.push(enriched);
+            bySlot.get(slot.id)?.push(enriched);
+            onSaveResult(enriched);
+
+            doneSteps += 1;
+            if (outcome.isCorrect === true) {
+              passedSteps += 1;
+            } else if (
+              outcome.correctnessVerdict === 'incorrect' ||
+              outcome.correctnessVerdict === 'partially_correct'
+            ) {
+              failedSteps += 1;
+            }
+
+            const grossLabel = res.totalJoules !== null ? `${res.totalJoules.toFixed(1)} J` : 'N/A';
+            const incLabel = res.incrementalJoules !== null ? `${res.incrementalJoules.toFixed(1)} J` : 'N/A';
+            const verdictTag =
+              outcome.isCorrect === true
+                ? 'PASS'
+                : outcome.correctnessVerdict === 'incorrect'
+                  ? 'FAIL'
+                  : (outcome.correctnessVerdict || 'UNVERIFIED').toUpperCase();
+            addLog(
+              outcome.isCorrect === true ? 'success' : outcome.correctnessVerdict === 'incorrect' ? 'error' : 'warn',
+              `[${String(doneSteps).padStart(2, '0')}/${totalSteps}] ${verdictTag} · ${slot.model.name} · ${task.id} (${res.totalDurationMs} ms)`,
+              `Gross: ${grossLabel} | Inc: ${incLabel} | Tok: ${res.completionTokens} | ${outcome.correctnessReason || outcome.complianceReason}`
+            );
+            setComparisonProgress({
+              done: doneSteps,
+              total: totalSteps,
+              label: `${slot.model.name} · ${task.id} → ${verdictTag}`,
+              passed: passedSteps,
+              failed: failedSteps
+            });
+          } catch (err) {
+            doneSteps += 1;
+            failedSteps += 1;
+            const errMsg = err instanceof Error ? err.message : String(err);
+            addLog(
+              'error',
+              `[${String(doneSteps).padStart(2, '0')}/${totalSteps}] ERROR · ${slot.model.name} · ${task.id}`,
+              errMsg
+            );
+            setComparisonProgress({
+              done: doneSteps,
+              total: totalSteps,
+              label: `${slot.model.name} · ${task.id} → ERROR`,
+              passed: passedSteps,
+              failed: failedSteps
+            });
+          }
         }
       }
     }
@@ -411,7 +491,23 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
       setSavedFileNotice(`Saved ${saved.fileId}.json & .csv`);
     }
 
-    addLog('success', `Confronto multi-modello completato (${candidates.length} modelli). Frontiera di Pareto aggiornata.`);
+    const wasAborted = abortComparisonRef.current;
+    addLog(
+      wasAborted ? 'warn' : 'success',
+      wasAborted
+        ? `Confronto interrotto dall'utente (${doneSteps}/${totalSteps} completate)`
+        : `COMPLETE Confronto multi-modello (${candidates.length} modelli, ${doneSteps}/${totalSteps}). Frontiera di Pareto aggiornata.`,
+      `PASS: ${passedSteps} | FAIL: ${failedSteps}${saved.fileId ? ` | File: ${saved.fileId}.json` : ''}`
+    );
+    setComparisonProgress({
+      done: doneSteps,
+      total: totalSteps,
+      label: wasAborted
+        ? (lang === 'it' ? `Interrotto (${doneSteps}/${totalSteps})` : `Stopped (${doneSteps}/${totalSteps})`)
+        : (lang === 'it' ? `Confronto completato (${doneSteps}/${totalSteps})` : `Comparison completed (${doneSteps}/${totalSteps})`),
+      passed: passedSteps,
+      failed: failedSteps
+    });
     setLiveReport(report);
     setProgressText('');
     setIsRunningComparison(false);
@@ -574,6 +670,20 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
                 ? (lang === 'it' ? 'Confronto in corso...' : 'Running Paired Benchmark...')
                 : (lang === 'it' ? 'Esegui Confronto Reale' : 'Run Paired Comparison')}
             </button>
+
+            {isRunningComparison && (
+              <button
+                type="button"
+                onClick={() => {
+                  abortComparisonRef.current = true;
+                  addLog('warn', lang === 'it' ? 'Arresto richiesto: termine dopo il task corrente...' : 'Stop requested: halting after current task...');
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold shadow-lg transition-all"
+              >
+                <Square className="w-3.5 h-3.5 fill-white" />
+                {lang === 'it' ? 'Ferma' : 'Stop'}
+              </button>
+            )}
           </div>
         </div>
 
@@ -695,7 +805,11 @@ export const ModelComparator: React.FC<ModelComparatorProps> = ({
           title="casualwatt-metrology ~ pareto multi-model comparison execution stream"
           logs={terminalLogs}
           isRunning={isRunningComparison}
-          onClear={() => setTerminalLogs([])}
+          progress={comparisonProgress}
+          onClear={() => {
+            setTerminalLogs([]);
+            if (!isRunningComparison) setComparisonProgress(null);
+          }}
           maxHeight="max-h-60"
         />
       </div>

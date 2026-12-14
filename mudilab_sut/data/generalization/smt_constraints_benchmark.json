@@ -1,0 +1,2228 @@
+{
+  "suiteId": "smt_constraints_24",
+  "title": "Symbolic SMT / Constraint Satisfaction & Optimization Suite (QF_LIA + Bool + QF_LRA)",
+  "oracleVersion": "ncas-smt-oracle/1.0.0",
+  "problems": {
+    "base": {
+      "edge_sched_sat": {
+        "problem_id": "edge_sched_sat",
+        "title": "Two-Stage Edge Task Precedence",
+        "domain": "edge_scheduling",
+        "variant": "base",
+        "query_type": "find_model",
+        "variables": [
+          {
+            "name": "t_a",
+            "type": "int",
+            "min": 0.0,
+            "max": 12.0,
+            "unit": "h",
+            "description": ""
+          },
+          {
+            "name": "t_b",
+            "type": "int",
+            "min": 0.0,
+            "max": 12.0,
+            "unit": "h",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": ">=",
+            "lhs": "t_a",
+            "rhs": 2
+          },
+          {
+            "op": ">=",
+            "lhs": "t_b",
+            "rhs": {
+              "op": "+",
+              "args": [
+                "t_a",
+                6
+              ]
+            }
+          },
+          {
+            "op": "<=",
+            "lhs": {
+              "op": "+",
+              "args": [
+                "t_a",
+                "t_b"
+              ]
+            },
+            "rhs": 14
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": null
+      },
+      "interlock_unsat": {
+        "problem_id": "interlock_unsat",
+        "title": "Contradictory Safety Interlock Guard",
+        "domain": "safety_interlock",
+        "variant": "base",
+        "query_type": "check_sat",
+        "variables": [
+          {
+            "name": "active_a",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "active_b",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "backup_on",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "load",
+            "type": "int",
+            "min": 0.0,
+            "max": 10.0,
+            "unit": "kW",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "implies",
+            "if": "active_a",
+            "then": "active_b"
+          },
+          {
+            "op": "implies",
+            "if": "active_b",
+            "then": {
+              "op": "<=",
+              "lhs": "load",
+              "rhs": 4
+            }
+          },
+          {
+            "op": "==",
+            "lhs": "active_a",
+            "rhs": true
+          },
+          {
+            "op": ">=",
+            "lhs": "load",
+            "rhs": 6
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": null
+      },
+      "cluster_opt_sat": {
+        "problem_id": "cluster_opt_sat",
+        "title": "Worker Mix Power Minimization",
+        "domain": "cluster_budget",
+        "variant": "base",
+        "query_type": "optimize",
+        "variables": [
+          {
+            "name": "x_small",
+            "type": "int",
+            "min": 0.0,
+            "max": 8.0,
+            "unit": "nodes",
+            "description": ""
+          },
+          {
+            "name": "x_large",
+            "type": "int",
+            "min": 0.0,
+            "max": 6.0,
+            "unit": "nodes",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": ">=",
+            "lhs": {
+              "linear": {
+                "x_small": 3,
+                "x_large": 7
+              },
+              "const": 0
+            },
+            "rhs": 28
+          },
+          {
+            "op": "<=",
+            "lhs": {
+              "linear": {
+                "x_small": 1,
+                "x_large": 2
+              },
+              "const": 0
+            },
+            "rhs": 10
+          }
+        ],
+        "objective": {
+          "sense": "minimize",
+          "expr": {
+            "linear": {
+              "x_small": 15,
+              "x_large": 38
+            },
+            "const": 0
+          }
+        },
+        "candidate_assignment": null
+      },
+      "verify_policy_valid": {
+        "problem_id": "verify_policy_valid",
+        "title": "Firewall Port Policy Verification",
+        "domain": "access_policy",
+        "variant": "base",
+        "query_type": "verify_assignment",
+        "variables": [
+          {
+            "name": "port_a",
+            "type": "int",
+            "min": 1.0,
+            "max": 8.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "port_b",
+            "type": "int",
+            "min": 1.0,
+            "max": 8.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "encrypted",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "all_different",
+            "vars": [
+              "port_a",
+              "port_b"
+            ]
+          },
+          {
+            "op": ">=",
+            "lhs": {
+              "op": "+",
+              "args": [
+                "port_a",
+                "port_b"
+              ]
+            },
+            "rhs": 8
+          },
+          {
+            "op": "implies",
+            "if": "encrypted",
+            "then": {
+              "op": "<=",
+              "lhs": "port_b",
+              "rhs": 6
+            }
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": {
+          "port_a": 3,
+          "port_b": 5,
+          "encrypted": true
+        }
+      },
+      "makespan_3task_opt": {
+        "problem_id": "makespan_3task_opt",
+        "title": "3-Stage Distinct-Slot Pipeline",
+        "domain": "pipeline_makespan",
+        "variant": "base",
+        "query_type": "optimize",
+        "variables": [
+          {
+            "name": "s1",
+            "type": "int",
+            "min": 0.0,
+            "max": 20.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "s2",
+            "type": "int",
+            "min": 0.0,
+            "max": 20.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "s3",
+            "type": "int",
+            "min": 0.0,
+            "max": 20.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "all_different",
+            "vars": [
+              "s1",
+              "s2",
+              "s3"
+            ]
+          },
+          {
+            "op": ">=",
+            "lhs": "s2",
+            "rhs": {
+              "op": "+",
+              "args": [
+                "s1",
+                3
+              ]
+            }
+          },
+          {
+            "op": ">=",
+            "lhs": "s3",
+            "rhs": {
+              "op": "+",
+              "args": [
+                "s2",
+                2
+              ]
+            }
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": ">=",
+                "lhs": "s1",
+                "rhs": 2
+              },
+              {
+                "op": "<=",
+                "lhs": "s3",
+                "rhs": 9
+              }
+            ]
+          }
+        ],
+        "objective": {
+          "sense": "minimize",
+          "expr": "s3"
+        },
+        "candidate_assignment": null
+      },
+      "channel_pigeonhole_unsat": {
+        "problem_id": "channel_pigeonhole_unsat",
+        "title": "4-Channel 3-Band Pigeonhole Conflict",
+        "domain": "pigeonhole_unsat",
+        "variant": "base",
+        "query_type": "check_sat",
+        "variables": [
+          {
+            "name": "c1",
+            "type": "int",
+            "min": 1.0,
+            "max": 3.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "c2",
+            "type": "int",
+            "min": 1.0,
+            "max": 3.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "c3",
+            "type": "int",
+            "min": 1.0,
+            "max": 3.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "c4",
+            "type": "int",
+            "min": 1.0,
+            "max": 3.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "all_different",
+            "vars": [
+              "c1",
+              "c2",
+              "c3",
+              "c4"
+            ]
+          },
+          {
+            "op": "<=",
+            "lhs": {
+              "op": "+",
+              "args": [
+                "c1",
+                "c2"
+              ]
+            },
+            "rhs": 5
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": null
+      },
+      "real_blend_opt": {
+        "problem_id": "real_blend_opt",
+        "title": "Continuous Linear Thermal Blend",
+        "domain": "continuous_blend",
+        "variant": "base",
+        "query_type": "optimize",
+        "variables": [
+          {
+            "name": "r1",
+            "type": "real",
+            "min": 0.0,
+            "max": 10.0,
+            "unit": "L",
+            "description": ""
+          },
+          {
+            "name": "r2",
+            "type": "real",
+            "min": 0.0,
+            "max": 10.0,
+            "unit": "L",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": ">=",
+            "lhs": {
+              "linear": {
+                "r1": 1,
+                "r2": 1
+              },
+              "const": 0
+            },
+            "rhs": 8
+          },
+          {
+            "op": ">=",
+            "lhs": {
+              "linear": {
+                "r1": 2,
+                "r2": 1
+              },
+              "const": 0
+            },
+            "rhs": 11
+          },
+          {
+            "op": ">=",
+            "lhs": "r2",
+            "rhs": 2
+          }
+        ],
+        "objective": {
+          "sense": "minimize",
+          "expr": {
+            "linear": {
+              "r1": 5,
+              "r2": 3
+            },
+            "const": 0
+          }
+        },
+        "candidate_assignment": null
+      },
+      "real_infeasible_unsat": {
+        "problem_id": "real_infeasible_unsat",
+        "title": "Infeasible Real Bandwidth Bounds",
+        "domain": "continuous_feasible",
+        "variant": "base",
+        "query_type": "check_sat",
+        "variables": [
+          {
+            "name": "u",
+            "type": "real",
+            "min": 0.0,
+            "max": 6.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "v",
+            "type": "real",
+            "min": 0.0,
+            "max": 6.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "<=",
+            "lhs": {
+              "linear": {
+                "u": 1,
+                "v": 1
+              },
+              "const": 0
+            },
+            "rhs": 4
+          },
+          {
+            "op": ">=",
+            "lhs": {
+              "linear": {
+                "u": 2,
+                "v": 3
+              },
+              "const": 0
+            },
+            "rhs": 19
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": null
+      },
+      "failover_xor_sat": {
+        "problem_id": "failover_xor_sat",
+        "title": "XOR Failover & MTU Constraint",
+        "domain": "routing_redundancy",
+        "variant": "base",
+        "query_type": "find_model",
+        "variables": [
+          {
+            "name": "link_primary",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "link_backup",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "audit_flag",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "mtu",
+            "type": "int",
+            "min": 1.0,
+            "max": 5.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "xor",
+            "args": [
+              "link_primary",
+              "link_backup"
+            ]
+          },
+          {
+            "op": "==",
+            "lhs": "audit_flag",
+            "rhs": true
+          },
+          {
+            "op": "implies",
+            "if": "link_backup",
+            "then": {
+              "op": ">=",
+              "lhs": "mtu",
+              "rhs": 4
+            }
+          },
+          {
+            "op": "implies",
+            "if": "link_primary",
+            "then": {
+              "op": "<=",
+              "lhs": "mtu",
+              "rhs": 2
+            }
+          },
+          {
+            "op": ">=",
+            "lhs": "mtu",
+            "rhs": 4
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": null
+      },
+      "verify_capacity_invalid": {
+        "problem_id": "verify_capacity_invalid",
+        "title": "Subtle Difference Constraint Breach",
+        "domain": "capacity_verification",
+        "variant": "base",
+        "query_type": "verify_assignment",
+        "variables": [
+          {
+            "name": "q_a",
+            "type": "int",
+            "min": 1.0,
+            "max": 10.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "q_b",
+            "type": "int",
+            "min": 1.0,
+            "max": 10.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "q_c",
+            "type": "int",
+            "min": 1.0,
+            "max": 10.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "<=",
+            "lhs": {
+              "linear": {
+                "q_a": 1,
+                "q_b": 1,
+                "q_c": 1
+              },
+              "const": 0
+            },
+            "rhs": 15
+          },
+          {
+            "op": ">=",
+            "lhs": {
+              "linear": {
+                "q_a": 1,
+                "q_b": -1
+              },
+              "const": 0
+            },
+            "rhs": 2
+          },
+          {
+            "op": ">",
+            "lhs": "q_b",
+            "rhs": "q_c"
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": {
+          "q_a": 6,
+          "q_b": 5,
+          "q_c": 4
+        }
+      },
+      "knapsack_utility_max": {
+        "problem_id": "knapsack_utility_max",
+        "title": "Discrete Service Utility Knapsack",
+        "domain": "knapsack_sla",
+        "variant": "base",
+        "query_type": "optimize",
+        "variables": [
+          {
+            "name": "m1",
+            "type": "int",
+            "min": 0.0,
+            "max": 5.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "m2",
+            "type": "int",
+            "min": 0.0,
+            "max": 4.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "m3",
+            "type": "int",
+            "min": 0.0,
+            "max": 6.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "<=",
+            "lhs": {
+              "linear": {
+                "m1": 4,
+                "m2": 7,
+                "m3": 2
+              },
+              "const": 0
+            },
+            "rhs": 22
+          },
+          {
+            "op": "<=",
+            "lhs": {
+              "linear": {
+                "m1": 1,
+                "m2": 1,
+                "m3": 1
+              },
+              "const": 0
+            },
+            "rhs": 5
+          }
+        ],
+        "objective": {
+          "sense": "maximize",
+          "expr": {
+            "linear": {
+              "m1": 12,
+              "m2": 19,
+              "m3": 7
+            },
+            "const": 0
+          }
+        },
+        "candidate_assignment": null
+      },
+      "disjunctive_sum_unsat": {
+        "problem_id": "disjunctive_sum_unsat",
+        "title": "Disjunctive Floor vs Joint Cap Conflict",
+        "domain": "disjunctive_unsat",
+        "variant": "base",
+        "query_type": "check_sat",
+        "variables": [
+          {
+            "name": "p",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "q",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "x",
+            "type": "int",
+            "min": 0.0,
+            "max": 8.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "y",
+            "type": "int",
+            "min": 0.0,
+            "max": 8.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "or",
+            "args": [
+              "p",
+              "q"
+            ]
+          },
+          {
+            "op": "implies",
+            "if": "p",
+            "then": {
+              "op": ">=",
+              "lhs": "x",
+              "rhs": 6
+            }
+          },
+          {
+            "op": "implies",
+            "if": "q",
+            "then": {
+              "op": ">=",
+              "lhs": "y",
+              "rhs": 6
+            }
+          },
+          {
+            "op": "<=",
+            "lhs": {
+              "op": "+",
+              "args": [
+                "x",
+                "y"
+              ]
+            },
+            "rhs": 5
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": null
+      }
+    },
+    "isomorphic": {
+      "edge_sched_sat_iso": {
+        "problem_id": "edge_sched_sat_iso",
+        "title": "Two-Stage Edge Task Precedence (Isomorphic)",
+        "domain": "edge_scheduling",
+        "variant": "isomorphic",
+        "query_type": "find_model",
+        "variables": [
+          {
+            "name": "sym_a",
+            "type": "int",
+            "min": 0.0,
+            "max": 24.0,
+            "unit": "h",
+            "description": ""
+          },
+          {
+            "name": "sym_b",
+            "type": "int",
+            "min": 0.0,
+            "max": 24.0,
+            "unit": "h",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": ">=",
+            "lhs": "sym_a",
+            "rhs": 4
+          },
+          {
+            "op": ">=",
+            "lhs": "sym_b",
+            "rhs": {
+              "op": "+",
+              "args": [
+                "sym_a",
+                12
+              ]
+            }
+          },
+          {
+            "op": "<=",
+            "lhs": {
+              "op": "+",
+              "args": [
+                "sym_a",
+                "sym_b"
+              ]
+            },
+            "rhs": 28
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": null
+      },
+      "interlock_unsat_iso": {
+        "problem_id": "interlock_unsat_iso",
+        "title": "Contradictory Safety Interlock Guard (Isomorphic)",
+        "domain": "safety_interlock",
+        "variant": "isomorphic",
+        "query_type": "check_sat",
+        "variables": [
+          {
+            "name": "sym_a",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_b",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_c",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_d",
+            "type": "int",
+            "min": 0.0,
+            "max": 10.0,
+            "unit": "kW",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "implies",
+            "if": "sym_a",
+            "then": "sym_b"
+          },
+          {
+            "op": "implies",
+            "if": "sym_b",
+            "then": {
+              "op": "<=",
+              "lhs": "sym_d",
+              "rhs": 4
+            }
+          },
+          {
+            "op": "==",
+            "lhs": "sym_a",
+            "rhs": true
+          },
+          {
+            "op": ">=",
+            "lhs": "sym_d",
+            "rhs": 6
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": null
+      },
+      "cluster_opt_sat_iso": {
+        "problem_id": "cluster_opt_sat_iso",
+        "title": "Worker Mix Power Minimization (Isomorphic)",
+        "domain": "cluster_budget",
+        "variant": "isomorphic",
+        "query_type": "optimize",
+        "variables": [
+          {
+            "name": "sym_a",
+            "type": "int",
+            "min": 0.0,
+            "max": 16.0,
+            "unit": "nodes",
+            "description": ""
+          },
+          {
+            "name": "sym_b",
+            "type": "int",
+            "min": 0.0,
+            "max": 12.0,
+            "unit": "nodes",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": ">=",
+            "lhs": {
+              "linear": {
+                "sym_a": 3,
+                "sym_b": 7
+              },
+              "const": 0
+            },
+            "rhs": 56
+          },
+          {
+            "op": "<=",
+            "lhs": {
+              "linear": {
+                "sym_a": 1,
+                "sym_b": 2
+              },
+              "const": 0
+            },
+            "rhs": 20
+          }
+        ],
+        "objective": {
+          "sense": "minimize",
+          "expr": {
+            "linear": {
+              "sym_a": 15,
+              "sym_b": 38
+            },
+            "const": 0
+          }
+        },
+        "candidate_assignment": null
+      },
+      "verify_policy_valid_iso": {
+        "problem_id": "verify_policy_valid_iso",
+        "title": "Firewall Port Policy Verification (Isomorphic)",
+        "domain": "access_policy",
+        "variant": "isomorphic",
+        "query_type": "verify_assignment",
+        "variables": [
+          {
+            "name": "sym_a",
+            "type": "int",
+            "min": 1.0,
+            "max": 8.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_b",
+            "type": "int",
+            "min": 1.0,
+            "max": 8.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_c",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "all_different",
+            "vars": [
+              "sym_a",
+              "sym_b"
+            ]
+          },
+          {
+            "op": ">=",
+            "lhs": {
+              "op": "+",
+              "args": [
+                "sym_a",
+                "sym_b"
+              ]
+            },
+            "rhs": 8
+          },
+          {
+            "op": "implies",
+            "if": "sym_c",
+            "then": {
+              "op": "<=",
+              "lhs": "sym_b",
+              "rhs": 6
+            }
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": {
+          "sym_a": 3,
+          "sym_b": 5,
+          "sym_c": true
+        }
+      },
+      "makespan_3task_opt_iso": {
+        "problem_id": "makespan_3task_opt_iso",
+        "title": "3-Stage Distinct-Slot Pipeline (Isomorphic)",
+        "domain": "pipeline_makespan",
+        "variant": "isomorphic",
+        "query_type": "optimize",
+        "variables": [
+          {
+            "name": "sym_a",
+            "type": "int",
+            "min": 0.0,
+            "max": 40.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_b",
+            "type": "int",
+            "min": 0.0,
+            "max": 40.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_c",
+            "type": "int",
+            "min": 0.0,
+            "max": 40.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "all_different",
+            "vars": [
+              "sym_a",
+              "sym_b",
+              "sym_c"
+            ]
+          },
+          {
+            "op": ">=",
+            "lhs": "sym_b",
+            "rhs": {
+              "op": "+",
+              "args": [
+                "sym_a",
+                6
+              ]
+            }
+          },
+          {
+            "op": ">=",
+            "lhs": "sym_c",
+            "rhs": {
+              "op": "+",
+              "args": [
+                "sym_b",
+                4
+              ]
+            }
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": ">=",
+                "lhs": "sym_a",
+                "rhs": 4
+              },
+              {
+                "op": "<=",
+                "lhs": "sym_c",
+                "rhs": 18
+              }
+            ]
+          }
+        ],
+        "objective": {
+          "sense": "minimize",
+          "expr": "sym_c"
+        },
+        "candidate_assignment": null
+      },
+      "channel_pigeonhole_unsat_iso": {
+        "problem_id": "channel_pigeonhole_unsat_iso",
+        "title": "4-Channel 3-Band Pigeonhole Conflict (Isomorphic)",
+        "domain": "pigeonhole_unsat",
+        "variant": "isomorphic",
+        "query_type": "check_sat",
+        "variables": [
+          {
+            "name": "sym_a",
+            "type": "int",
+            "min": 3.0,
+            "max": 9.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_b",
+            "type": "int",
+            "min": 3.0,
+            "max": 9.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_c",
+            "type": "int",
+            "min": 3.0,
+            "max": 9.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_d",
+            "type": "int",
+            "min": 3.0,
+            "max": 9.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "all_different",
+            "vars": [
+              "sym_a",
+              "sym_b",
+              "sym_c",
+              "sym_d"
+            ]
+          },
+          {
+            "op": "<=",
+            "lhs": {
+              "op": "+",
+              "args": [
+                "sym_a",
+                "sym_b"
+              ]
+            },
+            "rhs": 15
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": null
+      },
+      "real_blend_opt_iso": {
+        "problem_id": "real_blend_opt_iso",
+        "title": "Continuous Linear Thermal Blend (Isomorphic)",
+        "domain": "continuous_blend",
+        "variant": "isomorphic",
+        "query_type": "optimize",
+        "variables": [
+          {
+            "name": "sym_a",
+            "type": "real",
+            "min": 0.0,
+            "max": 20.0,
+            "unit": "L",
+            "description": ""
+          },
+          {
+            "name": "sym_b",
+            "type": "real",
+            "min": 0.0,
+            "max": 20.0,
+            "unit": "L",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": ">=",
+            "lhs": {
+              "linear": {
+                "sym_a": 1,
+                "sym_b": 1
+              },
+              "const": 0
+            },
+            "rhs": 16
+          },
+          {
+            "op": ">=",
+            "lhs": {
+              "linear": {
+                "sym_a": 2,
+                "sym_b": 1
+              },
+              "const": 0
+            },
+            "rhs": 22
+          },
+          {
+            "op": ">=",
+            "lhs": "sym_b",
+            "rhs": 4
+          }
+        ],
+        "objective": {
+          "sense": "minimize",
+          "expr": {
+            "linear": {
+              "sym_a": 5,
+              "sym_b": 3
+            },
+            "const": 0
+          }
+        },
+        "candidate_assignment": null
+      },
+      "real_infeasible_unsat_iso": {
+        "problem_id": "real_infeasible_unsat_iso",
+        "title": "Infeasible Real Bandwidth Bounds (Isomorphic)",
+        "domain": "continuous_feasible",
+        "variant": "isomorphic",
+        "query_type": "check_sat",
+        "variables": [
+          {
+            "name": "sym_a",
+            "type": "real",
+            "min": 0.0,
+            "max": 12.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_b",
+            "type": "real",
+            "min": 0.0,
+            "max": 12.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "<=",
+            "lhs": {
+              "linear": {
+                "sym_a": 1,
+                "sym_b": 1
+              },
+              "const": 0
+            },
+            "rhs": 8
+          },
+          {
+            "op": ">=",
+            "lhs": {
+              "linear": {
+                "sym_a": 2,
+                "sym_b": 3
+              },
+              "const": 0
+            },
+            "rhs": 38
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": null
+      },
+      "failover_xor_sat_iso": {
+        "problem_id": "failover_xor_sat_iso",
+        "title": "XOR Failover & MTU Constraint (Isomorphic)",
+        "domain": "routing_redundancy",
+        "variant": "isomorphic",
+        "query_type": "find_model",
+        "variables": [
+          {
+            "name": "sym_a",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_b",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_c",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_d",
+            "type": "int",
+            "min": 1.0,
+            "max": 5.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "xor",
+            "args": [
+              "sym_a",
+              "sym_b"
+            ]
+          },
+          {
+            "op": "==",
+            "lhs": "sym_c",
+            "rhs": true
+          },
+          {
+            "op": "implies",
+            "if": "sym_b",
+            "then": {
+              "op": ">=",
+              "lhs": "sym_d",
+              "rhs": 4
+            }
+          },
+          {
+            "op": "implies",
+            "if": "sym_a",
+            "then": {
+              "op": "<=",
+              "lhs": "sym_d",
+              "rhs": 2
+            }
+          },
+          {
+            "op": ">=",
+            "lhs": "sym_d",
+            "rhs": 4
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": null
+      },
+      "verify_capacity_invalid_iso": {
+        "problem_id": "verify_capacity_invalid_iso",
+        "title": "Subtle Difference Constraint Breach (Isomorphic)",
+        "domain": "capacity_verification",
+        "variant": "isomorphic",
+        "query_type": "verify_assignment",
+        "variables": [
+          {
+            "name": "sym_a",
+            "type": "int",
+            "min": 2.0,
+            "max": 20.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_b",
+            "type": "int",
+            "min": 2.0,
+            "max": 20.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_c",
+            "type": "int",
+            "min": 2.0,
+            "max": 20.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "<=",
+            "lhs": {
+              "linear": {
+                "sym_a": 1,
+                "sym_b": 1,
+                "sym_c": 1
+              },
+              "const": 0
+            },
+            "rhs": 30
+          },
+          {
+            "op": ">=",
+            "lhs": {
+              "linear": {
+                "sym_a": 1,
+                "sym_b": -1
+              },
+              "const": 0
+            },
+            "rhs": 4
+          },
+          {
+            "op": ">",
+            "lhs": "sym_b",
+            "rhs": "sym_c"
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": {
+          "sym_a": 12,
+          "sym_b": 10,
+          "sym_c": 8
+        }
+      },
+      "knapsack_utility_max_iso": {
+        "problem_id": "knapsack_utility_max_iso",
+        "title": "Discrete Service Utility Knapsack (Isomorphic)",
+        "domain": "knapsack_sla",
+        "variant": "isomorphic",
+        "query_type": "optimize",
+        "variables": [
+          {
+            "name": "sym_a",
+            "type": "int",
+            "min": 0.0,
+            "max": 10.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_b",
+            "type": "int",
+            "min": 0.0,
+            "max": 8.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_c",
+            "type": "int",
+            "min": 0.0,
+            "max": 12.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "<=",
+            "lhs": {
+              "linear": {
+                "sym_a": 4,
+                "sym_b": 7,
+                "sym_c": 2
+              },
+              "const": 0
+            },
+            "rhs": 44
+          },
+          {
+            "op": "<=",
+            "lhs": {
+              "linear": {
+                "sym_a": 1,
+                "sym_b": 1,
+                "sym_c": 1
+              },
+              "const": 0
+            },
+            "rhs": 10
+          }
+        ],
+        "objective": {
+          "sense": "maximize",
+          "expr": {
+            "linear": {
+              "sym_a": 12,
+              "sym_b": 19,
+              "sym_c": 7
+            },
+            "const": 0
+          }
+        },
+        "candidate_assignment": null
+      },
+      "disjunctive_sum_unsat_iso": {
+        "problem_id": "disjunctive_sum_unsat_iso",
+        "title": "Disjunctive Floor vs Joint Cap Conflict (Isomorphic)",
+        "domain": "disjunctive_unsat",
+        "variant": "isomorphic",
+        "query_type": "check_sat",
+        "variables": [
+          {
+            "name": "sym_a",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_b",
+            "type": "bool",
+            "min": null,
+            "max": null,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_c",
+            "type": "int",
+            "min": 0.0,
+            "max": 8.0,
+            "unit": "",
+            "description": ""
+          },
+          {
+            "name": "sym_d",
+            "type": "int",
+            "min": 0.0,
+            "max": 8.0,
+            "unit": "",
+            "description": ""
+          }
+        ],
+        "constraints": [
+          {
+            "op": "or",
+            "args": [
+              "sym_a",
+              "sym_b"
+            ]
+          },
+          {
+            "op": "implies",
+            "if": "sym_a",
+            "then": {
+              "op": ">=",
+              "lhs": "sym_c",
+              "rhs": 6
+            }
+          },
+          {
+            "op": "implies",
+            "if": "sym_b",
+            "then": {
+              "op": ">=",
+              "lhs": "sym_d",
+              "rhs": 6
+            }
+          },
+          {
+            "op": "<=",
+            "lhs": {
+              "op": "+",
+              "args": [
+                "sym_c",
+                "sym_d"
+              ]
+            },
+            "rhs": 5
+          }
+        ],
+        "objective": null,
+        "candidate_assignment": null
+      }
+    }
+  },
+  "tasks": [
+    {
+      "taskId": "smt_01_base",
+      "stemId": "smt_01",
+      "problemId": "edge_sched_sat",
+      "variant": "base",
+      "problemSha256": "8c0b3d9edec214d7a7a61998e77531df34fef960535012733fc04923082b34e8",
+      "split": "dev",
+      "difficulty": "L1_easy",
+      "domain": "edge_scheduling",
+      "queryType": "find_model",
+      "query": "Find integer start times for tasks A (in [0, 12]) and B (in [0, 12]) in hours such that B starts at least 4 hours after A ends (duration of A is 2h, so B >= A + 6), A starts at least at hour 2, and A + B <= 14. Is the system SAT, and what valid model (A, B) satisfies all constraints?",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": null,
+      "oracleModel": {
+        "t_a": 2,
+        "t_b": 8
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_01_iso",
+      "stemId": "smt_01",
+      "problemId": "edge_sched_sat_iso",
+      "variant": "isomorphic",
+      "problemSha256": "dc947d700f338b350ed5d4827be1df31d3189f2b4f1b16a10efbcd9309c1dcfd",
+      "renameMap": {
+        "t_a": "sym_a",
+        "t_b": "sym_b"
+      },
+      "scaleFactor": 2,
+      "split": "dev",
+      "difficulty": "L1_easy",
+      "domain": "edge_scheduling",
+      "queryType": "find_model",
+      "query": "Symbolic Constraint System 'Two-Stage Edge Task Precedence (Isomorphic)' (edge_scheduling). Variables and constraints have been alpha-renamed and scaled from the original specification. Query type: find_model.\nSymbolic Constraint System: Two-Stage Edge Task Precedence (Isomorphic) (id=edge_sched_sat_iso, variant=isomorphic)\nQuery Type: find_model\nVariables & Domains:\n  - sym_a [h]: int in [0, 24]\n  - sym_b [h]: int in [0, 24]\nConstraints:\n  C1: sym_a >= 4\n  C2: sym_b >= (sym_a + 12)\n  C3: (sym_a + sym_b) <= 28",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": null,
+      "oracleModel": {
+        "sym_a": 4,
+        "sym_b": 16
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_02_base",
+      "stemId": "smt_02",
+      "problemId": "interlock_unsat",
+      "variant": "base",
+      "problemSha256": "449a26e86256f8f01a1d03f11cc8fc9c408ef5d55d6feb83e988299dd42ba9af",
+      "split": "dev",
+      "difficulty": "L2_medium",
+      "domain": "safety_interlock",
+      "queryType": "check_sat",
+      "query": "Safety interlock check over booleans active_a, active_b, backup_on and integer load in [0, 10]: (1) active_a implies active_b; (2) if active_b is true then load <= 4; (3) active_a is true AND load >= 6. Is this specification SAT or UNSAT?",
+      "expectedStatus": "UNSAT",
+      "expectedDecision": "UNSAT",
+      "expectedObjective": null,
+      "oracleModel": null,
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_02_iso",
+      "stemId": "smt_02",
+      "problemId": "interlock_unsat_iso",
+      "variant": "isomorphic",
+      "problemSha256": "83155fc8b1c9400110410451ecccb25ef6dd60b77f74fb7b3911361ca77bbba1",
+      "renameMap": {
+        "active_a": "sym_a",
+        "active_b": "sym_b",
+        "backup_on": "sym_c",
+        "load": "sym_d"
+      },
+      "scaleFactor": 1,
+      "split": "dev",
+      "difficulty": "L2_medium",
+      "domain": "safety_interlock",
+      "queryType": "check_sat",
+      "query": "Symbolic Constraint System 'Contradictory Safety Interlock Guard (Isomorphic)' (safety_interlock). Variables and constraints have been alpha-renamed and scaled from the original specification. Query type: check_sat.\nSymbolic Constraint System: Contradictory Safety Interlock Guard (Isomorphic) (id=interlock_unsat_iso, variant=isomorphic)\nQuery Type: check_sat\nVariables & Domains:\n  - sym_a: bool in {false, true}\n  - sym_b: bool in {false, true}\n  - sym_c: bool in {false, true}\n  - sym_d [kW]: int in [0, 10]\nConstraints:\n  C1: (sym_a == true) => (sym_b == true)\n  C2: (sym_b == true) => (sym_d <= 4)\n  C3: sym_a == true\n  C4: sym_d >= 6",
+      "expectedStatus": "UNSAT",
+      "expectedDecision": "UNSAT",
+      "expectedObjective": null,
+      "oracleModel": null,
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_03_base",
+      "stemId": "smt_03",
+      "problemId": "cluster_opt_sat",
+      "variant": "base",
+      "problemSha256": "35e552f88f66bd202f9f0b7f9154b5d04ea827c712f9b122b77dd833fada8fcc",
+      "split": "dev",
+      "difficulty": "L2_medium",
+      "domain": "cluster_budget",
+      "queryType": "optimize",
+      "query": "Optimize GPU/CPU worker allocation: x_small in [0, 8], x_large in [0, 6]. Total throughput 3*x_small + 7*x_large must be >= 28, and total rack slots x_small + 2*x_large <= 10. Minimize total power cost 15*x_small + 38*x_large.",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": 143.0,
+      "oracleModel": {
+        "x_small": 7,
+        "x_large": 1
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_03_iso",
+      "stemId": "smt_03",
+      "problemId": "cluster_opt_sat_iso",
+      "variant": "isomorphic",
+      "problemSha256": "5b3014c6f8e44843c0d241c4da02e5307d8ecf2ece1830e0d1fd543b7ba2cb45",
+      "renameMap": {
+        "x_small": "sym_a",
+        "x_large": "sym_b"
+      },
+      "scaleFactor": 2,
+      "split": "dev",
+      "difficulty": "L2_medium",
+      "domain": "cluster_budget",
+      "queryType": "optimize",
+      "query": "Symbolic Constraint System 'Worker Mix Power Minimization (Isomorphic)' (cluster_budget). Variables and constraints have been alpha-renamed and scaled from the original specification. Query type: optimize.\nSymbolic Constraint System: Worker Mix Power Minimization (Isomorphic) (id=cluster_opt_sat_iso, variant=isomorphic)\nQuery Type: optimize\nVariables & Domains:\n  - sym_a [nodes]: int in [0, 16]\n  - sym_b [nodes]: int in [0, 12]\nConstraints:\n  C1: 3*sym_a + 7*sym_b >= 56\n  C2: sym_a + 2*sym_b <= 20\nObjective: minimize 15*sym_a + 38*sym_b",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": 286.0,
+      "oracleModel": {
+        "sym_a": 14,
+        "sym_b": 2
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_04_base",
+      "stemId": "smt_04",
+      "problemId": "verify_policy_valid",
+      "variant": "base",
+      "problemSha256": "1ab72c3b17f71b8797e2aebdb9e385ef1cf85ccfefafa8baace3cbc9e6905672",
+      "split": "dev",
+      "difficulty": "L1_easy",
+      "domain": "access_policy",
+      "queryType": "verify_assignment",
+      "query": "Verify candidate assignment {port_a: 3, port_b: 5, encrypted: true} against constraints: port_a, port_b in [1, 8], port_a != port_b, port_a + port_b >= 8, and (encrypted == true) implies (port_b <= 6). Answer VALID_SAT or INVALID_UNSAT.",
+      "expectedStatus": "SAT",
+      "expectedDecision": "VALID_SAT",
+      "expectedObjective": null,
+      "oracleModel": {
+        "port_a": 3,
+        "port_b": 5,
+        "encrypted": true
+      },
+      "oracleBackend": "formal_verifier",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_04_iso",
+      "stemId": "smt_04",
+      "problemId": "verify_policy_valid_iso",
+      "variant": "isomorphic",
+      "problemSha256": "0181364efe591e9c19b9336941fb0922c28b61a35c35e4a738dc4d294e6fb9f1",
+      "renameMap": {
+        "port_a": "sym_a",
+        "port_b": "sym_b",
+        "encrypted": "sym_c"
+      },
+      "scaleFactor": 1,
+      "split": "dev",
+      "difficulty": "L1_easy",
+      "domain": "access_policy",
+      "queryType": "verify_assignment",
+      "query": "Symbolic Constraint System 'Firewall Port Policy Verification (Isomorphic)' (access_policy). Variables and constraints have been alpha-renamed and scaled from the original specification. Query type: verify_assignment.\nSymbolic Constraint System: Firewall Port Policy Verification (Isomorphic) (id=verify_policy_valid_iso, variant=isomorphic)\nQuery Type: verify_assignment\nVariables & Domains:\n  - sym_a: int in [1, 8]\n  - sym_b: int in [1, 8]\n  - sym_c: bool in {false, true}\nConstraints:\n  C1: ALL_DIFFERENT(sym_a, sym_b)\n  C2: (sym_a + sym_b) >= 8\n  C3: (sym_c == true) => (sym_b <= 6)\nCandidate Assignment: {\"sym_a\": 3, \"sym_b\": 5, \"sym_c\": true}",
+      "expectedStatus": "SAT",
+      "expectedDecision": "VALID_SAT",
+      "expectedObjective": null,
+      "oracleModel": {
+        "sym_a": 3,
+        "sym_b": 5,
+        "sym_c": true
+      },
+      "oracleBackend": "formal_verifier",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_05_base",
+      "stemId": "smt_05",
+      "problemId": "makespan_3task_opt",
+      "variant": "base",
+      "problemSha256": "413b4d3a5770194ad76739917819bc0e38c904332569643409912532e638cfc4",
+      "split": "held-out",
+      "difficulty": "L3_hard",
+      "domain": "pipeline_makespan",
+      "queryType": "optimize",
+      "query": "Minimize completion slot of 3 tasks s1, s2, s3 in [0, 20]: s1, s2, s3 must all start at distinct time slots (all_different), s2 >= s1 + 3, s3 >= s2 + 2, and either s1 >= 2 or s3 <= 9. Minimize objective s3.",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": 5.0,
+      "oracleModel": {
+        "s1": 0,
+        "s2": 3,
+        "s3": 5
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_05_iso",
+      "stemId": "smt_05",
+      "problemId": "makespan_3task_opt_iso",
+      "variant": "isomorphic",
+      "problemSha256": "78351603602e7bcbeeec1ccea0c65027b850cf249dde8fc5405db3cb7fc484c6",
+      "renameMap": {
+        "s1": "sym_a",
+        "s2": "sym_b",
+        "s3": "sym_c"
+      },
+      "scaleFactor": 2,
+      "split": "held-out",
+      "difficulty": "L3_hard",
+      "domain": "pipeline_makespan",
+      "queryType": "optimize",
+      "query": "Symbolic Constraint System '3-Stage Distinct-Slot Pipeline (Isomorphic)' (pipeline_makespan). Variables and constraints have been alpha-renamed and scaled from the original specification. Query type: optimize.\nSymbolic Constraint System: 3-Stage Distinct-Slot Pipeline (Isomorphic) (id=makespan_3task_opt_iso, variant=isomorphic)\nQuery Type: optimize\nVariables & Domains:\n  - sym_a: int in [0, 40]\n  - sym_b: int in [0, 40]\n  - sym_c: int in [0, 40]\nConstraints:\n  C1: ALL_DIFFERENT(sym_a, sym_b, sym_c)\n  C2: sym_b >= (sym_a + 6)\n  C3: sym_c >= (sym_b + 4)\n  C4: (sym_a >= 4 OR sym_c <= 18)\nObjective: minimize sym_c",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": 10.0,
+      "oracleModel": {
+        "sym_a": 0,
+        "sym_b": 6,
+        "sym_c": 10
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_06_base",
+      "stemId": "smt_06",
+      "problemId": "channel_pigeonhole_unsat",
+      "variant": "base",
+      "problemSha256": "6d42bdf00e81915582c43b45feca36d55a76db3a13b523a980cad6146069bcb6",
+      "split": "held-out",
+      "difficulty": "L3_hard",
+      "domain": "pigeonhole_unsat",
+      "queryType": "check_sat",
+      "query": "Resource channel assignment: 4 channels c1, c2, c3, c4 each in integer domain [1, 3] must all be pairwise distinct (all_different(c1, c2, c3, c4)), with c1 + c2 <= 5. Is this SAT or UNSAT?",
+      "expectedStatus": "UNSAT",
+      "expectedDecision": "UNSAT",
+      "expectedObjective": null,
+      "oracleModel": null,
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_06_iso",
+      "stemId": "smt_06",
+      "problemId": "channel_pigeonhole_unsat_iso",
+      "variant": "isomorphic",
+      "problemSha256": "5d90dca1707e13eb778fbe0d36be36aaf365962549ec8c9d12f863194f62c881",
+      "renameMap": {
+        "c1": "sym_a",
+        "c2": "sym_b",
+        "c3": "sym_c",
+        "c4": "sym_d"
+      },
+      "scaleFactor": 3,
+      "split": "held-out",
+      "difficulty": "L3_hard",
+      "domain": "pigeonhole_unsat",
+      "queryType": "check_sat",
+      "query": "Symbolic Constraint System '4-Channel 3-Band Pigeonhole Conflict (Isomorphic)' (pigeonhole_unsat). Variables and constraints have been alpha-renamed and scaled from the original specification. Query type: check_sat.\nSymbolic Constraint System: 4-Channel 3-Band Pigeonhole Conflict (Isomorphic) (id=channel_pigeonhole_unsat_iso, variant=isomorphic)\nQuery Type: check_sat\nVariables & Domains:\n  - sym_a: int in [3, 9]\n  - sym_b: int in [3, 9]\n  - sym_c: int in [3, 9]\n  - sym_d: int in [3, 9]\nConstraints:\n  C1: ALL_DIFFERENT(sym_a, sym_b, sym_c, sym_d)\n  C2: (sym_a + sym_b) <= 15",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": null,
+      "oracleModel": {
+        "sym_a": 3,
+        "sym_b": 4,
+        "sym_c": 5,
+        "sym_d": 6
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_07_base",
+      "stemId": "smt_07",
+      "problemId": "real_blend_opt",
+      "variant": "base",
+      "problemSha256": "58ce9c61bbd64f9abf0191226c54f930a1e342bc9f82c0313c5a480b0f20ed22",
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "domain": "continuous_blend",
+      "queryType": "optimize",
+      "query": "Continuous QF_LRA fuel/thermal blend: continuous reals r1 in [0, 10] and r2 in [0, 10]. Requirements: r1 + r2 >= 8, 2*r1 + r2 >= 11, and r2 >= 2. Minimize cost 5*r1 + 3*r2.",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": 30.0,
+      "oracleModel": {
+        "r1": 3.0,
+        "r2": 5.0
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_07_iso",
+      "stemId": "smt_07",
+      "problemId": "real_blend_opt_iso",
+      "variant": "isomorphic",
+      "problemSha256": "08a0d0583124e47553c615a510e13ac366b6174b490c72058efcb271c96003b0",
+      "renameMap": {
+        "r1": "sym_a",
+        "r2": "sym_b"
+      },
+      "scaleFactor": 2,
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "domain": "continuous_blend",
+      "queryType": "optimize",
+      "query": "Symbolic Constraint System 'Continuous Linear Thermal Blend (Isomorphic)' (continuous_blend). Variables and constraints have been alpha-renamed and scaled from the original specification. Query type: optimize.\nSymbolic Constraint System: Continuous Linear Thermal Blend (Isomorphic) (id=real_blend_opt_iso, variant=isomorphic)\nQuery Type: optimize\nVariables & Domains:\n  - sym_a [L]: real in [0, 20]\n  - sym_b [L]: real in [0, 20]\nConstraints:\n  C1: sym_a + sym_b >= 16\n  C2: 2*sym_a + sym_b >= 22\n  C3: sym_b >= 4\nObjective: minimize 5*sym_a + 3*sym_b",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": 60.0,
+      "oracleModel": {
+        "sym_a": 6.0,
+        "sym_b": 10.0
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_08_base",
+      "stemId": "smt_08",
+      "problemId": "real_infeasible_unsat",
+      "variant": "base",
+      "problemSha256": "17cd7c940eae29c6ddda4174d30322a593c1eeb39b01d13216aea40bbaa2537a",
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "domain": "continuous_feasible",
+      "queryType": "check_sat",
+      "query": "Continuous QF_LRA feasibility check: reals u in [0, 6] and v in [0, 6] such that u + v <= 4 and 2*u + 3*v >= 19. Is this system SAT or UNSAT?",
+      "expectedStatus": "UNSAT",
+      "expectedDecision": "UNSAT",
+      "expectedObjective": null,
+      "oracleModel": null,
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_08_iso",
+      "stemId": "smt_08",
+      "problemId": "real_infeasible_unsat_iso",
+      "variant": "isomorphic",
+      "problemSha256": "5ed95d080647e1be5cbcbee5c5eadc5c42ea3f73996c57834bc6252cc2117b2c",
+      "renameMap": {
+        "u": "sym_a",
+        "v": "sym_b"
+      },
+      "scaleFactor": 2,
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "domain": "continuous_feasible",
+      "queryType": "check_sat",
+      "query": "Symbolic Constraint System 'Infeasible Real Bandwidth Bounds (Isomorphic)' (continuous_feasible). Variables and constraints have been alpha-renamed and scaled from the original specification. Query type: check_sat.\nSymbolic Constraint System: Infeasible Real Bandwidth Bounds (Isomorphic) (id=real_infeasible_unsat_iso, variant=isomorphic)\nQuery Type: check_sat\nVariables & Domains:\n  - sym_a: real in [0, 12]\n  - sym_b: real in [0, 12]\nConstraints:\n  C1: sym_a + sym_b <= 8\n  C2: 2*sym_a + 3*sym_b >= 38",
+      "expectedStatus": "UNSAT",
+      "expectedDecision": "UNSAT",
+      "expectedObjective": null,
+      "oracleModel": null,
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_09_base",
+      "stemId": "smt_09",
+      "problemId": "failover_xor_sat",
+      "variant": "base",
+      "problemSha256": "46c11b42c86e07e2188c84aee93ff38b475f6788b6aaea968cad6ab90f61b4f7",
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "domain": "routing_redundancy",
+      "queryType": "find_model",
+      "query": "Boolean + Integer failover routing: booleans link_primary, link_backup, audit_flag and integer mtu in [1, 5]. Rules: (link_primary XOR link_backup) must hold; audit_flag == true; if link_backup is true then mtu >= 4; if link_primary is true then mtu <= 2; also mtu >= 4. Find a valid satisfying model.",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": null,
+      "oracleModel": {
+        "link_primary": false,
+        "link_backup": true,
+        "audit_flag": true,
+        "mtu": 4
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_09_iso",
+      "stemId": "smt_09",
+      "problemId": "failover_xor_sat_iso",
+      "variant": "isomorphic",
+      "problemSha256": "61c2ebcefe7f94974f0f7d2f945dc65be38cfdffc8c18559ef53caf13b2c90c0",
+      "renameMap": {
+        "link_primary": "sym_a",
+        "link_backup": "sym_b",
+        "audit_flag": "sym_c",
+        "mtu": "sym_d"
+      },
+      "scaleFactor": 1,
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "domain": "routing_redundancy",
+      "queryType": "find_model",
+      "query": "Symbolic Constraint System 'XOR Failover & MTU Constraint (Isomorphic)' (routing_redundancy). Variables and constraints have been alpha-renamed and scaled from the original specification. Query type: find_model.\nSymbolic Constraint System: XOR Failover & MTU Constraint (Isomorphic) (id=failover_xor_sat_iso, variant=isomorphic)\nQuery Type: find_model\nVariables & Domains:\n  - sym_a: bool in {false, true}\n  - sym_b: bool in {false, true}\n  - sym_c: bool in {false, true}\n  - sym_d: int in [1, 5]\nConstraints:\n  C1: (sym_a == true XOR sym_b == true)\n  C2: sym_c == true\n  C3: (sym_b == true) => (sym_d >= 4)\n  C4: (sym_a == true) => (sym_d <= 2)\n  C5: sym_d >= 4",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": null,
+      "oracleModel": {
+        "sym_a": false,
+        "sym_b": true,
+        "sym_c": true,
+        "sym_d": 4
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_10_base",
+      "stemId": "smt_10",
+      "problemId": "verify_capacity_invalid",
+      "variant": "base",
+      "problemSha256": "55f1702f291af1e27f1336d692c423927d76fced4102b8e8f145625104489591",
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "domain": "capacity_verification",
+      "queryType": "verify_assignment",
+      "query": "Verify candidate assignment {q_a: 6, q_b: 5, q_c: 4} for integer variables in [1, 10] with constraints: q_a + q_b + q_c <= 15, q_a - q_b >= 2, and q_b > q_c. Answer VALID_SAT or INVALID_UNSAT.",
+      "expectedStatus": "UNSAT",
+      "expectedDecision": "INVALID_UNSAT",
+      "expectedObjective": null,
+      "oracleModel": {
+        "q_a": 6,
+        "q_b": 5,
+        "q_c": 4
+      },
+      "oracleBackend": "formal_verifier",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_10_iso",
+      "stemId": "smt_10",
+      "problemId": "verify_capacity_invalid_iso",
+      "variant": "isomorphic",
+      "problemSha256": "7ae2b6f2624cf24ec4adc592142c1479a86892cb953a7859eaa06cf905ef4231",
+      "renameMap": {
+        "q_a": "sym_a",
+        "q_b": "sym_b",
+        "q_c": "sym_c"
+      },
+      "scaleFactor": 2,
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "domain": "capacity_verification",
+      "queryType": "verify_assignment",
+      "query": "Symbolic Constraint System 'Subtle Difference Constraint Breach (Isomorphic)' (capacity_verification). Variables and constraints have been alpha-renamed and scaled from the original specification. Query type: verify_assignment.\nSymbolic Constraint System: Subtle Difference Constraint Breach (Isomorphic) (id=verify_capacity_invalid_iso, variant=isomorphic)\nQuery Type: verify_assignment\nVariables & Domains:\n  - sym_a: int in [2, 20]\n  - sym_b: int in [2, 20]\n  - sym_c: int in [2, 20]\nConstraints:\n  C1: sym_a + sym_b + sym_c <= 30\n  C2: sym_a - sym_b >= 4\n  C3: sym_b > sym_c\nCandidate Assignment: {\"sym_a\": 12, \"sym_b\": 10, \"sym_c\": 8}",
+      "expectedStatus": "UNSAT",
+      "expectedDecision": "INVALID_UNSAT",
+      "expectedObjective": null,
+      "oracleModel": {
+        "sym_a": 12,
+        "sym_b": 10,
+        "sym_c": 8
+      },
+      "oracleBackend": "formal_verifier",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_11_base",
+      "stemId": "smt_11",
+      "problemId": "knapsack_utility_max",
+      "variant": "base",
+      "problemSha256": "32e4bac4d8afbcedb9cd2d2c01c497e1c6bb5c0a52fc0543086c0f383c842b6b",
+      "split": "held-out",
+      "difficulty": "L3_hard",
+      "domain": "knapsack_sla",
+      "queryType": "optimize",
+      "query": "Maximize SLA utility 12*m1 + 19*m2 + 7*m3 subject to integers m1 in [0, 5], m2 in [0, 4], m3 in [0, 6], total memory 4*m1 + 7*m2 + 2*m3 <= 22, and m1 + m2 + m3 <= 5.",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": 64.0,
+      "oracleModel": {
+        "m1": 1,
+        "m2": 2,
+        "m3": 2
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_11_iso",
+      "stemId": "smt_11",
+      "problemId": "knapsack_utility_max_iso",
+      "variant": "isomorphic",
+      "problemSha256": "976157409e3c6daa2f6a761b33baebbf5b9b718c73757e6422736d9cb1af21e5",
+      "renameMap": {
+        "m1": "sym_a",
+        "m2": "sym_b",
+        "m3": "sym_c"
+      },
+      "scaleFactor": 2,
+      "split": "held-out",
+      "difficulty": "L3_hard",
+      "domain": "knapsack_sla",
+      "queryType": "optimize",
+      "query": "Symbolic Constraint System 'Discrete Service Utility Knapsack (Isomorphic)' (knapsack_sla). Variables and constraints have been alpha-renamed and scaled from the original specification. Query type: optimize.\nSymbolic Constraint System: Discrete Service Utility Knapsack (Isomorphic) (id=knapsack_utility_max_iso, variant=isomorphic)\nQuery Type: optimize\nVariables & Domains:\n  - sym_a: int in [0, 10]\n  - sym_b: int in [0, 8]\n  - sym_c: int in [0, 12]\nConstraints:\n  C1: 4*sym_a + 7*sym_b + 2*sym_c <= 44\n  C2: sym_a + sym_b + sym_c <= 10\nObjective: maximize 12*sym_a + 19*sym_b + 7*sym_c",
+      "expectedStatus": "SAT",
+      "expectedDecision": "SAT",
+      "expectedObjective": 129.0,
+      "oracleModel": {
+        "sym_a": 7,
+        "sym_b": 2,
+        "sym_c": 1
+      },
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_12_base",
+      "stemId": "smt_12",
+      "problemId": "disjunctive_sum_unsat",
+      "variant": "base",
+      "problemSha256": "64648d3f68a4d0746b9fed000f04aefd7e660e36685a451ac93a31441edbf062",
+      "split": "held-out",
+      "difficulty": "L3_hard",
+      "domain": "disjunctive_unsat",
+      "queryType": "check_sat",
+      "query": "Check satisfiability of booleans p, q and integers x, y in [0, 8]: (p OR q), (p implies x >= 6), (q implies y >= 6), AND x + y <= 5. Is this SAT or UNSAT?",
+      "expectedStatus": "UNSAT",
+      "expectedDecision": "UNSAT",
+      "expectedObjective": null,
+      "oracleModel": null,
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    },
+    {
+      "taskId": "smt_12_iso",
+      "stemId": "smt_12",
+      "problemId": "disjunctive_sum_unsat_iso",
+      "variant": "isomorphic",
+      "problemSha256": "6a9eb338f2219397218aaaf1b46486e46ab81f8d1dd926ac17020c2a49f93a80",
+      "renameMap": {
+        "p": "sym_a",
+        "q": "sym_b",
+        "x": "sym_c",
+        "y": "sym_d"
+      },
+      "scaleFactor": 1,
+      "split": "held-out",
+      "difficulty": "L3_hard",
+      "domain": "disjunctive_unsat",
+      "queryType": "check_sat",
+      "query": "Symbolic Constraint System 'Disjunctive Floor vs Joint Cap Conflict (Isomorphic)' (disjunctive_unsat). Variables and constraints have been alpha-renamed and scaled from the original specification. Query type: check_sat.\nSymbolic Constraint System: Disjunctive Floor vs Joint Cap Conflict (Isomorphic) (id=disjunctive_sum_unsat_iso, variant=isomorphic)\nQuery Type: check_sat\nVariables & Domains:\n  - sym_a: bool in {false, true}\n  - sym_b: bool in {false, true}\n  - sym_c: int in [0, 8]\n  - sym_d: int in [0, 8]\nConstraints:\n  C1: (sym_a == true OR sym_b == true)\n  C2: (sym_a == true) => (sym_c >= 6)\n  C3: (sym_b == true) => (sym_d >= 6)\n  C4: (sym_c + sym_d) <= 5",
+      "expectedStatus": "UNSAT",
+      "expectedDecision": "UNSAT",
+      "expectedObjective": null,
+      "oracleModel": null,
+      "oracleBackend": "stdlib_smt_exact",
+      "oracleVersion": "ncas-smt-oracle/1.0.0"
+    }
+  ],
+  "summary": {
+    "totalTasks": 24,
+    "devTasks": 8,
+    "heldOutTasks": 16,
+    "problemsCount": 12
+  }
+}

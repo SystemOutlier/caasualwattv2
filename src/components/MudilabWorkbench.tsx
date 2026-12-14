@@ -51,6 +51,7 @@ import { OLLAMA_MODELS } from '../data/models';
 import { MudilabParetoChart, SimpleMarkdownViewer } from './MudilabChartsAndDocs';
 import { MudilabEvaluatorAuditPanel } from './MudilabEvaluatorAuditPanel';
 import { LlamaServerControlCard, type LlamaServerStatusSnapshot } from './LlamaServerControlCard';
+import { GeneralizationLabPanel } from './GeneralizationLabPanel';
 import { getQualityDisplayDescriptor, normalizeRawQualityStatus } from '../utils/energyCalculator';
 
 interface MudilabWorkbenchProps {
@@ -67,7 +68,8 @@ type SubView =
   | 'evaluator_audit'
   | 'datasets_certifier'
   | 'bug_register'
-  | 'thesis_report';
+  | 'thesis_report'
+  | 'generalization';
 
 const BRANCH_LABELS: Record<MudilabBranch, { it: string; en: string }> = {
   cond_prob: { it: 'Prob. Condizionata', en: 'Conditional Prob.' },
@@ -1041,6 +1043,11 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
       id: 'thesis_report',
       label: isIt ? 'Relazione & Audit 321 Run' : 'Report & 321-Run Audit',
       icon: <BookOpen className="w-3.5 h-3.5" />
+    },
+    {
+      id: 'generalization',
+      label: isIt ? 'Estensioni: SCM & SMT' : 'Generalization: SCM & SMT',
+      icon: <Layers className="w-3.5 h-3.5" />
     }
   ];
 
@@ -3819,6 +3826,13 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
             )}
           </div>
         </div>
+      )}
+      {subView === 'generalization' && (
+        <GeneralizationLabPanel
+          lang={lang}
+          serverConfig={serverConfig}
+          llamaServerStatus={llamaServerStatus}
+        />
       )}
     </div>
   );

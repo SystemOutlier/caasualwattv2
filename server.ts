@@ -13,6 +13,7 @@ import {
 } from './src/utils/semanticJudge';
 import type { MaefSemanticJudgeRequest, MaefTaskClass } from './src/types';
 import { registerMudilabRoutes } from './src/server/mudilabService';
+import { registerGeneralizationRoutes } from './src/server/ncasGeneralizationService';
 
 const execFileAsync = promisify(execFile);
 
@@ -4667,6 +4668,13 @@ print(json.dumps({
         return null;
       }
     },
+    getBridgeUrl: () => {
+      const { targetUrl } = resolveValidatedBridgeTarget();
+      return targetUrl || null;
+    }
+  });
+
+  registerGeneralizationRoutes(app, {
     getBridgeUrl: () => {
       const { targetUrl } = resolveValidatedBridgeTarget();
       return targetUrl || null;

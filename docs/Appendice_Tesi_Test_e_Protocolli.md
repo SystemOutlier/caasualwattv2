@@ -19,7 +19,7 @@ PYTHONPATH=casualwatt_core/src python3 -m unittest discover \
 | :--- | :---: | :--- |
 | `test_workloads_evaluation.py` | `16` | Adattatore workload, Ollama, stimatori, P4.12, Pareto, MAEF e **Dual-ECPC** / $\bar{E}_{\text{correct}}$ |
 | `test_baseline_protocol.py` | `13` | Protocollo `baseline-v2` pre/post, semi-range P4.12, diagnostica derive, controllo quiescenza |
-| `test_independent_methods.py` | `11` | Implementazioni *clean-room*: TokenPowerBench Eq. (1), SweetSpot Eq. (5)–(6), ML.ENERGY, Rete V3.2 |
+| `test_independent_methods.py` | `11` | Implementazioni *clean-room*: TokenPowerBench Eq. (1), SweetSpot Eq. (5)–(6), ML.ENERGY, modello di rete |
 | `test_tool_comparison_study.py` | `11` | Orchestratore multi-strumento, audit `v2` vs `v1`, Dual-ECPC + soglia `80%`, EcoLogits, TPB live |
 | `test_domain_and_gating.py` | `10` | Immutabilità domini fisici, matrice di capacità e Quality Gate a 3 stati *fail-closed* |
 | `test_providers_contracts.py` | `9` | Contratti sensori Windows EMI, Linux RAPL (fixture `sysfs` + *wraparound*), unità GPU NVML, PawnIO |
@@ -55,11 +55,11 @@ PYTHONPATH=casualwatt_core/src python3 -m unittest discover \
 
 | Ambiente / Campagna | Hardware / Target | Sistema Operativo | Sensore / Dominio | Strumenti e Versioni | Stato Quiescenza |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Windows 11 CPU (Tri-Env, Fase 2, $T=0.7$) | Intel Core i9-13900HK (AC) | Windows 11 (`10.0.26300`) | EMI (`cpu_package`, pWh) | CasualWatt V4, Ollama | Profilo Bilanciato (`cpu_busy = 3.4%`) |
-| Windows 11 CPU + Cloud Multi-Tool | Intel Core i9-13900HK (AC) | Windows 11 (`10.0.26300`) | EMI + MSR (`cpu_package`) | CW V4, EnergiBridge v0.0.7, CodeCarbon 3.3.3, EcoLogits 0.12.0, Python 3.15.2 | `quiet_ready = True` (`cpu_idle = 99.2%`) |
-| Linux Live CPU (Tri-Env, Fase 2) | Intel Core i9-13900HK (AC) | Linux Mint 22.3 Live USB | RAPL (`cpu_package`, $\mu$J) | CasualWatt V4, Ollama | Live OS (`cpu_busy = 9.3%`, C-state drift) |
-| Google Colab GPU (Tri-Env, CodeCarbon) | NVIDIA Tesla T4 (16 GB) | Ubuntu Linux (Colab VM) | NVML (`gpu_board`, mJ) | CasualWatt V4, `pynvml`, CodeCarbon | Stabile ($\text{CV} \le 1.86\%$, $\text{Der.} \le 0.68\%$) |
-| Cloud API (OpenRouter + Google AI) | `deepseek-chat`, `llama-3.1-8b`, `gpt-4o-mini`, `gemini-3.5-flash-lite` | Remoto (HTTPS) | `cloud_server` + `network` | CasualWatt V4 (T2 Roofline / T3 EcoLogits / Rete V3.2) | Multi-tenant remoto (`MODELLED`) |
+| Windows 11 CPU (Tri-Env, Fase 2, $T=0.7$) | Intel Core i9-13900HK (AC) | Windows 11 (`10.0.26300`) | EMI (`cpu_package`, pWh) | CasualWatt, Ollama | Profilo Bilanciato (`cpu_busy = 3.4%`) |
+| Windows 11 CPU + Cloud Multi-Tool | Intel Core i9-13900HK (AC) | Windows 11 (`10.0.26300`) | EMI + MSR (`cpu_package`) | CasualWatt, EnergiBridge v0.0.7, CodeCarbon 3.3.3, EcoLogits 0.12.0, Python 3.15.2 | `quiet_ready = True` (`cpu_idle = 99.2%`) |
+| Linux Live CPU (Tri-Env, Fase 2) | Intel Core i9-13900HK (AC) | Linux Mint 22.3 Live USB | RAPL (`cpu_package`, $\mu$J) | CasualWatt, Ollama | Live OS (`cpu_busy = 9.3%`, C-state drift) |
+| Google Colab GPU (Tri-Env, CodeCarbon) | NVIDIA Tesla T4 (16 GB) | Ubuntu Linux (Colab VM) | NVML (`gpu_board`, mJ) | CasualWatt, `pynvml`, CodeCarbon | Stabile ($\text{CV} \le 1.86\%$, $\text{Der.} \le 0.68\%$) |
+| Cloud API (OpenRouter + Google AI) | `deepseek-chat`, `llama-3.1-8b`, `gpt-4o-mini`, `gemini-3.5-flash-lite` | Remoto (HTTPS) | `cloud_server` + `network` | CasualWatt (T2 Roofline / T3 EcoLogits / Rete) | Multi-tenant remoto (`MODELLED`) |
 
 ### Comandi CLI Riproducibili delle Campagne
 

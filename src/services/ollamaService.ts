@@ -249,6 +249,131 @@ export class OllamaService {
     }
   }
 
+  static async getLlamaServerStatus(port?: number): Promise<{
+    running: boolean;
+    loading: boolean;
+    managedByServer: boolean;
+    pid: number | null;
+    targetUrl: string;
+    model: string;
+    activeModel: string | null;
+    port: number;
+    ctxSize: number;
+    ngl: number;
+    startedAt: string | null;
+    lastCode: string | null;
+    lastError: string | null;
+    lastSuggestion: string | null;
+  } | null> {
+    try {
+      const qs = typeof port === 'number' && Number.isInteger(port) ? `?port=${port}` : '';
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
+      const res = await fetch(`/api/llama-server/status${qs}`, {
+        method: 'GET',
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      const parsed = await this.parseJsonResponse<any>(res);
+      if (!parsed.okJson || !parsed.data) return null;
+      return {
+        running: Boolean(parsed.data.running),
+        loading: Boolean(parsed.data.loading),
+        managedByServer: Boolean(parsed.data.managedByServer),
+        pid: typeof parsed.data.pid === 'number' ? parsed.data.pid : null,
+        targetUrl: String(parsed.data.targetUrl || `http://127.0.0.1:${port || 8081}`),
+        model: String(parsed.data.model || 'qwen3.5:4b'),
+        activeModel: typeof parsed.data.activeModel === 'string' ? parsed.data.activeModel : null,
+        port: Number(parsed.data.port || port || 8081),
+        ctxSize: Number(parsed.data.ctxSize || 8192),
+        ngl: Number(parsed.data.ngl ?? 0),
+        startedAt: typeof parsed.data.startedAt === 'string' ? parsed.data.startedAt : null,
+        lastCode: typeof parsed.data.lastCode === 'string' ? parsed.data.lastCode : null,
+        lastError: typeof parsed.data.lastError === 'string' ? parsed.data.lastError : null,
+        lastSuggestion: typeof parsed.data.lastSuggestion === 'string' ? parsed.data.lastSuggestion : null
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  static async startLlamaServer(params?: {
+    model?: string;
+    port?: number;
+    ctxSize?: number;
+    ngl?: number;
+  }): Promise<{
+    ok: boolean;
+    running: boolean;
+    loading?: boolean;
+    started?: boolean;
+    alreadyRunning?: boolean;
+    managedByServer?: boolean;
+    pid?: number | null;
+    targetUrl?: string;
+    model?: string;
+    activeModel?: string | null;
+    port?: number;
+    code?: string;
+    error?: string;
+    suggestion?: string;
+  }> {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 26_000);
+      const res = await fetch('/api/llama-server/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params || {}),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      const parsed = await this.parseJsonResponse<any>(res);
+      if (!parsed.okJson || !parsed.data) {
+        return { ok: false, running: false, error: `HTTP ${res.status}` };
+      }
+      return {
+        ok: Boolean(parsed.data.ok),
+        running: Boolean(parsed.data.running),
+        loading: Boolean(parsed.data.loading),
+        started: Boolean(parsed.data.started),
+        alreadyRunning: Boolean(parsed.data.alreadyRunning),
+        managedByServer: Boolean(parsed.data.managedByServer),
+        pid: typeof parsed.data.pid === 'number' ? parsed.data.pid : null,
+        targetUrl: typeof parsed.data.targetUrl === 'string' ? parsed.data.targetUrl : undefined,
+        model: typeof parsed.data.model === 'string' ? parsed.data.model : undefined,
+        activeModel: typeof parsed.data.activeModel === 'string' ? parsed.data.activeModel : null,
+        port: typeof parsed.data.port === 'number' ? parsed.data.port : undefined,
+        code: typeof parsed.data.code === 'string' ? parsed.data.code : undefined,
+        error: typeof parsed.data.error === 'string' ? parsed.data.error : undefined,
+        suggestion: typeof parsed.data.suggestion === 'string' ? parsed.data.suggestion : undefined
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        running: false,
+        error: err?.name === 'AbortError' ? 'Timeout avvio llama-server.' : err?.message || 'Errore di rete'
+      };
+    }
+  }
+
+  static async stopLlamaServer(): Promise<{ ok: boolean; stopped: boolean }> {
+    try {
+      const res = await fetch('/api/llama-server/stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      const parsed = await this.parseJsonResponse<{ ok?: boolean; stopped?: boolean }>(res);
+      return {
+        ok: Boolean(res.ok && parsed.data?.ok),
+        stopped: Boolean(parsed.data?.stopped)
+      };
+    } catch {
+      return { ok: false, stopped: false };
+    }
+  }
+
   static mapBridgeDomain(provider?: string, domain?: string): EnergyDomain {
     const p = (provider || '').toLowerCase();
     const d = (domain || '').toLowerCase();

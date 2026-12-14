@@ -1,6 +1,6 @@
 # Capitolo X — Modellazione e Stima del Consumo Energetico di Rete nell'Inferenza di Sistemi Software e AI
 
-> **Stato del documento:** Bozza strutturata pronta per l'inserimento nella tesi (allineata all'implementazione verificata di **CasualWatt V3.2**).  
+> **Stato del documento:** Bozza strutturata pronta per l'inserimento nella tesi (allineata all'implementazione verificata di **CasualWatt**).  
 > **Principio di tracciabilità metrologica:** Tutte le grandezze di rete trattate in questo capitolo sono **stime modellate** (`kind = "modelled"`, `experimentally_validated = False`, `qualified_for_gum = False`) e **non** misure strumentali dirette su hardware locale. Ogni costante numerica riportata è verificata rispetto alla fonte primaria citata.
 
 ---
@@ -11,7 +11,7 @@ Nella valutazione sperimentale del consumo energetico di applicazioni software e
 
 Tuttavia, a differenza dell'energia assorbita dalla CPU o dalla GPU locale — direttamente accessibile tramite contatori hardware integrati (Intel/AMD RAPL, Windows Energy Metering Interface, NVIDIA NVML, AMD SMI) o wattmetri esterni — l'energia consumata dall'infrastruttura di rete distribuita tra il client e il server remoto **non è osservabile con un sensore fisico locale**. Il dispositivo dell'utente può misurare al più la potenza assorbita dalla propria scheda di rete locale (NIC / modulo Wi-Fi) o dal router domestico (*Customer Premises Equipment*, CPE) se collegato a un misuratore esterno, ma non l'energia dissipata negli apparati condivisi degli operatori di telecomunicazioni (OLT, DSLAM, stazioni radio base, switch metropolitani e router *core*).
 
-Per questa ragione, l'architettura metrologica di **CasualWatt V3** adotta una rigorosa **separazione dei domini energetici**:
+Per questa ragione, l'architettura metrologica di **CasualWatt** adotta una rigorosa **separazione dei domini energetici**:
 1. **`client_hardware`:** energia misurata fisicamente sull'host locale (CPU, GPU, piattaforma) durante l'esecuzione del carico;
 2. **`cloud_server`:** energia analiticamente modellata per il calcolo lato data center remoto (es. classe C5 / EcoLogits);
 3. **`network` / `network_nic`:** energia **modellata** attribuita al trasporto dei dati in rete.
@@ -43,7 +43,7 @@ Ne deriva una distinzione concettuale essenziale per l'interpretazione dei risul
 
 ### X.2.3 Non Intercambiabilità dei Perimetri di Sistema: il Caso Aslan (2018) vs Baliga (2011)
 
-Un errore frequente nella modellazione software del consumo di rete consiste nel trattare coefficienti tratti da studi diversi come numeri direttamente confrontabili o addirittura nel confondere differenze di **confine del sistema** con errori di conversione di unità di misura. Un caso emblematico, emerso direttamente durante la revisione metrologica di CasualWatt V3, riguarda il confronto tra `0.000216 J/byte` e `0.0000216 J/byte`:
+Un errore frequente nella modellazione software del consumo di rete consiste nel trattare coefficienti tratti da studi diversi come numeri direttamente confrontabili o addirittura nel confondere differenze di **confine del sistema** con errori di conversione di unità di misura. Un caso emblematico, emerso direttamente durante la revisione metrologica di CasualWatt, riguarda il confronto tra `0.000216 J/byte` e `0.0000216 J/byte`:
 
 - **Aslan et al. (2018)** riportano $0.06\text{ kWh/GB}$ (dati 2015, rete fissa), che su gigabyte decimale ($1\text{ GB} = 10^9\text{ B}$) corrisponde esattamente a:
   $$\frac{0.06 \times 3.6 \times 10^6\text{ J}}{10^9\text{ B}} = 0.000216\text{ J/byte}$$
@@ -52,13 +52,13 @@ Un errore frequente nella modellazione software del consumo di rete consiste nel
   $$2.7 \times 10^{-6}\text{ J/bit} \times 8\text{ bit/byte} = 21.6\ \mu\text{J/byte} = 0.0000216\text{ J/byte} \quad (\approx 0.006\text{ kWh/GB})$$
   Tuttavia, la lettura rigorosa della fonte primaria mostra che il modello analitico di Baliga et al. descrive la rete di accesso ottica passiva (PON), ma **la esclude espressamente dai calcoli energetici per bit** perché considerata indipendente dal volume di traffico.
 
-La differenza di un ordine di grandezza tra `0.000216 J/byte` e `0.0000216 J/byte` non costituisce dunque un mero errore aritmetico di fattore 10, bensì la conseguenza di **due perimetri di sistema e due ipotesi modellistiche differenti** (inclusione vs esclusione della rete di accesso, metodologia top-down 2015 vs modello bottom-up di apparati 2010–2011). Analogamente, l'eventuale aggiunta di un offset fisso arbitrario per chiamata (quale un termine costante di $0.05\text{ J}$ presente in prototipi preliminari) è stata rimossa in CasualWatt V3 poiché priva di giustificazione sperimentale e fonte di bias sistematico su payload ridotti.
+La differenza di un ordine di grandezza tra `0.000216 J/byte` e `0.0000216 J/byte` non costituisce dunque un mero errore aritmetico di fattore 10, bensì la conseguenza di **due perimetri di sistema e due ipotesi modellistiche differenti** (inclusione vs esclusione della rete di accesso, metodologia top-down 2015 vs modello bottom-up di apparati 2010–2011). Analogamente, l'eventuale aggiunta di un offset fisso arbitrario per chiamata (quale un termine costante di $0.05\text{ J}$ presente in prototipi preliminari) è stata rimossa in CasualWatt poiché priva di giustificazione sperimentale e fonte di bias sistematico su payload ridotti.
 
 ---
 
-## X.3 Architettura Metodologica e Formulazione Matematica in CasualWatt V3.2
+## X.3 Architettura Metodologica e Formulazione Matematica in CasualWatt
 
-Per superare simultaneamente l'obsolescenza temporale dei profili pre-2020 e la rigidità dei soli modelli volumetrici, senza tuttavia introdurre costanti arbitrarie o non verificabili, CasualWatt V3.2 adotta un'**architettura ibrida e versionata** incentrata su tre pilastri: (i) esclusione esplicita di default, (ii) catalogo versionato di profili volumetrici post-2020 affiancati da profili storici marcati come *legacy*, e (iii) supporto opzionale al *Power Model* parametrico del 2024.
+Per superare simultaneamente l'obsolescenza temporale dei profili pre-2020 e la rigidità dei soli modelli volumetrici, senza tuttavia introdurre costanti arbitrarie o non verificabili, CasualWatt adotta un'**architettura ibrida con profili tracciati** incentrata su tre pilastri: (i) esclusione esplicita di default, (ii) catalogo tracciato di profili volumetrici post-2020 affiancati da profili storici marcati come *legacy*, e (iii) supporto opzionale al *Power Model* parametrico del 2024.
 
 ### X.3.1 Principio del Default Esclusivo (`disabled` $\neq 0\text{ J}$)
 
@@ -89,7 +89,7 @@ $$c_{\text{profile}}\;[\text{J/byte}] = e_{\mu\text{J/bit}} \cdot 10^{-6}\text{ 
 
 #### Catalogo Verificato dei Profili Volumetrici e Motivazione delle Scelte
 
-Ogni profilo inserito nel catalogo di CasualWatt V3.2 deriva da fonti primarie verificate e porta metadati immutabili di perimetro, stato temporale e non-intercambiabilità:
+Ogni profilo inserito nel catalogo di CasualWatt deriva da fonti primarie verificate e porta metadati immutabili di perimetro, stato temporale e non-intercambiabilità:
 
 1. **`carbon_trust_2021_fixed` (`contemporary_post_2020`, rete fissa):**
    - *Valore originale:* $0.0065\text{ kWh/GB}$ (estrapolazione della regressione di Aslan et al. 2018 all'anno 2020 nel White Paper *Carbon impact of video streaming*, The Carbon Trust & DIMPACT, giugno 2021).
@@ -136,7 +136,7 @@ Ogni profilo inserito nel catalogo di CasualWatt V3.2 deriva da fonti primarie v
 
 ### X.3.3 Famiglia 2 — Power Model Time-Based (`model_family = "power_model"`, Mytton, Lundén & Malmodin, 2024)
 
-Per superare il limite concettuale della proporzionalità pura ai byte, CasualWatt V3.2 implementa il modello parametrico basato su potenza e tempo proposto da **Mytton, Lundén & Malmodin (2024)** (*Journal of Industrial Ecology*, Vol. 28, Issue 4, pp. 966–980, DOI `10.1111/jiec.13512`, profilo `mytton_2024_power_model`).
+Per superare il limite concettuale della proporzionalità pura ai byte, CasualWatt implementa il modello parametrico basato su potenza e tempo proposto da **Mytton, Lundén & Malmodin (2024)** (*Journal of Industrial Ecology*, Vol. 28, Issue 4, pp. 966–980, DOI `10.1111/jiec.13512`, profilo `mytton_2024_power_model`).
 
 #### Derivazione Matematica e Scomposizione Energetica
 
@@ -154,7 +154,7 @@ Questa forma esplicita chiarisce due proprietà strutturali di grande rilevanza 
 
 #### Motivazione dell'Assenza di Preset Watt Universali
 
-In linea con la disciplina anti-fabbricazione adottata nella tesi, CasualWatt V3.2 **non** fornisce valori predefiniti universali di $P_b$ e $P_u$. Infatti, la potenza di baseload allocabile dipende criticamente da:
+In linea con la disciplina anti-fabbricazione adottata nella tesi, CasualWatt **non** fornisce valori predefiniti universali di $P_b$ e $P_u$. Infatti, la potenza di baseload allocabile dipende criticamente da:
 - il confine scelto dal ricercatore (es. inclusione del router Wi-Fi domestico da ~8–12 W rispetto alla sola quota di rete d'accesso ISP);
 - la tecnologia fisica di accesso (FTTH/GPON, xDSL, cavo coax, 4G LTE, 5G NSA/SA);
 - il fattore di condivisione multi-utente (*contention ratio*) degli apparati aggregati.
@@ -184,7 +184,7 @@ Un aspetto centrale della validità scientifica di una piattaforma di benchmarki
 
 ### X.4.1 Qualificazione GUM e Separazione dal Budget di Incertezza
 
-Secondo la guida **JCGM 100:2008 (GUM)**, la propagazione dell'incertezza standard composta mediante somma in quadratura (RSS, $k=1$) richiede stime metrologicamente qualificate di Tipo A o Tipo B con ipotesi di indipendenza documentate. Poiché nessuna stima di rete in CasualWatt V3.2 deriva da un sensore fisico calibrato con budget d'incertezza certificato, **tutti** gli estimandi di rete (sia `volume_based` sia `power_model`) impongono strutturalmente i seguenti invarianti:
+Secondo la guida **JCGM 100:2008 (GUM)**, la propagazione dell'incertezza standard composta mediante somma in quadratura (RSS, $k=1$) richiede stime metrologicamente qualificate di Tipo A o Tipo B con ipotesi di indipendenza documentate. Poiché nessuna stima di rete in CasualWatt deriva da un sensore fisico calibrato con budget d'incertezza certificato, **tutti** gli estimandi di rete (sia `volume_based` sia `power_model`) impongono strutturalmente i seguenti invarianti:
 
 - `kind = "modelled"` (mai `"measured"`);
 - `experimentally_validated = False`;
@@ -195,7 +195,7 @@ Di conseguenza, le stime di rete non possono mai alimentare i canali di incertez
 
 ### X.4.2 I Cinque Presidi Progettuali Implementati
 
-Al fine di presidiare i principali rischi di interpretazione errata in fase di utilizzo e analisi dei dati esportati, CasualWatt V3.2 incorpora cinque mitigazioni strutturali verificate automaticamente:
+Al fine di presidiare i principali rischi di interpretazione errata in fase di utilizzo e analisi dei dati esportati, CasualWatt incorpora cinque mitigazioni strutturali verificate automaticamente:
 
 | Rischio Metodologico | Mitigazione Implementata nel Codice, nell'UI e negli Export |
 | :--- | :--- |
@@ -227,7 +227,7 @@ La coerenza matematica e di serializzazione tra Python, Express e TypeScript è 
 
 ## X.6 Limiti Attuali e Sviluppi Futuri
 
-La modellazione di rete implementata in CasualWatt V3.2 risolve l'obsolescenza temporale e introduce il paradigma *Power Model* con rigore metodologico, ma lascia aperti alcuni filoni di estensione sperimentale per sviluppi futuri:
+La modellazione di rete implementata in CasualWatt risolve l'obsolescenza temporale e introduce il paradigma *Power Model* con rigore metodologico, ma lascia aperti alcuni filoni di estensione sperimentale per sviluppi futuri:
 
 1. **Caratterizzazione sperimentale del router domestico (CPE) e della NIC locale:** misurazione controllata tramite wattmetro esterno calibrato (AC/DC) della potenza di baseload $P_b$ e della pendenza dinamica $P_u$ di router FTTH/Wi-Fi e interfacce locali, così da fornire parametri empiricamente validati con budget d'incertezza di Tipo B (GUM) per il segmento di accesso locale.
 2. **Conteggio dei byte a livello di trasporto/rete:** nella configurazione attuale, $B_{\text{req}}$ e $B_{\text{res}}$ misurano i byte UTF-8 del payload applicativo (prompt/risposta), escludendo l'overhead di protocollo TLS/HTTP/TCP/IP e le eventuali ritrasmissioni; l'integrazione con contatori OS per socket consentirebbe di catturare il traffico *wire-level* effettivo.

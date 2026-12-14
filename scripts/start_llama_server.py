@@ -20,6 +20,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
 
@@ -278,6 +279,18 @@ def main() -> int:
 
     try:
         proc = subprocess.Popen(cmd)
+
+        def _forward_terminate(_signum: int, _frame: object) -> None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+        try:
+            signal.signal(signal.SIGTERM, _forward_terminate)
+        except Exception:
+            pass
+
         return proc.wait()
     except KeyboardInterrupt:
         print("\n[llama-server] Arresto richiesto (Ctrl+C)...")

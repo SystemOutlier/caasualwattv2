@@ -36,7 +36,7 @@ In coerenza con la tassonomia epistemica e l'isolamento dei domini introdotti ne
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **Locale strumentata (Sensor Bridge RAPL / EMI / NVML / AMD-SMI)** | Misurabile | Misurabile | Misurabile (con gate su durata) | Misurabile | Misurabile (`keep_alive=0` + tail) | `measured_counter_checkpoint` — fino a `VALID` se supera tutti i gate |
 | **Simulazione fisica locale (`simulated_physics`)** | Modellata | Modellata | Modellata | Modellata | Modellata | `modelled_timing_split` — **mai `VALID`** (tetto massimo `QUALIFIED`) |
-| **API Cloud remota (streaming SSE + motore V4)** | `not_applicable` | `not_applicable` | `modelled_timing_split` (solo se Tier 1–4 fornisce $E_{\text{prefill}}$) | `modelled_timing_split` (solo se Tier 1–4 fornisce $E_{\text{decode}}$) | `not_applicable` | `not_applicable` / `modelled_timing_split` — **mai `VALID`** (`qualified_for_gum = False`) |
+| **API Cloud remota (streaming SSE + motore cloud unificato)** | `not_applicable` | `not_applicable` | `modelled_timing_split` (solo se Tier 1–4 fornisce $E_{\text{prefill}}$) | `modelled_timing_split` (solo se Tier 1–4 fornisce $E_{\text{decode}}$) | `not_applicable` | `not_applicable` / `modelled_timing_split` — **mai `VALID`** (`qualified_for_gum = False`) |
 
 La non applicabilità di `cold_load`, `warm_up` e `teardown` sulle API cloud discende dall'opacità infrastrutturale dei sistemi *multi-tenant* descritta nel Capitolo Y e analizzata in **Chung et al. (2025)** (*The ML.ENERGY Benchmark*, `arXiv:2505.06371`): il client non può osservare né forzare il caricamento o lo scaricamento dei pesi sui nodi remoti del provider.
 
@@ -82,7 +82,7 @@ Ne consegue che troncare artificialmente a $0\text{ J}$ i segmenti con energia i
 
 ### Z.2.3 Propagazione Duale dell'Incertezza per Segmento (JCGM 100:2008 GUM vs Bound Conservativo)
 
-Per ciascuna fase $k$, l'incertezza della differenza di due letture del contatore $E_{\text{gross},k} = C(t_k) - C(t_{k-1})$ dotate di incertezza strumentale $u(C_k)$ viene combinata in quadratura come $u(E_{\text{gross},k}) = \sqrt{u^2(C(t_{k-1})) + u^2(C(t_k))}$. Per l'energia incrementale $E_{\text{inc},k} = E_{\text{gross},k} - P_{\text{base}} \Delta t_k$ (con $\Delta t_k$ misurato da orologio monotonico ad alta risoluzione con incertezza trascurabile rispetto ai termini energetici), CasualWatt applica la **propagazione duale** già introdotta nella V3.1 (`propagate_dual_incremental_uncertainty`):
+Per ciascuna fase $k$, l'incertezza della differenza di due letture del contatore $E_{\text{gross},k} = C(t_k) - C(t_{k-1})$ dotate di incertezza strumentale $u(C_k)$ viene combinata in quadratura come $u(E_{\text{gross},k}) = \sqrt{u^2(C(t_{k-1})) + u^2(C(t_k))}$. Per l'energia incrementale $E_{\text{inc},k} = E_{\text{gross},k} - P_{\text{base}} \Delta t_k$ (con $\Delta t_k$ misurato da orologio monotonico ad alta risoluzione con incertezza trascurabile rispetto ai termini energetici), CasualWatt applica la **propagazione duale** (`propagate_dual_incremental_uncertainty`):
 
 1. **Incertezza composta standard GUM ($k=1$)** — secondo **JCGM 100:2008 (GUM, Eq. 10)** sotto ipotesi di indipendenza tra la lettura lorda e la stima di baseline ($\rho = 0$), calcolata **solo** quando entrambe le componenti in ingresso risultano formalmente qualificate GUM (`qualified_for_gum = True`):
    $$u_c(E_{\text{inc},k}) = \sqrt{u^2(E_{\text{gross},k}) + \bigl(\Delta t_k \cdot u(P_{\text{base}})\bigr)^2} \quad [\text{J}]$$
@@ -215,7 +215,7 @@ Nel workbench web (`LiveTestBench.tsx` e `ResultsViewer.tsx`), la decomposizione
 
 ### Z.5.2 Estensione Non Distruttiva dello Schema CSV e Report HTML
 
-Per preservare integralmente la retrocompatibilità con il blocco canonico di 6 colonne di rete V3.2 (`NETWORK_CSV_TAIL_COLUMNS`, Capitolo X), l'esportatore CSV frontend (`exportCanonicalRunsToCsv` in `src/utils/energyCalculator.ts`) appende in coda un blocco ordinato di **8 nuove colonne di fase** senza spostare né rinominare alcuna colonna storica:
+Per preservare integralmente la retrocompatibilità con il blocco canonico di 6 colonne di rete (`NETWORK_CSV_TAIL_COLUMNS`, Capitolo X), l'esportatore CSV frontend (`exportCanonicalRunsToCsv` in `src/utils/energyCalculator.ts`) appende in coda un blocco ordinato di **8 nuove colonne di fase** senza spostare né rinominare alcuna colonna storica:
 
 1. `cold_load_energy_j`: energia incrementale (o lorda se baseline assente) della fase `cold_load` [J] (cella vuota `""` se assente o `not_applicable`);
 2. `warm_up_energy_j`: energia della fase diagnostica `warm_up` [J];
@@ -234,7 +234,7 @@ Analogamente, `buildStandaloneHtmlReport` include una tabella dedicata *Per-Phas
 
 L'estensione per fase è stata verificata nell'ambiente di sviluppo corrente mediante l'esecuzione integrale della suite automatica multi-stack:
 
-- **Suite Python (`casualwatt_core/tests`):** **91/91 test `unittest` superati** (`OK`, codice di uscita `0`), comprendenti i test sui contratti hardware, baseline, gating operativo e GUM, rete V3.2, motore cloud V4, compatibilità storica dei report tesi, **7 test unitari e di integrazione** dedicati alle fasi in `casualwatt_core/tests/test_phase_measurement.py` e i test end-to-end sullo script di studio Fase 2 in `casualwatt_core/tests/test_phase2_study.py`:
+- **Suite Python (`casualwatt_core/tests`):** **91/91 test `unittest` superati** (`OK`, codice di uscita `0`), comprendenti i test sui contratti hardware, baseline, gating operativo e GUM, modello di rete, motore cloud unificato, compatibilità storica dei report tesi, **7 test unitari e di integrazione** dedicati alle fasi in `casualwatt_core/tests/test_phase_measurement.py` e i test end-to-end sullo script di studio Fase 2 in `casualwatt_core/tests/test_phase2_study.py`:
   1. `test_five_phase_exact_counter_conservation_and_amortization`: verifica della conservazione esatta su 5 fasi ($r_{\text{cons}} < 10^{-9}\text{ J}$), dei rapporti $\text{J/tok}_{\text{in}}$ e $\text{J/tok}_{\text{out}}$, dell'esclusione del `warm_up` e della curva $E_{\text{eff}}(N)$ per $N \in \{1, 10, 100\}$;
   2. `test_short_prefill_below_sensor_window_is_flagged_without_invalidating_decode`: verifica che un `prefill` di $25\text{ ms}$ su RAPL ($< 0.25 \times 150\text{ ms} = 37.5\text{ ms}$) venga marcato `INCONCLUSIVE` mentre il `decode` contiguo di $2.5\text{ s}$ rimanga `VALID` a conservazione intatta;
   3. `test_negative_incremental_phase_energy_is_never_clamped_to_zero`: verifica che un `teardown` con potenza media inferiore alla baseline ($15\text{ W} < 20\text{ W}$ per $2.0\text{ s}$) conservi $E_{\text{inc}} = -10.0\text{ J}$ senza clamping e venga qualificato `INCONCLUSIVE`;

@@ -1,11 +1,11 @@
-# Capitolo Y — Metodologia Multi-Tier per la Stima Energetica dell'Inferenza LLM in Cloud: Modelli Analitici, Streaming Temporale e Validazione in CasualWatt V4
+# Capitolo Y — Metodologia Multi-Tier per la Stima Energetica dell'Inferenza LLM in Cloud: Modelli Analitici, Streaming Temporale e Validazione in CasualWatt
 
-> **Stato del documento:** Capitolo strutturato pronto per l'inserimento nella tesi, allineato integralmente all'implementazione verificata di **CasualWatt V4**.  
+> **Stato del documento:** Capitolo strutturato pronto per l'inserimento nella tesi, allineato integralmente all'implementazione verificata di **CasualWatt**.  
 > **Principio di rigore metrologico:** Tutte le grandezze energetiche relative all'inferenza eseguita su API cloud remote appartengono al dominio `cloud_server` e hanno statuto **`MODELLED`** (`qualified_for_gum = False`) oppure **`UNAVAILABLE`** (`None` / `null`). Esse **non** costituiscono misure fisiche dirette e non vengono mai sommate né confrontate sulla medesima frontiera con misure strumentali locali (`host_emi`, `host_rapl`, `gpu_nvml`). Ogni equazione, costante hardware e citazione riportata corrisponde esattamente al codice sorgente e ai registri di provenienza implementati nel repository.
 
 ---
 
-## Y.1 Introduzione: il Problema dell'Opacità Energetica nel Cloud e la Revisione Critica V4
+## Y.1 Introduzione: il Problema dell'Opacità Energetica nel Cloud e la Revisione Critica
 
 La valutazione comparativa del consumo energetico tra *Small Language Models* (SLM) eseguiti in locale e *Large Language Models* (LLM) invocati tramite API cloud costituisce uno dei problemi metodologici più delicati dell'informatica sostenibile moderna. Mentre in ambiente locale la piattaforma **CasualWatt** accede direttamente ai contatori hardware di piattaforma e acceleratore — Intel/AMD RAPL su Linux, Windows Energy Metering Interface (EMI IOCTL V2) con eventuale fallback dichiarato PawnIO, NVIDIA NVML/DCGM e AMD SMI/hwmon — in ambiente **cloud API** sussiste un'asimmetria osservativa strutturale:
 
@@ -13,23 +13,23 @@ La valutazione comparativa del consumo energetico tra *Small Language Models* (S
 2. **Opacità architetturale e infrastrutturale:** per i modelli proprietari *closed-weight* (es. famiglie GPT-4o, Claude, Gemini, Command, Mistral proprietari), né il numero di parametri attivi/totali, né l'eventuale topologia *Mixture-of-Experts* (MoE), né il tipo di acceleratore, né il grado di parallelismo (*Tensor/Pipeline Parallelism*), né la politica di *continuous batching* multi-tenant, né il *Power Usage Effectiveness* (PUE) del data center sono divulgati in forma verificabile.
 3. **Confusione tra latenza di rete e tempo di calcolo:** una chiamata HTTP non in streaming restituisce una sola durata end-to-end che fonde propagazione di rete, accodamento lato server, fase *prefill* e fase *decode*.
 
-### Y.1.1 Audit Critico delle Euristiche Precedenti e Motivazione della Riprogettazione V4
+### Y.1.1 Audit Critico delle Euristiche Precedenti e Motivazione della Riprogettazione
 
-Prima di progettare la metodologia V4, è stata condotta una revisione completa del codice esistente (documentata in `docs/CasualWatt_V4_Audit_e_Piano.md`), che ha evidenziato diversi difetti metodologici incompatibili con i requisiti di rigore di una tesi scientifica. La tabella seguente sintetizza ciascuna criticità rilevata e l'intervento correttivo adottato in **CasualWatt V4**.
+Prima di riprogettare il modulo cloud, è stata condotta una revisione completa del codice esistente (documentata in `docs/CasualWatt_V4_Audit_e_Piano.md`), che ha evidenziato diversi difetti metodologici incompatibili con i requisiti di rigore di una tesi scientifica. La tabella seguente sintetizza ciascuna criticità rilevata e l'intervento correttivo adottato in **CasualWatt**.
 
-| Criticità rilevata pre-V4 | Modulo interessato | Effetto distorsivo | Intervento correttivo in CasualWatt V4 |
+| Criticità rilevata nella versione iniziale | Modulo interessato | Effetto distorsivo | Intervento correttivo in CasualWatt |
 | :--- | :--- | :--- | :--- |
 | `request_latency = 1.0` hardcoded | `estimators/ecologits.py` | Distorceva il calcolo interno di `generation_latency` in EcoLogits falsando l'energia stimata | Rimosso il valore fisso `1.0`; inoltrata solo la durata reale misurata `duration_s` quando disponibile (altrimenti gestita come `None` senza fabbricazioni) |
 | Collasso di `RangeValue(min, max)` a scalare singolo | `estimators/ecologits.py` | Distruggeva l'intervallo di incertezza restituito da EcoLogits | Preservati integralmente `range_min_j`, `range_max_j` e semi-ampiezza `uncertainty_semi_width_j`, marcati `modelled_range_interval_semi_width` (`qualified_for_gum=False`) |
 | Mancata separazione IT vs PUE | `estimators/ecologits.py`, frontend | Aggregava energia di calcolo IT e sovraccarico di facility in un unico numero opaco | Separazione esplicita di `it_energy_j`, `pue` e `pue_overhead_j` quando esposti/modellati; mai fabbricati se assenti |
-| Euristiche arbitrarie nel frontend (`0.085*B + 0.12`, `42 kJ/s`, `±25%`, `12.4 + idle*0.25`) | `energyCalculator.ts`, `BatchSuite.tsx`, `ModelComparator.tsx` | Producevano stime prive di base fisica o letteratura verificabile | Disabilitate/rimosse nei percorsi attivi (fail-closed `UNAVAILABLE`), sostituite dal motore centrale Python; preservata solo la lettura di archivi storici V3.2 |
+| Euristiche arbitrarie nel frontend (`0.085*B + 0.12`, `42 kJ/s`, `±25%`, `12.4 + idle*0.25`) | `energyCalculator.ts`, `BatchSuite.tsx`, `ModelComparator.tsx` | Producevano stime prive di base fisica o letteratura verificabile | Disabilitate/rimosse nei percorsi attivi (fail-closed `UNAVAILABLE`), sostituite dal motore centrale Python; preservata solo la lettura di archivi storici precedenti |
 | Split temporale artificiale `0.2 / 0.8` | `ollamaService.ts` | Attribuiva arbitrariamente il 20% della latenza al prefill e l'80% al decode | Rimosso completamente; introdotto streaming SSE reale (`POST /api/cloud/generate-stream`) con misura di `ttftE2eMs` e `decodeTpsStream` |
 | Frontiera di Pareto non omogenea | `pareto.py`, `energyCalculator.ts`, `ModelComparator.tsx` | Confrontava sullo stesso grafico misure locali (`host_emi`), stime cloud (`cloud_server`) e simulazioni fisiche | Imposta omogeneità obbligatoria su 8 campi (`context_key`) e partizionamento automatico in frontiere distinte per dominio, metodo e target |
 | Attribuzione byte HTTP disomogenea tra provider | `server.ts` | Gemini riportava UTF-8 nudo di prompt/testo mentre gli altri provider riportavano il body JSON decompresso | Introdotto schema uniforme `HttpByteAttribution` con distinzione tra payload decompresso, byte compressi su filo (`null` se non osservabili), header HTTP e framing SSE |
 
 ### Y.1.2 Tassonomia Metrologica e Isolamento dei Domini
 
-CasualWatt V4 impone in tutto lo stack (Python, Express, TypeScript, CSV/JSON e interfaccia web) una distinzione non negoziabile tra cinque stati epistemici delle grandezze energetiche:
+CasualWatt impone in tutto lo stack (Python, Express, TypeScript, CSV/JSON e interfaccia web) una distinzione non negoziabile tra cinque stati epistemici delle grandezze energetiche:
 
 1. **`MEASURED`:** energia ottenuta direttamente da un sensore/contatore fisico locale calibrabile (RAPL, EMI, NVML, AMD-SMI, wattmetro esterno).
 2. **`DERIVED`:** grandezza calcolata algebricamente da misure fisiche (es. energia incrementale firmata $E_{\text{inc}} = E_{\text{gross}} - P_{\text{base}} \Delta t$, EDP, $\text{ED}^2\text{P}$).
@@ -43,7 +43,7 @@ I tre domini energetici (`client_hardware`, `cloud_server`, `network_nic`) resta
 
 ## Y.2 Architettura Decisionale Multi-Tier (Tier 1–5) e Principio *Fail-Closed*
 
-Per eliminare la duplicazione di formule tra backend e frontend, CasualWatt V4 concentra l'intero calcolo energetico cloud in un **unico motore centrale Python** (`casualwatt.estimators.cloud_orchestrator.CloudEnergyOrchestrator`), accessibile:
+Per eliminare la duplicazione di formule tra backend e frontend, CasualWatt concentra l'intero calcolo energetico cloud in un **unico motore centrale Python** (`casualwatt.estimators.cloud_orchestrator.CloudEnergyOrchestrator`), accessibile:
 - direttamente da linea di comando tramite `python3 -m casualwatt.cli cloud-estimate`;
 - via API REST dal server Express (`POST /api/cloud/estimate`), e allegato automaticamente alle risposte di `POST /api/cloud/generate` e `POST /api/cloud/generate-stream`.
 
@@ -76,11 +76,11 @@ con separazione esplicita della quota attribuita a prefill ($n_{\text{in}} e_{\t
 
 ## Y.3 Modello Analitico Roofline *Phase-Aware* e *MoE-Aware* (Tier 2)
 
-Il contributo modellistico originale di CasualWatt V4 per l'inferenza cloud di modelli *open-weight* è il modulo `casualwatt.estimators.roofline_analytical`, ispirato al modello Roofline di **Williams, Waterman & Patterson (2009)** e adattato alle due fasi fisicamente distinte dell'inferenza autoregressiva su Transformer (*prefill* e *decode*) e alle architetture *Sparse Mixture-of-Experts* (MoE). Per la controparte strumentale locale sulle cinque fasi complete del ciclo di vita (`cold_load`, `warm_up`, `prefill`, `decode`, `teardown`), la conservazione telescopica dei checkpoint hardware e il corrispondente statuto cloud (`not_applicable` / `modelled_timing_split`, mai `VALID`), si rinvia al **Capitolo Z** (`docs/Capitolo_Tesi_Misurazione_Energetica_Per_Fase.md`).
+Il contributo modellistico originale di CasualWatt per l'inferenza cloud di modelli *open-weight* è il modulo `casualwatt.estimators.roofline_analytical`, ispirato al modello Roofline di **Williams, Waterman & Patterson (2009)** e adattato alle due fasi fisicamente distinte dell'inferenza autoregressiva su Transformer (*prefill* e *decode*) e alle architetture *Sparse Mixture-of-Experts* (MoE). Per la controparte strumentale locale sulle cinque fasi complete del ciclo di vita (`cold_load`, `warm_up`, `prefill`, `decode`, `teardown`), la conservazione telescopica dei checkpoint hardware e il corrispondente statuto cloud (`not_applicable` / `modelled_timing_split`, mai `VALID`), si rinvia al **Capitolo Z** (`docs/Capitolo_Tesi_Misurazione_Energetica_Per_Fase.md`).
 
 ### Y.3.1 Registri Verificati con Provenienza Primaria (`cloud_registry.py`)
 
-Un modello Roofline produce joule credibili **solo** se alimentato da parametri hardware e architetturali provenienti da fonti primarie verificabili. CasualWatt V4 separa pertanto i dati di ingresso in due registri immutabili muniti di `ParameterProvenance`:
+Un modello Roofline produce joule credibili **solo** se alimentato da parametri hardware e architetturali provenienti da fonti primarie verificabili. CasualWatt separa pertanto i dati di ingresso in due registri immutabili muniti di `ParameterProvenance`:
 
 **1. Registro GPU Datacenter (`DATACENTER_GPU_REGISTRY`):** specifiche ricavate esclusivamente dai datasheet ufficiali NVIDIA (valori BF16 *densi*, senza *2:4 sparsity*):
 
@@ -190,11 +190,11 @@ Interrogando il motore Python Tier 2 (`estimate_roofline_cloud_energy` / `POST /
 
 ## Y.4 Reimplementazione Scientifica Indipendente (*Clean-Room*) e Governance IP
 
-Una scelta architetturale qualificante di CasualWatt V4 è privilegiare la **reimplementazione indipendente dei metodi pubblicati in letteratura** rispetto all'inclusione opaca di codice o dataset di terze parti. Ogni metodo è descritto da un record immutabile (`ScientificMethodRecord` in `casualwatt/estimators/provenance.py`) che separa: (i) riferimento bibliografico, (ii) stato di licenza di articolo, codice e dataset, (iii) note su brevetti/proprietà intellettuale, (iv) ipotesi e limiti di applicabilità.
+Una scelta architetturale qualificante di CasualWatt è privilegiare la **reimplementazione indipendente dei metodi pubblicati in letteratura** rispetto all'inclusione opaca di codice o dataset di terze parti. Ogni metodo è descritto da un record immutabile (`ScientificMethodRecord` in `casualwatt/estimators/provenance.py`) che separa: (i) riferimento bibliografico, (ii) stato di licenza di articolo, codice e dataset, (iii) note su brevetti/proprietà intellettuale, (iv) ipotesi e limiti di applicabilità.
 
 ### Y.4.1 EcoLogits (Tier 3 — `casualwatt.estimators.ecologits`)
 
-L'adattatore `EcoloCloudEstimator` incapsula facoltativamente la libreria *EcoLogits* (`llm_impacts`, GenAI Impact) per gli 8 provider testuali supportati (`anthropic`, `azure_openai`, `cohere`, `google_genai`, `huggingface_hub`, `litellm`, `mistralai`, `openai`), introducendo in V4 quattro correzioni strutturali:
+L'adattatore `EcoloCloudEstimator` incapsula facoltativamente la libreria *EcoLogits* (`llm_impacts`, GenAI Impact) per gli 8 provider testuali supportati (`anthropic`, `azure_openai`, `cohere`, `google_genai`, `huggingface_hub`, `litellm`, `mistralai`, `openai`), introducendo quattro correzioni strutturali:
 1. eliminazione del parametro `request_latency = 1.0` hardcoded: `request_latency` viene passato solo quando `duration_s` è effettivamente misurato e strettamente positivo;
 2. estrazione integrale di `RangeValue(min, max)` con conversione esatta $1\text{ kWh} = 3.6 \times 10^6\text{ J}$, punto medio $\frac{E_{\min}+E_{\max}}{2}$ e semi-ampiezza $\frac{E_{\max}-E_{\min}}{2}$;
 3. separazione $E_{\text{IT}} = E_{\text{tot}} / \text{PUE}$ e $E_{\text{PUE}} = E_{\text{tot}} - E_{\text{IT}}$ esclusivamente se l'oggetto `impacts` espone un PUE esplicito $\ge 1.0$ (mai fabbricato);
@@ -232,7 +232,7 @@ Reimplementazione rigorosamente *clean-room* di **Niu et al. (2025 / AAAI '26)**
 
 ## Y.5 Misura Temporale via Streaming SSE e Attribuzione dei Byte HTTP
 
-Per superare la fusione indiscriminata tra rete, accodamento, prefill e decode, CasualWatt V4 introduce nel server proxy Express (`server.ts`) l'endpoint di streaming **`POST /api/cloud/generate-stream`** conforme a *Server-Sent Events* (SSE) per tutti gli 8 provider testuali (`gemini`, `anthropic`, `cohere`, `azure_openai`, `openai`, `mistral`, `huggingface`, `litellm`), consumato nativamente da `OllamaService.runCloudInference`.
+Per superare la fusione indiscriminata tra rete, accodamento, prefill e decode, CasualWatt introduce nel server proxy Express (`server.ts`) l'endpoint di streaming **`POST /api/cloud/generate-stream`** conforme a *Server-Sent Events* (SSE) per tutti gli 8 provider testuali (`gemini`, `anthropic`, `cohere`, `azure_openai`, `openai`, `mistral`, `huggingface`, `litellm`), consumato nativamente da `OllamaService.runCloudInference`.
 
 ### Y.5.1 Scomposizione Temporale (`CloudTimingBreakdown`)
 
@@ -247,7 +247,7 @@ Durante una richiesta in streaming avviata all'istante $t_0$:
 
 In caso di fallback non-streaming (`POST /api/cloud/generate`), `ttftE2eMs`, `decodeDurationMs` e `decodeTpsStream` rimangono esplicitamente `null` (`tpsBasis = "e2e_non_streaming"`), evitando qualsiasi ricostruzione sintetica come il vecchio split `0.2 / 0.8`.
 
-### Y.5.2 Attribuzione Uniforme dei Byte HTTP (`HttpByteAttribution`) e Retrocompatibilità CSV V3.2
+### Y.5.2 Attribuzione Uniforme dei Byte HTTP (`HttpByteAttribution`) e Retrocompatibilità CSV
 
 Per garantire coerenza tra tutti i provider e alimentare correttamente i profili di rete del Capitolo X (mantenendo il profilo di default `disabled -> null`), ogni chiamata cloud registra la struttura `HttpByteAttribution`:
 
@@ -257,7 +257,7 @@ Per garantire coerenza tra tutti i provider e alimentare correttamente i profili
 - `compressedWireBytes`: uguale a `responsePayloadBytes` se `content-encoding` è assente o `identity`, uguale a `content-length` se esposto esplicitamente su risposte compresse (`gzip`/`br`), altrimenti rigorosamente **`null`** (poiché `fetch` in Node.js decomprime trasparentemente lo stream senza esporre i byte compressi sul socket, evitando qualsiasi stima inventata del rapporto di compressione);
 - `networkTransferDurationS`: durata del trasferimento passata al *Power Model* di Mytton et al. (2024) quando abilitato.
 
-Il formato di esportazione CSV canonico preserva integralmente l'ordine e la semantica del blocco finale bloccato a 6 colonne V3.2 (`NETWORK_CSV_TAIL_COLUMNS`) con piena parità 3-way tra Python, Express e Frontend.
+Il formato di esportazione CSV canonico preserva integralmente l'ordine e la semantica del blocco finale bloccato a 6 colonne (`NETWORK_CSV_TAIL_COLUMNS`) con piena parità 3-way tra Python, Express e Frontend.
 
 ---
 
@@ -269,7 +269,7 @@ $$\text{ECPC} = \frac{E_{\text{totale}}}{N_{\text{corrette}}} \quad [\text{J / r
 
 Tuttavia, confrontare sulla stessa frontiera di Pareto una misura fisica locale su CPU (`host_emi` / `host_rapl`), una stima modellata datacenter (`cloud_server`) e una simulazione fisica (`simulated_physics`) costituisce un errore metodologico grave, poiché le ordinate energetiche appartengono a **domini fisici, confini di sistema e statuti metrologici incommensurabili**.
 
-In CasualWatt V4 (`casualwatt/evaluation/pareto.py`, `src/utils/energyCalculator.ts`, `src/components/ModelComparator.tsx`), ogni candidato di Pareto deve dichiarare la tupla di contesto obbligatoria a **8 campi**:
+In CasualWatt (`casualwatt/evaluation/pareto.py`, `src/utils/energyCalculator.ts`, `src/components/ModelComparator.tsx`), ogni candidato di Pareto deve dichiarare la tupla di contesto obbligatoria a **8 campi**:
 
 $$K = \bigl(\texttt{dataset\_id},\; \texttt{dataset\_revision},\; \texttt{split},\; \texttt{scorer\_id},\; \texttt{scorer\_version},\; \texttt{energy\_method},\; \texttt{energy\_domain},\; \texttt{execution\_target}\bigr)$$
 
@@ -328,9 +328,9 @@ Eseguendo `python3 casualwatt_core/scripts/validate_cloud_models.py` (seed deter
 
 ### Y.8.1 Verifica Multi-Stack e Riproducibilità
 
-L'intera implementazione di CasualWatt V4 è stata verificata mediante test automatizzati deterministici distribuiti lungo tutti i livelli dell'architettura:
-- **Core Python (`casualwatt_core/tests`):** 65 test unitari (`unittest`) dedicati al consolidamento V4 (estesi successivamente a **77 test** con la suite per fase `test_phase_measurement.py` del **Capitolo Z**, fino a **86 test complessivi** includendo il gate di stabilità operativa $\text{CV} \le 10\%$ / $\text{Deriva} \le 15\%$ sui sensori interni non tarati GUM e la compatibilità retroattiva dei report tesi) che coprono i contratti hardware EMI/RAPL/NVML/AMD-SMI/PawnIO, baseline con correzione Newey-West HAC sulla funzione d'influenza del segno della mediana (prewhitening AR(1) di Andrews–Monahan), verifica separata dell'autocorrelazione intra-finestra e inter-blocco (con copertura empirica verificata via Monte Carlo su AR(1), rumore i.i.d. a uguale marginale, blocchi autocorrelati e segnali quantizzati con MAD nullo) e drift relativo vero su basse potenze, gating P4.12 con limiti conservativi inclusivi, propagazione GUM duale, profili di rete V3.2, correttezza di `EcoloCloudEstimator`, omogeneità 8-campi e partizionamento di Pareto, equazioni dei metodi clean-room (SweetSpot, ML.ENERGY, TokenPowerBench), validazione input/output uniforme con verifica delle identità fisiche di conservazione ($E_{\text{total}}=E_{\text{IT}}\cdot\text{PUE}$, $E_{\text{PUE}}=E_{\text{total}}-E_{\text{IT}}$, $E_{\text{prefill}}+E_{\text{decode}}=E_{\text{total}}$) e cascata Tier 1–5 del `CloudEnergyOrchestrator`, CLI `cloud-estimate`, omogeneità di dominio, IC binomiale esatto di Clopper–Pearson per PICP, calibrazione dipendente dalla numerosità campionaria, Winkler / Interval Score, CV raggruppata per componenti connesse (Union-Find) con audit per singolo campo e generalizzazione su hardware indipendente.
-- **Valutazione e Contratti TypeScript/Express (`scripts/test_evaluation_methods.ts`, `scripts/test_server_and_contracts.ts`):** 13 gruppi di test di valutazione (incluso il Gruppo 13 di rigorosità V4 fail-closed) e test end-to-end sui contratti Python$\leftrightarrow$Express$\leftrightarrow$Frontend (endpoint `/api/cloud/estimate`, `/api/cloud/generate-stream`, parità 3-way dei CSV V3.2 e validazione input).
+L'intera implementazione di CasualWatt è stata verificata mediante test automatizzati deterministici distribuiti lungo tutti i livelli dell'architettura:
+- **Core Python (`casualwatt_core/tests`):** 65 test unitari (`unittest`) dedicati al consolidamento del modulo cloud (estesi successivamente a **77 test** con la suite per fase `test_phase_measurement.py` del **Capitolo Z**, fino a **86 test complessivi** includendo il gate di stabilità operativa $\text{CV} \le 10\%$ / $\text{Deriva} \le 15\%$ sui sensori interni non tarati GUM e la compatibilità retroattiva dei report tesi) che coprono i contratti hardware EMI/RAPL/NVML/AMD-SMI/PawnIO, baseline con correzione Newey-West HAC sulla funzione d'influenza del segno della mediana (prewhitening AR(1) di Andrews–Monahan), verifica separata dell'autocorrelazione intra-finestra e inter-blocco (con copertura empirica verificata via Monte Carlo su AR(1), rumore i.i.d. a uguale marginale, blocchi autocorrelati e segnali quantizzati con MAD nullo) e drift relativo vero su basse potenze, gating P4.12 con limiti conservativi inclusivi, propagazione GUM duale, profili di rete, correttezza di `EcoloCloudEstimator`, omogeneità 8-campi e partizionamento di Pareto, equazioni dei metodi clean-room (SweetSpot, ML.ENERGY, TokenPowerBench), validazione input/output uniforme con verifica delle identità fisiche di conservazione ($E_{\text{total}}=E_{\text{IT}}\cdot\text{PUE}$, $E_{\text{PUE}}=E_{\text{total}}-E_{\text{IT}}$, $E_{\text{prefill}}+E_{\text{decode}}=E_{\text{total}}$) e cascata Tier 1–5 del `CloudEnergyOrchestrator`, CLI `cloud-estimate`, omogeneità di dominio, IC binomiale esatto di Clopper–Pearson per PICP, calibrazione dipendente dalla numerosità campionaria, Winkler / Interval Score, CV raggruppata per componenti connesse (Union-Find) con audit per singolo campo e generalizzazione su hardware indipendente.
+- **Valutazione e Contratti TypeScript/Express (`scripts/test_evaluation_methods.ts`, `scripts/test_server_and_contracts.ts`):** 13 gruppi di test di valutazione (incluso il Gruppo 13 di rigorosità *fail-closed*) e test end-to-end sui contratti Python$\leftrightarrow$Express$\leftrightarrow$Frontend (endpoint `/api/cloud/estimate`, `/api/cloud/generate-stream`, parità 3-way dei CSV e validazione input).
 - **Compilazione e Type-Checking:** superamento completo di `tsc --noEmit` e build di produzione Vite (`npm run build`).
 
 ### Y.8.2 Limiti Metodologici Residui
@@ -339,7 +339,7 @@ In aderenza ai principi di trasparenza scientifica, si documentano i principali 
 1. **Modelli proprietari *closed-weight*:** finché i provider cloud non espongono telemetria energetica verificata o metadati architetturali e hardware per richiesta, nessuna metodologia client-side può ridurre l'incertezza oltre i confini parametrici (Tier 3 EcoLogits) o lo stato onesto `UNAVAILABLE` (Tier 5).
 2. **Effetto del *continuous batching* multi-tenant:** in un servizio API condiviso, il fattore di batch effettivo $B$ concorrente sul server varia dinamicamente e non è osservabile dal singolo utente; il modello Roofline adotta $B=1$ come riferimento conservativo a singola richiesta, esponendo `batch_size` come parametro esplicito per analisi di sensibilità.
 3. **Popolamento empirico del Tier 1:** l'infrastruttura di lookup calibrato Tier 1 è pronta e verificata, ma volutamente priva di dataset esterni non verificati; il suo popolamento richiede campagne sperimentali riproducibili su nodi strumentati (NVML/DCGM + RAPL + PDU) con protocollo di validazione out-of-sample.
-4. **Costi economici API vs costo elettrico:** CasualWatt V4 separa esplicitamente il costo dell'energia elettrica all'ingrosso dal prezzo commerciale delle API cloud (espresso in USD per milione di token), lasciando `cost = null` per i run cloud finché non viene fornito un tariffario API esplicito e versionato.
+4. **Costi economici API vs costo elettrico:** CasualWatt separa esplicitamente il costo dell'energia elettrica all'ingrosso dal prezzo commerciale delle API cloud (espresso in USD per milione di token), lasciando `cost = null` per i run cloud finché non viene fornito un tariffario API esplicito e versionato.
 
 ---
 

@@ -1,15 +1,15 @@
-# Metodologie e Metriche Energetiche — CasualWatt V3 (Revisione Metrologica 3.1)
+# Metodologie e Metriche Energetiche — CasualWatt (Revisione Metrologica: Propagazione Duale e Baseline)
 
-**Versione documento:** `3.1` (estensione versionata rispetto al documento originale `Metodologie_Metriche_Energetiche_19ab4f9e.md`, preservato integralmente senza modifiche).  
-**Ambito:** CasualWatt V3 (`casualwatt_core` Python, Sensor Bridge HTTP, Express Server `server.ts`, Frontend TypeScript `src/utils/energyCalculator.ts`).  
+**Stato documento:** Specifica metodologica consolidata (estensione rispetto al documento preliminare `Metodologie_Metriche_Energetiche_19ab4f9e.md`, preservato integralmente senza modifiche).  
+**Ambito:** CasualWatt (`casualwatt_core` Python, Sensor Bridge HTTP, Express Server `server.ts`, Frontend TypeScript `src/utils/energyCalculator.ts`).  
 **Principio di tracciabilità:** Ogni equazione, costante e procedura in questo documento è classificata in modo netto in una di tre categorie mutuamente esclusive:
-1. **Implementato e verificato nel codice CasualWatt V3** (con verifica numerica e di parità Python↔TypeScript tramite test automatici);
+1. **Implementato e verificato nel codice CasualWatt** (con verifica numerica e di parità Python↔TypeScript tramite test automatici);
 2. **Modellato o stimato** (modelli analitici, euristiche o fattori di letteratura non validati sperimentalmente su hardware locale);
 3. **Progettato ma non ancora implementato né validato** (estensioni metodologiche aperte per sviluppi futuri).
 
 ---
 
-## 1. Formule e Procedure Implementate e Verificate in CasualWatt V3
+## 1. Formule e Procedure Implementate e Verificate in CasualWatt
 
 ### 1.1 Potenza Media, Energia Lorda e Metriche Composte di Efficienza Temporale (EDP, ED²P)
 
@@ -25,7 +25,7 @@ Sia $E_{\text{gross}}$ [J] l'energia lorda misurata sull'intervallo temporale at
 
 ### 1.2 Energia per Token Disambiguata ($e_{\text{tok,tot}}$ vs $e_{\text{tok,out}}$)
 
-Per eliminare ogni ambiguità tra denominatore basato sui token totali e denominatore basato sui soli token di output generati, CasualWatt V3 espone entrambe le grandezze separatamente:
+Per eliminare ogni ambiguità tra denominatore basato sui token totali e denominatore basato sui soli token di output generati, CasualWatt espone entrambe le grandezze separatamente:
 
 - **Energia per token totale** ($N_{\text{tot}} = N_{\text{in}} + N_{\text{out}} > 0$):
   $$e_{\text{tok,tot}} = \frac{E}{N_{\text{in}} + N_{\text{out}}} \quad [\text{J/token}]$$
@@ -53,7 +53,7 @@ Sia $P_{\text{base}}$ [W] la stima robusta (mediana su campioni dopo warm-up e r
 
 Il calcolo dell'errore standard robusto $\text{SE}_{\text{MAD}} = 1.4826 \cdot \text{MAD} / \sqrt{n}$ in `casualwatt_core/src/casualwatt/protocol/baseline.py` e in `src/utils/energyCalculator.ts` assume campioni consecutivi indipendenti e identicamente distribuiti (i.i.d.). Poiché le serie temporali di telemetria di potenza campionato ad alta frequenza presentano generalmente autocorrelazione seriale positiva (inerzia termica, finestre di integrazione firmware RAPL/EMI, gestione P-state), l'uso di $\sqrt{n}$ senza correzione per la dimensione campionaria effettiva $n_{\text{eff}}$ può sottostimare la vera incertezza standard di Tipo A.
 
-Di conseguenza, in CasualWatt V3.1:
+Di conseguenza, in CasualWatt:
 - I gate di stabilità **P4.12** restano **invariati** e non viene introdotta alcuna correzione arbitraria non validata;
 - Il campo `standard_uncertainty_w` / `standardUncertaintyW` della baseline restituisce rigorosamente **`None` / `null`** con motivo esplicito:
   - `standard_uncertainty_reason = "autocorrelation_unverified_iid_mad_se_not_gum_qualified"`
@@ -62,7 +62,7 @@ Di conseguenza, in CasualWatt V3.1:
 
 ### 1.4 Propagazione Duale dell'Incertezza dell'Energia Incrementale (GUM $k=1$ vs Bound Conservativo)
 
-CasualWatt V3.1 separa rigorosamente due canali metrologici che **non vengono mai mescolati** né promossi da componenti parziali a totali:
+CasualWatt separa rigorosamente due canali metrologici che **non vengono mai mescolati** né promossi da componenti parziali a totali:
 
 1. **Canale 1 — Incertezza Standard GUM ($k=1$, `standard_uncertainty_j` / `standardUncertaintyJ`):**
    Applicabile tramite somma in quadratura (RSS) **esclusivamente** quando:
@@ -131,7 +131,7 @@ Le grandezze di questa sezione **non** sono misurate da sensori fisici locali e 
 
 ### 2.1 Stima Energetica del Trasferimento di Rete (Profili Versionati con Default `disabled`)
 
-In CasualWatt V3.1, la stima energetica WAN/trasporto di rete:
+In CasualWatt, la stima energetica WAN/trasporto di rete:
 - ha **unico default `disabled`** (`DEFAULT_NETWORK_PROFILE_ID = "disabled"`), che restituisce **`None` / `null`** (*non stimata / esclusa dal confine di misura*, **mai** `0.0 J`);
 - **non** applica alcun offset fisso di `0.05 J` lato NIC;
 - distingue esplicitamente due profili verificati da letteratura primaria con perimetri **non intercambiabili** (la differenza di un ordine di grandezza `0.000216` vs `0.0000216 J/byte` riflette confini di sistema differenti, non un errore di conversione):
@@ -174,20 +174,20 @@ Questa ripartizione assume potenza istantanea costante tra fase *compute-bound* 
 
 ## 3. Estensioni Progettate ma Non Ancora Implementate né Validate
 
-Le seguenti estensioni metodologiche restano esplicitamente fuori dal perimetro implementato/validato di CasualWatt V3.1 e sono tracciate come lavori futuri:
+Le seguenti estensioni metodologiche restano esplicitamente fuori dal perimetro implementato/validato della presente revisione e sono tracciate come lavori futuri:
 
 1. **Acquisizione hardware a 3 istanti ($t_0, t_{\text{TTFT}}, t_{\text{end}}$) in `casualwatt_core`:** campionamento diretto dei contatori RAPL/EMI/NVML all'istante di emissione del primo token per misurare fisicamente $E_{\text{prefill}}$ ed $E_{\text{decode}}$ senza ipotesi di potenza media costante.
 2. **Stima dell'autocorrelazione seriale e dimensione campionaria effettiva $n_{\text{eff}}$ per la baseline:** implementazione e validazione statistica (es. stimatore di varianza a lungo termine Newey-West / Bartlet o block-bootstrap) su tracce reali EMI/RAPL/NVML per poter eventualmente qualificare $u_{\text{std}}(P_{\text{base}})$ secondo GUM.
 3. **Calibrazione metrologica e certificazione $k=1$ dei sensori hardware (`windows_emi`, `linux_rapl`, `windows_pawnio`, `gpu`):** caratterizzazione sperimentale tramite wattmetro esterno calibrato (AC/DC) per ottenere budget di incertezza di Tipo B (risoluzione, bias, deriva termica) con fattore di copertura documentato.
 4. **EPCL su grafi causali con gating Precision/F1:** metrica energetica dedicata a task di estrazione di grafi causali (dove il denominatore conta link/archi causali corretti con soglia di precisione/F1), distinta dall'attuale `energy_per_output_token_correct_responses_j`.
 5. **Calibrazione dell'incertezza decisionale (`decision_margin` vs UQ conforme):** sostituzione o affiancamento di euristiche di margine con metodi di *Conformal Prediction* o calibrazione probabilistica validata.
-6. **Verifica empirica del modello energetico CPU di CodeCarbon:** confronto controllato tra versione specifica di CodeCarbon (modello TDP/RAPL) e contatori nativi CasualWatt V3.
+6. **Verifica empirica del modello energetico CPU di CodeCarbon:** confronto controllato tra versione specifica di CodeCarbon (modello TDP/RAPL) e contatori nativi CasualWatt.
 
 ---
 
 ## 4. Changelog dello Schema Canonico JSON / CSV (Estensioni Additive Retrocompatibili)
 
-Tutte le modifiche introdotte in CasualWatt V3.1 sono **strettamente additive**: nessuna colonna storica né alcun campo JSON preesistente è stato rimosso o rinominato.
+Tutte le estensioni introdotte per il supporto metrologico sono **strettamente additive**: nessuna colonna storica né alcun campo JSON preesistente è stato rimosso o rinominato.
 
 ### 4.1 Nuove Colonne CSV (Python `storage/export.py`, Express `server.ts`, Frontend `energyCalculator.ts`)
 

@@ -550,7 +550,7 @@ function registerBridgeExitCleanup() {
   if (bridgeCleanupRegistered) return;
   bridgeCleanupRegistered = true;
   const cleanup = () => {
-    for (const child of [managedBridgeState.child, managedOllamaState.child]) {
+    for (const child of [managedBridgeState.child, managedOllamaState.child, managedLlamaServerState.child]) {
       if (child && !child.killed) {
         try {
           child.kill('SIGTERM');
@@ -1216,6 +1216,422 @@ function stopManagedOllama(): boolean {
   }
   managedOllamaState.child = null;
   managedOllamaState.pid = null;
+  return true;
+}
+
+type LlamaServerCode =
+  | 'ok'
+  | 'loading'
+  | 'not_installed'
+  | 'model_not_found'
+  | 'invalid_params'
+  | 'start_failed';
+
+interface LlamaServerEnsureResult {
+  ok: boolean;
+  running: boolean;
+  loading?: boolean;
+  started?: boolean;
+  alreadyRunning?: boolean;
+  managedByServer: boolean;
+  pid: number | null;
+  targetUrl: string;
+  model: string;
+  activeModel?: string | null;
+  port: number;
+  ctxSize: number;
+  ngl: number;
+  code: LlamaServerCode;
+  error?: string;
+  suggestion?: string;
+}
+
+const managedLlamaServerState: {
+  child: ChildProcess | null;
+  pid: number | null;
+  startedAt: string | null;
+  model: string;
+  port: number;
+  ctxSize: number;
+  ngl: number;
+  lastCode: LlamaServerCode | null;
+  lastError: string | null;
+  lastSuggestion: string | null;
+  lastExitCode: number | null;
+  stderrLines: string[];
+  startPromise: Promise<LlamaServerEnsureResult> | null;
+} = {
+  child: null,
+  pid: null,
+  startedAt: null,
+  model: 'qwen3.5:4b',
+  port: 8081,
+  ctxSize: 8192,
+  ngl: 0,
+  lastCode: null,
+  lastError: null,
+  lastSuggestion: null,
+  lastExitCode: null,
+  stderrLines: [],
+  startPromise: null
+};
+
+const LLAMA_MODEL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+
+function validateLlamaServerParams(raw: Record<string, unknown>): {
+  ok: true;
+  model: string;
+  port: number;
+  ctxSize: number;
+  ngl: number;
+} | { ok: false; error: string } {
+  const modelRaw = typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim() : managedLlamaServerState.model || 'qwen3.5:4b';
+  if (!LLAMA_MODEL_NAME_RE.test(modelRaw)) {
+    return { ok: false, error: 'Nome modello non valido (ammessi lettere, numeri, ., _, :, /, -).' };
+  }
+
+  const portNum = raw.port === undefined || raw.port === null || raw.port === '' ? managedLlamaServerState.port || 8081 : Number(raw.port);
+  if (!Number.isInteger(portNum) || portNum < 1024 || portNum > 65535) {
+    return { ok: false, error: 'Porta non valida (deve essere un intero tra 1024 e 65535).' };
+  }
+
+  const ctxNum = raw.ctxSize === undefined || raw.ctxSize === null || raw.ctxSize === '' ? managedLlamaServerState.ctxSize || 8192 : Number(raw.ctxSize);
+  if (!Number.isInteger(ctxNum) || ctxNum < 512 || ctxNum > 32768) {
+    return { ok: false, error: 'ctxSize non valido (deve essere tra 512 e 32768).' };
+  }
+
+  const nglNum = raw.ngl === undefined || raw.ngl === null || raw.ngl === '' ? managedLlamaServerState.ngl : Number(raw.ngl);
+  if (!Number.isInteger(nglNum) || nglNum < 0 || nglNum > 999) {
+    return { ok: false, error: 'ngl non valido (deve essere un intero tra 0 e 999).' };
+  }
+
+  return { ok: true, model: modelRaw, port: portNum, ctxSize: ctxNum, ngl: nglNum };
+}
+
+async function probeLlamaServerHealth(
+  port: number,
+  timeoutMs = 900
+): Promise<{ reachable: boolean; loading: boolean; activeModel: string | null }> {
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    const res = await fetch(`${baseUrl}/health`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (res.status === 503) {
+      return { reachable: false, loading: true, activeModel: null };
+    }
+    if (!res.ok) {
+      return { reachable: false, loading: false, activeModel: null };
+    }
+    let activeModel: string | null = null;
+    try {
+      const mRes = await fetch(`${baseUrl}/v1/models`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      if (mRes.ok) {
+        const mJson = (await mRes.json()) as { data?: Array<{ id?: string }> };
+        activeModel = typeof mJson?.data?.[0]?.id === 'string' ? mJson.data[0].id : null;
+      }
+    } catch {
+      // optional model metadata
+    }
+    return { reachable: true, loading: false, activeModel };
+  } catch {
+    return { reachable: false, loading: false, activeModel: null };
+  }
+}
+
+async function ensureLlamaServerRunning(rawParams: Record<string, unknown> = {}): Promise<LlamaServerEnsureResult> {
+  if (managedLlamaServerState.startPromise) {
+    return managedLlamaServerState.startPromise;
+  }
+
+  const validated = validateLlamaServerParams(rawParams);
+  if (!validated.ok) {
+    const port = managedLlamaServerState.port || 8081;
+    return {
+      ok: false,
+      running: false,
+      managedByServer: Boolean(managedLlamaServerState.child),
+      pid: managedLlamaServerState.pid,
+      targetUrl: `http://127.0.0.1:${port}`,
+      model: managedLlamaServerState.model,
+      port,
+      ctxSize: managedLlamaServerState.ctxSize,
+      ngl: managedLlamaServerState.ngl,
+      code: 'invalid_params',
+      error: validated.error
+    };
+  }
+
+  const { model, port, ctxSize, ngl } = validated;
+  const targetUrl = `http://127.0.0.1:${port}`;
+
+  const run = async (): Promise<LlamaServerEnsureResult> => {
+    const existing = await probeLlamaServerHealth(port, 900);
+    if (existing.reachable) {
+      managedLlamaServerState.port = port;
+      managedLlamaServerState.lastCode = 'ok';
+      managedLlamaServerState.lastError = null;
+      managedLlamaServerState.lastSuggestion = null;
+      return {
+        ok: true,
+        running: true,
+        alreadyRunning: true,
+        managedByServer: Boolean(managedLlamaServerState.child),
+        pid: managedLlamaServerState.pid,
+        targetUrl,
+        model: existing.activeModel || model,
+        activeModel: existing.activeModel,
+        port,
+        ctxSize,
+        ngl,
+        code: 'ok'
+      };
+    }
+
+    const cwdRoot = path.resolve(process.cwd());
+    const scriptPath = path.resolve(cwdRoot, 'scripts', 'start_llama_server.py');
+    if (!scriptPath.startsWith(cwdRoot + path.sep) || !fsSync.existsSync(scriptPath)) {
+      const msg = 'Script scripts/start_llama_server.py non trovato nel workspace.';
+      managedLlamaServerState.lastCode = 'start_failed';
+      managedLlamaServerState.lastError = msg;
+      return {
+        ok: false,
+        running: false,
+        managedByServer: false,
+        pid: null,
+        targetUrl,
+        model,
+        port,
+        ctxSize,
+        ngl,
+        code: 'start_failed',
+        error: msg
+      };
+    }
+
+    registerBridgeExitCleanup();
+
+    // Stop any previous managed llama-server instance before starting with new parameters
+    if (managedLlamaServerState.child && !managedLlamaServerState.child.killed) {
+      try {
+        managedLlamaServerState.child.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      managedLlamaServerState.child = null;
+      managedLlamaServerState.pid = null;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+
+    const py = await resolvePythonCommand();
+    managedLlamaServerState.model = model;
+    managedLlamaServerState.port = port;
+    managedLlamaServerState.ctxSize = ctxSize;
+    managedLlamaServerState.ngl = ngl;
+    managedLlamaServerState.stderrLines = [];
+    managedLlamaServerState.lastError = null;
+    managedLlamaServerState.lastSuggestion = null;
+    managedLlamaServerState.lastExitCode = null;
+
+    const spawnArgs = [
+      ...py.prefixArgs,
+      scriptPath,
+      '--model',
+      model,
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(port),
+      '--ctx-size',
+      String(ctxSize),
+      '--ngl',
+      String(ngl),
+      '--reasoning-budget',
+      '0'
+    ];
+
+    let child: ChildProcess;
+    try {
+      child = spawn(py.cmd, spawnArgs, {
+        cwd: cwdRoot,
+        env: buildPythonChildEnv({}),
+        shell: false,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true
+      });
+    } catch (spawnErr) {
+      const msg = spawnErr instanceof Error ? spawnErr.message : 'Impossibile avviare start_llama_server.py.';
+      managedLlamaServerState.lastCode = 'start_failed';
+      managedLlamaServerState.lastError = msg;
+      return {
+        ok: false,
+        running: false,
+        managedByServer: false,
+        pid: null,
+        targetUrl,
+        model,
+        port,
+        ctxSize,
+        ngl,
+        code: 'start_failed',
+        error: msg
+      };
+    }
+
+    managedLlamaServerState.child = child;
+    managedLlamaServerState.pid = child.pid ?? null;
+    managedLlamaServerState.startedAt = new Date().toISOString();
+
+    let exitedEarly = false;
+    let spawnErrorMsg: string | null = null;
+
+    const pushLog = (chunk: Buffer | string) => {
+      const lines = String(chunk)
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length > 0) {
+        managedLlamaServerState.stderrLines = [...managedLlamaServerState.stderrLines, ...lines].slice(-25);
+      }
+    };
+
+    child.stdout?.on('data', pushLog);
+    child.stderr?.on('data', pushLog);
+    child.on('error', (err) => {
+      spawnErrorMsg = err.message;
+      exitedEarly = true;
+      if (managedLlamaServerState.child === child) {
+        managedLlamaServerState.child = null;
+        managedLlamaServerState.pid = null;
+      }
+    });
+    child.on('exit', (code) => {
+      exitedEarly = true;
+      managedLlamaServerState.lastExitCode = code;
+      if (managedLlamaServerState.child === child) {
+        managedLlamaServerState.child = null;
+        managedLlamaServerState.pid = null;
+      }
+    });
+
+    // Wait up to 22 seconds for GGUF load and /health === 200
+    const deadline = Date.now() + 22_000;
+    let lastLoading = false;
+    while (Date.now() < deadline) {
+      const probe = await probeLlamaServerHealth(port, 700);
+      if (probe.reachable) {
+        managedLlamaServerState.lastCode = 'ok';
+        managedLlamaServerState.lastError = null;
+        managedLlamaServerState.lastSuggestion = null;
+        return {
+          ok: true,
+          running: true,
+          started: true,
+          managedByServer: true,
+          pid: managedLlamaServerState.pid,
+          targetUrl,
+          model,
+          activeModel: probe.activeModel || model,
+          port,
+          ctxSize,
+          ngl,
+          code: 'ok'
+        };
+      }
+      lastLoading = probe.loading;
+      if (exitedEarly) break;
+      await new Promise((r) => setTimeout(r, 350));
+    }
+
+    if (!exitedEarly && lastLoading && managedLlamaServerState.child) {
+      managedLlamaServerState.lastCode = 'loading';
+      managedLlamaServerState.lastError = null;
+      managedLlamaServerState.lastSuggestion =
+        'Il modello GGUF è ancora in caricamento in memoria: attendi qualche secondo e premi "Aggiorna stato".';
+      return {
+        ok: true,
+        running: false,
+        loading: true,
+        started: true,
+        managedByServer: true,
+        pid: managedLlamaServerState.pid,
+        targetUrl,
+        model,
+        port,
+        ctxSize,
+        ngl,
+        code: 'loading',
+        suggestion: managedLlamaServerState.lastSuggestion
+      };
+    }
+
+    const joinedLogs = managedLlamaServerState.stderrLines.join('\n');
+    const binaryMissing = /Impossibile trovare 'llama-server'/i.test(joinedLogs);
+    const ggufMissing = /Impossibile trovare il file \.gguf/i.test(joinedLogs);
+    const code: LlamaServerCode = binaryMissing
+      ? 'not_installed'
+      : ggufMissing
+        ? 'model_not_found'
+        : 'start_failed';
+
+    const tail = managedLlamaServerState.stderrLines.slice(-4).join(' | ');
+    const errMsg = binaryMissing
+      ? "Eseguibile 'llama-server' non trovato su questa macchina."
+      : ggufMissing
+        ? `Modello '${model}' non trovato in Ollama (.gguf mancante).`
+        : spawnErrorMsg || (tail ? `Avvio llama-server fallito: ${tail}` : 'Timeout in attesa di llama-server /health.');
+
+    const suggestion = binaryMissing
+      ? process.platform === 'win32'
+        ? 'Installa llama.cpp con "winget install ggml.llamacpp" (oppure imposta LLAMA_SERVER_BIN) e riprova.'
+        : process.platform === 'darwin'
+          ? 'Installa llama.cpp con "brew install llama.cpp" (oppure imposta LLAMA_SERVER_BIN) e riprova.'
+          : 'Installa o compila llama.cpp nel PATH (oppure imposta LLAMA_SERVER_BIN) e riprova.'
+      : ggufMissing
+        ? `Scarica prima il modello con "ollama pull ${model}" oppure seleziona un modello Ollama già installato.`
+        : `Verifica nel terminale con: python scripts/start_llama_server.py --model ${model} --port ${port} --dry-run`;
+
+    managedLlamaServerState.lastCode = code;
+    managedLlamaServerState.lastError = errMsg;
+    managedLlamaServerState.lastSuggestion = suggestion;
+
+    return {
+      ok: false,
+      running: false,
+      managedByServer: Boolean(managedLlamaServerState.child),
+      pid: managedLlamaServerState.pid,
+      targetUrl,
+      model,
+      port,
+      ctxSize,
+      ngl,
+      code,
+      error: errMsg,
+      suggestion
+    };
+  };
+
+  managedLlamaServerState.startPromise = run().finally(() => {
+    managedLlamaServerState.startPromise = null;
+  });
+  return managedLlamaServerState.startPromise;
+}
+
+function stopManagedLlamaServer(): boolean {
+  const child = managedLlamaServerState.child;
+  if (!child) return false;
+  try {
+    child.kill('SIGTERM');
+  } catch {
+    // ignore
+  }
+  managedLlamaServerState.child = null;
+  managedLlamaServerState.pid = null;
+  managedLlamaServerState.lastCode = null;
   return true;
 }
 
@@ -2921,6 +3337,45 @@ async function startServer() {
   app.post('/api/ollama/stop', (req: Request, res: Response) => {
     if (!requireOptionalApiToken(req, res)) return;
     const stopped = stopManagedOllama();
+    res.json({ ok: true, stopped });
+  });
+
+  app.get('/api/llama-server/status', async (req: Request, res: Response) => {
+    const rawPort = req.query.port;
+    const portNum =
+      typeof rawPort === 'string' && rawPort.trim()
+        ? Number(rawPort)
+        : managedLlamaServerState.port || 8081;
+    const safePort = Number.isInteger(portNum) && portNum >= 1024 && portNum <= 65535 ? portNum : 8081;
+    const probed = await probeLlamaServerHealth(safePort, 900);
+    res.json({
+      running: probed.reachable,
+      loading: probed.loading,
+      managedByServer: Boolean(managedLlamaServerState.child),
+      pid: managedLlamaServerState.pid,
+      targetUrl: `http://127.0.0.1:${safePort}`,
+      model: managedLlamaServerState.model,
+      activeModel: probed.activeModel,
+      port: safePort,
+      ctxSize: managedLlamaServerState.ctxSize,
+      ngl: managedLlamaServerState.ngl,
+      startedAt: managedLlamaServerState.startedAt,
+      lastCode: probed.reachable ? 'ok' : probed.loading ? 'loading' : managedLlamaServerState.lastCode,
+      lastError: probed.reachable || probed.loading ? null : managedLlamaServerState.lastError,
+      lastSuggestion: probed.reachable ? null : managedLlamaServerState.lastSuggestion
+    });
+  });
+
+  app.post('/api/llama-server/start', async (req: Request, res: Response) => {
+    if (!requireOptionalApiToken(req, res)) return;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const result = await ensureLlamaServerRunning(body);
+    res.status(result.ok ? 200 : result.code === 'invalid_params' ? 400 : 500).json(result);
+  });
+
+  app.post('/api/llama-server/stop', (req: Request, res: Response) => {
+    if (!requireOptionalApiToken(req, res)) return;
+    const stopped = stopManagedLlamaServer();
     res.json({ ok: true, stopped });
   });
 

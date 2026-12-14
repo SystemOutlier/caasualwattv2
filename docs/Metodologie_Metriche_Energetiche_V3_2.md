@@ -1,8 +1,8 @@
-# Metodologie e Metriche Energetiche — CasualWatt V3 (Revisione Metrologica 3.2: Profili di Rete Post-2020 e Power Model 2024)
+# Metodologie e Metriche Energetiche — CasualWatt (Modelli di Rete Post-2020 e Power Model 2024)
 
-**Versione documento:** `3.2` (estensione versionata rispetto a `Metodologie_Metriche_Energetiche_V3_1.md` e al documento allegato originale `Metodologie_Metriche_Energetiche_19ab4f9e.md`, entrambi preservati integralmente senza modifiche).  
+**Stato documento:** Specifica metodologica di rete (estensione rispetto a `Metodologie_Metriche_Energetiche_V3_1.md` e al documento allegato originale `Metodologie_Metriche_Energetiche_19ab4f9e.md`, entrambi preservati integralmente senza modifiche).  
 **Ambito di questa revisione:** Aggiornamento temporale e metodologico dei modelli energetici di trasferimento dati in rete (WAN / accesso / core) per superare l'obsolescenza dei soli coefficienti storici 2010–2015, introducendo fonti primarie post-2020, il **Power Model 2024** basato su potenza e durata temporale, i 5 presidi anti-misinterpretazione e il blocco canonico ordinato di 6 colonne CSV condiviso tra Python, Express e Frontend.  
-**Nota di continuità:** Tutte le equazioni verificate in V3.1 (potenza media, EDP/ED²P, $e_{\text{tok,tot}}$ vs $e_{\text{tok,out}}$, protocollo baseline P1.3/v2 con gate P4.12 invariati e audit autocorrelazione MAD SE, propagazione duale GUM $k=1$ vs bound conservativo lineare prudenziale, helper opt-in $a/\sqrt{3}$, provenienza incertezza lorda, ECPC, Pareto 3D e CO₂ locale) restano pienamente valide e invariate.
+**Nota di continuità:** Tutte le equazioni verificate nella specifica metrologica precedente (potenza media, EDP/ED²P, $e_{\text{tok,tot}}$ vs $e_{\text{tok,out}}$, protocollo baseline P1.3/v2 con gate P4.12 invariati e audit autocorrelazione MAD SE, propagazione duale GUM $k=1$ vs bound conservativo lineare prudenziale, helper opt-in $a/\sqrt{3}$, provenienza incertezza lorda, ECPC, Pareto 3D e CO₂ locale) restano pienamente valide e invariate.
 
 ---
 
@@ -17,7 +17,7 @@ La letteratura peer-reviewed del periodo 2021–2024 converge su due limiti stru
 
 ---
 
-## 2. Architettura Duale dei Modelli Energetici di Rete in CasualWatt V3.2
+## 2. Architettura Duale dei Modelli Energetici di Rete in CasualWatt
 
 Tutte le stime di rete rimangono **strettamente modellate** (`kind = "modelled"`, `domain = "network"` / `"network_nic"`, `experimentally_validated = False`, `qualified_for_gum = False`, `uncertainty_semantics = "unavailable"`), **non validate sperimentalmente su hardware locale**, e hanno come **unico default `disabled`** (`None` / `null`, mostrato in UI come `N/A (non stimata)` e serializzato in CSV come cella vuota `""`, **mai `0 J`**).
 
@@ -49,14 +49,14 @@ dove:
 - $P_b \ge 0$ [W] è la potenza statica di baseload allocata alla connessione / apparato (esplicitamente fornita dall'utente con nota di perimetro, es. inclusione o esclusione del router domestico CPE);
 - $P_u \ge 0$ [W/(Mbit/s)] è la pendenza dinamica di potenza per Mbit/s di traffico attivo (default `0`, fornita dall'utente);
 - $\Delta t > 0$ [s] è la durata attiva della sessione/inferenza;
-- **Assenza di preset Watt arbitrari:** Poiché $P_b$ e $P_u$ dipendono dalla tecnologia di accesso (FTTH vs xDSL vs 4G/5G), dal numero di utenti concorrenti e dalla presenza o meno del router CPE, CasualWatt V3.2 **non** introduce costanti Watt universali non estratte da una misura calibrata dell'operatore dell'utente.
+- **Assenza di preset Watt arbitrari:** Poiché $P_b$ e $P_u$ dipendono dalla tecnologia di accesso (FTTH vs xDSL vs 4G/5G), dal numero di utenti concorrenti e dalla presenza o meno del router CPE, CasualWatt **non** introduce costanti Watt universali non estratte da una misura calibrata dell'operatore dell'utente.
 - **Etichettatura persistente:** Ogni output del Power Model reca permanentemente `kind = "modelled"`, `experimentally_validated = False`, `qualified_for_gum = False` e l'etichetta UI **`Modello, non validato su hardware`**, unitamente alla decomposizione esplicita $E_{\text{base,net}}$ vs $E_{\text{dyn,net}}$.
 
 ---
 
 ## 3. Presidi di Mitigazione dei Rischi e Schema CSV Bloccato
 
-Per prevenire interpretazioni errate o disallineamenti fra i tre runtime di esportazione (Python `casualwatt_core`, server Express `server.ts`, Frontend `energyCalculator.ts`), la V3.2 introduce:
+Per prevenire interpretazioni errate o disallineamenti fra i tre runtime di esportazione (Python `casualwatt_core`, server Express `server.ts`, Frontend `energyCalculator.ts`), il modulo di rete introduce:
 
 1. **Blocco di coda CSV ordinato identico (`NETWORK_CSV_TAIL_COLUMNS`):**
    ```text
@@ -67,7 +67,7 @@ Per prevenire interpretazioni errate o disallineamenti fra i tre runtime di espo
    5. network_baseload_energy_j
    6. network_dynamic_energy_j
    ```
-   Tutte le colonne preesistenti restano nella loro posizione storica; questo blocco di 6 colonne è appeso nello **stesso identico ordine** in Python, Express e Frontend ed è verificato tramite test automatici su intestazioni, ordine relativo e valori serializzati. *(Nota di continuità — Capitolo Z: l'estensione per la misurazione energetica per fase documentata in `docs/Capitolo_Tesi_Misurazione_Energetica_Per_Fase.md` preserva integralmente la posizione e la semantica di questo blocco di 6 colonne V3.2, appendendo le 8 nuove colonne di fase esclusivamente in coda ad esso nell'esportazione CSV canonica del frontend.)*
+   Tutte le colonne preesistenti restano nella loro posizione storica; questo blocco di 6 colonne è appeso nello **stesso identico ordine** in Python, Express e Frontend ed è verificato tramite test automatici su intestazioni, ordine relativo e valori serializzati. *(Nota di continuità — Capitolo Z: l'estensione per la misurazione energetica per fase documentata in `docs/Capitolo_Tesi_Misurazione_Energetica_Per_Fase.md` preserva integralmente la posizione e la semantica di questo blocco di 6 colonne di rete, appendendo le 8 nuove colonne di fase esclusivamente in coda ad esso nell'esportazione CSV canonica del frontend.)*
 2. **Separazione `null`/`N/A` vs `0 J`:** Per `disabled`, le colonne `network_energy_j`, `network_source_doi`, `network_baseload_energy_j` e `network_dynamic_energy_j` serializzano rigorosamente stringa vuota `""` (mai `"0"`), mentre l'interfaccia mostra `N/A (non stimata)`.
 3. **Presidi UI nel Live Test Bench e nel Results Viewer:**
    - Separazione in `<optgroup>` distinti nel selettore (`Predefinito`, `Post-2020`, `Power Model 2024`, `Personalizzato & Storici / Legacy (pre-2020)`);
@@ -77,7 +77,7 @@ Per prevenire interpretazioni errate o disallineamenti fra i tre runtime di espo
 
 ---
 
-## 4. Riferimenti Bibliografici Aggiuntivi (V3.2)
+## 4. Riferimenti Bibliografici Aggiuntivi (Modulo di Rete)
 
 1. **Mytton, D., Lundén, D., & Malmodin, J. (2024).** *Network energy use not directly proportional to data volume: The power model approach for more reliable network energy consumption calculations.* Journal of Industrial Ecology, 28(4), 966–980. DOI: `10.1111/jiec.13512`.
 2. **Malmodin, J., Lövehagen, N., Bergmark, P., & Lundén, D. (2024).** *ICT sector electricity consumption and greenhouse gas emissions – 2020 outcome.* Telecommunications Policy, 48(3), 102701. DOI: `10.1016/j.telpol.2023.102701`.

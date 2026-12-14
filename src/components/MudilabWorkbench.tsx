@@ -50,6 +50,7 @@ import { OllamaService } from '../services/ollamaService';
 import { OLLAMA_MODELS } from '../data/models';
 import { MudilabParetoChart, SimpleMarkdownViewer } from './MudilabChartsAndDocs';
 import { MudilabEvaluatorAuditPanel } from './MudilabEvaluatorAuditPanel';
+import { LlamaServerControlCard, type LlamaServerStatusSnapshot } from './LlamaServerControlCard';
 import { getQualityDisplayDescriptor, normalizeRawQualityStatus } from '../utils/energyCalculator';
 
 interface MudilabWorkbenchProps {
@@ -108,6 +109,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
   const [newCloudModelInput, setNewCloudModelInput] = useState<string>('');
   const [localListFilter, setLocalListFilter] = useState<string>('');
   const [cloudListFilter, setCloudListFilter] = useState<string>('');
+  const [llamaServerStatus, setLlamaServerStatus] = useState<LlamaServerStatusSnapshot | null>(null);
 
   const PRIORITY_CLOUD_ORDER = ['openrouter', 'groq', 'nvidia', 'gemini'];
   const configuredCloud = useMemo(() => {
@@ -153,7 +155,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
       if (m.parameterSizeB <= 16) pushTag(m.tag);
     }
 
-    return orderedTags.map((tag) => {
+    const targets: MudilabModelTarget[] = orderedTags.map((tag) => {
       const isInstalled = serverConfig.isConnected && installedSet.has(tag);
       return {
         key: `local_ollama::local::${tag}`,
@@ -166,7 +168,21 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
         cloudProvider: null
       };
     });
-  }, [serverConfig.isConnected, serverConfig.availableModels, customLocalTags]);
+
+    if (llamaServerStatus?.running) {
+      const llamaModel = (llamaServerStatus.activeModel || llamaServerStatus.model || 'qwen3.5:4b').trim();
+      targets.unshift({
+        key: `local_llamacpp::local::${llamaModel}`,
+        label: `${llamaModel} · llama-server (GBNF / llguidance)`,
+        tier: 'local_slm',
+        executionTarget: 'local_llamacpp',
+        model: llamaModel,
+        cloudProvider: null
+      });
+    }
+
+    return targets;
+  }, [serverConfig.isConnected, serverConfig.availableModels, customLocalTags, llamaServerStatus]);
 
   const cloudModelTargets = useMemo<MudilabModelTarget[]>(() => {
     const out: MudilabModelTarget[] = [];
@@ -496,6 +512,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
         model: modelATarget.model,
         cloudProvider: modelATarget.cloudProvider,
         ollamaHost: serverConfig.host,
+        llamacppHost: llamaServerStatus?.targetUrl || 'http://127.0.0.1:8081',
         noThink: noThinkOllama,
         sensorBridgeHost: serverConfig.sensorBridgeHost,
         sensorBridgeConnected: serverConfig.sensorBridgeConnected,
@@ -513,6 +530,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
           model: modelBTarget.model,
           cloudProvider: modelBTarget.cloudProvider,
           ollamaHost: serverConfig.host,
+          llamacppHost: llamaServerStatus?.targetUrl || 'http://127.0.0.1:8081',
           noThink: noThinkOllama,
           sensorBridgeHost: serverConfig.sensorBridgeHost,
           sensorBridgeConnected: serverConfig.sensorBridgeConnected,
@@ -632,6 +650,7 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
                   model: mt.model,
                   cloudProvider: mt.cloudProvider,
                   ollamaHost: serverConfig.host,
+                  llamacppHost: llamaServerStatus?.targetUrl || 'http://127.0.0.1:8081',
                   noThink: noThinkOllama,
                   sensorBridgeHost: serverConfig.sensorBridgeHost,
                   sensorBridgeConnected: serverConfig.sensorBridgeConnected,
@@ -1418,6 +1437,14 @@ export const MudilabWorkbench: React.FC<MudilabWorkbenchProps> = ({
           <span>{overviewError}</span>
         </div>
       )}
+
+      {/* Compact llama-server Auto-Launcher & Purpose Strip */}
+      <LlamaServerControlCard
+        lang={lang}
+        installedOllamaModels={serverConfig.availableModels || []}
+        variant="compact"
+        onStatusChange={setLlamaServerStatus}
+      />
 
       {/* Shared Suite & Network Variant Strip for Interactive Views */}
       {(subView === 'ab_bench' || subView === 'batch_pareto' || subView === 'evaluator_audit') && overview && (

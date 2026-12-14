@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Language, OllamaServerConfig } from '../types';
 import { OllamaService } from '../services/ollamaService';
+import { LlamaServerControlCard } from './LlamaServerControlCard';
 
 interface OllamaSetupGuideProps {
   lang: Language;
@@ -299,6 +300,13 @@ export const OllamaSetupGuide: React.FC<OllamaSetupGuideProps> = ({
         )}
       </div>
 
+      {/* Automatic llama-server Launcher (llama.cpp GBNF / llguidance) */}
+      <LlamaServerControlCard
+        lang={lang}
+        installedOllamaModels={serverConfig.availableModels || []}
+        variant="full"
+      />
+
       {/* Live Capability Matrix & Quiescence Audit */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7 bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
@@ -550,28 +558,63 @@ npm run benchmark:headless -- --no-ui --mode single --model llama3.2:1b --baseli
 
       {/* Suggested Models */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
-        <h3 className="text-base font-bold text-white flex items-center gap-2">
-          <Terminal className="w-4 h-4 text-teal-400" />
-          {lang === 'it' ? 'Modelli Locali Consigliati' : 'Suggested Local Models via Ollama CLI'}
-        </h3>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h3 className="text-base font-bold text-white flex items-center gap-2">
+            <Terminal className="w-4 h-4 text-teal-400" />
+            {lang === 'it' ? 'Modelli Locali Consigliati (Migliori nei Test)' : 'Top Tested Local Models via Ollama CLI'}
+          </h3>
+          <span className="text-[11px] text-slate-400 font-mono">
+            {lang === 'it' ? 'Selezionati dai risultati MAEF & NCAS' : 'Selected from MAEF & NCAS test results'}
+          </span>
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           {[
-            { name: 'Llama 3.2 1B', sub: '~1.3 GB VRAM', cmd: 'ollama pull llama3.2:1b' },
-            { name: 'DeepSeek-R1 8B', sub: '~5.0 GB VRAM', cmd: 'ollama pull deepseek-r1:8b' },
-            { name: 'Llama 3.1 8B', sub: '~4.7 GB VRAM', cmd: 'ollama pull llama3.1:8b' },
-            { name: 'Qwen 2.5 Coder 7B', sub: '~4.7 GB VRAM', cmd: 'ollama pull qwen2.5-coder:7b' }
+            {
+              name: lang === 'it' ? 'Qwen 3.5 4B (Top NCAS Held-Out)' : 'Qwen 3.5 4B (Top NCAS Held-Out)',
+              sub:
+                lang === 'it'
+                  ? '~2.7 GB · 100% B5 (32/32, 547.8 J) · 480 J su llguidance'
+                  : '~2.7 GB · 100% B5 (32/32, 547.8 J) · 480 J on llguidance',
+              cmd: 'ollama pull qwen3.5:4b'
+            },
+            {
+              name: lang === 'it' ? 'Qwen 3 0.6B Q6_K (Pareto Min-Energia)' : 'Qwen 3 0.6B Q6_K (Pareto Min-Energy)',
+              sub:
+                lang === 'it'
+                  ? '~0.6 GB · Pareto #1 MAEF (182.6 J RAPL) & min-E NCAS (193.4 J)'
+                  : '~0.6 GB · Pareto #1 MAEF (182.6 J RAPL) & min-E NCAS (193.4 J)',
+              cmd: 'ollama pull hf.co/sigmanih/Qwen-Qwen3-0.6B-GGUF-Q6_K:latest'
+            },
+            {
+              name: lang === 'it' ? 'Qwen 2.5 1.5B (Pareto Sub-2B)' : 'Qwen 2.5 1.5B (Pareto Sub-2B)',
+              sub:
+                lang === 'it'
+                  ? '~1.0 GB · 62.5% B5 (20/32, 233.7 J, ECPC 373.9 J)'
+                  : '~1.0 GB · 62.5% B5 (20/32, 233.7 J, ECPC 373.9 J)',
+              cmd: 'ollama pull qwen2.5:1.5b'
+            },
+            {
+              name: lang === 'it' ? 'Nemotron 3 Nano 4B (2° nei Test B5)' : 'Nemotron 3 Nano 4B (#2 in B5 Tests)',
+              sub:
+                lang === 'it'
+                  ? '~2.8 GB · 87.5% B5 (28/32, 100% Label Acc.)'
+                  : '~2.8 GB · 87.5% B5 (28/32, 100% Label Acc.)',
+              cmd: 'ollama pull nemotron-3-nano:4b'
+            }
           ].map((m, i) => (
-            <div key={i} className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
-              <div>
+            <div key={i} className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center gap-3">
+              <div className="min-w-0">
                 <span className="font-bold text-white block">{m.name}</span>
                 <span className="text-[11px] text-slate-400">{m.sub}</span>
               </div>
               <button
+                type="button"
                 onClick={() => copyToClipboard(m.cmd, `pull-${i}`)}
-                className="text-xs px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-emerald-400 font-mono rounded-lg border border-slate-700"
+                className="shrink-0 max-w-[210px] truncate text-xs px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-emerald-400 font-mono rounded-lg border border-slate-700 cursor-pointer"
+                title={m.cmd}
               >
-                {copiedCmd === `pull-${i}` ? 'Copied!' : m.cmd}
+                {copiedCmd === `pull-${i}` ? (lang === 'it' ? 'Copiato!' : 'Copied!') : m.cmd}
               </button>
             </div>
           ))}

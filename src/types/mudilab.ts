@@ -25,7 +25,7 @@ export interface MudilabModelTarget {
   key: string;
   label: string;
   tier: 'local_slm' | 'cloud' | 'simulator';
-  executionTarget: 'local_ollama' | 'cloud_model' | 'simulator';
+  executionTarget: 'local_ollama' | 'local_llamacpp' | 'cloud_model' | 'simulator';
   model: string;
   cloudProvider: string | null;
 }
@@ -285,7 +285,7 @@ export interface MudilabRunTrace {
   networkVariant: 'base' | 'perturbed';
   networkName: string;
   networkSha256: string;
-  executionTarget: 'local_ollama' | 'cloud_model' | 'simulator';
+  executionTarget: 'local_ollama' | 'local_llamacpp' | 'cloud_model' | 'simulator';
   isSimulated: boolean;
   model: string;
   cloudProvider: string | null;
@@ -319,7 +319,7 @@ export interface MudilabRunTrace {
 export interface MudilabStrategyAggregate {
   groupKey: string;
   model: string;
-  executionTarget: 'local_ollama' | 'cloud_model' | 'simulator';
+  executionTarget: 'local_ollama' | 'local_llamacpp' | 'cloud_model' | 'simulator';
   cloudProvider: string | null;
   tier: 'local_slm' | 'cloud' | 'simulator';
   energyDomain: string;

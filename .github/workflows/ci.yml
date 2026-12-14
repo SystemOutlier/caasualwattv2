@@ -11,9 +11,9 @@ jobs:
     name: Python Core, Metrology & Bayesian Verification
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install independent Bayesian oracle engines (pgmpy + pyagrum)
@@ -38,13 +38,13 @@ jobs:
     name: Web UI, Server, Exports & Python-TS Contracts (Bun)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
       - name: Set up Python 3.12 (for sandbox & Python-TS contract tests)
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install dependencies cleanly with bun.lock
@@ -62,13 +62,13 @@ jobs:
     name: Windows 11 EMI Metrology, Server & Contracts
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install independent Bayesian oracle engines on Windows (pgmpy + pyagrum)

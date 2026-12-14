@@ -53,6 +53,8 @@ EXPLICIT_FILES = [
     "docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json",
     "docs/ncas_relazione/Relazione_Completa_NCAS_Relatori_e_Tesi.md",
     "docs/ncas_relazione/Relazione_Completa_NCAS_Tesi.tex",
+    "docs/Glossario_Tesi_CasualWatt_NCAS.md",
+    "docs/Glossario_Tesi_CasualWatt_NCAS.tex",
 ]
 
 EXPLICIT_DIRS = [
@@ -113,8 +115,9 @@ Questo archivio accompagna la relazione tecnico-scientifica su **NCAS** (evoluzi
 
 ## Contenuto dell'archivio ({file_count} file verificati + manifest SHA-256)
 
-- `docs/ncas_relazione/Relazione_Completa_NCAS_Relatori_e_Tesi.md` — Relazione completa in Markdown (11 sezioni), allineata al dataset congelato `held-out` (`128/128 [ALIGNED_CERTIFIED]`).
-- `docs/ncas_relazione/Relazione_Completa_NCAS_Tesi.tex` — Sorgente LaTeX modulare pronto per la tesi.
+- `docs/ncas_relazione/Relazione_Completa_NCAS_Relatori_e_Tesi.md` — Relazione completa in Markdown (12 sezioni, incluso Glossario), allineata al dataset congelato `held-out` (`128/128 [ALIGNED_CERTIFIED]`).
+- `docs/ncas_relazione/Relazione_Completa_NCAS_Tesi.tex` — Sorgente LaTeX modulare pronto per la tesi (incluso Glossario).
+- `docs/Glossario_Tesi_CasualWatt_NCAS.{{md,tex}}` — Modulo autonomo completo del Glossario della tesi (7 sezioni: IA e valutazione modelli, metriche, analisi statistica, metrologia CasualWatt, metodi di stima energetica, tecnologie/GUM e protocollo NCAS con regole implementate `VALID`/`UNCERTAIN`/`UNAVAILABLE`).
 - `docs/ncas_relazione/figure/*.svg` — 6 figure vettoriali SVG rigenerate direttamente da `docs/results/ncas_frozen_heldout_summary.json` (2 diagrammi architetturali + 4 grafici sperimentali).
 - `docs/results/ncas_heldout_*.json` e `docs/results/ncas_frozen_heldout_summary.json` — I 3 artefatti confermativi `held-out` (`128` run totali, `baseline-v2` completo pre+post, `qwen3.5:4b`, `mudilab-oracle/2.3.0`, **`101/128` `VALID` / `27/128` `UNCERTAIN` / `0/128` `UNAVAILABLE`** con profilo `real_world_desktop`) e il riepilogo statistico congelato (`ALL` + `VALID`-only, Wilson 95%, McNemar, Wilcoxon). Nota metrologica: `--baseline-v2-full` acquisisce baseline pre/post (`128/128`), deriva (`128/128`) e **bound conservativo parziale di baseline** (`128/128`), ma non costituisce un budget completo ISO/IEC GUM (`full standard uncertainty = 0/128`, `full conservative bound = 0/128`).
 - `mudilab_sut/fixed_core/` — Nucleo causale esatto (`.bif`, PNS Li–Pearl 2024), certificatore indipendente a 4 motori (`independent_certifier.py`, compatibile con `pyagrum >= 2.0` / `3.5.1` e legacy `pyAgrum`), normalizzatore, soft schema-linker, verificatore simbolico a 8 invarianti, sandbox AST `B4`, oracolo `mudilab-oracle/2.3.0` e bridge JSON-CLI.

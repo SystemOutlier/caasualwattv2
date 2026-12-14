@@ -1,5 +1,5 @@
 % ==============================================================================
-% CasualWatt V4 — Appendice Definitiva della Tesi: Suite di Test, Protocolli
+% CasualWatt — Appendice Definitiva della Tesi: Suite di Test, Protocolli
 %                 Riproducibili e Dettaglio delle Prove Sperimentali
 %
 % Nota compilazione: includere al termine del documento principale dopo le
@@ -13,7 +13,7 @@
 \chapter{Suite di Test di Validazione Software, Protocolli Sperimentali e Dettaglio delle Prove}
 \label{app:test_protocolli}
 
-La presente appendice documenta integralmente l'infrastruttura di verifica di \textbf{CasualWatt V4} allo scopo di garantire la piena riproducibilità scientifica della prima parte della tesi: (i) la suite automatica di \textbf{106 test unitari e di integrazione} sui contratti metrologici e software (affiancata dalla suite separata di \textbf{27 test NCAS / MUDILab} in \texttt{mudilab\_sut/tests/}); (ii) la specifica dei task \emph{clean-room} \textbf{MAEF v1.0.1}; (iii) i profili hardware/software e i comandi CLI esatti di tutte le campagne; (iv) il dettaglio per-prompt della campagna comparativa multi-strumento Windows 11 ($270$ record locali) e (v) i registri completi di audit \texttt{baseline-v2} vs \texttt{v1}, prospetto \textbf{Dual-ECPC} vs $\bar{E}_{\text{correct}}$, diagnostica \textbf{SweetSpot} LOOCV ed eventi transitori Cloud.
+La presente appendice documenta integralmente l'infrastruttura di verifica di \textbf{CasualWatt} allo scopo di garantire la piena riproducibilità scientifica della prima parte della tesi: (i) la suite automatica di \textbf{106 test unitari e di integrazione} sui contratti metrologici e software (affiancata dalla suite separata di \textbf{27 test NCAS / MUDILab} in \texttt{mudilab\_sut/tests/}); (ii) la specifica dei task \emph{clean-room} \textbf{MAEF v1.0.1}; (iii) i profili hardware/software e i comandi CLI esatti di tutte le campagne; (iv) il dettaglio per-prompt della campagna comparativa multi-strumento Windows 11 ($270$ record locali) e (v) i registri completi di audit \texttt{baseline-v2} vs \texttt{v1}, prospetto \textbf{Dual-ECPC} vs $\bar{E}_{\text{correct}}$, diagnostica \textbf{SweetSpot} LOOCV ed eventi transitori Cloud.
 
 % ==============================================================================
 \section{Suite Automatica di Verifica Software (\texttt{casualwatt\_core})}
@@ -40,7 +40,7 @@ Modulo di Test (\texttt{casualwatt\_core/tests/}) & N.\ Test & Invarianti e Cont
 \midrule
 \texttt{test\_workloads\_evaluation.py} & 16 & Adattatore workload, Ollama, stimatori, P4.12, Pareto, MAEF e \textbf{Dual-ECPC} / $\bar{E}_{\text{correct}}$ \\
 \texttt{test\_baseline\_protocol.py} & 13 & Protocollo \texttt{baseline-v2} pre/post, semi-range P4.12, diagnostica derive, controllo quiescenza \\
-\texttt{test\_independent\_methods.py} & 11 & Implementazioni \emph{clean-room}: TokenPowerBench Eq.~(1), SweetSpot Eq.~(5)--(6), ML.ENERGY, Rete V3.2 \\
+\texttt{test\_independent\_methods.py} & 11 & Implementazioni \emph{clean-room}: TokenPowerBench Eq.~(1), SweetSpot Eq.~(5)--(6), ML.ENERGY, modello di rete \\
 \texttt{test\_tool\_comparison\_study.py} & 11 & Orchestratore multi-strumento, audit \texttt{v2} vs \texttt{v1}, Dual-ECPC + soglia $80\%$, EcoLogits, TPB live \\
 \texttt{test\_domain\_and\_gating.py} & 10 & Immutabilità domini fisici, matrice di capacità e Quality Gate a 3 stati \emph{fail-closed} \\
 \texttt{test\_providers\_contracts.py} & 9 & Contratti sensori Windows EMI, Linux RAPL (fixture \texttt{sysfs} + \emph{wraparound}), unità GPU NVML, PawnIO \\
@@ -101,11 +101,11 @@ La Tabella~\ref{tab:app_env_specs} riepiloga le configurazioni hardware, softwar
 \toprule
 Ambiente / Campagna & Hardware / Target & Sistema Operativo & Sensore / Dominio & Strumenti e Versioni & Stato Quiescenza \\
 \midrule
-Windows 11 CPU (Tri-Env, Fase 2, $T=0{,}7$) & Intel Core i9-13900HK (AC) & Windows 11 (\texttt{10.0.26300}) & EMI (\texttt{cpu\_package}, pWh) & CasualWatt V4, Ollama & Profilo Bilanciato (\texttt{cpu\_busy} $= 3{,}4\%$) \\
-Windows 11 CPU + Cloud Multi-Tool & Intel Core i9-13900HK (AC) & Windows 11 (\texttt{10.0.26300}) & EMI + MSR (\texttt{cpu\_package}) & CW V4, EnergiBridge v0.0.7, CodeCarbon 3.3.3, EcoLogits 0.12.0, Python 3.15.2 & \texttt{quiet\_ready = True} (\texttt{cpu\_idle} $= 99{,}2\%$) \\
-Linux Live CPU (Tri-Env, Fase 2) & Intel Core i9-13900HK (AC) & Linux Mint 22.3 Live USB & RAPL (\texttt{cpu\_package}, $\mu$J) & CasualWatt V4, Ollama & Live OS (\texttt{cpu\_busy} $= 9{,}3\%$, C-state drift) \\
-Google Colab GPU (Tri-Env, CodeCarbon) & NVIDIA Tesla T4 (16\,GB) & Ubuntu Linux (Colab VM) & NVML (\texttt{gpu\_board}, mJ) & CasualWatt V4, \texttt{pynvml}, CodeCarbon & Stabile ($\text{CV} \le 1{,}86\%$, $\text{Der.} \le 0{,}68\%$) \\
-Cloud API (OpenRouter + Google AI) & \texttt{deepseek-chat}, \texttt{llama-3.1-8b}, \texttt{gpt-4o-mini}, \texttt{gemini-3.5-flash-lite} & Remoto (HTTPS) & \texttt{cloud\_server} + \texttt{network} & CasualWatt V4 (T2 Roofline / T3 EcoLogits / Rete V3.2) & Multi-tenant remoto (\texttt{MODELLED}) \\
+Windows 11 CPU (Tri-Env, Fase 2, $T=0{,}7$) & Intel Core i9-13900HK (AC) & Windows 11 (\texttt{10.0.26300}) & EMI (\texttt{cpu\_package}, pWh) & CasualWatt, Ollama & Profilo Bilanciato (\texttt{cpu\_busy} $= 3{,}4\%$) \\
+Windows 11 CPU + Cloud Multi-Tool & Intel Core i9-13900HK (AC) & Windows 11 (\texttt{10.0.26300}) & EMI + MSR (\texttt{cpu\_package}) & CasualWatt, EnergiBridge v0.0.7, CodeCarbon 3.3.3, EcoLogits 0.12.0, Python 3.15.2 & \texttt{quiet\_ready = True} (\texttt{cpu\_idle} $= 99{,}2\%$) \\
+Linux Live CPU (Tri-Env, Fase 2) & Intel Core i9-13900HK (AC) & Linux Mint 22.3 Live USB & RAPL (\texttt{cpu\_package}, $\mu$J) & CasualWatt, Ollama & Live OS (\texttt{cpu\_busy} $= 9{,}3\%$, C-state drift) \\
+Google Colab GPU (Tri-Env, CodeCarbon) & NVIDIA Tesla T4 (16\,GB) & Ubuntu Linux (Colab VM) & NVML (\texttt{gpu\_board}, mJ) & CasualWatt, \texttt{pynvml}, CodeCarbon & Stabile ($\text{CV} \le 1{,}86\%$, $\text{Der.} \le 0{,}68\%$) \\
+Cloud API (OpenRouter + Google AI) & \texttt{deepseek-chat}, \texttt{llama-3.1-8b}, \texttt{gpt-4o-mini}, \texttt{gemini-3.5-flash-lite} & Remoto (HTTPS) & \texttt{cloud\_server} + \texttt{network} & CasualWatt (T2 Roofline / T3 EcoLogits / Rete) & Multi-tenant remoto (\texttt{MODELLED}) \\
 \bottomrule
 \end{tabular}%
 }

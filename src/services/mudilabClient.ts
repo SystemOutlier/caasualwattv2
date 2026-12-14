@@ -1453,10 +1453,11 @@ export async function runMudilabStrategy(
     suiteId: string;
     networkVariant: 'base' | 'perturbed';
     query: string;
-    executionTarget: 'local_ollama' | 'cloud_model' | 'simulator';
+    executionTarget: 'local_ollama' | 'local_llamacpp' | 'cloud_model' | 'simulator';
     model: string;
     cloudProvider?: string | null;
     ollamaHost?: string;
+    llamacppHost?: string;
     noThink?: boolean;
     sensorBridgeHost?: string | null;
     sensorBridgeConnected?: boolean;
@@ -1844,7 +1845,7 @@ export function aggregateStrategyRuns(runs: MudilabRunTrace[]): MudilabStrategyA
     const tier: 'local_slm' | 'cloud' | 'simulator' =
       sample.executionTarget === 'cloud_model'
         ? 'cloud'
-        : sample.executionTarget === 'local_ollama'
+        : sample.executionTarget === 'local_ollama' || sample.executionTarget === 'local_llamacpp'
           ? 'local_slm'
           : /gemini|gpt|claude|cloud/i.test(sample.model)
             ? 'cloud'

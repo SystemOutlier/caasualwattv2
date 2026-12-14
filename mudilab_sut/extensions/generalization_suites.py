@@ -873,7 +873,15 @@ def build_scm_json_schema(scm: ContinuousSCM) -> dict[str, Any]:
             "proposed_target_value": {"type": ["number", "null"]},
             "threshold": {"type": ["number", "null"]},
         },
-        "required": ["reasoning", "label", "input_pairs", "target_var"],
+        "required": [
+            "reasoning",
+            "label",
+            "input_pairs",
+            "factual_pairs",
+            "target_var",
+            "proposed_target_value",
+            "threshold",
+        ],
     }
 
 

@@ -682,6 +682,76 @@ class GeneralizationSuitesAndPipelineTests(unittest.TestCase):
             ok, issues, _ = verify_smt_extraction_semantics(flat, prob, query=task["query"])
             self.assertTrue(ok, msg=f"False positive on {task['taskId']}: {issues}")
 
+    def test_scm_required_schema_counterfactual_audit_and_smt_or_invariant(self) -> None:
+        from mudilab_sut.extensions.generalization_runner import (
+            verify_scm_extraction_semantics,
+            verify_smt_extraction_semantics,
+        )
+
+        scm_bundle = load_scm_benchmark()
+        first_scm = ContinuousSCM.from_dict(scm_bundle["models"]["base"]["cloud_thermal_sla"])
+        scm_schema = build_scm_json_schema(first_scm)
+        for req_key in ("factual_pairs", "proposed_target_value", "threshold"):
+            self.assertIn(req_key, scm_schema["required"])
+
+        # Zero false positives across all 24 SCM tasks (base + perturbed)
+        for task in scm_bundle["tasks"]:
+            scm = ContinuousSCM.from_dict(scm_bundle["models"][task["variant"]][task["scmId"]])
+            gt_parsed = {
+                "reasoning": "exact",
+                "label": task["expectedLabel"],
+                "input_pairs": [{"var": k, "value": v} for k, v in (task.get("inputVars") or {}).items()],
+                "factual_pairs": [{"var": k, "value": v} for k, v in (task.get("factualEvidence") or {}).items()],
+                "target_var": task["targetVar"],
+                "proposed_target_value": task.get("proposedTargetValue"),
+                "threshold": task.get("threshold"),
+            }
+            ok, issues, _ = verify_scm_extraction_semantics(gt_parsed, scm, query=task["query"])
+            self.assertTrue(ok, msg=f"SCM false positive on {task['taskId']}: {issues}")
+
+        # Counterfactual dropping pre-intervention observed WorkloadRps is caught by verifier
+        task_04 = next(t for t in scm_bundle["tasks"] if t["taskId"] == "scm_04_base")
+        scm_04 = ContinuousSCM.from_dict(scm_bundle["models"]["base"][task_04["scmId"]])
+        bad_cf = {
+            "reasoning": "counterfactual",
+            "label": "counterfactual",
+            "input_pairs": [{"var": "WorkloadRps", "value": 35.0}],
+            "factual_pairs": [
+                {"var": "AmbientTempC", "value": 28.0},
+                {"var": "LatencyMs", "value": 105.0},
+            ],
+            "target_var": "SlaPenaltyEur",
+            "proposed_target_value": None,
+            "threshold": None,
+        }
+        ok_cf, issues_cf, _ = verify_scm_extraction_semantics(bad_cf, scm_04, query=task_04["query"])
+        self.assertFalse(ok_cf)
+        self.assertTrue(any("WorkloadRps" in i for i in issues_cf))
+
+        # SMT OR invariant catches missing kind='or' on smt_05_base
+        smt_bundle = load_smt_benchmark()
+        task_05 = next(t for t in smt_bundle["tasks"] if t["taskId"] == "smt_05_base")
+        prob_05 = ConstraintProblem.from_dict(smt_bundle["problems"]["base"][task_05["problemId"]])
+        bad_no_or = {
+            "query_type": "optimize",
+            "variables": [
+                {"name": "s1", "var_type": "int", "min": 0, "max": 20},
+                {"name": "s2", "var_type": "int", "min": 0, "max": 20},
+                {"name": "s3", "var_type": "int", "min": 0, "max": 20},
+            ],
+            "constraints": [
+                {"kind": "all_different", "vars": ["s1", "s2", "s3"]},
+                {"kind": "linear", "terms": [{"var": "s2", "coef": 1}, {"var": "s1", "coef": -1}], "op": ">=", "rhs": 3},
+                {"kind": "linear", "terms": [{"var": "s3", "coef": 1}, {"var": "s2", "coef": -1}], "op": ">=", "rhs": 2},
+                {"kind": "linear", "terms": [{"var": "s1", "coef": 1}], "op": ">=", "rhs": 2},
+            ],
+            "objective_sense": "minimize",
+            "objective_terms": [{"var": "s3", "coef": 1}],
+        }
+        ok_or, issues_or, _ = verify_smt_extraction_semantics(bad_no_or, prob_05, query=task_05["query"])
+        self.assertFalse(ok_or)
+        self.assertTrue(any("kind='or'" in i for i in issues_or))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -217,6 +217,29 @@ def verify_scm_extraction_semantics(
         if not isinstance(fp, list) or len(fp) == 0:
             issues.append("Counterfactual requires non-empty factual_pairs (observed world) separate from input_pairs (do action)")
             hints.append("Put ALL factually observed variables in factual_pairs, and ONLY the counterfactual do() variable in input_pairs.")
+        elif query:
+            # Check that all factually observed "<node> = <num>" assignments in the observed-world clause
+            # are captured in factual_pairs (including the pre-intervention value of the intervened variable).
+            split_m = re.search(r"\b(?:what would|counterfactually|had we|do\s*\()", query, flags=re.IGNORECASE)
+            factual_clause = query[:split_m.start()] if split_m else query
+            fp_vars = {
+                str((item or {}).get("var") or (item or {}).get("variable") or "").strip()
+                for item in fp
+                if isinstance(item, dict)
+            }
+            missing_factual: list[str] = []
+            for node_name in scm.topological_order:
+                if re.search(rf"\b{re.escape(node_name)}\s*=\s*[+-]?\d", factual_clause):
+                    if node_name not in fp_vars:
+                        missing_factual.append(node_name)
+            if missing_factual:
+                issues.append(
+                    f"Counterfactual factual_pairs is missing factually observed variable(s): {missing_factual}"
+                )
+                hints.append(
+                    f"Include ALL factually observed variables {missing_factual} in factual_pairs with their observed pre-intervention values "
+                    "(even if the same variable is also intervened via do() in input_pairs)."
+                )
 
     if label == "coherence":
         if parsed.get("proposed_target_value") is None:
@@ -353,6 +376,7 @@ def verify_smt_extraction_semantics(
 
     cons = parsed.get("constraints") or []
     implies_count = 0
+    or_count = 0
     xor_count = 0
     all_diff_count = 0
     unconditional_bool_vars: set[str] = set()
@@ -376,7 +400,9 @@ def verify_smt_extraction_semantics(
                 _validate_smt_atom(c.get("if_atom"), template, f"Constraint #{idx} (implies.if_atom)", issues, hints)
                 _validate_smt_atom(c.get("then_atom"), template, f"Constraint #{idx} (implies.then_atom)", issues, hints)
             elif kind in ("and", "or", "xor"):
-                if kind == "xor":
+                if kind == "or":
+                    or_count += 1
+                elif kind == "xor":
                     xor_count += 1
                 atoms = c.get("atoms")
                 if not isinstance(atoms, list) or len(atoms) < 2:
@@ -464,6 +490,14 @@ def verify_smt_extraction_semantics(
         if re.search(r"\bxor\b", q_low) and xor_count == 0:
             issues.append("Query requires XOR constraint, but no kind='xor' constraint was formalized")
             hints.append("Use kind='xor' with atoms for the XOR condition.")
+
+        has_or_constraint = bool(
+            re.search(r"\bOR\b", query)
+            or re.search(r"\beither\b[^.;:\n]{1,60}\bor\b", q_low)
+        )
+        if has_or_constraint and or_count == 0:
+            issues.append("Query requires a disjunctive OR constraint, but no kind='or' constraint was formalized")
+            hints.append("Use kind='or' with >= 2 atoms for the 'A OR B' / 'either A or B' disjunction.")
 
         if (
             ("all_different" in q_low or "pairwise distinct" in q_low)
@@ -647,7 +681,8 @@ def run_scm_task(
         "- `counterfactual`: Pearl 3-step queries with factual observations in `factual_pairs` AND hypothetical do() intervention in `input_pairs`.\n\n"
         f"{scm.describe_compact()}\n\n"
         "Return ONLY valid JSON with keys: reasoning, label, input_pairs ([{var, value}]), "
-        "factual_pairs ([{var, value}]), target_var, proposed_target_value, threshold."
+        "factual_pairs ([{var, value}] — for 'counterfactual', include EVERY factually observed variable and value, INCLUDING the pre-intervention factual value of the intervened variable; use [] for non-counterfactual queries), "
+        "target_var, proposed_target_value, threshold."
     )
     user_prompt = (
         f"Linked candidate nodes: {linking_str}\nQuery: {task['query']}"
@@ -864,6 +899,7 @@ def run_smt_task(
         "  * 'all_different': `vars`: [var1, var2, ...].\n"
         "- If optimizing, set `objective_sense` ('minimize'|'maximize') and `objective_terms` ([{var, coef}]).\n"
         "- If verifying an assignment, set `candidate_assignment` ([{var, num_val, bool_val}]).\n"
+        "- Keep `reasoning` to 1 short sentence (<= 15 words) so the JSON stays compact and never truncates.\n"
         'Return ONLY valid JSON with keys: reasoning, query_type, variables, constraints, objective_sense, objective_terms, candidate_assignment.'
     )
     user_prompt = (
@@ -879,7 +915,7 @@ def run_smt_task(
         json_mode=True,
         json_schema=schema,
         no_think=no_think,
-        num_predict=750,
+        num_predict=1400,
     )
     prompt_tokens += res["prompt_tokens"]
     completion_tokens += res["completion_tokens"]
@@ -914,7 +950,7 @@ def run_smt_task(
                 json_mode=True,
                 json_schema=schema,
                 no_think=no_think,
-                num_predict=750,
+                num_predict=1400,
             )
             prompt_tokens += res2["prompt_tokens"]
             completion_tokens += res2["completion_tokens"]

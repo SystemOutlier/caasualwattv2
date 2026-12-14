@@ -402,6 +402,42 @@
       "oracleVersion": "ncas-scm-oracle/1.0.0"
     },
     {
+      "taskId": "scm_01_perturbed",
+      "stemId": "scm_01",
+      "scmId": "cloud_thermal_sla",
+      "variant": "perturbed",
+      "scmSha256": "1ae4ff76ac7ee2b70812ee4201ac0ecd7d5d4fe6edb99b2c0d8e54ed8349e076",
+      "split": "dev",
+      "difficulty": "L1_easy",
+      "ramo": "cond_prob",
+      "expectedLabel": "backward_reasoning",
+      "inputVars": {
+        "AmbientTempC": 30.0,
+        "WorkloadRps": 55.0
+      },
+      "factualEvidence": null,
+      "targetVar": "LatencyMs",
+      "proposedTargetValue": null,
+      "threshold": null,
+      "query": "Given observed AmbientTempC = 30.0 degC and WorkloadRps = 55.0 krps in Data-Center Thermal & SLA Cost SCM (Perturbed), what is the conditional expectation E[LatencyMs | AmbientTempC=30.0, WorkloadRps=55.0] in ms?",
+      "expectedValue": 109.104689,
+      "expectedDecision": null,
+      "oracleMethod": "linear_gaussian_exact",
+      "oracleDetails": {
+        "method": "linear_gaussian_exact",
+        "target_var": "LatencyMs",
+        "unit": "ms",
+        "mean": 109.104689,
+        "std": 5.047525,
+        "variance": 25.477512,
+        "threshold": null,
+        "prob_above_threshold": null,
+        "label": "backward_reasoning",
+        "answer": 109.104689
+      },
+      "oracleVersion": "ncas-scm-oracle/1.0.0"
+    },
+    {
       "taskId": "scm_02_base",
       "stemId": "scm_02",
       "scmId": "cloud_thermal_sla",
@@ -440,6 +476,44 @@
       "oracleVersion": "ncas-scm-oracle/1.0.0"
     },
     {
+      "taskId": "scm_02_perturbed",
+      "stemId": "scm_02",
+      "scmId": "cloud_thermal_sla",
+      "variant": "perturbed",
+      "scmSha256": "1ae4ff76ac7ee2b70812ee4201ac0ecd7d5d4fe6edb99b2c0d8e54ed8349e076",
+      "split": "dev",
+      "difficulty": "L1_easy",
+      "ramo": "inter",
+      "expectedLabel": "intervention",
+      "inputVars": {
+        "CoolingPowerW": 280.0
+      },
+      "factualEvidence": null,
+      "targetVar": "SlaPenaltyEur",
+      "proposedTargetValue": null,
+      "threshold": null,
+      "query": "If an operator intervenes to clamp CoolingPowerW = 280.0 W (do(CoolingPowerW=280.0)) in Data-Center Thermal & SLA Cost SCM (Perturbed), what is the post-intervention expected SlaPenaltyEur in EUR?",
+      "expectedValue": 153.743211,
+      "expectedDecision": null,
+      "oracleMethod": "linear_gaussian_exact",
+      "oracleDetails": {
+        "method": "linear_gaussian_exact",
+        "target_var": "SlaPenaltyEur",
+        "unit": "EUR",
+        "mean": 153.743211,
+        "std": 15.862347,
+        "variance": 251.614047,
+        "threshold": null,
+        "prob_above_threshold": null,
+        "do_vars": {
+          "CoolingPowerW": 280.0
+        },
+        "label": "intervention",
+        "answer": 153.743211
+      },
+      "oracleVersion": "ncas-scm-oracle/1.0.0"
+    },
+    {
       "taskId": "scm_03_base",
       "stemId": "scm_03",
       "scmId": "supply_leadtime_cost",
@@ -469,6 +543,42 @@
         "conditional_std": 2.685442,
         "z_score": 3.571107,
         "p_value": 0.000355,
+        "decision": "non_compatibile",
+        "label": "coherence",
+        "answer": "non_compatibile"
+      },
+      "oracleVersion": "ncas-scm-oracle/1.0.0"
+    },
+    {
+      "taskId": "scm_03_perturbed",
+      "stemId": "scm_03",
+      "scmId": "supply_leadtime_cost",
+      "variant": "perturbed",
+      "scmSha256": "3ce046527632ed4d1fb17c737138bb5c9079ce07eedb730e35fdcb0f8dc2e209",
+      "split": "dev",
+      "difficulty": "L2_medium",
+      "ramo": "coherence",
+      "expectedLabel": "coherence",
+      "inputVars": {
+        "EnergyIndex": 120.0,
+        "OrderBatchK": 16.0
+      },
+      "factualEvidence": null,
+      "targetVar": "UnitCostEur",
+      "proposedTargetValue": 42.5,
+      "threshold": null,
+      "query": "Under Industrial Supply Lead-Time & Margin SCM (Perturbed), given EnergyIndex = 120.0 idx and OrderBatchK = 16.0 k_units, is an observed UnitCostEur = 42.5 EUR statistically compatible (p >= 0.05) or non_compatibile?",
+      "expectedValue": null,
+      "expectedDecision": "non_compatibile",
+      "oracleMethod": "linear_gaussian_exact",
+      "oracleDetails": {
+        "method": "linear_gaussian_exact",
+        "target_var": "UnitCostEur",
+        "proposed_value": 42.5,
+        "conditional_mean": 50.176597,
+        "conditional_std": 2.885497,
+        "z_score": 2.660407,
+        "p_value": 0.007805,
         "decision": "non_compatibile",
         "label": "coherence",
         "answer": "non_compatibile"
@@ -521,6 +631,51 @@
       "oracleVersion": "ncas-scm-oracle/1.0.0"
     },
     {
+      "taskId": "scm_04_perturbed",
+      "stemId": "scm_04",
+      "scmId": "cloud_thermal_sla",
+      "variant": "perturbed",
+      "scmSha256": "1ae4ff76ac7ee2b70812ee4201ac0ecd7d5d4fe6edb99b2c0d8e54ed8349e076",
+      "split": "dev",
+      "difficulty": "L3_hard",
+      "ramo": "counterfactual",
+      "expectedLabel": "counterfactual",
+      "inputVars": {
+        "WorkloadRps": 35.0
+      },
+      "factualEvidence": {
+        "AmbientTempC": 28.0,
+        "WorkloadRps": 60.0,
+        "LatencyMs": 105.0
+      },
+      "targetVar": "SlaPenaltyEur",
+      "proposedTargetValue": null,
+      "threshold": null,
+      "query": "In Data-Center Thermal & SLA Cost SCM (Perturbed), we factually observed AmbientTempC = 28.0 degC, WorkloadRps = 60.0 krps, and LatencyMs = 105.0 ms. What would the counterfactual expected SlaPenaltyEur be had we intervened with do(WorkloadRps = 35.0 krps)?",
+      "expectedValue": 145.024972,
+      "expectedDecision": null,
+      "oracleMethod": "pearl_abduction_action_prediction_exact",
+      "oracleDetails": {
+        "method": "pearl_abduction_action_prediction_exact",
+        "target_var": "SlaPenaltyEur",
+        "unit": "EUR",
+        "mean": 145.024972,
+        "std": 5.352014,
+        "variance": 28.644053,
+        "abducted_noises": {
+          "AmbientTempC": 6.395,
+          "WorkloadRps": 12.9102,
+          "CoolingPowerW": -4.25623,
+          "LatencyMs": -9.287906
+        },
+        "threshold": null,
+        "prob_above_threshold": null,
+        "label": "counterfactual",
+        "answer": 145.024972
+      },
+      "oracleVersion": "ncas-scm-oracle/1.0.0"
+    },
+    {
       "taskId": "scm_05_base",
       "stemId": "scm_05",
       "scmId": "cloud_thermal_sla",
@@ -556,6 +711,41 @@
       "oracleVersion": "ncas-scm-oracle/1.0.0"
     },
     {
+      "taskId": "scm_05_perturbed",
+      "stemId": "scm_05",
+      "scmId": "cloud_thermal_sla",
+      "variant": "perturbed",
+      "scmSha256": "1ae4ff76ac7ee2b70812ee4201ac0ecd7d5d4fe6edb99b2c0d8e54ed8349e076",
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "ramo": "cond_prob",
+      "expectedLabel": "backward_reasoning",
+      "inputVars": {
+        "SlaPenaltyEur": 180.0
+      },
+      "factualEvidence": null,
+      "targetVar": "WorkloadRps",
+      "proposedTargetValue": null,
+      "threshold": null,
+      "query": "Backward causal diagnosis in Data-Center Thermal & SLA Cost SCM (Perturbed): given observed SlaPenaltyEur = 180.0 EUR downstream, what is the posterior conditional expectation E[WorkloadRps | SlaPenaltyEur=180.0] in krps?",
+      "expectedValue": 46.909728,
+      "expectedDecision": null,
+      "oracleMethod": "linear_gaussian_exact",
+      "oracleDetails": {
+        "method": "linear_gaussian_exact",
+        "target_var": "WorkloadRps",
+        "unit": "krps",
+        "mean": 46.909728,
+        "std": 3.721512,
+        "variance": 13.849655,
+        "threshold": null,
+        "prob_above_threshold": null,
+        "label": "backward_reasoning",
+        "answer": 46.909728
+      },
+      "oracleVersion": "ncas-scm-oracle/1.0.0"
+    },
+    {
       "taskId": "scm_06_base",
       "stemId": "scm_06",
       "scmId": "supply_leadtime_cost",
@@ -587,6 +777,41 @@
         "prob_above_threshold": 0.371575,
         "label": "backward_reasoning",
         "answer": 0.371575
+      },
+      "oracleVersion": "ncas-scm-oracle/1.0.0"
+    },
+    {
+      "taskId": "scm_06_perturbed",
+      "stemId": "scm_06",
+      "scmId": "supply_leadtime_cost",
+      "variant": "perturbed",
+      "scmSha256": "3ce046527632ed4d1fb17c737138bb5c9079ce07eedb730e35fdcb0f8dc2e209",
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "ramo": "cond_prob",
+      "expectedLabel": "backward_reasoning",
+      "inputVars": {
+        "TransitDays": 18.0
+      },
+      "factualEvidence": null,
+      "targetVar": "StockoutRiskPct",
+      "proposedTargetValue": null,
+      "threshold": 28.0,
+      "query": "In Industrial Supply Lead-Time & Margin SCM (Perturbed), given observed TransitDays = 18.0 days, what is the conditional exceedance probability P(StockoutRiskPct > 28.0 | TransitDays=18.0) in [0, 1]?",
+      "expectedValue": 0.999998,
+      "expectedDecision": null,
+      "oracleMethod": "linear_gaussian_exact",
+      "oracleDetails": {
+        "method": "linear_gaussian_exact",
+        "target_var": "StockoutRiskPct",
+        "unit": "pct",
+        "mean": 36.941295,
+        "std": 1.946403,
+        "variance": 3.788486,
+        "threshold": 28.0,
+        "prob_above_threshold": 0.999998,
+        "label": "backward_reasoning",
+        "answer": 0.999998
       },
       "oracleVersion": "ncas-scm-oracle/1.0.0"
     },
@@ -629,6 +854,44 @@
       "oracleVersion": "ncas-scm-oracle/1.0.0"
     },
     {
+      "taskId": "scm_07_perturbed",
+      "stemId": "scm_07",
+      "scmId": "supply_leadtime_cost",
+      "variant": "perturbed",
+      "scmSha256": "3ce046527632ed4d1fb17c737138bb5c9079ce07eedb730e35fdcb0f8dc2e209",
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "ramo": "inter",
+      "expectedLabel": "intervention",
+      "inputVars": {
+        "OrderBatchK": 20.0
+      },
+      "factualEvidence": null,
+      "targetVar": "UnitCostEur",
+      "proposedTargetValue": null,
+      "threshold": null,
+      "query": "In Industrial Supply Lead-Time & Margin SCM (Perturbed), if management enforces OrderBatchK = 20.0 k_units via intervention do(OrderBatchK=20.0), what is the expected UnitCostEur in EUR?",
+      "expectedValue": 42.820451,
+      "expectedDecision": null,
+      "oracleMethod": "linear_gaussian_exact",
+      "oracleDetails": {
+        "method": "linear_gaussian_exact",
+        "target_var": "UnitCostEur",
+        "unit": "EUR",
+        "mean": 42.820451,
+        "std": 3.889875,
+        "variance": 15.131124,
+        "threshold": null,
+        "prob_above_threshold": null,
+        "do_vars": {
+          "OrderBatchK": 20.0
+        },
+        "label": "intervention",
+        "answer": 42.820451
+      },
+      "oracleVersion": "ncas-scm-oracle/1.0.0"
+    },
+    {
       "taskId": "scm_08_base",
       "stemId": "scm_08",
       "scmId": "cloud_thermal_sla",
@@ -657,6 +920,42 @@
         "conditional_mean": 77.4,
         "conditional_std": 4.601261,
         "z_score": 15.778283,
+        "p_value": 0.0,
+        "decision": "non_compatibile",
+        "label": "coherence",
+        "answer": "non_compatibile"
+      },
+      "oracleVersion": "ncas-scm-oracle/1.0.0"
+    },
+    {
+      "taskId": "scm_08_perturbed",
+      "stemId": "scm_08",
+      "scmId": "cloud_thermal_sla",
+      "variant": "perturbed",
+      "scmSha256": "1ae4ff76ac7ee2b70812ee4201ac0ecd7d5d4fe6edb99b2c0d8e54ed8349e076",
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "ramo": "coherence",
+      "expectedLabel": "coherence",
+      "inputVars": {
+        "AmbientTempC": 21.0,
+        "WorkloadRps": 40.0
+      },
+      "factualEvidence": null,
+      "targetVar": "LatencyMs",
+      "proposedTargetValue": 150.0,
+      "threshold": null,
+      "query": "In Data-Center Thermal & SLA Cost SCM (Perturbed), given AmbientTempC = 21.0 degC and WorkloadRps = 40.0 krps, is a reported LatencyMs = 150.0 ms compatible or non_compatibile with the SCM (alpha=0.05)?",
+      "expectedValue": null,
+      "expectedDecision": "non_compatibile",
+      "oracleMethod": "linear_gaussian_exact",
+      "oracleDetails": {
+        "method": "linear_gaussian_exact",
+        "target_var": "LatencyMs",
+        "proposed_value": 150.0,
+        "conditional_mean": 84.445784,
+        "conditional_std": 5.047525,
+        "z_score": 12.987398,
         "p_value": 0.0,
         "decision": "non_compatibile",
         "label": "coherence",
@@ -709,419 +1008,6 @@
       "oracleVersion": "ncas-scm-oracle/1.0.0"
     },
     {
-      "taskId": "scm_10_base",
-      "stemId": "scm_10",
-      "scmId": "battery_aging_nonlinear",
-      "variant": "base",
-      "scmSha256": "0141694b81419a655cd2a5e7857f61694d9e56b86adf087832f69e2b9a350083",
-      "split": "held-out",
-      "difficulty": "L2_medium",
-      "ramo": "inter",
-      "expectedLabel": "intervention",
-      "inputVars": {
-        "ChargeRateC": 2.4
-      },
-      "factualEvidence": null,
-      "targetVar": "CapacityFadePct",
-      "proposedTargetValue": null,
-      "threshold": null,
-      "query": "In the nonlinear model Li-Ion Nonlinear Thermal Aging SCM, if we intervene by charging at ChargeRateC = 2.4 C (do(ChargeRateC=2.4)), what is the expected CapacityFadePct in pct?",
-      "expectedValue": 25.11807,
-      "expectedDecision": null,
-      "oracleMethod": "nonlinear_likelihood_weighting_mc",
-      "oracleDetails": {
-        "method": "nonlinear_likelihood_weighting_mc",
-        "target_var": "CapacityFadePct",
-        "unit": "pct",
-        "mean": 25.11807,
-        "std": 2.18237,
-        "variance": 4.76275,
-        "threshold": null,
-        "prob_above_threshold": null,
-        "mc_samples": 40000,
-        "do_vars": {
-          "ChargeRateC": 2.4
-        },
-        "label": "intervention",
-        "answer": 25.11807
-      },
-      "oracleVersion": "ncas-scm-oracle/1.0.0"
-    },
-    {
-      "taskId": "scm_11_base",
-      "stemId": "scm_11",
-      "scmId": "battery_aging_nonlinear",
-      "variant": "base",
-      "scmSha256": "0141694b81419a655cd2a5e7857f61694d9e56b86adf087832f69e2b9a350083",
-      "split": "held-out",
-      "difficulty": "L3_hard",
-      "ramo": "counterfactual",
-      "expectedLabel": "counterfactual",
-      "inputVars": {
-        "ChargeRateC": 1.1
-      },
-      "factualEvidence": {
-        "ChargeRateC": 2.2,
-        "CellTempC": 46.0,
-        "SeiResistanceMOhm": 16.5
-      },
-      "targetVar": "CapacityFadePct",
-      "proposedTargetValue": null,
-      "threshold": null,
-      "query": "In Li-Ion Nonlinear Thermal Aging SCM, we factually observed ChargeRateC = 2.2 C, CellTempC = 46.0 degC, and SeiResistanceMOhm = 16.5 mOhm. What would the counterfactual expected CapacityFadePct be had we charged at do(ChargeRateC = 1.1 C)?",
-      "expectedValue": 12.53327,
-      "expectedDecision": null,
-      "oracleMethod": "nonlinear_abduction_action_prediction_mc",
-      "oracleDetails": {
-        "method": "nonlinear_abduction_action_prediction_mc",
-        "target_var": "CapacityFadePct",
-        "unit": "pct",
-        "mean": 12.53327,
-        "std": 0.79913,
-        "variance": 0.6386,
-        "threshold": null,
-        "prob_above_threshold": null,
-        "label": "counterfactual",
-        "answer": 12.53327
-      },
-      "oracleVersion": "ncas-scm-oracle/1.0.0"
-    },
-    {
-      "taskId": "scm_12_base",
-      "stemId": "scm_12",
-      "scmId": "supply_leadtime_cost",
-      "variant": "base",
-      "scmSha256": "e5be251d0d8034992ab2120015118e1d174ea2449fb0b48cedbfefde0767e607",
-      "split": "held-out",
-      "difficulty": "L1_easy",
-      "ramo": "coherence",
-      "expectedLabel": "coherence",
-      "inputVars": {
-        "EnergyIndex": 100.0,
-        "OrderBatchK": 12.0
-      },
-      "factualEvidence": null,
-      "targetVar": "TransitDays",
-      "proposedTargetValue": 15.2,
-      "threshold": null,
-      "query": "In Industrial Supply Lead-Time & Margin SCM, given EnergyIndex = 100.0 idx and OrderBatchK = 12.0 k_units, is TransitDays = 15.2 days compatible or non_compatibile with the SCM?",
-      "expectedValue": null,
-      "expectedDecision": "compatible",
-      "oracleMethod": "linear_gaussian_exact",
-      "oracleDetails": {
-        "method": "linear_gaussian_exact",
-        "target_var": "TransitDays",
-        "proposed_value": 15.2,
-        "conditional_mean": 14.9,
-        "conditional_std": 1.4,
-        "z_score": 0.214286,
-        "p_value": 0.830324,
-        "decision": "compatible",
-        "label": "coherence",
-        "answer": "compatible"
-      },
-      "oracleVersion": "ncas-scm-oracle/1.0.0"
-    },
-    {
-      "taskId": "scm_01_perturbed",
-      "stemId": "scm_01",
-      "scmId": "cloud_thermal_sla",
-      "variant": "perturbed",
-      "scmSha256": "1ae4ff76ac7ee2b70812ee4201ac0ecd7d5d4fe6edb99b2c0d8e54ed8349e076",
-      "split": "dev",
-      "difficulty": "L1_easy",
-      "ramo": "cond_prob",
-      "expectedLabel": "backward_reasoning",
-      "inputVars": {
-        "AmbientTempC": 30.0,
-        "WorkloadRps": 55.0
-      },
-      "factualEvidence": null,
-      "targetVar": "LatencyMs",
-      "proposedTargetValue": null,
-      "threshold": null,
-      "query": "Given observed AmbientTempC = 30.0 degC and WorkloadRps = 55.0 krps in Data-Center Thermal & SLA Cost SCM (Perturbed), what is the conditional expectation E[LatencyMs | AmbientTempC=30.0, WorkloadRps=55.0] in ms?",
-      "expectedValue": 109.104689,
-      "expectedDecision": null,
-      "oracleMethod": "linear_gaussian_exact",
-      "oracleDetails": {
-        "method": "linear_gaussian_exact",
-        "target_var": "LatencyMs",
-        "unit": "ms",
-        "mean": 109.104689,
-        "std": 5.047525,
-        "variance": 25.477512,
-        "threshold": null,
-        "prob_above_threshold": null,
-        "label": "backward_reasoning",
-        "answer": 109.104689
-      },
-      "oracleVersion": "ncas-scm-oracle/1.0.0"
-    },
-    {
-      "taskId": "scm_02_perturbed",
-      "stemId": "scm_02",
-      "scmId": "cloud_thermal_sla",
-      "variant": "perturbed",
-      "scmSha256": "1ae4ff76ac7ee2b70812ee4201ac0ecd7d5d4fe6edb99b2c0d8e54ed8349e076",
-      "split": "dev",
-      "difficulty": "L1_easy",
-      "ramo": "inter",
-      "expectedLabel": "intervention",
-      "inputVars": {
-        "CoolingPowerW": 280.0
-      },
-      "factualEvidence": null,
-      "targetVar": "SlaPenaltyEur",
-      "proposedTargetValue": null,
-      "threshold": null,
-      "query": "If an operator intervenes to clamp CoolingPowerW = 280.0 W (do(CoolingPowerW=280.0)) in Data-Center Thermal & SLA Cost SCM (Perturbed), what is the post-intervention expected SlaPenaltyEur in EUR?",
-      "expectedValue": 153.743211,
-      "expectedDecision": null,
-      "oracleMethod": "linear_gaussian_exact",
-      "oracleDetails": {
-        "method": "linear_gaussian_exact",
-        "target_var": "SlaPenaltyEur",
-        "unit": "EUR",
-        "mean": 153.743211,
-        "std": 15.862347,
-        "variance": 251.614047,
-        "threshold": null,
-        "prob_above_threshold": null,
-        "do_vars": {
-          "CoolingPowerW": 280.0
-        },
-        "label": "intervention",
-        "answer": 153.743211
-      },
-      "oracleVersion": "ncas-scm-oracle/1.0.0"
-    },
-    {
-      "taskId": "scm_03_perturbed",
-      "stemId": "scm_03",
-      "scmId": "supply_leadtime_cost",
-      "variant": "perturbed",
-      "scmSha256": "3ce046527632ed4d1fb17c737138bb5c9079ce07eedb730e35fdcb0f8dc2e209",
-      "split": "dev",
-      "difficulty": "L2_medium",
-      "ramo": "coherence",
-      "expectedLabel": "coherence",
-      "inputVars": {
-        "EnergyIndex": 120.0,
-        "OrderBatchK": 16.0
-      },
-      "factualEvidence": null,
-      "targetVar": "UnitCostEur",
-      "proposedTargetValue": 42.5,
-      "threshold": null,
-      "query": "Under Industrial Supply Lead-Time & Margin SCM (Perturbed), given EnergyIndex = 120.0 idx and OrderBatchK = 16.0 k_units, is an observed UnitCostEur = 42.5 EUR statistically compatible (p >= 0.05) or non_compatibile?",
-      "expectedValue": null,
-      "expectedDecision": "non_compatibile",
-      "oracleMethod": "linear_gaussian_exact",
-      "oracleDetails": {
-        "method": "linear_gaussian_exact",
-        "target_var": "UnitCostEur",
-        "proposed_value": 42.5,
-        "conditional_mean": 50.176597,
-        "conditional_std": 2.885497,
-        "z_score": 2.660407,
-        "p_value": 0.007805,
-        "decision": "non_compatibile",
-        "label": "coherence",
-        "answer": "non_compatibile"
-      },
-      "oracleVersion": "ncas-scm-oracle/1.0.0"
-    },
-    {
-      "taskId": "scm_04_perturbed",
-      "stemId": "scm_04",
-      "scmId": "cloud_thermal_sla",
-      "variant": "perturbed",
-      "scmSha256": "1ae4ff76ac7ee2b70812ee4201ac0ecd7d5d4fe6edb99b2c0d8e54ed8349e076",
-      "split": "dev",
-      "difficulty": "L3_hard",
-      "ramo": "counterfactual",
-      "expectedLabel": "counterfactual",
-      "inputVars": {
-        "WorkloadRps": 35.0
-      },
-      "factualEvidence": {
-        "AmbientTempC": 28.0,
-        "WorkloadRps": 60.0,
-        "LatencyMs": 105.0
-      },
-      "targetVar": "SlaPenaltyEur",
-      "proposedTargetValue": null,
-      "threshold": null,
-      "query": "In Data-Center Thermal & SLA Cost SCM (Perturbed), we factually observed AmbientTempC = 28.0 degC, WorkloadRps = 60.0 krps, and LatencyMs = 105.0 ms. What would the counterfactual expected SlaPenaltyEur be had we intervened with do(WorkloadRps = 35.0 krps)?",
-      "expectedValue": 145.024972,
-      "expectedDecision": null,
-      "oracleMethod": "pearl_abduction_action_prediction_exact",
-      "oracleDetails": {
-        "method": "pearl_abduction_action_prediction_exact",
-        "target_var": "SlaPenaltyEur",
-        "unit": "EUR",
-        "mean": 145.024972,
-        "std": 5.352014,
-        "variance": 28.644053,
-        "abducted_noises": {
-          "AmbientTempC": 6.395,
-          "WorkloadRps": 12.9102,
-          "CoolingPowerW": -4.25623,
-          "LatencyMs": -9.287906
-        },
-        "threshold": null,
-        "prob_above_threshold": null,
-        "label": "counterfactual",
-        "answer": 145.024972
-      },
-      "oracleVersion": "ncas-scm-oracle/1.0.0"
-    },
-    {
-      "taskId": "scm_05_perturbed",
-      "stemId": "scm_05",
-      "scmId": "cloud_thermal_sla",
-      "variant": "perturbed",
-      "scmSha256": "1ae4ff76ac7ee2b70812ee4201ac0ecd7d5d4fe6edb99b2c0d8e54ed8349e076",
-      "split": "held-out",
-      "difficulty": "L2_medium",
-      "ramo": "cond_prob",
-      "expectedLabel": "backward_reasoning",
-      "inputVars": {
-        "SlaPenaltyEur": 180.0
-      },
-      "factualEvidence": null,
-      "targetVar": "WorkloadRps",
-      "proposedTargetValue": null,
-      "threshold": null,
-      "query": "Backward causal diagnosis in Data-Center Thermal & SLA Cost SCM (Perturbed): given observed SlaPenaltyEur = 180.0 EUR downstream, what is the posterior conditional expectation E[WorkloadRps | SlaPenaltyEur=180.0] in krps?",
-      "expectedValue": 46.909728,
-      "expectedDecision": null,
-      "oracleMethod": "linear_gaussian_exact",
-      "oracleDetails": {
-        "method": "linear_gaussian_exact",
-        "target_var": "WorkloadRps",
-        "unit": "krps",
-        "mean": 46.909728,
-        "std": 3.721512,
-        "variance": 13.849655,
-        "threshold": null,
-        "prob_above_threshold": null,
-        "label": "backward_reasoning",
-        "answer": 46.909728
-      },
-      "oracleVersion": "ncas-scm-oracle/1.0.0"
-    },
-    {
-      "taskId": "scm_06_perturbed",
-      "stemId": "scm_06",
-      "scmId": "supply_leadtime_cost",
-      "variant": "perturbed",
-      "scmSha256": "3ce046527632ed4d1fb17c737138bb5c9079ce07eedb730e35fdcb0f8dc2e209",
-      "split": "held-out",
-      "difficulty": "L2_medium",
-      "ramo": "cond_prob",
-      "expectedLabel": "backward_reasoning",
-      "inputVars": {
-        "TransitDays": 18.0
-      },
-      "factualEvidence": null,
-      "targetVar": "StockoutRiskPct",
-      "proposedTargetValue": null,
-      "threshold": 28.0,
-      "query": "In Industrial Supply Lead-Time & Margin SCM (Perturbed), given observed TransitDays = 18.0 days, what is the conditional exceedance probability P(StockoutRiskPct > 28.0 | TransitDays=18.0) in [0, 1]?",
-      "expectedValue": 0.999998,
-      "expectedDecision": null,
-      "oracleMethod": "linear_gaussian_exact",
-      "oracleDetails": {
-        "method": "linear_gaussian_exact",
-        "target_var": "StockoutRiskPct",
-        "unit": "pct",
-        "mean": 36.941295,
-        "std": 1.946403,
-        "variance": 3.788486,
-        "threshold": 28.0,
-        "prob_above_threshold": 0.999998,
-        "label": "backward_reasoning",
-        "answer": 0.999998
-      },
-      "oracleVersion": "ncas-scm-oracle/1.0.0"
-    },
-    {
-      "taskId": "scm_07_perturbed",
-      "stemId": "scm_07",
-      "scmId": "supply_leadtime_cost",
-      "variant": "perturbed",
-      "scmSha256": "3ce046527632ed4d1fb17c737138bb5c9079ce07eedb730e35fdcb0f8dc2e209",
-      "split": "held-out",
-      "difficulty": "L2_medium",
-      "ramo": "inter",
-      "expectedLabel": "intervention",
-      "inputVars": {
-        "OrderBatchK": 20.0
-      },
-      "factualEvidence": null,
-      "targetVar": "UnitCostEur",
-      "proposedTargetValue": null,
-      "threshold": null,
-      "query": "In Industrial Supply Lead-Time & Margin SCM (Perturbed), if management enforces OrderBatchK = 20.0 k_units via intervention do(OrderBatchK=20.0), what is the expected UnitCostEur in EUR?",
-      "expectedValue": 42.820451,
-      "expectedDecision": null,
-      "oracleMethod": "linear_gaussian_exact",
-      "oracleDetails": {
-        "method": "linear_gaussian_exact",
-        "target_var": "UnitCostEur",
-        "unit": "EUR",
-        "mean": 42.820451,
-        "std": 3.889875,
-        "variance": 15.131124,
-        "threshold": null,
-        "prob_above_threshold": null,
-        "do_vars": {
-          "OrderBatchK": 20.0
-        },
-        "label": "intervention",
-        "answer": 42.820451
-      },
-      "oracleVersion": "ncas-scm-oracle/1.0.0"
-    },
-    {
-      "taskId": "scm_08_perturbed",
-      "stemId": "scm_08",
-      "scmId": "cloud_thermal_sla",
-      "variant": "perturbed",
-      "scmSha256": "1ae4ff76ac7ee2b70812ee4201ac0ecd7d5d4fe6edb99b2c0d8e54ed8349e076",
-      "split": "held-out",
-      "difficulty": "L2_medium",
-      "ramo": "coherence",
-      "expectedLabel": "coherence",
-      "inputVars": {
-        "AmbientTempC": 21.0,
-        "WorkloadRps": 40.0
-      },
-      "factualEvidence": null,
-      "targetVar": "LatencyMs",
-      "proposedTargetValue": 150.0,
-      "threshold": null,
-      "query": "In Data-Center Thermal & SLA Cost SCM (Perturbed), given AmbientTempC = 21.0 degC and WorkloadRps = 40.0 krps, is a reported LatencyMs = 150.0 ms compatible or non_compatibile with the SCM (alpha=0.05)?",
-      "expectedValue": null,
-      "expectedDecision": "non_compatibile",
-      "oracleMethod": "linear_gaussian_exact",
-      "oracleDetails": {
-        "method": "linear_gaussian_exact",
-        "target_var": "LatencyMs",
-        "proposed_value": 150.0,
-        "conditional_mean": 84.445784,
-        "conditional_std": 5.047525,
-        "z_score": 12.987398,
-        "p_value": 0.0,
-        "decision": "non_compatibile",
-        "label": "coherence",
-        "answer": "non_compatibile"
-      },
-      "oracleVersion": "ncas-scm-oracle/1.0.0"
-    },
-    {
       "taskId": "scm_09_perturbed",
       "stemId": "scm_09",
       "scmId": "supply_leadtime_cost",
@@ -1166,6 +1052,45 @@
       "oracleVersion": "ncas-scm-oracle/1.0.0"
     },
     {
+      "taskId": "scm_10_base",
+      "stemId": "scm_10",
+      "scmId": "battery_aging_nonlinear",
+      "variant": "base",
+      "scmSha256": "0141694b81419a655cd2a5e7857f61694d9e56b86adf087832f69e2b9a350083",
+      "split": "held-out",
+      "difficulty": "L2_medium",
+      "ramo": "inter",
+      "expectedLabel": "intervention",
+      "inputVars": {
+        "ChargeRateC": 2.4
+      },
+      "factualEvidence": null,
+      "targetVar": "CapacityFadePct",
+      "proposedTargetValue": null,
+      "threshold": null,
+      "query": "In the nonlinear model Li-Ion Nonlinear Thermal Aging SCM, if we intervene by charging at ChargeRateC = 2.4 C (do(ChargeRateC=2.4)), what is the expected CapacityFadePct in pct?",
+      "expectedValue": 25.11807,
+      "expectedDecision": null,
+      "oracleMethod": "nonlinear_likelihood_weighting_mc",
+      "oracleDetails": {
+        "method": "nonlinear_likelihood_weighting_mc",
+        "target_var": "CapacityFadePct",
+        "unit": "pct",
+        "mean": 25.11807,
+        "std": 2.18237,
+        "variance": 4.76275,
+        "threshold": null,
+        "prob_above_threshold": null,
+        "mc_samples": 40000,
+        "do_vars": {
+          "ChargeRateC": 2.4
+        },
+        "label": "intervention",
+        "answer": 25.11807
+      },
+      "oracleVersion": "ncas-scm-oracle/1.0.0"
+    },
+    {
       "taskId": "scm_10_perturbed",
       "stemId": "scm_10",
       "scmId": "battery_aging_nonlinear",
@@ -1205,6 +1130,45 @@
       "oracleVersion": "ncas-scm-oracle/1.0.0"
     },
     {
+      "taskId": "scm_11_base",
+      "stemId": "scm_11",
+      "scmId": "battery_aging_nonlinear",
+      "variant": "base",
+      "scmSha256": "0141694b81419a655cd2a5e7857f61694d9e56b86adf087832f69e2b9a350083",
+      "split": "held-out",
+      "difficulty": "L3_hard",
+      "ramo": "counterfactual",
+      "expectedLabel": "counterfactual",
+      "inputVars": {
+        "ChargeRateC": 1.1
+      },
+      "factualEvidence": {
+        "ChargeRateC": 2.2,
+        "CellTempC": 46.0,
+        "SeiResistanceMOhm": 16.5
+      },
+      "targetVar": "CapacityFadePct",
+      "proposedTargetValue": null,
+      "threshold": null,
+      "query": "In Li-Ion Nonlinear Thermal Aging SCM, we factually observed ChargeRateC = 2.2 C, CellTempC = 46.0 degC, and SeiResistanceMOhm = 16.5 mOhm. What would the counterfactual expected CapacityFadePct be had we charged at do(ChargeRateC = 1.1 C)?",
+      "expectedValue": 12.53327,
+      "expectedDecision": null,
+      "oracleMethod": "nonlinear_abduction_action_prediction_mc",
+      "oracleDetails": {
+        "method": "nonlinear_abduction_action_prediction_mc",
+        "target_var": "CapacityFadePct",
+        "unit": "pct",
+        "mean": 12.53327,
+        "std": 0.79913,
+        "variance": 0.6386,
+        "threshold": null,
+        "prob_above_threshold": null,
+        "label": "counterfactual",
+        "answer": 12.53327
+      },
+      "oracleVersion": "ncas-scm-oracle/1.0.0"
+    },
+    {
       "taskId": "scm_11_perturbed",
       "stemId": "scm_11",
       "scmId": "battery_aging_nonlinear",
@@ -1240,6 +1204,42 @@
         "prob_above_threshold": null,
         "label": "counterfactual",
         "answer": 12.439
+      },
+      "oracleVersion": "ncas-scm-oracle/1.0.0"
+    },
+    {
+      "taskId": "scm_12_base",
+      "stemId": "scm_12",
+      "scmId": "supply_leadtime_cost",
+      "variant": "base",
+      "scmSha256": "e5be251d0d8034992ab2120015118e1d174ea2449fb0b48cedbfefde0767e607",
+      "split": "held-out",
+      "difficulty": "L1_easy",
+      "ramo": "coherence",
+      "expectedLabel": "coherence",
+      "inputVars": {
+        "EnergyIndex": 100.0,
+        "OrderBatchK": 12.0
+      },
+      "factualEvidence": null,
+      "targetVar": "TransitDays",
+      "proposedTargetValue": 15.2,
+      "threshold": null,
+      "query": "In Industrial Supply Lead-Time & Margin SCM, given EnergyIndex = 100.0 idx and OrderBatchK = 12.0 k_units, is TransitDays = 15.2 days compatible or non_compatibile with the SCM?",
+      "expectedValue": null,
+      "expectedDecision": "compatible",
+      "oracleMethod": "linear_gaussian_exact",
+      "oracleDetails": {
+        "method": "linear_gaussian_exact",
+        "target_var": "TransitDays",
+        "proposed_value": 15.2,
+        "conditional_mean": 14.9,
+        "conditional_std": 1.4,
+        "z_score": 0.214286,
+        "p_value": 0.830324,
+        "decision": "compatible",
+        "label": "coherence",
+        "answer": "compatible"
       },
       "oracleVersion": "ncas-scm-oracle/1.0.0"
     },

@@ -316,6 +316,125 @@ class GeneralizationSuitesAndPipelineTests(unittest.TestCase):
         self.assertEqual(report["summaryByStrategy"]["B5_py_constrained_verified"]["repairsTotal"], 1)
         self.assertEqual(report["pairwiseMcNemar"][0]["bOnlyCorrect"], 1)
 
+    def test_scm_interleaving_and_exceedance_b5_verifier_repair(self) -> None:
+        scm_bundle = load_scm_benchmark()
+        held_out = [t for t in scm_bundle["tasks"] if t["split"] == "held-out"]
+        # First two held-out tasks must be paired (base, perturbed) for anti-memorization balance
+        self.assertEqual(held_out[0]["taskId"], "scm_05_base")
+        self.assertEqual(held_out[1]["taskId"], "scm_05_perturbed")
+
+        task_06 = next(t for t in scm_bundle["tasks"] if t["taskId"] == "scm_06_base")
+        scm_06 = ContinuousSCM.from_dict(scm_bundle["models"]["base"][task_06["scmId"]])
+
+        from mudilab_sut.extensions.generalization_runner import (
+            run_scm_task,
+            verify_scm_extraction_semantics,
+        )
+
+        # Simulate the exact live failure observed on qwen3.5:4b: P(Y > 28 | X=18) misclassified as coherence
+        bad_parsed = {
+            "reasoning": "Check StockoutRiskPct > 28.0 given TransitDays=18.0",
+            "label": "coherence",
+            "input_pairs": [{"var": "TransitDays", "value": 18.0}],
+            "target_var": "StockoutRiskPct",
+            "proposed_target_value": 28.0,
+            "threshold": None,
+        }
+        ok, issues, _hints = verify_scm_extraction_semantics(bad_parsed, scm_06, query=task_06["query"])
+        self.assertFalse(ok)
+        self.assertTrue(any("Exceedance probability" in i for i in issues))
+
+        def fake_llm_06(*, messages=None, **kwargs):
+            user_txt = (messages or [])[-1]["content"]
+            if "PREVIOUS OUTPUT FAILED VERIFICATION" not in user_txt:
+                return {
+                    "content": json.dumps(bad_parsed),
+                    "prompt_tokens": 120,
+                    "completion_tokens": 45,
+                    "latency_ms": 20.0,
+                }
+            return {
+                "content": json.dumps({
+                    "reasoning": "Exceedance probability uses backward_reasoning with threshold=28.0.",
+                    "label": "backward_reasoning",
+                    "input_pairs": [{"var": "TransitDays", "value": 18.0}],
+                    "target_var": "StockoutRiskPct",
+                    "proposed_target_value": None,
+                    "threshold": 28.0,
+                }),
+                "prompt_tokens": 140,
+                "completion_tokens": 50,
+                "latency_ms": 22.0,
+            }
+
+        res = run_scm_task(
+            task=task_06,
+            scm=scm_06,
+            strategy_id="B5_py_constrained_verified",
+            model="qwen3.5:4b",
+            llm_caller=fake_llm_06,
+        )
+        self.assertTrue(res["verdict"]["overall_correct"])
+        self.assertEqual(res["repairs"], 1)
+        self.assertAlmostEqual(res["verdict"]["extracted_value"], task_06["expectedValue"], places=5)
+
+    def test_casualwatt_bridge_session_begin_and_finish_protocol(self) -> None:
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import threading
+        from mudilab_sut.extensions.generalization_runner import _with_bridge_energy
+
+        seen_paths: list[str] = []
+
+        class MockBridgeHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length) if length > 0 else b""
+                seen_paths.append(self.path)
+                if self.path == "/session/begin":
+                    body = json.dumps({"session_id": "sess-test-42"}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif self.path == "/session/sess-test-42/finish":
+                    body = json.dumps({
+                        "gross_energy_j": 14.25,
+                        "incremental_energy_j": 6.75,
+                        "domain": "host_emi",
+                        "quality_verdict": "valid",
+                    }).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def log_message(self, format, *args):
+                return
+
+        srv = HTTPServer(("127.0.0.1", 0), MockBridgeHandler)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            out = _with_bridge_energy(
+                f"http://127.0.0.1:{port}",
+                "scm_continuous::B5::scm_05_base",
+                lambda: {"promptTokens": 200, "completionTokens": 90, "latencyMs": 120.0},
+            )
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        self.assertEqual(seen_paths, ["/session/begin", "/session/sess-test-42/finish"])
+        self.assertEqual(out["energySource"], "casualwatt_bridge")
+        self.assertAlmostEqual(out["energyJoules"], 14.25, places=4)
+        self.assertAlmostEqual(out["incrementalEnergyJoules"], 6.75, places=4)
+        self.assertEqual(out["energyQuality"], "valid")
+        self.assertEqual(out["energyDomain"], "host_emi")
+
 
 if __name__ == "__main__":
     unittest.main()

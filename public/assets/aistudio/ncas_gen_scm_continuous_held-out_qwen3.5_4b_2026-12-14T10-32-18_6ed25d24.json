@@ -1,0 +1,548 @@
+{
+  "suiteType": "scm_continuous",
+  "suiteId": "scm_continuous_24",
+  "oracleVersion": "ncas-scm-oracle/1.0.0",
+  "model": "qwen3.5:4b",
+  "backend": "llamacpp",
+  "split": "held-out",
+  "variant": "all",
+  "strategies": [
+    "C0_direct_llm",
+    "B3_py_single_pass",
+    "B5_py_constrained_verified"
+  ],
+  "summaryByStrategy": {
+    "C0_direct_llm": {
+      "n": 4,
+      "correct": 0,
+      "accuracy": 0,
+      "meanLatencyMs": 57646.15,
+      "totalEnergyJ": null,
+      "ecpcJoulesPerCorrect": null,
+      "repairsTotal": 0,
+      "byVariant": {
+        "base": {
+          "n": 4,
+          "correct": 0,
+          "accuracy": 0
+        }
+      }
+    },
+    "B3_py_single_pass": {
+      "n": 4,
+      "correct": 3,
+      "accuracy": 0.75,
+      "meanLatencyMs": 25213.41,
+      "totalEnergyJ": null,
+      "ecpcJoulesPerCorrect": null,
+      "repairsTotal": 0,
+      "byVariant": {
+        "base": {
+          "n": 4,
+          "correct": 3,
+          "accuracy": 0.75
+        }
+      }
+    },
+    "B5_py_constrained_verified": {
+      "n": 4,
+      "correct": 3,
+      "accuracy": 0.75,
+      "meanLatencyMs": 16080.76,
+      "totalEnergyJ": null,
+      "ecpcJoulesPerCorrect": null,
+      "repairsTotal": 0,
+      "byVariant": {
+        "base": {
+          "n": 4,
+          "correct": 3,
+          "accuracy": 0.75
+        }
+      }
+    }
+  },
+  "pairwiseMcNemar": [
+    {
+      "strategyA": "C0_direct_llm",
+      "strategyB": "B3_py_single_pass",
+      "nPaired": 4,
+      "aOnlyCorrect": 0,
+      "bOnlyCorrect": 3,
+      "pValueExact": 0.25
+    },
+    {
+      "strategyA": "C0_direct_llm",
+      "strategyB": "B5_py_constrained_verified",
+      "nPaired": 4,
+      "aOnlyCorrect": 0,
+      "bOnlyCorrect": 3,
+      "pValueExact": 0.25
+    },
+    {
+      "strategyA": "B3_py_single_pass",
+      "strategyB": "B5_py_constrained_verified",
+      "nPaired": 4,
+      "aOnlyCorrect": 0,
+      "bOnlyCorrect": 0,
+      "pValueExact": 1
+    }
+  ],
+  "runs": [
+    {
+      "taskId": "scm_05_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": null,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "number_ok": false,
+        "decision_ok": null,
+        "overall_correct": false,
+        "failure_category": "math_error",
+        "abs_error": 44.579527,
+        "tolerance_used": 0.715193,
+        "expected_value": 47.679527,
+        "extracted_value": 3.1,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 459,
+      "completionTokens": 600,
+      "latencyMs": 61069.63,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 61068.11,
+          "preview": "To find the posterior conditional expectation $E[\\text{WorkloadRps} \\mid \\text{SlaPenaltyEur}=180.0]$, we need to analyze the causal structure and the relationships between the variables involved.\n\n### 1. Identify the Relevant Variables and Equations\n\nLet's denote the variables a"
+        }
+      ],
+      "energyJoules": null,
+      "energySource": "bridge_unavailable",
+      "energyQuality": "unknown",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_06_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": null,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "number_ok": false,
+        "decision_ok": null,
+        "overall_correct": false,
+        "failure_category": "math_error",
+        "abs_error": 0.178425,
+        "tolerance_used": 0.05,
+        "expected_value": 0.371575,
+        "extracted_value": 0.55,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 452,
+      "completionTokens": 600,
+      "latencyMs": 60983.07,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 60982.72,
+          "preview": "To find the conditional exceedance probability $P(\\text{StockoutRiskPct} > 28.0 \\mid \\text{TransitDays}=18.0)$, we must first determine the structural relationship between the variables and then calculate the probability based on the noise distribution.\n\n### Step 1: Analyze the S"
+        }
+      ],
+      "energyJoules": null,
+      "energySource": "bridge_unavailable",
+      "energyQuality": "unknown",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_07_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": null,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "number_ok": false,
+        "decision_ok": null,
+        "overall_correct": false,
+        "failure_category": "math_error",
+        "abs_error": 27.35,
+        "tolerance_used": 0.68025,
+        "expected_value": 45.35,
+        "extracted_value": 18,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 441,
+      "completionTokens": 600,
+      "latencyMs": 53374.92,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 53374.69,
+          "preview": "To find the expected value of `UnitCostEur` under the intervention `do(OrderBatchK = 20.0)`, we need to trace the causal dependencies in the provided Structural Causal Model (SCM).\n\n**1. Identify the Structural Equation for the Target Variable:**\nThe equation for `UnitCostEur` is"
+        }
+      ],
+      "energyJoules": null,
+      "energySource": "bridge_unavailable",
+      "energyQuality": "unknown",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_08_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "C0_direct_llm",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": null,
+        "mapping_ok": null,
+        "tool_ok": null,
+        "number_ok": false,
+        "decision_ok": false,
+        "overall_correct": false,
+        "failure_category": "decision_error",
+        "abs_error": null,
+        "expected_value": "non_compatibile",
+        "extracted_value": "compatible",
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 467,
+      "completionTokens": 600,
+      "latencyMs": 55156.98,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "c0_direct",
+          "latency_ms": 55156.06,
+          "preview": "To determine if the reported value $LatencyMs = 150.0$ is compatible with the Structural Causal Model (SCM) given the interventions $AmbientTempC = 21.0$ and $WorkloadRps = 40.0$, we must calculate the expected value of $LatencyMs$ under these conditions and compare it to the rep"
+        }
+      ],
+      "energyJoules": null,
+      "energySource": "bridge_unavailable",
+      "energyQuality": "unknown",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_05_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0,
+        "tolerance_used": 0.715193,
+        "expected_value": 47.679527,
+        "extracted_value": 47.679527,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 549,
+      "completionTokens": 147,
+      "latencyMs": 25159.65,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 25158.71,
+          "preview": "{\n  \"reasoning\": \"The query asks for the posterior conditional expectation of WorkloadRps given an observed value of SlaPenaltyEur. This represents backward causal reasoning (diagnosing a cause from an effect) within the structural model. The observed value serves as the conditio"
+        }
+      ],
+      "energyJoules": null,
+      "energySource": "bridge_unavailable",
+      "energyQuality": "unknown",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_06_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": false,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": false,
+        "decision_ok": null,
+        "overall_correct": false,
+        "failure_category": "solver_execution_error",
+        "abs_error": null,
+        "expected_value": 0.371575,
+        "extracted_value": null,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": [
+          "Could not extract finite numeric prediction.",
+          "Coherence tool call requires proposed_target_value"
+        ]
+      },
+      "promptTokens": 542,
+      "completionTokens": 232,
+      "latencyMs": 35190.28,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 35189.54,
+          "preview": "{\n  \"reasoning\": \"The user asks for the conditional probability P(StockoutRiskPct > 28.0 | TransitDays=18.0). This requires calculating the distribution of StockoutRiskPct given a fixed value for TransitDays. The structural equation for StockoutRiskPct is: StockoutRiskPct = 2 + 1"
+        }
+      ],
+      "energyJoules": null,
+      "energySource": "bridge_unavailable",
+      "energyQuality": "unknown",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_07_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0,
+        "tolerance_used": 0.68025,
+        "expected_value": 45.35,
+        "extracted_value": 45.35,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 531,
+      "completionTokens": 143,
+      "latencyMs": 15581.51,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 15581.08,
+          "preview": "{\n  \"reasoning\": \"The query asks for the expected value of UnitCostEur under a specific intervention on OrderBatchK. This requires calculating the deterministic path from the intervention through the structural equations to the target variable, accounting for the noise terms in t"
+        }
+      ],
+      "energyJoules": null,
+      "energySource": "bridge_unavailable",
+      "energyQuality": "unknown",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_08_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "B3_py_single_pass",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": true,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": null,
+        "expected_value": "non_compatibile",
+        "extracted_value": "non_compatibile",
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 557,
+      "completionTokens": 234,
+      "latencyMs": 24922.19,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 24921.26,
+          "preview": "{\n  \"reasoning\": \"The query asks to verify the compatibility of a specific observed value (LatencyMs = 150.0) given fixed inputs (AmbientTempC = 21.0, WorkloadRps = 40.0) against the structural equations of the SCM. This involves checking if the observed value falls within the pl"
+        }
+      ],
+      "energyJoules": null,
+      "energySource": "bridge_unavailable",
+      "energyQuality": "unknown",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_05_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0,
+        "tolerance_used": 0.715193,
+        "expected_value": 47.679527,
+        "extracted_value": 47.679527,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 571,
+      "completionTokens": 140,
+      "latencyMs": 15276.13,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 15275.72,
+          "preview": "{\n  \"reasoning\": \"The query asks for the posterior conditional expectation of WorkloadRps given an observed value of SlaPenaltyEur. This represents backward causal reasoning (diagnosing a cause from an effect) within the structural model. The observed value serves as the conditio"
+        }
+      ],
+      "energyJoules": null,
+      "energySource": "bridge_unavailable",
+      "energyQuality": "unknown",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_06_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": false,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": false,
+        "decision_ok": null,
+        "overall_correct": false,
+        "failure_category": "label_error",
+        "abs_error": null,
+        "expected_value": 0.371575,
+        "extracted_value": null,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": [
+          "Could not extract finite numeric prediction."
+        ]
+      },
+      "promptTokens": 568,
+      "completionTokens": 196,
+      "latencyMs": 19304.07,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 19303.66,
+          "preview": "{\n  \"reasoning\": \"The query asks for the conditional probability P(StockoutRiskPct > 28.0 | TransitDays=18.0). This requires conditioning on the observed value of TransitDays and evaluating the target variable StockoutRiskPct against a specific threshold. The SCM equations show S"
+        }
+      ],
+      "energyJoules": null,
+      "energySource": "bridge_unavailable",
+      "energyQuality": "unknown",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_07_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": null,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": 0,
+        "tolerance_used": 0.68025,
+        "expected_value": 45.35,
+        "extracted_value": 45.35,
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 561,
+      "completionTokens": 108,
+      "latencyMs": 10943.39,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 10942.98,
+          "preview": "{\n  \"reasoning\": \"The query asks for the expected value of UnitCostEur under an intervention on OrderBatchK. This requires identifying the causal path from the intervened variable to the target variable within the provided structural equations.\",\n  \"label\": \"intervention\",\n  \"inp"
+        }
+      ],
+      "energyJoules": null,
+      "energySource": "bridge_unavailable",
+      "energyQuality": "unknown",
+      "variant": "base",
+      "split": "held-out"
+    },
+    {
+      "taskId": "scm_08_base",
+      "suiteType": "scm_continuous",
+      "strategyId": "B5_py_constrained_verified",
+      "model": "qwen3.5:4b",
+      "backend": "llamacpp",
+      "verdict": {
+        "label_ok": true,
+        "mapping_ok": true,
+        "tool_ok": true,
+        "number_ok": true,
+        "decision_ok": true,
+        "overall_correct": true,
+        "failure_category": "none",
+        "abs_error": null,
+        "expected_value": "non_compatibile",
+        "extracted_value": "non_compatibile",
+        "oracle_version": "ncas-scm-oracle/1.0.0",
+        "notes": []
+      },
+      "promptTokens": 585,
+      "completionTokens": 193,
+      "latencyMs": 18799.44,
+      "repairs": 0,
+      "steps": [
+        {
+          "step": "extract_json",
+          "latency_ms": 18799.12,
+          "preview": "{\n  \"reasoning\": \"The query asks to verify the compatibility of a specific observed value (LatencyMs = 150.0) given fixed inputs (AmbientTempC = 21.0, WorkloadRps = 40.0) within the SCM. This requires checking if the observed value falls within the plausible range defined by the "
+        }
+      ],
+      "energyJoules": null,
+      "energySource": "bridge_unavailable",
+      "energyQuality": "unknown",
+      "variant": "base",
+      "split": "held-out"
+    }
+  ]
+}

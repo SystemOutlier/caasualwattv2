@@ -292,16 +292,27 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
   const runs: NormalizedViewerRun[] = useMemo(() => {
     return rawRuns.map((r: any) => {
       const energyDomain = normalizeOptionalDomain(
-        r.energy_domain ?? r.energy?.domain ?? r.grossEnergy?.domain ?? null
+        r.energy_domain ??
+          r.energyDomain ??
+          r.energy?.domain ??
+          r.grossEnergy?.domain ??
+          (r.energySource === 'bridge_unavailable' || r.energySource === 'unmeasured' ? 'unavailable' : null)
       );
       const energyMethod = normalizeOptionalMethod(
-        r.energy?.method ?? r.energy_method ?? r.grossEnergy?.method ?? null
+        r.energy?.method ??
+          r.energy_method ??
+          r.grossEnergy?.method ??
+          (r.energySource === 'casualwatt_bridge' ? 'casualwatt_bridge' : null)
       );
 
       const energyRawStat =
         typeof r.energy?.rawStatus === 'string' && r.energy.rawStatus.trim()
           ? normalizeRawQualityStatus(r.energy.rawStatus)
-          : null;
+          : r.energySource === 'bridge_unavailable' || r.energySource === 'unmeasured'
+            ? ('UNAVAILABLE' as RawQualityStatus)
+            : typeof r.energyQuality === 'string' && r.energyQuality.trim() && r.energyQuality !== 'unknown'
+              ? normalizeRawQualityStatus(r.energyQuality)
+              : null;
       const mudilabQuality =
         energyRawStat ??
         (r.energy?.qualityBadge === 'VALID'
@@ -350,8 +361,45 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
               ? (rawCompTok ?? 0) + (rawPromptTok ?? 0)
               : null;
 
-      const respText = r.response_text ?? r.responseSnippet ?? r.response ?? r.finalAnswer ?? '';
-      const promptTxt = r.promptText ?? r.prompt_id ?? r.prompt ?? r.query ?? '';
+      const lastStepPreview =
+        Array.isArray(r.steps) && r.steps.length > 0
+          ? String(r.steps[r.steps.length - 1]?.preview ?? r.steps[r.steps.length - 1]?.outputPreview ?? '')
+          : '';
+      const verdictOverall: boolean | null =
+        typeof r.verdict?.overallCorrect === 'boolean'
+          ? r.verdict.overallCorrect
+          : typeof r.verdict?.overall_correct === 'boolean'
+            ? r.verdict.overall_correct
+            : null;
+      const verdictFailureCat = r.verdict?.failureCategory ?? r.verdict?.failure_category ?? null;
+      const verdictExpected =
+        r.verdict?.expectedSummary ??
+        (r.verdict?.expected_value !== undefined && r.verdict?.expected_value !== null
+          ? String(r.verdict.expected_value)
+          : r.verdict?.expected_status !== undefined && r.verdict?.expected_status !== null
+            ? String(r.verdict.expected_status)
+            : null);
+      const verdictExtracted =
+        r.verdict?.extracted_value !== undefined && r.verdict?.extracted_value !== null
+          ? String(r.verdict.extracted_value)
+          : r.verdict?.predicted_status !== undefined && r.verdict?.predicted_status !== null
+            ? String(r.verdict.predicted_status)
+            : null;
+
+      const respText =
+        r.response_text ??
+        r.responseSnippet ??
+        r.response ??
+        r.finalAnswer ??
+        (lastStepPreview || (verdictExtracted !== null ? `Extracted: ${verdictExtracted}` : ''));
+      const promptTxt =
+        r.promptText ??
+        r.prompt_id ??
+        r.prompt ??
+        r.query ??
+        (r.taskId
+          ? `[${r.suiteType || 'ncas_gen'}] ${r.taskId}${r.variant ? ` · ${r.variant}` : ''}${r.split ? ` · ${r.split}` : ''}`
+          : '');
 
       let executionStatus: MudilabExecutionStatus = 'COMPLETED';
       if (
@@ -368,7 +416,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
         const isRuntimeErr =
           String(r.runId || r.id || '').startsWith('mudi_err_') ||
           String(respText).startsWith('Runtime error:') ||
-          r.verdict?.failureCategory === 'tool_runtime_error' ||
+          verdictFailureCat === 'tool_runtime_error' ||
           r.status === 'error' ||
           Boolean(r.error);
         if (
@@ -389,7 +437,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
         scoringStatus = r.scoringStatus;
       } else if (executionStatus === 'FAILED_BEFORE_INFERENCE') {
         scoringStatus = 'NOT_SCORED';
-      } else if (r.verdict && typeof r.verdict.overallCorrect === 'boolean') {
+      } else if (verdictOverall !== null) {
         scoringStatus = 'SCORED';
       } else if (
         r.evaluation &&
@@ -402,8 +450,14 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
         scoringStatus = 'SCORED';
       }
 
-      const rawGross = r.gross_energy_j ?? r.totalJoules ?? r.grossEnergy?.joules ?? r.energy?.grossJ ?? null;
-      const rawInc = r.net_or_modelled_energy_j ?? r.incrementalJoules ?? r.energy?.incrementalJ ?? null;
+      const rawGross =
+        r.gross_energy_j ?? r.totalJoules ?? r.grossEnergy?.joules ?? r.energy?.grossJ ?? r.energyJoules ?? null;
+      const rawInc =
+        r.net_or_modelled_energy_j ??
+        r.incrementalJoules ??
+        r.energy?.incrementalJ ??
+        r.incrementalEnergyJoules ??
+        null;
       const isPlaceholderZeroUnavailable =
         rawGross === 0 && (energyDomain === 'unavailable' || rawStat === 'UNAVAILABLE');
       const gross: number | null =
@@ -471,16 +525,17 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
         (r.model ? `${r.model}${r.strategyId ? ` · ${r.strategyId}` : ''}` : 'unknown-model');
 
       const mudilabEvaluation =
-        scoringStatus === 'SCORED' && r.verdict && typeof r.verdict.overallCorrect === 'boolean'
+        scoringStatus === 'SCORED' && verdictOverall !== null
           ? {
               executionStatus: 'completed' as const,
-              isCorrect: Boolean(r.verdict.overallCorrect),
-              correctnessVerdict: (r.verdict.overallCorrect ? 'correct' : 'incorrect') as 'correct' | 'incorrect',
+              isCorrect: Boolean(verdictOverall),
+              correctnessVerdict: (verdictOverall ? 'correct' : 'incorrect') as 'correct' | 'incorrect',
               complianceStatus: 'pass' as const,
               note: [
                 r.taskId ? `[${r.taskId}]` : null,
-                r.verdict.failureCategory && r.verdict.failureCategory !== 'none' ? r.verdict.failureCategory : null,
-                r.verdict.expectedSummary ? `expected ${r.verdict.expectedSummary}` : null
+                verdictFailureCat && verdictFailureCat !== 'none' ? String(verdictFailureCat) : null,
+                verdictExpected !== null ? `expected=${verdictExpected}` : null,
+                verdictExtracted !== null ? `got=${verdictExtracted}` : null
               ]
                 .filter(Boolean)
                 .join(' · ')
@@ -843,6 +898,18 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
         rawQualityStatus
       );
 
+      let computedCi95: [number, number] | null = null;
+      if (overrides?.ci95 !== undefined) {
+        computedCi95 = overrides.ci95;
+      } else if (scoredCount !== null && scoredCount > 0 && correctCount !== null) {
+        const z = 1.959963984540054;
+        const p = correctCount / scoredCount;
+        const denom = 1 + (z * z) / scoredCount;
+        const center = (p + (z * z) / (2 * scoredCount)) / denom;
+        const margin = (z * Math.sqrt((p * (1 - p) + (z * z) / (4 * scoredCount)) / scoredCount)) / denom;
+        computedCi95 = [Math.max(0, center - margin), Math.min(1, center + margin)];
+      }
+
       return {
         totalAttempts,
         completedCount,
@@ -853,7 +920,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
         notScoredCount,
         correctCount,
         accuracyScored,
-        ci95: overrides?.ci95 !== undefined ? overrides.ci95 : null,
+        ci95: computedCi95,
         meanGrossEnergyJ,
         grossMeasuredCount,
         meanIncrementalEnergyJ,
@@ -1997,10 +2064,26 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
                 <div>
                   <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-400">
-                    {String(loadedPayload.reportKind || 'REPORT')} • {String(loadedPayload.savedAtUtc || loadedPayload.wallTimeUtc || '')}
+                    {String(
+                      loadedPayload.reportKind ||
+                        (loadedPayload.suiteType ? `NCAS GENERALIZATION (${loadedPayload.suiteType})` : 'REPORT')
+                    )}{' '}
+                    •{' '}
+                    {String(
+                      loadedPayload.savedAtUtc ||
+                        loadedPayload.wallTimeUtc ||
+                        (loadedPayload.suiteId
+                          ? `${loadedPayload.suiteId} · ${loadedPayload.model || ''} · ${loadedPayload.split || ''}`
+                          : '')
+                    )}
                   </span>
                   <h3 className="text-lg font-black text-white mt-0.5">
-                    {String(loadedPayload.title || loadedPayload.modelName || loadedPayload.fileId || 'CasualWatt Report')}
+                    {String(
+                      loadedPayload.title ||
+                        (loadedPayload.suiteId
+                          ? `${loadedPayload.suiteId} — ${loadedPayload.model || 'Model'}`
+                          : loadedPayload.modelName || loadedPayload.fileId || 'CasualWatt Report')
+                    )}
                   </h3>
                 </div>
 
@@ -2031,6 +2114,110 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ lang, serverConfig
                   </button>
                 </div>
               </div>
+
+              {/* ===================================================================== */}
+              {/* NCAS GENERALIZATION (SCM / SMT) — STRATEGIE & MCNEMAR                 */}
+              {/* ===================================================================== */}
+              {loadedPayload.summaryByStrategy && typeof loadedPayload.summaryByStrategy === 'object' && (
+                <section className="bg-slate-950/75 border border-emerald-500/30 rounded-xl p-4 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                    <div>
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-400 block">
+                        {isIt
+                          ? 'Report Generalizzazione NCAS (SCM Continui / Vincoli SMT)'
+                          : 'NCAS Generalization Report (Continuous SCM / SMT Constraints)'}
+                      </span>
+                      <h4 className="text-sm font-bold text-white mt-0.5">
+                        {String(loadedPayload.suiteId || loadedPayload.suiteType || 'Generalization Suite')} ·{' '}
+                        {String(loadedPayload.model || '')} ({String(loadedPayload.backend || 'local')} · split:{' '}
+                        {String(loadedPayload.split || 'held-out')})
+                      </h4>
+                    </div>
+                    {loadedPayload.oracleVersion && (
+                      <span className="text-[10px] font-mono text-slate-400 bg-slate-900 border border-slate-800 px-2.5 py-1 rounded-lg">
+                        Oracle: {String(loadedPayload.oracleVersion)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-800 rounded-xl">
+                    <table className="w-full text-left text-xs tabular-nums">
+                      <thead className="bg-slate-950 text-[10px] uppercase text-slate-400 border-b border-slate-800">
+                        <tr>
+                          <th className="px-3 py-2">{isIt ? 'Strategia' : 'Strategy'}</th>
+                          <th className="px-3 py-2">{isIt ? 'Accuratezza' : 'Accuracy'}</th>
+                          <th className="px-3 py-2">{isIt ? 'Base / Variante' : 'Base / Variant'}</th>
+                          <th className="px-3 py-2">{isIt ? 'Latenza media' : 'Mean Latency'}</th>
+                          <th className="px-3 py-2">{isIt ? 'Energia & ECPC' : 'Energy & ECPC'}</th>
+                          <th className="px-3 py-2">{isIt ? 'Micro-Repair B5' : 'B5 Repairs'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70 font-mono">
+                        {(Array.isArray(loadedPayload.strategies)
+                          ? loadedPayload.strategies
+                          : Object.keys(loadedPayload.summaryByStrategy)
+                        ).map((sid: string) => {
+                          const row = loadedPayload.summaryByStrategy[sid];
+                          if (!row) return null;
+                          const byVar = row.byVariant || {};
+                          const baseV = byVar.base;
+                          const altKey = byVar.perturbed ? 'perturbed' : byVar.isomorphic ? 'isomorphic' : null;
+                          const altV = altKey ? byVar[altKey] : null;
+                          return (
+                            <tr key={sid} className="bg-slate-900/40">
+                              <td className="px-3 py-2 font-sans font-bold text-white">{sid}</td>
+                              <td className="px-3 py-2 text-emerald-300 font-bold">
+                                {(Number(row.accuracy ?? 0) * 100).toFixed(1)}% ({row.correct ?? 0}/{row.n ?? 0})
+                              </td>
+                              <td className="px-3 py-2 text-slate-300">
+                                {baseV ? `base ${(baseV.accuracy * 100).toFixed(0)}% (${baseV.correct}/${baseV.n})` : '—'}
+                                {altV ? ` · ${altKey} ${(altV.accuracy * 100).toFixed(0)}% (${altV.correct}/${altV.n})` : ''}
+                              </td>
+                              <td className="px-3 py-2 text-cyan-300">{formatLatencyMsOrS(row.meanLatencyMs)}</td>
+                              <td className="px-3 py-2 text-slate-300">
+                                {row.ecpcJoulesPerCorrect != null
+                                  ? `${Number(row.ecpcJoulesPerCorrect).toFixed(2)} J/corr`
+                                  : row.totalEnergyJ != null
+                                    ? `${Number(row.totalEnergyJ).toFixed(2)} J tot`
+                                    : isIt
+                                      ? 'Bridge non attivo'
+                                      : 'Bridge unavailable'}
+                              </td>
+                              <td className="px-3 py-2 text-amber-300">{row.repairsTotal ?? 0}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {Array.isArray(loadedPayload.pairwiseMcNemar) && loadedPayload.pairwiseMcNemar.length > 0 && (
+                    <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-3 space-y-1.5">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-teal-400 block">
+                        {isIt ? 'Test di McNemar Appaiati (esatto a due code)' : 'Paired Exact Two-Sided McNemar Tests'}
+                      </span>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] font-mono">
+                        {loadedPayload.pairwiseMcNemar.map((m: any, idx: number) => (
+                          <div
+                            key={`${m.strategyA}_${m.strategyB}_${idx}`}
+                            className="bg-slate-950/80 border border-slate-800 rounded-lg px-2.5 py-2 text-slate-300"
+                          >
+                            <div className="text-white font-semibold truncate">
+                              {m.strategyA} vs {m.strategyB}
+                            </div>
+                            <div className="text-slate-400 mt-0.5">
+                              n={m.nPaired} · A-only={m.aOnlyCorrect} · B-only={m.bOnlyCorrect} ·{' '}
+                              <span className={Number(m.pValueExact) < 0.05 ? 'text-emerald-400 font-bold' : 'text-amber-300'}>
+                                p={Number(m.pValueExact).toFixed(4)}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
 
               {/* ===================================================================== */}
               {/* LIVELLO 1 – RIEPILOGO IMMEDIATO                                       */}

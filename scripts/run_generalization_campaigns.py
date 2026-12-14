@@ -93,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     bridge_url = None if args.no_bridge else (args.bridge_url.strip() or None)
-    if bridge_url and not _check_endpoint(f"{bridge_url.rstrip('/')}/api/status"):
+    if bridge_url and not _check_endpoint(f"{bridge_url.rstrip('/')}/health"):
         print(f"[AVVISO] CasualWatt Sensor Bridge non attivo su {bridge_url}: esecuzione senza telemetria energetica.", file=sys.stderr)
         bridge_url = None
 

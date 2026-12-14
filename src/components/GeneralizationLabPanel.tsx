@@ -1,5 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, Play, RefreshCw, ShieldCheck, Terminal, XCircle } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Play,
+  RefreshCw,
+  ShieldCheck,
+  Square,
+  Terminal,
+  Trash2,
+  XCircle
+} from 'lucide-react';
 import type { Language, OllamaServerConfig } from '../types';
 import type { LlamaServerStatusSnapshot } from './LlamaServerControlCard';
 import {
@@ -7,15 +18,23 @@ import {
   listSavedGeneralizationResults,
   loadSavedGeneralizationResult,
   probeGeneralizationTask,
-  runGeneralizationCampaign,
+  runGeneralizationCampaignStream,
   type GeneralizationCatalogResponse,
   type GeneralizationRunReport,
   type GeneralizationStrategyId,
+  type GeneralizationStreamEvent,
   type GeneralizationSuiteType,
   type SavedGeneralizationResultInfo,
   type ScmTask,
   type SmtTask
 } from '../services/ncasGeneralizationClient';
+
+interface TerminalLine {
+  id: number;
+  time: string;
+  level: 'info' | 'pass' | 'fail' | 'warn' | 'error';
+  text: string;
+}
 
 interface GeneralizationLabPanelProps {
   lang: Language;
@@ -68,6 +87,36 @@ export const GeneralizationLabPanel: React.FC<GeneralizationLabPanelProps> = ({
   const [campaignError, setCampaignError] = useState<string | null>(null);
   const [campaignReport, setCampaignReport] = useState<GeneralizationRunReport | null>(null);
   const [savedResults, setSavedResults] = useState<SavedGeneralizationResultInfo[]>([]);
+  const [progress, setProgress] = useState<{
+    done: number;
+    total: number;
+    currentLabel: string;
+    startedAtMs: number | null;
+    liveByStrategy: Record<string, { done: number; correct: number }>;
+  }>({
+    done: 0,
+    total: 0,
+    currentLabel: '',
+    startedAtMs: null,
+    liveByStrategy: {}
+  });
+  const [terminalLines, setTerminalLines] = useState<TerminalLine[]>([]);
+  const terminalRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const lineIdRef = useRef<number>(1);
+
+  const appendTerminal = (level: TerminalLine['level'], text: string) => {
+    const now = new Date();
+    const time = now.toTimeString().slice(0, 8);
+    const id = lineIdRef.current++;
+    setTerminalLines((prev) => [...prev.slice(-299), { id, time, level, text }]);
+  };
+
+  useEffect(() => {
+    if (terminalRef.current) {
+      terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
+    }
+  }, [terminalLines]);
 
   const refreshSavedResults = async () => {
     try {
@@ -149,31 +198,140 @@ export const GeneralizationLabPanel: React.FC<GeneralizationLabPanelProps> = ({
     );
   };
 
+  const handleAbortCampaign = () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      appendTerminal('warn', isIt ? 'Interruzione richiesta dall’utente...' : 'Cancellation requested by user...');
+    }
+  };
+
   const handleRunCampaign = async () => {
+    const controller = new AbortController();
+    abortRef.current = controller;
     setRunningCampaign(true);
     setCampaignError(null);
+    setCampaignReport(null);
+    setTerminalLines([]);
+
+    const expectedTasks =
+      taskLimit > 0 ? Math.min(taskLimit, filteredTasks.length) : filteredTasks.length;
+    const expectedTotal = selectedStrategies.length * expectedTasks;
+    setProgress({
+      done: 0,
+      total: expectedTotal,
+      currentLabel: isIt ? 'Inizializzazione runner Python...' : 'Initializing Python runner...',
+      startedAtMs: Date.now(),
+      liveByStrategy: {}
+    });
+
+    const host =
+      backend === 'llamacpp'
+        ? llamaServerStatus?.targetUrl || 'http://127.0.0.1:8081'
+        : serverConfig.host || 'http://localhost:11434';
+    const effModel = modelName.trim() || 'qwen3.5:4b';
+
+    appendTerminal(
+      'info',
+      `INIT  suite=${suiteType} | split=${splitFilter} | variant=${variantFilter} | model=${effModel} (${backend} @ ${host})`
+    );
+
+    const handleStreamEvent = (ev: GeneralizationStreamEvent) => {
+      if (ev.type === 'start') {
+        setProgress((prev) => ({
+          ...prev,
+          total: ev.total,
+          currentLabel: `${ev.suiteId} · ${ev.tasksCount} task × ${ev.strategies.length} strategie`
+        }));
+        appendTerminal(
+          'info',
+          `START ${ev.suiteId} | ${ev.total} run (${ev.tasksCount} task × ${ev.strategies.join(', ')}) | bridge=${ev.bridgeActive ? 'ON' : 'OFF'}`
+        );
+      } else if (ev.type === 'task_start') {
+        const tag = `[${String(ev.index).padStart(2, '0')}/${String(ev.total).padStart(2, '0')}]`;
+        setProgress((prev) => ({
+          ...prev,
+          total: ev.total,
+          currentLabel: `${ev.strategyId} · ${ev.taskId} (${ev.variant})`
+        }));
+        appendTerminal('info', `${tag} RUN   ${ev.strategyId} · ${ev.taskId} (${ev.variant}/${ev.split})`);
+      } else if (ev.type === 'task_done') {
+        const r = ev.run;
+        const ok = Boolean(r.verdict.overall_correct);
+        const tag = `[${String(ev.index).padStart(2, '0')}/${String(ev.total).padStart(2, '0')}]`;
+        const energyPart = r.energyJoules != null ? ` | ${r.energyJoules.toFixed(1)} J` : '';
+        const repairPart = r.repairs > 0 ? ` | repair=${r.repairs}` : '';
+        const valPart =
+          r.verdict.extracted_status !== undefined
+            ? ` | pred=${r.verdict.extracted_status ?? 'null'} vs gt=${r.verdict.expected_status ?? '?'}`
+            : r.verdict.extracted_value !== undefined
+              ? ` | pred=${String(r.verdict.extracted_value)} vs gt=${String(r.verdict.expected_value)}`
+              : '';
+        appendTerminal(
+          ok ? 'pass' : 'fail',
+          `${tag} ${ok ? 'PASS ' : 'FAIL '} ${r.strategyId} · ${r.taskId} | ${r.verdict.failure_category} | ${r.latencyMs.toFixed(0)} ms${energyPart}${repairPart}${valPart}`
+        );
+        setProgress((prev) => {
+          const curStrat = prev.liveByStrategy[r.strategyId] || { done: 0, correct: 0 };
+          return {
+            ...prev,
+            done: ev.index,
+            total: ev.total,
+            liveByStrategy: {
+              ...prev.liveByStrategy,
+              [r.strategyId]: {
+                done: curStrat.done + 1,
+                correct: curStrat.correct + (ok ? 1 : 0)
+              }
+            }
+          };
+        });
+      } else if (ev.type === 'complete') {
+        setCampaignReport(ev.report);
+        setProgress((prev) => ({
+          ...prev,
+          done: prev.total || ev.report.runs.length,
+          currentLabel: isIt ? 'Completato' : 'Completed'
+        }));
+        appendTerminal(
+          'pass',
+          `DONE  ${ev.report.runs.length} run completati${ev.report.savedPath ? ` · salvato in ${ev.report.savedPath}` : ''}`
+        );
+        void refreshSavedResults();
+      } else if (ev.type === 'stderr' || ev.type === 'log') {
+        appendTerminal('warn', ev.message);
+      } else if (ev.type === 'error') {
+        appendTerminal('error', `ERR   ${ev.error}`);
+        setCampaignError(ev.error);
+      }
+    };
+
     try {
-      const host =
-        backend === 'llamacpp'
-          ? llamaServerStatus?.targetUrl || 'http://127.0.0.1:8081'
-          : serverConfig.host || 'http://localhost:11434';
-      const out = await runGeneralizationCampaign({
-        suiteType,
-        strategies: selectedStrategies,
-        model: modelName.trim() || 'qwen3.5:4b',
-        backend,
-        host,
-        split: splitFilter,
-        variant: variantFilter,
-        limit: taskLimit > 0 ? taskLimit : undefined,
-        noThink: true,
-        useBridge
-      });
-      setCampaignReport(out);
-      void refreshSavedResults();
+      await runGeneralizationCampaignStream(
+        {
+          suiteType,
+          strategies: selectedStrategies,
+          model: effModel,
+          backend,
+          host,
+          split: splitFilter,
+          variant: variantFilter,
+          limit: taskLimit > 0 ? taskLimit : undefined,
+          noThink: true,
+          useBridge
+        },
+        handleStreamEvent,
+        controller.signal
+      );
     } catch (err) {
-      setCampaignError(err instanceof Error ? err.message : 'Esecuzione campagna fallita');
+      if ((err as Error).name === 'AbortError') {
+        appendTerminal('warn', isIt ? 'Campagna annullata.' : 'Campaign cancelled.');
+      } else {
+        const msg = err instanceof Error ? err.message : 'Esecuzione campagna fallita';
+        setCampaignError(msg);
+        appendTerminal('error', `ERR   ${msg}`);
+      }
     } finally {
+      abortRef.current = null;
       setRunningCampaign(false);
     }
   };
@@ -505,21 +663,33 @@ export const GeneralizationLabPanel: React.FC<GeneralizationLabPanelProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={runningCampaign}
-            onClick={() => void handleRunCampaign()}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
-          >
-            {runningCampaign ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-            {runningCampaign
-              ? isIt
-                ? 'Esecuzione campagna live...'
-                : 'Running live campaign...'
-              : isIt
-                ? 'Avvia Test Appaiato Live'
-                : 'Run Paired Live Test'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={runningCampaign}
+              onClick={() => void handleRunCampaign()}
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              {runningCampaign ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+              {runningCampaign
+                ? isIt
+                  ? 'Esecuzione campagna live...'
+                  : 'Running live campaign...'
+                : isIt
+                  ? 'Avvia Test Appaiato Live'
+                  : 'Run Paired Live Test'}
+            </button>
+            {runningCampaign && (
+              <button
+                type="button"
+                onClick={handleAbortCampaign}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-500/50 bg-rose-950/40 hover:bg-rose-900/50 text-rose-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <Square className="w-3 h-3" />
+                Stop
+              </button>
+            )}
+          </div>
 
           {campaignError && (
             <div className="bg-rose-950/30 border border-rose-500/40 rounded-lg p-2.5 text-xs text-rose-200 flex items-start gap-2">
@@ -553,6 +723,105 @@ export const GeneralizationLabPanel: React.FC<GeneralizationLabPanelProps> = ({
           )}
         </div>
       </div>
+
+      {/* Live Progress Bar & Streaming Terminal */}
+      {(runningCampaign || terminalLines.length > 0) && (
+        <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-white">
+              <Terminal className="w-4 h-4 text-emerald-400" />
+              <span>
+                {runningCampaign
+                  ? isIt
+                    ? 'Avanzamento campagna live'
+                    : 'Live campaign progress'
+                  : isIt
+                    ? 'Terminale esecuzione campagna'
+                    : 'Campaign execution terminal'}
+              </span>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums text-slate-300">
+              <span>
+                {progress.done}/{progress.total || 0}{' '}
+                {progress.total > 0 ? `(${Math.round((progress.done / progress.total) * 100)}%)` : ''}
+              </span>
+              {!runningCampaign && terminalLines.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTerminalLines([])}
+                  className="flex items-center gap-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  {isIt ? 'Pulisci' : 'Clear'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Progress bar track */}
+          <div className="space-y-1.5">
+            <div className="w-full h-2 bg-slate-950 border border-slate-800 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all duration-200 ${
+                  campaignError && !runningCampaign ? 'bg-rose-500' : 'bg-emerald-500'
+                }`}
+                style={{
+                  width: `${
+                    progress.total > 0
+                      ? Math.min(100, Math.round((progress.done / progress.total) * 100))
+                      : runningCampaign
+                        ? 8
+                        : 100
+                  }%`
+                }}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+              <span className="truncate">{progress.currentLabel || '—'}</span>
+              {Object.keys(progress.liveByStrategy).length > 0 && (
+                <div className="flex flex-wrap items-center gap-3 tabular-nums text-slate-300">
+                  {Object.entries(progress.liveByStrategy).map(([sid, st]) => (
+                    <span key={sid}>
+                      {sid.split('_')[0]}: {st.correct}/{st.done} ({Math.round((st.correct / Math.max(1, st.done)) * 100)}%)
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Monospace live terminal */}
+          <div
+            ref={terminalRef}
+            className="bg-slate-950 border border-slate-800 rounded-lg p-3 h-56 overflow-y-auto font-mono text-[11px] leading-relaxed space-y-0.5"
+          >
+            {terminalLines.length === 0 ? (
+              <div className="text-slate-500">
+                {isIt ? 'In attesa dei primi eventi dal runner...' : 'Waiting for first runner events...'}
+              </div>
+            ) : (
+              terminalLines.map((line) => {
+                const color =
+                  line.level === 'pass'
+                    ? 'text-emerald-300'
+                    : line.level === 'fail'
+                      ? 'text-amber-300'
+                      : line.level === 'error'
+                        ? 'text-rose-400'
+                        : line.level === 'warn'
+                          ? 'text-yellow-300'
+                          : 'text-slate-300';
+                return (
+                  <div key={line.id} className={`whitespace-pre-wrap break-words ${color}`}>
+                    <span className="text-slate-500 mr-2">{line.time}</span>
+                    <span>{line.text}</span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Campaign Results Table */}
       {campaignReport && (

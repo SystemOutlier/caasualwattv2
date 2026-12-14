@@ -4443,7 +4443,50 @@ print(json.dumps({
         })
       );
 
-      const clean = summaries
+      const docsResultsDir = path.resolve(process.cwd(), 'docs', 'results');
+      let genSummaries: Array<NonNullable<(typeof summaries)[number]>> = [];
+      try {
+        const docsEntries = await fs.readdir(docsResultsDir, { withFileTypes: true });
+        const genFiles = docsEntries.filter(
+          (d) => d.isFile() && /^ncas_gen_[a-zA-Z0-9._-]+\.json$/.test(d.name)
+        );
+        const mappedGen = await Promise.all(
+          genFiles.map(async (entry) => {
+            const stem = entry.name.slice(0, -5);
+            try {
+              const fullPath = path.resolve(docsResultsDir, entry.name);
+              if (!fullPath.startsWith(docsResultsDir + path.sep)) return null;
+              const [stat, content] = await Promise.all([
+                fs.stat(fullPath),
+                fs.readFile(fullPath, 'utf8')
+              ]);
+              const parsed = JSON.parse(content) as Record<string, unknown>;
+              const suiteId = String(parsed.suiteId || parsed.suiteType || 'ncas_gen');
+              const model = String(parsed.model || '');
+              const split = String(parsed.split || '');
+              return {
+                fileId: stem,
+                fileName: entry.name,
+                savedAtUtc: String(parsed.savedAtUtc || stat.mtime.toISOString()),
+                reportKind: 'ncas_generalization',
+                title: `${suiteId}${model ? ` · ${model}` : ''}${split ? ` (${split})` : ''}`,
+                modelName: model || undefined,
+                qualityBadge: undefined,
+                rawStatus: undefined,
+                sizeBytes: stat.size,
+                mtimeMs: stat.mtimeMs
+              };
+            } catch {
+              return null;
+            }
+          })
+        );
+        genSummaries = mappedGen.filter((item): item is NonNullable<typeof item> => item !== null);
+      } catch {
+        // docs/results may not exist yet
+      }
+
+      const clean = [...summaries, ...genSummaries]
         .filter((item): item is NonNullable<typeof item> => item !== null)
         .sort((a, b) => b.mtimeMs - a.mtimeMs)
         .map(({ mtimeMs: _omit, ...rest }) => rest);
@@ -4494,10 +4537,28 @@ print(json.dumps({
     }
   });
 
+  const resolveResultJsonPath = async (fileId: string): Promise<string> => {
+    const primary = getSafeResultPath(fileId, '.json');
+    try {
+      await fs.access(primary);
+      return primary;
+    } catch {
+      if (/^ncas_gen_[a-zA-Z0-9._-]+$/.test(fileId)) {
+        const docsDir = path.resolve(process.cwd(), 'docs', 'results');
+        const alt = path.resolve(docsDir, `${fileId}.json`);
+        if (alt.startsWith(docsDir + path.sep)) {
+          await fs.access(alt);
+          return alt;
+        }
+      }
+      throw new Error('Result file not found');
+    }
+  };
+
   app.get('/api/results/:id', async (req: Request, res: Response) => {
     try {
       const fileId = String(req.params.id || '');
-      const target = getSafeResultPath(fileId, '.json');
+      const target = await resolveResultJsonPath(fileId);
       const content = await fs.readFile(target, 'utf8');
       res.type('application/json').send(content);
     } catch (err) {
@@ -4515,7 +4576,7 @@ print(json.dumps({
         res.setHeader('Content-Disposition', `attachment; filename="${fileId}.csv"`);
         res.type('text/csv; charset=utf-8').send(csvData);
       } catch {
-        const jsonTarget = getSafeResultPath(fileId, '.json');
+        const jsonTarget = await resolveResultJsonPath(fileId);
         const jsonData = JSON.parse(await fs.readFile(jsonTarget, 'utf8')) as Record<string, unknown>;
         const generated = jsonToCanonicalCsv(jsonData);
         res.setHeader('Content-Disposition', `attachment; filename="${fileId}.csv"`);

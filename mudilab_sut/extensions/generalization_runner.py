@@ -22,6 +22,7 @@ import re
 import time
 from typing import Any, Callable
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from mudilab_sut.extensions.continuous_scm import (
@@ -187,6 +188,7 @@ def _extract_json_obj(raw: str) -> dict[str, Any]:
 def verify_scm_extraction_semantics(
     parsed: dict[str, Any],
     scm: ContinuousSCM,
+    query: str | None = None,
 ) -> tuple[bool, list[str], list[str]]:
     issues: list[str] = []
     hints: list[str] = []
@@ -220,6 +222,63 @@ def verify_scm_extraction_semantics(
         if parsed.get("proposed_target_value") is None:
             issues.append("Coherence query requires proposed_target_value")
             hints.append("Put the numeric target value being checked for compatibility in proposed_target_value.")
+
+    # Query-structure semantic invariants (domain-general, zero ground-truth peeking)
+    if query:
+        q_low = query.lower()
+        has_do = bool(re.search(r"\bdo\s*\(", query, flags=re.IGNORECASE))
+        has_cf_cue = any(
+            cue in q_low
+            for cue in ("counterfactual", "factually observed", "had we", "would have been", "controfattual")
+        )
+        has_coherence_cue = any(
+            cue in q_low
+            for cue in ("non_compatibile", "compatible", "compatibil", "coheren", "outlier", "consistent")
+        )
+        exceed_match = re.search(
+            r"\bP\s*\(\s*[A-Za-z0-9_]+\s*>\s*([+-]?\d+(?:\.\d+)?)",
+            query,
+        )
+        is_exceedance_query = bool(
+            (exceed_match or "exceedance probability" in q_low) and not has_coherence_cue
+        )
+
+        if is_exceedance_query:
+            expected_branch = "intervention" if has_do else "backward_reasoning"
+            if label != expected_branch:
+                issues.append(
+                    f"Exceedance probability query P(Y > cutoff | ...) misclassified as '{label}' instead of '{expected_branch}'"
+                )
+                hints.append(
+                    f"Exceedance probability queries MUST use label='{expected_branch}' (NEVER 'coherence'), "
+                    "with the numeric cutoff in 'threshold' and 'proposed_target_value': null."
+                )
+            if parsed.get("threshold") is None:
+                cutoff_hint = f" ({exceed_match.group(1)})" if exceed_match else ""
+                issues.append("Exceedance probability query is missing numeric 'threshold'")
+                hints.append(
+                    f"Put the numeric cutoff after '>' {cutoff_hint} into 'threshold' and set 'proposed_target_value' to null."
+                )
+            if parsed.get("proposed_target_value") is not None:
+                issues.append("Exceedance probability query must put cutoff in 'threshold', not 'proposed_target_value'")
+                hints.append("Set 'proposed_target_value' to null and put the cutoff value in 'threshold'.")
+        elif has_coherence_cue:
+            if label != "coherence":
+                issues.append(f"Compatibility/coherence query misclassified as '{label}'")
+                hints.append("Use label='coherence' and put the tested numeric observation in 'proposed_target_value'.")
+        else:
+            if label == "coherence":
+                issues.append("Label 'coherence' used on a numeric query that does not ask about compatibility")
+                hints.append(
+                    "Reserve label='coherence' strictly for 'compatible' vs 'non_compatibile' checks; "
+                    "use 'backward_reasoning', 'intervention', or 'counterfactual' for numeric queries."
+                )
+            if has_do and has_cf_cue and label != "counterfactual":
+                issues.append(f"Counterfactual query with factual evidence + do() misclassified as '{label}'")
+                hints.append("Use label='counterfactual' with observed world in 'factual_pairs' and do() in 'input_pairs'.")
+            elif has_do and not has_cf_cue and label != "intervention":
+                issues.append(f"Interventional do() query misclassified as '{label}'")
+                hints.append("Use label='intervention' with intervened variables in 'input_pairs'.")
 
     return (len(issues) == 0, issues, hints)
 
@@ -407,9 +466,12 @@ def run_scm_task(
         "You extract structured parameters for a deterministic Continuous SCM Solver.\n"
         "Classify the causal branch (`backward_reasoning`, `intervention`, `coherence`, or `counterfactual`) "
         "and map every variable/number accurately:\n"
-        "- For `counterfactual`, put factual observations in `factual_pairs` and the hypothetical do() intervention in `input_pairs`.\n"
-        "- For `coherence`, put conditioning observations in `input_pairs`, target variable in `target_var`, and tested value in `proposed_target_value`.\n"
-        "- If the query asks for P(Y > threshold | ...), put the numeric cutoff in `threshold`.\n\n"
+        "- `backward_reasoning`: observational conditional expectation E[Y | X=x] OR conditional exceedance probability P(Y > cutoff | X=x). "
+        "For P(Y > cutoff | X=x), put cutoff in `threshold` and set `proposed_target_value` to null (NEVER use `coherence`).\n"
+        "- `intervention`: causal do(X=x) queries; put intervened variables in `input_pairs` (and `threshold` if asking P(Y > cutoff | do(X=x))).\n"
+        "- `coherence`: ONLY when asked whether an observed target value is `compatible` or `non_compatibile`; "
+        "put conditioning observations in `input_pairs`, target variable in `target_var`, tested value in `proposed_target_value`, and `threshold`: null.\n"
+        "- `counterfactual`: Pearl 3-step queries with factual observations in `factual_pairs` AND hypothetical do() intervention in `input_pairs`.\n\n"
         f"{scm.describe_compact()}\n\n"
         "Return ONLY valid JSON with keys: reasoning, label, input_pairs ([{var, value}]), "
         "factual_pairs ([{var, value}]), target_var, proposed_target_value, threshold."
@@ -441,7 +503,11 @@ def run_scm_task(
         parse_err = str(exc)
 
     if is_b5:
-        ok_sem, issues, hints = (False, [parse_err or "invalid JSON"], ["Return valid JSON matching schema."]) if parse_err else verify_scm_extraction_semantics(parsed, scm)
+        ok_sem, issues, hints = (
+            (False, [parse_err or "invalid JSON"], ["Return valid JSON matching schema."])
+            if parse_err
+            else verify_scm_extraction_semantics(parsed, scm, query=task["query"])
+        )
         if not ok_sem:
             repairs = 1
             repair_user = (
@@ -748,32 +814,101 @@ def _with_bridge_energy(
     if not bridge_url:
         out = fn()
         out["energyJoules"] = None
+        out["incrementalEnergyJoules"] = None
         out["energySource"] = "unmeasured"
         return out
 
     base = bridge_url.rstrip("/")
-    session_started = False
+    session_id: str | None = None
     try:
-        _http_json(f"{base}/api/session/start", {"label": label, "source": "ncas_generalization"}, timeout_s=5.0)
-        session_started = True
+        begin_res = _http_json(
+            f"{base}/session/begin",
+            {
+                "profile_id": f"ncas_gen:{label}",
+                "baseline_protocol": "baseline_v2",
+                "environment_mode": "real_world",
+                "execution_mode": "live_interactive",
+                "ui_active": True,
+                "web_server_active": True,
+                "capture_post": False,
+                "cooldown_s": 0.0,
+                "baseline_blocks": 1,
+                "baseline_max_blocks": 2,
+                "min_samples": 3,
+                "sample_interval_s": 0.25,
+                "min_duration_s": 0.75,
+                "max_duration_s": 1.5,
+                "record_curve": False,
+            },
+            timeout_s=10.0,
+        )
+        sid = begin_res.get("session_id")
+        if isinstance(sid, str) and sid.strip():
+            session_id = sid.strip()
     except Exception:
-        session_started = False
+        session_id = None
 
-    out = fn()
+    out: dict[str, Any] | None = None
+    try:
+        out = fn()
+    finally:
+        if session_id and out is None:
+            # Ensure bridge session is closed even if fn() raised
+            try:
+                _http_json(
+                    f"{base}/session/{urllib.parse.quote(session_id, safe='')}/finish",
+                    {"token_counts": {"prompt_tokens": 0, "completion_tokens": 0}},
+                    timeout_s=10.0,
+                )
+            except Exception:
+                pass
+
     energy_j: float | None = None
+    inc_energy_j: float | None = None
     quality = "unknown"
-    if session_started:
+    domain: str | None = None
+    if session_id:
         try:
-            stop_res = _http_json(f"{base}/api/session/stop", {}, timeout_s=10.0)
-            meas = stop_res.get("measurement") or stop_res
-            if meas.get("energy_joules") is not None:
-                energy_j = float(meas["energy_joules"])
-            quality = str(meas.get("quality_status") or "ok")
+            finish_res = _http_json(
+                f"{base}/session/{urllib.parse.quote(session_id, safe='')}/finish",
+                {
+                    "token_counts": {
+                        "prompt_tokens": int(out.get("promptTokens") or 0),
+                        "completion_tokens": int(out.get("completionTokens") or 0),
+                    }
+                },
+                timeout_s=15.0,
+            )
+            meas = finish_res.get("measurement") if isinstance(finish_res.get("measurement"), dict) else finish_res
+            raw_gross = meas.get("gross_energy_j")
+            if raw_gross is None:
+                raw_gross = meas.get("energy_j")
+            if raw_gross is None:
+                raw_gross = meas.get("energy_joules")
+            if raw_gross is not None and math.isfinite(float(raw_gross)) and float(raw_gross) > 0.0:
+                energy_j = float(raw_gross)
+
+            raw_inc = meas.get("incremental_energy_j")
+            if raw_inc is not None and math.isfinite(float(raw_inc)):
+                inc_energy_j = float(raw_inc)
+
+            q_val = meas.get("quality_verdict") or meas.get("raw_status") or meas.get("quality_status")
+            if q_val is not None:
+                quality = str(q_val)
+            if isinstance(meas.get("domain"), str):
+                domain = meas["domain"]
         except Exception:
             energy_j = None
+            inc_energy_j = None
+
     out["energyJoules"] = round(energy_j, 4) if energy_j is not None else None
+    out["incrementalEnergyJoules"] = round(inc_energy_j, 4) if inc_energy_j is not None else None
     out["energySource"] = "casualwatt_bridge" if energy_j is not None else "bridge_unavailable"
     out["energyQuality"] = quality
+    if domain:
+        out["energyDomain"] = domain
+    if session_id:
+        out["bridgeSessionId"] = session_id
     return out
 
 
@@ -790,6 +925,7 @@ def run_paired_campaign(
     no_think: bool = True,
     bridge_url: str | None = None,
     llm_caller: Callable[..., dict[str, Any]] | None = None,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Run paired strategies across a filtered subset of SCM or SMT generalization tasks."""
     if suite_type == "scm_continuous":
@@ -807,9 +943,38 @@ def run_paired_campaign(
     if limit is not None and limit > 0:
         tasks = tasks[:limit]
 
+    total_runs = len(strategies) * len(tasks)
+    if on_event:
+        on_event({
+            "type": "start",
+            "suiteType": suite_type,
+            "suiteId": bundle["suiteId"],
+            "model": model,
+            "backend": backend,
+            "host": host,
+            "split": split,
+            "variant": variant,
+            "strategies": strategies,
+            "total": total_runs,
+            "tasksCount": len(tasks),
+            "bridgeActive": bool(bridge_url),
+        })
+
     runs: list[dict[str, Any]] = []
+    done = 0
     for strat in strategies:
         for task in tasks:
+            if on_event:
+                on_event({
+                    "type": "task_start",
+                    "index": done + 1,
+                    "total": total_runs,
+                    "strategyId": strat,
+                    "taskId": task["taskId"],
+                    "variant": task["variant"],
+                    "split": task["split"],
+                })
+
             def _exec_one(s: str = strat, t: dict[str, Any] = task) -> dict[str, Any]:
                 if suite_type == "scm_continuous":
                     scm = ContinuousSCM.from_dict(bundle["models"][t["variant"]][t["scmId"]])
@@ -839,6 +1004,14 @@ def run_paired_campaign(
             trace["variant"] = task["variant"]
             trace["split"] = task["split"]
             runs.append(trace)
+            done += 1
+            if on_event:
+                on_event({
+                    "type": "task_done",
+                    "index": done,
+                    "total": total_runs,
+                    "run": trace,
+                })
 
     # Aggregate summary per strategy & base-vs-variant breakdown
     summary_by_strategy: dict[str, Any] = {}
@@ -851,8 +1024,15 @@ def run_paired_campaign(
         correct = sum(1 for r in items if r["verdict"]["overall_correct"])
         latencies = [float(r["latencyMs"]) for r in items]
         energies = [float(r["energyJoules"]) for r in items if r.get("energyJoules") is not None]
+        inc_energies = [
+            float(r["incrementalEnergyJoules"])
+            for r in items
+            if r.get("incrementalEnergyJoules") is not None
+        ]
         tot_e = sum(energies) if energies else None
+        tot_inc_e = sum(inc_energies) if inc_energies else None
         ecpc = (tot_e / correct) if (tot_e is not None and correct > 0) else None
+        inc_ecpc = (tot_inc_e / correct) if (tot_inc_e is not None and correct > 0) else None
 
         by_var: dict[str, dict[str, Any]] = {}
         for v_key in sorted({r["variant"] for r in items}):
@@ -870,7 +1050,9 @@ def run_paired_campaign(
             "accuracy": round(correct / n, 4) if n else 0.0,
             "meanLatencyMs": round(sum(latencies) / n, 2) if n else 0.0,
             "totalEnergyJ": round(tot_e, 4) if tot_e is not None else None,
+            "totalIncrementalEnergyJ": round(tot_inc_e, 4) if tot_inc_e is not None else None,
             "ecpcJoulesPerCorrect": round(ecpc, 4) if ecpc is not None else None,
+            "incrementalEcpcJoulesPerCorrect": round(inc_ecpc, 4) if inc_ecpc is not None else None,
             "repairsTotal": sum(int(r.get("repairs") or 0) for r in items),
             "byVariant": by_var,
         }
@@ -897,7 +1079,7 @@ def run_paired_campaign(
                 "pValueExact": round(_exact_mcnemar(b, c), 6),
             })
 
-    return {
+    report = {
         "suiteType": suite_type,
         "suiteId": bundle["suiteId"],
         "oracleVersion": bundle["oracleVersion"],
@@ -910,6 +1092,9 @@ def run_paired_campaign(
         "pairwiseMcNemar": pairwise_mcnemar,
         "runs": runs,
     }
+    if on_event:
+        on_event({"type": "complete", "report": report})
+    return report
 
 
 def main(argv: list[str] | None = None) -> int:

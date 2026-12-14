@@ -478,6 +478,96 @@ export function parseLoadedCampaignPayload(
   const isIt = lang === 'it';
   const baseId = idOverride || `${fileName}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
+  // Support NCAS Generalization (SCM Continuous & SMT Constraints) paired campaign JSON
+  if (
+    typeof parsed.suiteType === 'string' &&
+    parsed.summaryByStrategy &&
+    typeof parsed.summaryByStrategy === 'object' &&
+    Array.isArray(parsed.runs)
+  ) {
+    const rawList = parsed.runs as Array<Record<string, unknown>>;
+    const suiteId = String(parsed.suiteId || parsed.suiteType);
+    const modelBase = String(parsed.model || 'unknown-model');
+    const converted: CampaignRunRecord[] = rawList.map((r, idx) => {
+      const strat = String(r.strategyId || 'unknown');
+      const verdict = (r.verdict && typeof r.verdict === 'object' ? r.verdict : {}) as Record<string, unknown>;
+      const latMs = toNum(r.latencyMs);
+      const grossJ = toNum(r.energyJoules);
+      const incJ = toNum(r.incrementalEnergyJoules);
+      const overallOk =
+        typeof verdict.overall_correct === 'boolean'
+          ? verdict.overall_correct
+          : typeof verdict.overallCorrect === 'boolean'
+            ? verdict.overallCorrect
+            : null;
+      const eSource = String(r.energySource || 'unmeasured');
+      const qRaw =
+        eSource === 'casualwatt_bridge'
+          ? String(r.energyQuality || 'VALID').toUpperCase()
+          : 'UNAVAILABLE';
+      return {
+        timestamp_utc: typeof parsed.savedAtUtc === 'string' ? parsed.savedAtUtc : new Date().toISOString(),
+        environment_profile: `ncas_gen_${String(parsed.backend || 'local')}`,
+        experiment_phase: String(parsed.split || 'held-out'),
+        baseline_protocol: eSource === 'casualwatt_bridge' ? 'baseline_v2' : 'none',
+        target_id: `${String(r.model || modelBase)} · ${strat}`,
+        target_type: String(r.backend || parsed.backend || 'local_llamacpp'),
+        model_name: `${String(r.model || modelBase)} · ${strat}`,
+        prompt_id: String(r.taskId || `task_${idx + 1}`),
+        task_class: String(r.suiteType || parsed.suiteType),
+        prompt_category: String(r.variant || 'base'),
+        replicate: 1,
+        status: 'ok',
+        error: null,
+        latency_s: latMs !== null ? Number((latMs / 1000).toFixed(4)) : null,
+        prompt_tokens: toNum(r.promptTokens),
+        completion_tokens: toNum(r.completionTokens),
+        energy_method: eSource === 'casualwatt_bridge' ? 'casualwatt_bridge' : 'unavailable',
+        energy_domain:
+          typeof r.energyDomain === 'string' && r.energyDomain
+            ? r.energyDomain
+            : eSource === 'casualwatt_bridge'
+              ? 'host_emi'
+              : 'unavailable',
+        energy_kind: eSource === 'casualwatt_bridge' ? 'measured' : 'unknown',
+        gross_energy_j: grossJ,
+        net_or_modelled_energy_j: incJ,
+        quality_verdict: eSource === 'casualwatt_bridge' ? String(r.energyQuality || 'valid') : 'unavailable',
+        quality_raw_status: qRaw,
+        auto_correct: overallOk,
+        l1_compliant: overallOk,
+        correctness_note: [
+          verdict.failure_category && verdict.failure_category !== 'none'
+            ? String(verdict.failure_category)
+            : null,
+          verdict.expected_value !== undefined && verdict.expected_value !== null
+            ? `expected=${verdict.expected_value}`
+            : null,
+          verdict.extracted_value !== undefined && verdict.extracted_value !== null
+            ? `got=${verdict.extracted_value}`
+            : null
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      };
+    });
+
+    return {
+      id: baseId,
+      fileName,
+      schema_version: String(parsed.oracleVersion || 'ncas-generalization/1.0'),
+      saved_at_utc: typeof parsed.savedAtUtc === 'string' ? parsed.savedAtUtc : undefined,
+      environment_profile: `ncas_gen_${String(parsed.backend || 'local')}`,
+      metadata: {
+        environment_profile: `ncas_gen_${String(parsed.backend || 'local')}`,
+        started_at_utc: typeof parsed.savedAtUtc === 'string' ? parsed.savedAtUtc : undefined
+      },
+      runs: converted,
+      phase_profiles: [],
+      baseline_comparison: []
+    };
+  }
+
   if (Array.isArray(parsed.runs)) {
     return {
       id: baseId,

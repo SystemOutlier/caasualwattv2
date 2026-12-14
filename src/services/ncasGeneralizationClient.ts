@@ -157,6 +157,114 @@ export async function runGeneralizationCampaign(params: {
   return (await resp.json()) as GeneralizationRunReport;
 }
 
+export type GeneralizationStreamEvent =
+  | {
+      type: 'start';
+      suiteType: GeneralizationSuiteType;
+      suiteId: string;
+      model: string;
+      backend: string;
+      host: string;
+      split: string;
+      variant: string;
+      strategies: GeneralizationStrategyId[];
+      total: number;
+      tasksCount: number;
+      bridgeActive: boolean;
+    }
+  | {
+      type: 'task_start';
+      index: number;
+      total: number;
+      strategyId: string;
+      taskId: string;
+      variant: string;
+      split: string;
+    }
+  | {
+      type: 'task_done';
+      index: number;
+      total: number;
+      run: GeneralizationRunReport['runs'][number];
+    }
+  | {
+      type: 'complete';
+      report: GeneralizationRunReport;
+    }
+  | {
+      type: 'log' | 'stderr';
+      message: string;
+    }
+  | {
+      type: 'error';
+      error: string;
+    };
+
+export async function runGeneralizationCampaignStream(
+  params: {
+    suiteType: GeneralizationSuiteType;
+    strategies: GeneralizationStrategyId[];
+    model: string;
+    backend: 'ollama' | 'llamacpp';
+    host: string;
+    split: 'dev' | 'held-out' | 'all';
+    variant: 'base' | 'perturbed' | 'isomorphic' | 'all';
+    limit?: number;
+    noThink?: boolean;
+    useBridge?: boolean;
+  },
+  onEvent: (ev: GeneralizationStreamEvent) => void,
+  signal?: AbortSignal
+): Promise<GeneralizationRunReport | null> {
+  const resp = await fetch('/api/ncas-generalization/run-stream', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+    signal
+  });
+  if (!resp.ok || !resp.body) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${resp.status}`);
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let finalReport: GeneralizationRunReport | null = null;
+  let streamError: string | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let sep = buffer.indexOf('\n\n');
+    while (sep !== -1) {
+      const rawBlock = buffer.slice(0, sep);
+      buffer = buffer.slice(sep + 2);
+      const dataLines = rawBlock
+        .split('\n')
+        .filter((l) => l.startsWith('data:'))
+        .map((l) => l.slice(5).trim());
+      if (dataLines.length > 0) {
+        try {
+          const ev = JSON.parse(dataLines.join('\n')) as GeneralizationStreamEvent;
+          onEvent(ev);
+          if (ev.type === 'complete') finalReport = ev.report;
+          if (ev.type === 'error') streamError = ev.error;
+        } catch {
+          // Ignore malformed chunk
+        }
+      }
+      sep = buffer.indexOf('\n\n');
+    }
+  }
+
+  if (streamError && !finalReport) {
+    throw new Error(streamError);
+  }
+  return finalReport;
+}
+
 export interface SavedGeneralizationResultInfo {
   fileName: string;
   path: string;

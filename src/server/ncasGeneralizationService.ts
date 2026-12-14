@@ -251,6 +251,185 @@ export function registerGeneralizationRoutes(app: Express, adapter: Generalizati
     }
   });
 
+  app.post('/api/ncas-generalization/run-stream', async (req: Request, res: Response) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const suiteType = String(body.suiteType || 'scm_continuous').trim();
+    if (suiteType !== 'scm_continuous' && suiteType !== 'smt_constraints') {
+      res.status(400).json({ error: 'suiteType must be scm_continuous or smt_constraints' });
+      return;
+    }
+    const strategies =
+      Array.isArray(body.strategies) && body.strategies.length > 0
+        ? body.strategies.map((s) => String(s))
+        : ['C0_direct_llm', 'B3_py_single_pass', 'B5_py_constrained_verified'];
+    const model = String(body.model || 'qwen3.5:4b').trim();
+    const backend = body.backend === 'llamacpp' ? 'llamacpp' : 'ollama';
+    const host = String(
+      body.host || (backend === 'llamacpp' ? 'http://127.0.0.1:8081' : 'http://localhost:11434')
+    ).trim();
+    const split = String(body.split || 'held-out').trim();
+    const variant = String(body.variant || 'all').trim();
+    const limit = typeof body.limit === 'number' && body.limit > 0 ? Math.floor(body.limit) : null;
+    const noThink = body.noThink !== false;
+    const useBridge = body.useBridge !== false;
+    const bridgeUrl = useBridge && adapter.getBridgeUrl ? adapter.getBridgeUrl() : null;
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const sendEvent = (obj: Record<string, unknown>) => {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify(obj)}\n\n`);
+      }
+    };
+
+    try {
+      const py = await resolveWorkingPython();
+      const inlinePy = [
+        'import json, sys',
+        'from mudilab_sut.extensions.generalization_runner import run_paired_campaign',
+        'p = json.loads(sys.stdin.read() or "{}")',
+        'def emit(ev):',
+        '  sys.stdout.write(json.dumps(ev) + "\\n")',
+        '  sys.stdout.flush()',
+        'try:',
+        '  run_paired_campaign(',
+        '    suite_type=p["suiteType"],',
+        '    strategies=p["strategies"],',
+        '    model=p["model"],',
+        '    backend=p["backend"],',
+        '    host=p["host"],',
+        '    split=p["split"],',
+        '    variant=p["variant"],',
+        '    limit=p.get("limit"),',
+        '    no_think=bool(p.get("noThink", True)),',
+        '    bridge_url=p.get("bridgeUrl"),',
+        '    on_event=emit,',
+        '  )',
+        'except Exception as exc:',
+        '  emit({"type": "error", "error": str(exc)})',
+        '  sys.exit(1)'
+      ].join('\n');
+
+      const child = spawn(py.cmd, [...py.prefixArgs, '-u', '-c', inlinePy], {
+        cwd: REPO_ROOT,
+        env: {
+          ...process.env,
+          PYTHONPATH: REPO_ROOT,
+          PYTHONDONTWRITEBYTECODE: '1',
+          PYTHONUNBUFFERED: '1',
+          PYTHONIOENCODING: 'utf-8'
+        },
+        stdio: ['pipe', 'pipe', 'pipe']
+      });
+
+      let closedByClient = false;
+      let finished = false;
+      let stdoutBuf = '';
+      let stderrBuf = '';
+
+      req.on('close', () => {
+        if (!finished) {
+          closedByClient = true;
+          try {
+            child.kill('SIGTERM');
+          } catch {
+            // ignore
+          }
+        }
+      });
+
+      const pendingSaves: Promise<void>[] = [];
+
+      const handleLine = (line: string) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        let ev: Record<string, unknown>;
+        try {
+          ev = JSON.parse(trimmed) as Record<string, unknown>;
+        } catch {
+          sendEvent({ type: 'log', message: trimmed });
+          return;
+        }
+        if (ev.type === 'complete' && ev.report && typeof ev.report === 'object') {
+          const reportObj = ev.report as Record<string, unknown>;
+          const savePromise = (async () => {
+            try {
+              const resultsDir = path.resolve(REPO_ROOT, 'docs', 'results');
+              await fs.mkdir(resultsDir, { recursive: true });
+              const safeModel = model.replace(/[^a-zA-Z0-9._-]+/g, '_');
+              const safeSplit = split.replace(/[^a-zA-Z0-9._-]+/g, '_');
+              const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+              const fileName = `ncas_gen_${suiteType}_${safeSplit}_${safeModel}_${stamp}.json`;
+              const absTarget = path.resolve(resultsDir, fileName);
+              if (absTarget.startsWith(resultsDir + path.sep)) {
+                await fs.writeFile(absTarget, JSON.stringify(reportObj, null, 2), 'utf8');
+                reportObj.savedPath = `docs/results/${fileName}`;
+              }
+            } catch {
+              // Non-fatal save failure
+            }
+            sendEvent({ type: 'complete', report: reportObj });
+          })();
+          pendingSaves.push(savePromise);
+          return;
+        }
+        sendEvent(ev);
+      };
+
+      child.stdout.on('data', (chunk: Buffer) => {
+        stdoutBuf += chunk.toString('utf8');
+        let idx = stdoutBuf.indexOf('\n');
+        while (idx !== -1) {
+          const line = stdoutBuf.slice(0, idx);
+          stdoutBuf = stdoutBuf.slice(idx + 1);
+          handleLine(line);
+          idx = stdoutBuf.indexOf('\n');
+        }
+      });
+
+      child.stderr.on('data', (chunk: Buffer) => {
+        const txt = chunk.toString('utf8');
+        stderrBuf = (stderrBuf + txt).slice(-2000);
+        for (const l of txt.split(/\r?\n/)) {
+          const t = l.trim();
+          if (t) sendEvent({ type: 'stderr', message: t });
+        }
+      });
+
+      child.on('error', (err) => {
+        finished = true;
+        if (!closedByClient) {
+          sendEvent({ type: 'error', error: err.message });
+          res.end();
+        }
+      });
+
+      child.on('close', async (code) => {
+        if (stdoutBuf.trim()) handleLine(stdoutBuf);
+        await Promise.all(pendingSaves);
+        finished = true;
+        if (!closedByClient) {
+          if (code !== 0 && stderrBuf.trim()) {
+            sendEvent({ type: 'error', error: stderrBuf.trim() });
+          }
+          res.end();
+        }
+      });
+
+      child.stdin.write(
+        JSON.stringify({ suiteType, strategies, model, backend, host, split, variant, limit, noThink, bridgeUrl })
+      );
+      child.stdin.end();
+    } catch (err) {
+      sendEvent({ type: 'error', error: err instanceof Error ? err.message : 'Streaming failed' });
+      res.end();
+    }
+  });
+
   app.get('/api/ncas-generalization/results', async (_req: Request, res: Response) => {
     try {
       const resultsDir = path.resolve(REPO_ROOT, 'docs', 'results');

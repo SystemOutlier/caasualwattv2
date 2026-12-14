@@ -358,8 +358,8 @@ def build_scm_benchmark_bundle() -> dict[str, Any]:
     specs = _build_scm_task_specs()
     tasks: list[dict[str, Any]] = []
 
-    for variant_name, model_map in (("base", base_models), ("perturbed", perturbed_models)):
-        for spec in specs:
+    for spec in specs:
+        for variant_name, model_map in (("base", base_models), ("perturbed", perturbed_models)):
             scm = model_map[spec["scm_id"]]
             gt = execute_scm_tool(
                 scm,

@@ -12,16 +12,69 @@ const GEN_DATA_DIR = path.join(REPO_ROOT, 'mudilab_sut', 'data', 'generalization
 const SCM_BENCH_FILE = path.join(GEN_DATA_DIR, 'scm_continuous_benchmark.json');
 const SMT_BENCH_FILE = path.join(GEN_DATA_DIR, 'smt_constraints_benchmark.json');
 
-function resolvePythonBin(): string {
-  const envPy = (process.env.CASUALWATT_PYTHON || process.env.PYTHON || '').trim();
-  if (envPy) return envPy;
-  return process.platform === 'win32' ? 'python' : 'python3';
+interface PythonSpec {
+  cmd: string;
+  prefixArgs: string[];
 }
 
-function runPythonJson(inlineCode: string, inputPayload?: unknown, timeoutMs = 180_000): Promise<Record<string, unknown>> {
+let cachedWorkingPython: PythonSpec | null = null;
+
+async function resolveWorkingPython(): Promise<PythonSpec> {
+  if (cachedWorkingPython) return cachedWorkingPython;
+
+  const envOverride = (process.env.CASUALWATT_PYTHON || process.env.PYTHON || '').trim();
+  const candidates: PythonSpec[] = [];
+  if (envOverride) {
+    candidates.push({ cmd: envOverride, prefixArgs: [] });
+  }
+  if (process.platform === 'win32') {
+    candidates.push(
+      { cmd: path.join(REPO_ROOT, '.venv', 'Scripts', 'python.exe'), prefixArgs: [] },
+      { cmd: path.join(REPO_ROOT, 'venv', 'Scripts', 'python.exe'), prefixArgs: [] },
+      { cmd: 'py', prefixArgs: ['-3'] },
+      { cmd: 'python', prefixArgs: [] },
+      { cmd: 'python3', prefixArgs: [] }
+    );
+  } else {
+    candidates.push(
+      { cmd: path.join(REPO_ROOT, '.venv', 'bin', 'python3'), prefixArgs: [] },
+      { cmd: path.join(REPO_ROOT, 'venv', 'bin', 'python3'), prefixArgs: [] },
+      { cmd: 'python3', prefixArgs: [] },
+      { cmd: 'python', prefixArgs: [] },
+      { cmd: 'py', prefixArgs: [] }
+    );
+  }
+
+  for (const c of candidates) {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        try {
+          const p = spawn(c.cmd, [...c.prefixArgs, '--version'], { stdio: 'ignore' });
+          p.on('error', (err) => reject(err));
+          p.on('close', (code) => {
+            if (code === 0) resolve();
+            else reject(new Error(`exit ${code}`));
+          });
+        } catch (syncErr) {
+          reject(syncErr);
+        }
+      });
+      cachedWorkingPython = c;
+      return c;
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  return process.platform === 'win32'
+    ? { cmd: 'py', prefixArgs: ['-3'] }
+    : { cmd: 'python3', prefixArgs: [] };
+}
+
+async function runPythonJson(inlineCode: string, inputPayload?: unknown, timeoutMs = 180_000): Promise<Record<string, unknown>> {
+  const py = await resolveWorkingPython();
   return new Promise((resolve, reject) => {
-    const pyBin = resolvePythonBin();
-    const child = spawn(pyBin, ['-c', inlineCode], {
+    const child = spawn(py.cmd, [...py.prefixArgs, '-c', inlineCode], {
       cwd: REPO_ROOT,
       env: {
         ...process.env,

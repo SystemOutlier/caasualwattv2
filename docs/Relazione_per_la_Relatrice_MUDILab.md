@@ -114,7 +114,7 @@ Tutti i test previsti sono stati eseguiti e verificati sul codice attuale. Per c
 
 ### 5.1 Verifica automatica del codice e dell'oracolo causale
 Prima di misurare i modelli linguistici, abbiamo verificato che l'intera infrastruttura di calcolo e misura fosse priva di errori:
-- **Suite di test `mudilab_sut`**: **27 test su 27 superati**, inclusi i test di regressione sui 7 bug storici (`BUG-01`..`BUG-07`), il normalizzatore canonico, la certificazione indipendente a 4 motori (`Exact-VE`, Enum+LP, `pgmpy`, `pyAgrum`) su *Insurance* (161/161), *Asia* (24/24) e *Sachs* (24/24) con bound PNS non binari a coppia **Li & Pearl (2024)** (`mudilab-oracle/2.3.0`, tolleranza unificata `0.0005`), e l'isolamento dello split `held-out`.
+- **Suite di test `mudilab_sut`**: **42 test su 42 superati** (`27` sul nucleo BIF + `15` sulle estensioni di generalizzazione SCM/SMT), inclusi i test di regressione sui 7 bug storici (`BUG-01`..`BUG-07`), il normalizzatore canonico, la certificazione indipendente a 4 motori (`Exact-VE`, Enum+LP, `pgmpy`, `pyAgrum`) su *Insurance* (161/161), *Asia* (24/24) e *Sachs* (24/24) con bound PNS non binari a coppia **Li & Pearl (2024)** (`mudilab-oracle/2.3.0`, tolleranza unificata `0.0005`), l'isolamento dello split `held-out` e gli oracoli deterministici `ncas-scm-oracle/1.0.0` e `ncas-smt-oracle/1.0.0`.
 - **Suite metrologica `casualwatt_core`**: **106 test su 106 superati** (gestione baseline pre/post, controllo qualità del segnale, aggregazione energetica, calcolo ECPC e statistiche accoppiate).
 - **Contratti TypeScript e server**: tutte le verifiche di coerenza (`test_evaluation_methods.ts` e `test_server_and_contracts.ts`) **superate**.
 
@@ -188,11 +188,33 @@ Anche nei run già raccolti su macchina locale Windows con Ollama e sensore fisi
 
 ---
 
-### 5.4 Riferimenti ai file dei test allegati
+### 5.4 Estensione di Generalizzazione Cross-Dominio (`SCM Continui` + `Vincoli SMT`, `Qwen3.5:4b` locale)
+*(Mantenuta separata dalle campagne BIF; 144 run hardware su Windows 11 EMI v2 `cpu_package` via `llama-server` + `casualwatt_bridge`, `0/144 UNAVAILABLE`, **`135/144 = 93,8% VALID`**)*
+
+Per verificare che l'approccio neuro-simbolico vincolato (**`B5`**) funzioni anche al di fuori delle reti bayesiane discrete `.bif`, abbiamo eseguito due nuove batterie appaiate su **`Qwen3.5:4b` (`Q4_K_M`, locale)** in due domini formali distinti, ciascuna con `12` problemi base e `12` varianti anti-memorizzazione (`8` `dev` + `16` `held-out`):
+
+| Dominio (`Qwen3.5:4b` locale) | Strategia | Esatte / 24 | Accuratezza (IC 95% Wilson) | Base / Variante | Energia media (`E_gross` / `E_inc`) | **ECPC (`gross` / `inc`)** | Latenza media | `VALID` (Repair) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **SCM Continui Non Lineari** (`scm_continuous_24`) | `C0` (senza tool) | 2 / 24 | 8,3% *(2,3–25,8%)* | 1/12 vs 1/12 | 1.730,0 J / 1.352,9 J | 20.760,4 J / 16.234,6 J | 59,27 s | 20/24 (0) |
+| | `B3` (passo singolo) | 22 / 24 | 91,7% *(74,2–97,7%)* | 11/12 vs 11/12 | 443,6 J / 366,0 J | 484,0 J / 399,3 J | 14,78 s | 22/24 (0) |
+| | **`B5` (vincolata + ver.)** | **24 / 24** | **100,0%** *(86,2–100%)* | **12/12 vs 12/12** | **407,3 J / 326,2 J** | **407,3 J / 326,2 J** | **13,45 s** | **24/24 (0)** |
+| **Vincoli Logico-Aritmetici SMT** (`smt_constraints_24`) | `C0` (senza tool) | 11 / 24 | 45,8% *(27,9–64,9%)* | 6/12 vs 5/12 | 138,3 J / 112,7 J | 301,7 J / 245,9 J | 4,28 s | 23/24 (0) |
+| | `B3` (passo singolo) | 0 / 24 | 0,0% *(0,0–13,8%)* | 0/12 vs 0/12 | 1.142,2 J / 923,3 J | $\infty$ | 37,53 s | 23/24 (0) |
+| | **`B5` (vincolata + ver.)** | **23 / 24** | **95,8%** *(79,8–99,3%)* | **11/12 vs 12/12** | 1.240,1 J / 997,3 J | **1.294,0 J / 1.040,6 J** | 41,73 s | 23/24 (2) |
+
+- **SCM Continui**: `B5` raggiunge **`24/24` (`100,0%`)** contro `2/24` di `C0` (McNemar `22–0`, $p < 10^{-6}$), riducendo l'energia del **`-76,5%`** (Wilcoxon $p = 1,94 \times 10^{-5}$) e l'ECPC di **`51,0×`** (`20.760,4 J → 407,3 J`).
+- **Vincoli SMT**: senza vincoli grammaticali né verificatore simbolico, `B3` collassa a **`0/24`** (`23` errori di esecuzione del solver) consumando `1.142,2 J/query`, mentre **`B5`** sale a **`23/24` (`95,8%`)** (McNemar `23–0`, $p < 10^{-6}$) a energia statisticamente indistinguibile da `B3` (Wilcoxon $p = 0,966$), con `2` repair riusciti su vincoli `OR` e un unico errore residuo reale su `smt_09_base` (vincolo `XOR`, mentre la variante isomorfa `smt_09_iso` è risolta al primo colpo).
+- **Sintesi cross-dominio (`48` task combinati)**: `B5` ottiene **`47/48` (`97,9%`, IC 95% `[89,1%–99,6%]`)** — **`24/24` (`100%`)** sulle varianti anti-memorizzazione e **`31/32` (`96,9%`)** sui quesiti `held-out` — confermando che il metodo neuro-simbolico `B5` si trasferisce con successo oltre le reti bayesiane discrete.
+
+---
+
+### 5.5 Riferimenti ai file dei test allegati
 Tutti i dati grezzi e le tabelle riassuntive sono salvati nel repository del progetto e ispezionabili:
+- **Campagna confermativa BIF `held-out` congelata (`128` run `Qwen3.5:4b`)**: `docs/results/ncas_frozen_heldout_summary.json` (e i 3 file `docs/results/ncas_heldout_*.json`)
+- **Campagne di generalizzazione cross-dominio (`144` run `Qwen3.5:4b`)**: `docs/results/ncas_gen_scm_continuous_all_qwen35_4b.json` (SCM Continui) e `docs/results/ncas_gen_smt_constraints_all_qwen35_4b.json` (Vincoli SMT)
 - **Campagna live su *Insurance* (192 run)**: `docs/results/mudilab_live_insurance_161.json`
 - **Campagna live su *Asia* (96 run) + *Sachs* (32 run)**: `docs/results/mudilab_live_asia_sachs.json`
 - **Tabella riassuntiva accoppiata (JSON e CSV)**: `docs/results/mudilab_paired_summary.json` e `docs/results/mudilab_paired_summary.csv`
 - **Riferimento locale Ollama (`cpu_package`, 144 run)**: `public/assets/aistudio/mudilab_insurance_161_2026-12-10T21-41-59_78e2faf4.json`
-- **Script riproducibile della campagna**: `scripts/run_mudilab_live_campaign.py`
+- **Script riproducibili delle campagne**: `scripts/run_mudilab_live_campaign.py` (BIF) e `scripts/run_generalization_campaigns.py` (SCM + SMT)
 

@@ -357,20 +357,43 @@ export class OllamaService {
     }
   }
 
-  static async stopLlamaServer(): Promise<{ ok: boolean; stopped: boolean }> {
+  static async stopLlamaServer(port?: number): Promise<{
+    ok: boolean;
+    stopped: boolean;
+    running?: boolean;
+    port?: number;
+    error?: string;
+  }> {
     try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10_000);
       const res = await fetch('/api/llama-server/stop', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({})
+        body: JSON.stringify(typeof port === 'number' ? { port } : {}),
+        signal: controller.signal
       });
-      const parsed = await this.parseJsonResponse<{ ok?: boolean; stopped?: boolean }>(res);
+      clearTimeout(timeoutId);
+      const parsed = await this.parseJsonResponse<{
+        ok?: boolean;
+        stopped?: boolean;
+        running?: boolean;
+        port?: number;
+        error?: string;
+      }>(res);
       return {
         ok: Boolean(res.ok && parsed.data?.ok),
-        stopped: Boolean(parsed.data?.stopped)
+        stopped: Boolean(parsed.data?.stopped),
+        running: typeof parsed.data?.running === 'boolean' ? parsed.data.running : undefined,
+        port: typeof parsed.data?.port === 'number' ? parsed.data.port : port,
+        error: typeof parsed.data?.error === 'string' ? parsed.data.error : undefined
       };
-    } catch {
-      return { ok: false, stopped: false };
+    } catch (err: any) {
+      return {
+        ok: false,
+        stopped: false,
+        error: err?.name === 'AbortError' ? 'Timeout arresto llama-server.' : err?.message || 'Errore di rete'
+      };
     }
   }
 

@@ -2,7 +2,7 @@ import express, { Request, Response } from 'express';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
-import { execFile, spawn, ChildProcess } from 'node:child_process';
+import { execFile, spawn, spawnSync, ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -553,11 +553,7 @@ function registerBridgeExitCleanup() {
   const cleanup = () => {
     for (const child of [managedBridgeState.child, managedOllamaState.child, managedLlamaServerState.child]) {
       if (child && !child.killed) {
-        try {
-          child.kill('SIGTERM');
-        } catch {
-          // ignore cleanup errors
-        }
+        terminateProcessTree(child.pid ?? null, child);
       }
     }
   };
@@ -1418,14 +1414,10 @@ async function ensureLlamaServerRunning(rawParams: Record<string, unknown> = {})
 
     // Stop any previous managed llama-server instance before starting with new parameters
     if (managedLlamaServerState.child && !managedLlamaServerState.child.killed) {
-      try {
-        managedLlamaServerState.child.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
+      terminateProcessTree(managedLlamaServerState.pid, managedLlamaServerState.child);
       managedLlamaServerState.child = null;
       managedLlamaServerState.pid = null;
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 350));
     }
 
     const py = await resolvePythonCommand();
@@ -1641,18 +1633,223 @@ async function ensureLlamaServerRunning(rawParams: Record<string, unknown> = {})
   return managedLlamaServerState.startPromise;
 }
 
-function stopManagedLlamaServer(): boolean {
-  const child = managedLlamaServerState.child;
-  if (!child) return false;
-  try {
-    child.kill('SIGTERM');
-  } catch {
-    // ignore
+function terminateProcessTree(pid: number | null | undefined, child?: ChildProcess | null, force = false): boolean {
+  let attempted = false;
+  const safePid = typeof pid === 'number' && Number.isInteger(pid) && pid > 0 ? pid : null;
+
+  if (process.platform === 'win32' && safePid !== null) {
+    try {
+      const res = spawnSync('taskkill', ['/PID', String(safePid), '/T', '/F'], {
+        windowsHide: true,
+        shell: false,
+        timeout: 5000
+      });
+      if (res.status === 0) attempted = true;
+    } catch {
+      // fallback to child.kill below
+    }
+  } else if (safePid !== null) {
+    try {
+      process.kill(safePid, force ? 'SIGKILL' : 'SIGTERM');
+      attempted = true;
+    } catch {
+      // process may already have exited
+    }
   }
-  managedLlamaServerState.child = null;
-  managedLlamaServerState.pid = null;
-  managedLlamaServerState.lastCode = null;
-  return true;
+
+  if (child && !child.killed) {
+    try {
+      child.kill(force ? 'SIGKILL' : 'SIGTERM');
+      attempted = true;
+    } catch {
+      // ignore
+    }
+  }
+
+  return attempted;
+}
+
+function findLlamaServerListeningPids(port: number): number[] {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) return [];
+  const pids = new Set<number>();
+
+  if (process.platform === 'win32') {
+    try {
+      const netstat = spawnSync('netstat', ['-ano', '-p', 'TCP'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        shell: false,
+        timeout: 4000
+      });
+      if (netstat.status === 0 && typeof netstat.stdout === 'string') {
+        const portSuffix = `:${port}`;
+        const candidatePids = new Set<number>();
+        for (const rawLine of netstat.stdout.split(/\r?\n/)) {
+          const line = rawLine.trim();
+          if (!line.startsWith('TCP')) continue;
+          const parts = line.split(/\s+/);
+          if (parts.length < 5) continue;
+          const localAddr = parts[1] || '';
+          const state = (parts[3] || '').toUpperCase();
+          const pidVal = Number(parts[4]);
+          if (state !== 'LISTENING' || !Number.isInteger(pidVal) || pidVal <= 0) continue;
+          const isTargetAddr =
+            localAddr === `127.0.0.1${portSuffix}` ||
+            localAddr === `0.0.0.0${portSuffix}` ||
+            localAddr === `[::1]${portSuffix}` ||
+            localAddr === `[::]${portSuffix}`;
+          if (isTargetAddr) {
+            candidatePids.add(pidVal);
+          }
+        }
+
+        for (const pid of candidatePids) {
+          const tasklist = spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], {
+            encoding: 'utf8',
+            windowsHide: true,
+            shell: false,
+            timeout: 4000
+          });
+          if (tasklist.status === 0 && typeof tasklist.stdout === 'string') {
+            const firstLine = tasklist.stdout.trim().split(/\r?\n/)[0] || '';
+            const imageMatch = firstLine.match(/^"([^"]+)"/);
+            const imageName = (imageMatch ? imageMatch[1] : '').trim();
+            if (/^llama-server(\.exe)?$/i.test(imageName)) {
+              pids.add(pid);
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore discovery errors
+    }
+    return Array.from(pids);
+  }
+
+  // POSIX (Linux / macOS)
+  try {
+    const lsof = spawnSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-F', 'pc'], {
+      encoding: 'utf8',
+      shell: false,
+      timeout: 4000
+    });
+    if (lsof.status === 0 && typeof lsof.stdout === 'string') {
+      let currentPid: number | null = null;
+      for (const rawLine of lsof.stdout.split(/\r?\n/)) {
+        if (rawLine.startsWith('p')) {
+          const parsed = Number(rawLine.slice(1).trim());
+          currentPid = Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+        } else if (rawLine.startsWith('c') && currentPid !== null) {
+          const cmdName = rawLine.slice(1).trim();
+          if (/^llama-server/i.test(cmdName)) {
+            pids.add(currentPid);
+          }
+        }
+      }
+      if (pids.size > 0) return Array.from(pids);
+    }
+  } catch {
+    // fallback to ss on Linux
+  }
+
+  if (process.platform === 'linux') {
+    try {
+      const ss = spawnSync('ss', ['-ltnp'], {
+        encoding: 'utf8',
+        shell: false,
+        timeout: 4000
+      });
+      if (ss.status === 0 && typeof ss.stdout === 'string') {
+        const portRe = new RegExp(`(?:127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1\\]|\\[::\\]|\\*):${port}(?:\\s|$)`);
+        for (const line of ss.stdout.split(/\r?\n/)) {
+          if (!portRe.test(line)) continue;
+          const matches = line.matchAll(/"([^"]+)",pid=(\d+)/g);
+          for (const m of matches) {
+            const cmdName = m[1] || '';
+            const pidVal = Number(m[2]);
+            if (/^llama-server/i.test(cmdName) && Number.isInteger(pidVal) && pidVal > 0) {
+              pids.add(pidVal);
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return Array.from(pids);
+}
+
+async function stopManagedLlamaServer(requestedPort?: number): Promise<{
+  ok: boolean;
+  stopped: boolean;
+  running: boolean;
+  port: number;
+  error?: string;
+}> {
+  const safePort =
+    typeof requestedPort === 'number' && Number.isInteger(requestedPort) && requestedPort >= 1024 && requestedPort <= 65535
+      ? requestedPort
+      : managedLlamaServerState.port || 8081;
+
+  let anyTerminated = false;
+
+  const child = managedLlamaServerState.child;
+  const managedPid = managedLlamaServerState.pid ?? child?.pid ?? null;
+  if (child || managedPid !== null) {
+    if (terminateProcessTree(managedPid, child, false)) {
+      anyTerminated = true;
+    }
+    managedLlamaServerState.child = null;
+    managedLlamaServerState.pid = null;
+    managedLlamaServerState.lastCode = null;
+    managedLlamaServerState.lastError = null;
+    managedLlamaServerState.lastSuggestion = null;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+
+  // Also terminate any verified llama-server process still bound to safePort (e.g. external launch or orphaned child)
+  let listeningPids = findLlamaServerListeningPids(safePort);
+  for (const pid of listeningPids) {
+    if (terminateProcessTree(pid, null, false)) {
+      anyTerminated = true;
+    }
+  }
+
+  // Wait up to ~2.5s for port to become unreachable; escalate to SIGKILL on POSIX if still alive
+  const deadline = Date.now() + 2500;
+  let escalated = false;
+  let probe = await probeLlamaServerHealth(safePort, 450);
+  while ((probe.reachable || probe.loading) && Date.now() < deadline) {
+    if (!escalated && process.platform !== 'win32' && Date.now() > deadline - 1200) {
+      escalated = true;
+      listeningPids = findLlamaServerListeningPids(safePort);
+      for (const pid of listeningPids) {
+        terminateProcessTree(pid, null, true);
+      }
+    }
+    await new Promise((r) => setTimeout(r, 250));
+    probe = await probeLlamaServerHealth(safePort, 450);
+  }
+
+  const stillRunning = probe.reachable || probe.loading;
+  if (stillRunning) {
+    return {
+      ok: false,
+      stopped: false,
+      running: true,
+      port: safePort,
+      error: `Impossibile arrestare automaticamente llama-server sulla porta ${safePort}. Chiudilo dal terminale o dal Task Manager.`
+    };
+  }
+
+  return {
+    ok: true,
+    stopped: anyTerminated || !stillRunning,
+    running: false,
+    port: safePort
+  };
 }
 
 function readDotEnvOverrides(): Record<string, string> {
@@ -3393,10 +3590,20 @@ async function startServer() {
     res.status(result.ok ? 200 : result.code === 'invalid_params' ? 400 : 500).json(result);
   });
 
-  app.post('/api/llama-server/stop', (req: Request, res: Response) => {
+  app.post('/api/llama-server/stop', async (req: Request, res: Response) => {
     if (!requireOptionalApiToken(req, res)) return;
-    const stopped = stopManagedLlamaServer();
-    res.json({ ok: true, stopped });
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const rawPort = body.port;
+    const portNum =
+      rawPort === undefined || rawPort === null || rawPort === ''
+        ? managedLlamaServerState.port || 8081
+        : Number(rawPort);
+    if (!Number.isInteger(portNum) || portNum < 1024 || portNum > 65535) {
+      res.status(400).json({ ok: false, stopped: false, running: false, error: 'Porta non valida (1024-65535).' });
+      return;
+    }
+    const result = await stopManagedLlamaServer(portNum);
+    res.status(result.ok ? 200 : 500).json(result);
   });
 
   app.post('/api/evaluate/code', async (req: Request, res: Response) => {

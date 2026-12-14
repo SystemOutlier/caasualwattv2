@@ -268,6 +268,10 @@
 
 **PNS — Probability of Necessity and Sufficiency (Li & Pearl 2024)** — Misura controfattuale che quantifica la probabilità che un trattamento sia contemporaneamente necessario e sufficiente a produrre un esito; per trattamenti/esiti non binari è definita dal contrasto esplicito a coppia di Li & Pearl (2024) e risolta in NCAS tramite intervalli esatti `[lower, upper]` con programmazione lineare (`Simplex LP` a 2 fasi).
 
+**SCM — Structural Causal Model (Modello Causale Strutturale Continuo)** — Sistema deterministico o stocastico di equazioni strutturali continue (anche non lineari) su un grafo aciclico diretto che formalizza interventi `do(X=x)`, effetti di mediazione e controfattuali per abduzione–azione–predizione. *(Valutato nell'estensione cross-dominio `scm_continuous_24` — 24 task, oracolo `ncas-scm-oracle/1.0.0` — dove `B5` su `Qwen3.5:4b` consegue `24/24 = 100,0%` a `407,3 J`, riducendo l'ECPC di `51,0×` rispetto a `C0`.)*
+
+**SMT — Satisfiability Modulo Theories** — Formalismo logico-matematico per decidere la soddisfacibilità (`SAT`/`UNSAT`) e l'ottimizzazione di formule booleane combinate con teorie aritmetiche lineari/intere e vincoli disgiuntivi (`OR`/`XOR`/implicazioni). *(Valutato nell'estensione cross-dominio `smt_constraints_24` — 24 task base + isomorfi, oracolo `ncas-smt-oracle/1.0.0` — dove `B5` raggiunge `23/24 = 95,8%` rispetto allo `0/24` di `B3` e all'`11/24` di `C0`.)*
+
 **Soft Schema-Linker** — Componente deterministico a costo trascurabile (`< 1 ms`, `0 J`) che allinea i concetti estratti dal testo naturale e dall'output SLM ai nomi canonici dei nodi e degli stati della rete `.bif`, riducendo drasticamente le allucinazioni lessicali.
 
 **Symbolic Verifier (verificatore simbolico a 8 invarianti)** — Modulo deterministico di controllo (`semantic_verifier.py`) che valida otto invarianti formali sulla query causale estratta prima dell'esecuzione nell'oracolo (esistenza nodi, validità stati, disgiunzione evidenza/intervento `do()`, coerenza del contrasto controfattuale Li–Pearl, assenza di attributi estranei).

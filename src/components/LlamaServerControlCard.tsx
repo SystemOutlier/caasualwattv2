@@ -169,17 +169,37 @@ export const LlamaServerControlCard: React.FC<LlamaServerControlCardProps> = ({
     setIsStopping(true);
     setFeedback(null);
     try {
-      const res = await OllamaService.stopLlamaServer();
-      await new Promise((r) => setTimeout(r, 350));
+      const res = await OllamaService.stopLlamaServer(port);
       await refreshStatus(port);
-      if (res.stopped) {
+      if (res.ok && !res.running) {
         setFeedback({
           type: 'warning',
-          message: isIt ? 'Istanza llama-server arrestata.' : 'Managed llama-server instance stopped.'
+          message: isIt
+            ? `llama-server arrestato (porta ${res.port || port}).`
+            : `llama-server stopped (port ${res.port || port}).`
+        });
+      } else {
+        setFeedback({
+          type: 'error',
+          message:
+            res.error ||
+            (isIt
+              ? 'Impossibile arrestare llama-server automaticamente.'
+              : 'Could not stop llama-server automatically.')
         });
       }
     } finally {
       setIsStopping(false);
+    }
+  };
+
+  const isActive = status.running || status.loading;
+
+  const handleToggleLlamaServer = () => {
+    if (isActive) {
+      void handleStop();
+    } else {
+      void handleStart();
     }
   };
 
@@ -259,16 +279,27 @@ export const LlamaServerControlCard: React.FC<LlamaServerControlCardProps> = ({
 
             <button
               type="button"
-              onClick={() => void handleStart()}
+              onClick={handleToggleLlamaServer}
               disabled={isStarting || isStopping}
+              title={
+                isActive
+                  ? isIt
+                    ? `Arresta llama-server su ${status.targetUrl}`
+                    : `Stop llama-server at ${status.targetUrl}`
+                  : isIt
+                    ? `Avvia llama-server su ${status.targetUrl}`
+                    : `Start llama-server at ${status.targetUrl}`
+              }
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 ${
-                status.running
-                  ? 'bg-cyan-950/70 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-900/60'
+                isActive
+                  ? 'bg-rose-950/60 border border-rose-500/50 text-rose-200 hover:bg-rose-900/70'
                   : 'bg-cyan-500 hover:bg-cyan-400 text-slate-950'
               }`}
             >
-              {isStarting ? (
+              {isStarting || isStopping ? (
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : isActive ? (
+                <Square className="w-3.5 h-3.5" />
               ) : (
                 <Play className="w-3.5 h-3.5" />
               )}
@@ -277,27 +308,19 @@ export const LlamaServerControlCard: React.FC<LlamaServerControlCardProps> = ({
                   ? isIt
                     ? 'Avvio...'
                     : 'Starting...'
-                  : status.running
+                  : isStopping
                     ? isIt
-                      ? 'llama-server Attivo'
-                      : 'llama-server Ready'
-                    : isIt
-                      ? 'Avvia llama-server'
-                      : 'Start llama-server'}
+                      ? 'Arresto...'
+                      : 'Stopping...'
+                    : isActive
+                      ? isIt
+                        ? 'Arresta llama-server'
+                        : 'Stop llama-server'
+                      : isIt
+                        ? 'Avvia llama-server'
+                        : 'Start llama-server'}
               </span>
             </button>
-
-            {status.managedByServer && (
-              <button
-                type="button"
-                onClick={() => void handleStop()}
-                disabled={isStopping}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-500/40 bg-rose-950/40 text-rose-300 hover:bg-rose-900/50 text-xs font-semibold cursor-pointer disabled:opacity-60"
-              >
-                <Square className="w-3 h-3" />
-                {isIt ? 'Arresta' : 'Stop'}
-              </button>
-            )}
 
             <button
               type="button"
@@ -426,16 +449,27 @@ export const LlamaServerControlCard: React.FC<LlamaServerControlCardProps> = ({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => void handleStart()}
+            onClick={handleToggleLlamaServer}
             disabled={isStarting || isStopping}
+            title={
+              isActive
+                ? isIt
+                  ? `Arresta llama-server su ${status.targetUrl}`
+                  : `Stop llama-server at ${status.targetUrl}`
+                : isIt
+                  ? `Avvia llama-server su ${status.targetUrl}`
+                  : `Start llama-server at ${status.targetUrl}`
+            }
             className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-60 ${
-              status.running
-                ? 'bg-cyan-950/70 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-900/60'
+              isActive
+                ? 'bg-rose-950/60 border border-rose-500/50 text-rose-200 hover:bg-rose-900/70'
                 : 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-lg shadow-cyan-500/20'
             }`}
           >
-            {isStarting ? (
+            {isStarting || isStopping ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : isActive ? (
+              <Square className="w-3.5 h-3.5" />
             ) : (
               <Play className="w-3.5 h-3.5" />
             )}
@@ -444,27 +478,19 @@ export const LlamaServerControlCard: React.FC<LlamaServerControlCardProps> = ({
                 ? isIt
                   ? 'Avvio llama-server...'
                   : 'Starting llama-server...'
-                : status.running
+                : isStopping
                   ? isIt
-                    ? 'llama-server Connesso (Ri-verifica)'
-                    : 'llama-server Connected (Re-check)'
-                  : isIt
-                    ? 'Avvia llama-server'
-                    : 'Start llama-server'}
+                    ? 'Arresto llama-server...'
+                    : 'Stopping llama-server...'
+                  : isActive
+                    ? isIt
+                      ? 'Arresta llama-server'
+                      : 'Stop llama-server'
+                    : isIt
+                      ? 'Avvia llama-server'
+                      : 'Start llama-server'}
             </span>
           </button>
-
-          {status.managedByServer && (
-            <button
-              type="button"
-              onClick={() => void handleStop()}
-              disabled={isStopping}
-              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-rose-500/40 bg-rose-950/40 text-rose-300 hover:bg-rose-900/50 text-xs font-bold cursor-pointer disabled:opacity-60"
-            >
-              <Square className="w-3.5 h-3.5" />
-              {isIt ? 'Arresta' : 'Stop'}
-            </button>
-          )}
         </div>
       </div>
 

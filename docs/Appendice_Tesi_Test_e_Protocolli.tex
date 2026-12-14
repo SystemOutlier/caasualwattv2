@@ -13,7 +13,7 @@
 \chapter{Suite di Test di Validazione Software, Protocolli Sperimentali e Dettaglio delle Prove}
 \label{app:test_protocolli}
 
-La presente appendice documenta integralmente l'infrastruttura di verifica di \textbf{CasualWatt} allo scopo di garantire la piena riproducibilità scientifica della prima parte della tesi: (i) la suite automatica di \textbf{106 test unitari e di integrazione} sui contratti metrologici e software (affiancata dalla suite separata di \textbf{27 test NCAS / MUDILab} in \texttt{mudilab\_sut/tests/}); (ii) la specifica dei task \emph{clean-room} \textbf{MAEF v1.0.1}; (iii) i profili hardware/software e i comandi CLI esatti di tutte le campagne; (iv) il dettaglio per-prompt della campagna comparativa multi-strumento Windows 11 ($270$ record locali) e (v) i registri completi di audit \texttt{baseline-v2} vs \texttt{v1}, prospetto \textbf{Dual-ECPC} vs $\bar{E}_{\text{correct}}$, diagnostica \textbf{SweetSpot} LOOCV ed eventi transitori Cloud.
+La presente appendice documenta integralmente l'infrastruttura di verifica di \textbf{CasualWatt} allo scopo di garantire la piena riproducibilità scientifica della prima parte della tesi: (i) la suite automatica di \textbf{106 test unitari e di integrazione} sui contratti metrologici e software (affiancata dalla suite separata di \textbf{42 test NCAS / MUDILab} in \texttt{mudilab\_sut/tests/} — 27 core BIF + 15 estensioni SCM/SMT); (ii) la specifica dei task \emph{clean-room} \textbf{MAEF v1.0.1}; (iii) i profili hardware/software e i comandi CLI esatti di tutte le campagne; (iv) il dettaglio per-prompt della campagna comparativa multi-strumento Windows 11 ($270$ record locali) e (v) i registri completi di audit \texttt{baseline-v2} vs \texttt{v1}, prospetto \textbf{Dual-ECPC} vs $\bar{E}_{\text{correct}}$, diagnostica \textbf{SweetSpot} LOOCV ed eventi transitori Cloud.
 
 % ==============================================================================
 \section{Suite Automatica di Verifica Software (\texttt{casualwatt\_core})}
@@ -31,7 +31,7 @@ La Tabella~\ref{tab:app_unit_tests} sintetizza la copertura funzionale e metrolo
 
 \begin{table}[htbp]
 \centering
-\caption{Inventario completo della suite automatica di test unitari e di integrazione di \texttt{casualwatt\_core} (106/106 superati; suite separata NCAS \texttt{mudilab\_sut/tests}: 27/27).}
+\caption{Inventario completo della suite automatica di test unitari e di integrazione di \texttt{casualwatt\_core} (106/106 superati; suite separata NCAS \texttt{mudilab\_sut/tests}: 42/42 — 27 BIF + 15 SCM/SMT).}
 \label{tab:app_unit_tests}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lrl}
@@ -52,7 +52,7 @@ Modulo di Test (\texttt{casualwatt\_core/tests/}) & N.\ Test & Invarianti e Cont
 \texttt{test\_phase2\_study.py} & 3 & Orchestrazione Fase 2 (repliche a 5 fasi + burst consecutivi + curva ammortamento $E_{\text{eff}}(N)$) \\
 \texttt{test\_experiment\_orchestrator.py} & 2 & \texttt{PairedExperimentOrchestrator}, validazione schema, isolamento \emph{cold-load}, campo \texttt{raw\_status} \\
 \midrule
-\textbf{Totale Suite Automatica (\texttt{casualwatt\_core})} & \textbf{106} & \textbf{100\% superati (0 errori, 0 fallimenti); suite NCAS separata: 27/27} \\
+\textbf{Totale Suite Automatica (\texttt{casualwatt\_core})} & \textbf{106} & \textbf{100\% superati (0 errori, 0 fallimenti); suite NCAS separata: 42/42 (27 BIF + 15 SCM/SMT)} \\
 \bottomrule
 \end{tabular}%
 }

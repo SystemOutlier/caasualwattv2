@@ -1,0 +1,93 @@
+% !TEX encoding = UTF-8 Unicode
+% ============================================================================
+% Presentazione Sintetica (1 Pagina A4) — Progetto di Tesi CasualWatt & NCAS
+% Compilazione: pdflatex Presentazione_Una_Pagina_CasualWatt_NCAS.tex
+% ============================================================================
+\documentclass[9.5pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[italian]{babel}
+\usepackage[top=1.4cm,bottom=1.4cm,left=1.7cm,right=1.7cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlist[itemize]{leftmargin=1.3em,itemsep=2pt,topsep=2pt,parsep=0pt}
+
+\definecolor{accent}{HTML}{0F4C81}
+\definecolor{muted}{HTML}{475569}
+\definecolor{boxbg}{HTML}{F8FAFC}
+\definecolor{border}{HTML}{CBD5E1}
+
+\newcommand{\secbar}[1]{%
+  \vspace{5pt}%
+  {\color{accent}\textbf{\normalsize #1}}\\[-4pt]%
+  {\color{border}\rule{\linewidth}{0.6pt}}\vspace{2pt}%
+}
+
+\begin{document}
+
+% --- Intestazione ---
+\begin{center}
+  {\Large\bfseries\color{accent} CasualWatt \& NCAS}\\[2pt]
+  {\large\bfseries Metrologia Energetica Rigorosa per LLM e Valutazione Neuro-Simbolica di SLM Locali}\\[3pt]
+  {\small\color{muted} Scheda di Presentazione del Lavoro di Tesi \quad$\cdot$\quad Allegati: Elaborato PDF e Archivio Sorgente \texttt{CasualWatt\_Consegna\_Progetto.zip}}
+\end{center}
+\vspace{2pt}
+
+% --- 1. Obiettivo ---
+\secbar{1. Problema Scientifico e Obiettivi}
+La valutazione energetica dei modelli linguistici (LLM) soffre frequentemente di misure prive di baseline pre/post, confusione tra contatori hardware locali e stime cloud, e assenza di metriche che accoppino consumo e correttezza (\textbf{ECPC}, \emph{Energy Cost per Correct Answer}). Al contempo, l'uso di LLM cloud di frontiera per compiti strutturati e inferenza causale introduce costi energetici e latenze elevati. Il lavoro affronta entrambi i fronti con due contributi integrati:
+\begin{itemize}
+  \item \textbf{Piattaforma metrologica \texttt{CasualWatt}:} strumento indipendente per misurare energia CPU/GPU tramite contatori hardware (\texttt{Windows EMI}, \texttt{Linux RAPL}, \texttt{NVIDIA NVML}) e stimare consumi cloud (\texttt{EcoLogits}/\texttt{Roofline}), con isolamento rigoroso dei domini fisici, protocollo \texttt{baseline-v2} pre+post, Quality Gate \emph{fail-closed}, divieto di \emph{clamping} a zero e decomposizione in 5 fasi.
+  \item \textbf{Caso di studio \texttt{NCAS} (\emph{Neuro-Symbolic Causal Assessment Suite}):} verifica empirica della possibilità per uno \emph{Small Language Model} locale (\texttt{4B}) assistito da decodifica grammaticale vincolata (\texttt{GBNF}/\texttt{llguidance}) e verificatore simbolico pre-solver (\textbf{Strategia \texttt{B5}}) di eguagliare modelli cloud di frontiera abbattendo il consumo energetico.
+\end{itemize}
+
+% --- 2. Architettura ---
+\secbar{2. Architettura Software e Suite di Verifica}
+\begin{itemize}
+  \item \textbf{Core Python (\texttt{casualwatt\_core}):} provider hardware multi-piattaforma, \emph{Sensor Bridge} HTTP locale (\texttt{127.0.0.1:8765}), audit di quiescenza, calcolo \emph{Dual-ECPC} e suite \emph{clean-room} \texttt{MAEF v1.0.1} --- verificato da \textbf{106/106 test automatici}.
+  \item \textbf{Web Workbench Full-Stack (\texttt{server.ts} + React):} banco live, comparatore multi-modello/Pareto, runner batch, gestione automatica di \texttt{Ollama} e \texttt{llama-server}, laboratorio interattivo NCAS e visualizzatore di report JSON/CSV.
+  \item \textbf{SUT Neuro-Simbolico Isolato (\texttt{mudilab\_sut}):} oracolo causale certificato a 4 motori (\texttt{mudilab-oracle/2.3.0}) su reti bayesiane discrete (\emph{Insurance}, \emph{Asia}, \emph{Sachs} + varianti perturbate $\mathrm{Dirichlet}(1)$), esteso a \textbf{SCM continui non lineari} e \textbf{vincoli SMT} --- verificato da \textbf{42/42 test automatici} (\textbf{148/148} test complessivi).
+\end{itemize}
+
+% --- 3. Risultati ---
+\secbar{3. Sintesi dei Risultati Sperimentali (1.524+ Run Certificati)}
+\begin{center}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Campagna / Dominio} & \textbf{Configurazione} & \textbf{Accuratezza} & \textbf{$E_{\text{gross}}$ / ECPC} & \textbf{Evidenza Chiave} \\
+\midrule
+CasualWatt Multi-Ambiente & 4 SLM su Win / Linux / T4 & fino a $100\%$ & $147{,}2$--$539{,}0$\,J & \texttt{baseline-v2} blocca derive fino a $-23{,}8$\,J \\
+NCAS \texttt{held-out} (BIF, $n=32$) & \texttt{Qwen3.5:4B} Ollama \texttt{B5} & \textbf{32/32 (100,0\%)} & 547,8\,J / 547,8\,J & \texttt{128/128 [ALIGNED]}; $+12{,}5$\,pp vs \texttt{B3} \\
+NCAS \texttt{held-out} (BIF, $n=32$) & \texttt{Qwen3.5:4B} \texttt{llguidance} & \textbf{31/32 (96,9\%)} & \textbf{480,0\,J} / 495,4\,J & $-15{,}6\%$ vs \texttt{GBNF} ($p=1{,}38\times 10^{-5}$) \\
+Rif.\ Cloud isolato (BIF, $n=32$) & \texttt{Nemotron 120B} (T2) & 32/32 (100,0\%) & 3.158,8\,J (stima) & SLM locale $5{,}8\times$--$6{,}6\times$ meno ($16{,}1\times$ CF) \\
+Generalizzazione SCM ($n=24$) & \texttt{Qwen3.5:4B} \texttt{B5} & \textbf{24/24 (100,0\%)} & \textbf{407,3\,J} / 407,3\,J & $-76{,}5\%$ energia, $-51{,}0\times$ ECPC vs \texttt{C0} \\
+Generalizzazione SMT ($n=24$) & \texttt{Qwen3.5:4B} \texttt{B5} & \textbf{23/24 (95,8\%)} & 1.240,1\,J / 1.294,0\,J & vs \textbf{0/24} di \texttt{B3} ($p<10^{-6}$); 12/12 iso \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{Risposta alla domanda di ricerca:} senza oracolo simbolico (\texttt{C0}), sia gli SLM sia i modelli cloud falliscono quasi sistematicamente ($0\%$--$4{,}2\%$ su BIF). Integrando decodifica vincolata e verifica pre-solver (\texttt{B5}), uno SLM locale da 4B eguaglia i modelli di frontiera ($32/32$ su BIF \texttt{held-out}; $47/48 = 97{,}9\%$ e $24/24 = 100\%$ anti-memorizzazione su SCM+SMT) risparmiando ordini di grandezza di energia; l'allineamento KV-cache riduce ulteriormente il consumo del $41{,}4\%$ (fino a $261{,}5$\,J/query in \texttt{B6}).
+  \item \textbf{Validità metrologica:} tutte le campagne confermative (\texttt{128/128} BIF + \texttt{144} SCM/SMT) registrano \textbf{0 errori sensore} (\texttt{0 UNAVAILABLE}), con \texttt{93,8\%} di acquisizioni \texttt{VALID} su \texttt{llama-server} e audit crittografico SHA-256 verificabile da riga di comando.
+\end{itemize}
+
+% --- 4. Materiale consegnato ---
+\secbar{4. Struttura dell'Archivio Consegnato (\texttt{CasualWatt\_Consegna\_Progetto.zip})}
+L'archivio include \textbf{solo codice sorgente, istruzioni operative e dataset dei test effettuati} (senza bozze, file superflui, dipendenze compilate o credenziali):
+\begin{itemize}
+  \item \textbf{Istruzioni:} \texttt{ISTRUZIONI\_CONSEGNA.md} e \texttt{README.md} (installazione, avvio UI/Bridge, esecuzione dei 148 test e verifica SHA-256).
+  \item \textbf{Codice sorgente:} \texttt{casualwatt\_core/}, \texttt{mudilab\_sut/}, \texttt{src/}, \texttt{server.ts}, \texttt{scripts/}, \texttt{casualwatt.ipynb}, configurazioni di build e \texttt{.env.example}.
+  \item \textbf{Risultati sperimentali (\texttt{test\_results/}):} partizionati in \texttt{01\_casualwatt\_maef/}, \texttt{02\_ncas\_heldout\_certificati/}, \texttt{03\_ncas\_generalizzazione\_scm\_smt/} e \texttt{04\_ncas\_ablazioni\_e\_cloud/}.
+\end{itemize}
+
+\end{document}

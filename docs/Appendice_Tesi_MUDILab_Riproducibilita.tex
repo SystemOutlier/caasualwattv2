@@ -24,11 +24,11 @@ Prima di ogni campagna sperimentale e prima della generazione delle tabelle di t
 \toprule
 Modulo / Suite & Comando di Verifica & Test & Copertura Principale \\
 \midrule
-\texttt{mudilab\_sut} & \texttt{PYTHONPATH=. python3 -m unittest discover -s mudilab\_sut/tests} & 27/27 & 4-engine certifier, PNS Li--Pearl 2024, 8 invarianti, split \texttt{held-out}, SHA-256, B1--B6 \\
+\texttt{mudilab\_sut} & \texttt{PYTHONPATH=. python3 -m unittest discover -s mudilab\_sut/tests} & 42/42 & 27 core BIF (4-engine certifier, PNS Li--Pearl 2024, 8 invarianti, \texttt{held-out}) + 15 SCM/SMT \\
 \texttt{independent\_certifier} & \texttt{PYTHONPATH=. python3 -m mudilab\_sut.fixed\_core.independent\_certifier --require-external} & OK & Cross-check 4 motori (\texttt{Exact-VE}, Enum+LP, \texttt{pgmpy}, \texttt{pyAgrum}) su tutte le reti \\
 \texttt{casualwatt\_core} & \texttt{PYTHONPATH=casualwatt\_core/src python3 -m unittest discover -s casualwatt\_core/tests} & 106/106 & Telemetria EMI/RAPL/NVML, isolamento domini, ECPC, Wilson CI, McNemar / cluster bootstrap \\
 Generatore Tesi & \texttt{python3 -m py\_compile scripts/generate\_mudilab\_thesis\_pack.py} & OK & Validazione sintattica e rigenerazione deterministica LaTeX + SVG \\
-Campaign Runner & \texttt{python3 -m py\_compile scripts/run\_mudilab\_live\_campaign.py} & OK & Supporto \texttt{cloud\_model}/\texttt{local\_ollama}/\texttt{local\_llamacpp}, \texttt{--split held-out}, \texttt{--baseline-v2-full} \\
+Campaign Runners & \texttt{python3 -m py\_compile scripts/run\_mudilab\_live\_campaign.py scripts/run\_generalization\_campaigns.py} & OK & Campagne BIF (\texttt{--split held-out}, \texttt{--baseline-v2-full}) e cross-dominio SCM/SMT \\
 Build Web / TS & \texttt{npm run build \&\& npm run lint} & OK & Integrità TypeScript/React SPA e route Express \texttt{/api/mudilab/*} \\
 \bottomrule
 \end{tabular}%
@@ -63,6 +63,11 @@ Suite & Artefatto & Impronta SHA-256 \\
 \texttt{sachs\_bnlearn} & \texttt{sachs.bif} (Rete Base) & \texttt{b7bd3931192f9e529f0f88bba15fca6cc61ba3c805d5c8ae57eba57ed3b332ec} \\
 \texttt{sachs\_bnlearn} & \texttt{sachs\_perturbed.bif} (Dirichlet) & \texttt{4159c0d819ea00ccd623ac98d1c2d8fb478a76f996833bf1b07f504d366a8d50} \\
 \texttt{bnlearn} & \texttt{manifest.json} (Asia + Sachs) & \texttt{d9ca588c13b04884dfc15f0cf3d08d920ebbedfe9baee60c71987b53d84faee5} \\
+\midrule
+\texttt{scm\_continuous\_24} & \texttt{generalization/scm\_continuous\_benchmark.json} (24 task: 12 base + 12 pert.) & \texttt{d669af16fe4d8bb0cc2eea225900736629ac392c4443fae6d216d7c6ec769c4d} \\
+\texttt{smt\_constraints\_24} & \texttt{generalization/smt\_constraints\_benchmark.json} (24 task: 12 base + 12 iso.) & \texttt{d0ad9ca6ab801b0995861eebfaa051c5c8b89202c0d81a08405bfc59c0850879} \\
+\texttt{docs/results/} & \texttt{ncas\_gen\_scm\_continuous\_all\_qwen35\_4b.json} (72 run hardware) & \texttt{7ceed27d06d44eb7d28c67b4e772492914256a87e913d22508dfc09d392d3817} \\
+\texttt{docs/results/} & \texttt{ncas\_gen\_smt\_constraints\_all\_qwen35\_4b.json} (72 run hardware) & \texttt{12c7490ac295458b72bfa5bc36bca8f75606740208c59a278b813f1f2242ef11} \\
 \bottomrule
 \end{tabular}%
 }
@@ -120,6 +125,12 @@ python3 scripts/verify_ncas_campaign_alignment.py ^
   docs/results/ncas_heldout_paired_b3_b5_qwen35_4b_v2.json ^
   docs/results/ncas_heldout_b5_gbnf_qwen35_4b.json ^
   docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json
+\end{verbatim}
+    \item \textbf{Estensione di generalizzazione cross-dominio (\texttt{SCM Continui} + \texttt{Vincoli SMT}, $144$ run hardware)}: per riprodurre le due campagne appaiate su \texttt{Qwen3.5:4b} (\texttt{llama-server} + \texttt{casualwatt\_bridge}, $135/144 = 93{,}8\%$ \texttt{VALID}, $0/144$ \texttt{UNAVAILABLE}, archiviate in \texttt{docs/results/ncas\_gen\_*.json}):
+\begin{verbatim}
+PYTHONPATH=. python3 scripts/run_generalization_campaigns.py \
+  --model qwen3.5:4b --backend llamacpp --host http://127.0.0.1:8081 \
+  --bridge-url http://127.0.0.1:8765 --split all --out-dir docs/results
 \end{verbatim}
     \item \textbf{Rigenerazione automatica delle statistiche congelate, delle figure SVG e degli archivi di consegna}: a partire dai tre file \texttt{held-out} certificati (\texttt{benchmarkManifestSha256 = 824ef191...}, \texttt{codeBundleSha256 = 5ef87bf0...}, \texttt{gitCommit = 5fa64f16c6c1}, \texttt{gitDirty = true} identico su tutte e tre le campagne; tutti i $5$ file di runtime, oracolo e valutazione restano byte-identici agli SHA-256 registrati nei JSON, mentre il solo certificatore offline \texttt{independent\_certifier.py} è stato aggiornato da \texttt{a5651150...} a \texttt{fdcdc8a2...} unicamente per l'import minuscolo \texttt{pyagrum} richiesto da \texttt{pyAgrum >= 2.0} in CI), i comandi seguenti rigenerano integralmente riepilogo statistico (\texttt{ALL} e \texttt{VALID}-only, Wilson 95\%, McNemar, Wilcoxon, diagnostica \texttt{baseline-v2}), figure SVG e pacchetti ZIP:
 \begin{verbatim}

@@ -8,11 +8,11 @@
 
 | Modulo / Suite | Comando di Verifica | Stato | Copertura Principale |
 | :--- | :--- | :---: | :--- |
-| `mudilab_sut` | `PYTHONPATH=. python3 -m unittest discover -s mudilab_sut/tests` | **27/27** | 4-engine certifier, PNS Li–Pearl 2024, 8 invarianti, split `held-out`, SHA-256, B1–B6 |
+| `mudilab_sut` | `PYTHONPATH=. python3 -m unittest discover -s mudilab_sut/tests` | **42/42** | `27` core BIF (4-engine certifier, PNS Li–Pearl 2024, 8 invarianti, `held-out`, SHA-256, B1–B6) + `15` estensioni SCM/SMT |
 | `independent_certifier` | `PYTHONPATH=. python3 -m mudilab_sut.fixed_core.independent_certifier --require-external` | **OK** | Cross-check 4 motori (`Exact-VE`, Enum+LP, `pgmpy`, `pyAgrum`) su *Insurance*, *Asia*, *Sachs* |
 | `casualwatt_core` | `PYTHONPATH=casualwatt_core/src python3 -m unittest discover -s casualwatt_core/tests` | **106/106** | Telemetria EMI/RAPL/NVML, isolamento domini, ECPC, Wilson CI, McNemar / cluster bootstrap |
 | Generatore Tesi | `python3 -m py_compile scripts/generate_mudilab_thesis_pack.py` | **OK** | Rigenerazione deterministica LaTeX + SVG |
-| Campaign Runner | `python3 -m py_compile scripts/run_mudilab_live_campaign.py` | **OK** | Supporto `cloud_model`/`local_ollama`/`local_llamacpp`, `--split held-out`, `--baseline-v2-full`, `--resume` *fail-closed* |
+| Campaign Runners | `python3 -m py_compile scripts/run_mudilab_live_campaign.py scripts/run_generalization_campaigns.py` | **OK** | Campagne BIF (`--split held-out`, `--baseline-v2-full`, `--resume`) e campagne cross-dominio SCM/SMT |
 | Build Web / TS | `npm run build && npm run lint` | **OK** | Integrità SPA React/TypeScript e route `/api/mudilab/*` |
 
 ---
@@ -32,6 +32,10 @@
 | `sachs_bnlearn` | `sachs.bif` (Rete Base) | `b7bd3931192f9e529f0f88bba15fca6cc61ba3c805d5c8ae57eba57ed3b332ec` |
 | `sachs_bnlearn` | `sachs_perturbed.bif` (Dirichlet) | `4159c0d819ea00ccd623ac98d1c2d8fb478a76f996833bf1b07f504d366a8d50` |
 | `bnlearn` | `manifest.json` (manifest certificato Asia + Sachs) | `d9ca588c13b04884dfc15f0cf3d08d920ebbedfe9baee60c71987b53d84faee5` |
+| `scm_continuous_24` | `mudilab_sut/data/generalization/scm_continuous_benchmark.json` (24 task: 12 base + 12 perturbati) | `d669af16fe4d8bb0cc2eea225900736629ac392c4443fae6d216d7c6ec769c4d` |
+| `smt_constraints_24` | `mudilab_sut/data/generalization/smt_constraints_benchmark.json` (24 task: 12 base + 12 isomorfi) | `d0ad9ca6ab801b0995861eebfaa051c5c8b89202c0d81a08405bfc59c0850879` |
+| Risultati Cross-Dominio | `docs/results/ncas_gen_scm_continuous_all_qwen35_4b.json` (72 run hardware) | `7ceed27d06d44eb7d28c67b4e772492914256a87e913d22508dfc09d392d3817` |
+| Risultati Cross-Dominio | `docs/results/ncas_gen_smt_constraints_all_qwen35_4b.json` (72 run hardware) | `12c7490ac295458b72bfa5bc36bca8f75606740208c59a278b813f1f2242ef11` |
 
 > La cartella `mudilab_sut/original_ref/` è mantenuta in sola lettura e non viene mai modificata.
 
@@ -107,6 +111,19 @@ python3 scripts/verify_ncas_campaign_alignment.py `
   docs/results/ncas_heldout_b5_llguidance_qwen35_4b.json
 ```
 *(In caso di interruzione con `Ctrl+C`, rilanciare il comando aggiungendo `--resume`: il runner verifica in modo fail-closed che `benchmarkManifestSha256` e `taskSnapshotSha256` coincidano esattamente prima di riutilizzare qualsiasi run. Sui tre file congelati archiviati, la verifica produce `128/128 [ALIGNED_CERTIFIED]` con `benchmarkManifestSha256 = 824ef191f23f911c3eb98807c67f670e9fb532846c93a699cc60e936ab9122c2` e `codeBundleSha256 = 5ef87bf05fa7d524af483d7540668da5bfd6a1dfa05decf0284d3cb6853fc0d4`. Nota di tracciabilità `gitDirty = true`: tutte e tre le campagne `held-out` sono state eseguite sullo stesso snapshot locale con `gitCommit = 5fa64f16c6c1c5ee192c14cb506786cf1f39a022`; tutti i **5 file di runtime, oracolo e valutazione** (`bif_engine.py`, `evaluator.py`, `semantic_verifier.py`, `mudilabService.ts`, `run_mudilab_live_campaign.py`) restano byte-identici agli SHA-256 registrati nei tre JSON congelati, mentre il solo certificatore offline `mudilab_sut/fixed_core/independent_certifier.py` è stato successivamente aggiornato da `a5651150dc5d...` a `fdcdc8a2e725...` unicamente per supportare l'import minuscolo `import pyagrum` introdotto da `pyAgrum >= 2.0` / `3.5.1` nella CI.)*
+
+### Step 4b — Estensione di generalizzazione cross-dominio (SCM Continui + Vincoli SMT, 144 Run Hardware)
+Per riprodurre le due campagne appaiate cross-dominio (`C0`, `B3`, `B5` su `scm_continuous_24` e `smt_constraints_24`, `144` run complessivi con `135/144 = 93,8% VALID` e `0/144 UNAVAILABLE`, archiviati in `docs/results/ncas_gen_scm_continuous_all_qwen35_4b.json` e `docs/results/ncas_gen_smt_constraints_all_qwen35_4b.json`):
+```powershell
+$env:PYTHONPATH = "."
+py -3 scripts/run_generalization_campaigns.py `
+  --model qwen3.5:4b `
+  --backend llamacpp `
+  --host http://127.0.0.1:8081 `
+  --bridge-url http://127.0.0.1:8765 `
+  --split all `
+  --out-dir docs/results
+```
 
 ### Step 5 — Rigenerazione automatica di statistiche congelate, figure SVG e archivi ZIP
 A partire dai tre file JSON `held-out` congelati, la pipeline rigenera deterministicamente riepilogo statistico, figure SVG e pacchetti di consegna senza interventi manuali:

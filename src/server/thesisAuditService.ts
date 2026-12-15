@@ -7,7 +7,6 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { GoogleGenAI } from '@google/genai';
-import { jsonrepair } from 'jsonrepair';
 import type {
   CompilerCapabilities,
   CompileDiagnostic,
@@ -1844,6 +1843,201 @@ Principi editoriali e scientifici obbligatori:
         };
       };
 
+      // Zero-dependency built-in JSON repairer (works without external npm packages):
+      // Fixes unescaped double quotes inside JSON strings, trailing commas, incomplete trailing
+      // key/value pairs, and unterminated strings/arrays/objects at EOF.
+      const repairMalformedJson = (raw: string): string => {
+        const len = raw.length;
+        let out = '';
+        let inString = false;
+        let stringIsKey = false;
+        const stack: Array<'{' | '['> = [];
+        let lastNonWsToken = '';
+
+        const peekNextNonWs = (startIdx: number): { ch: string; idx: number } => {
+          let k = startIdx;
+          while (k < len && /\s/.test(raw[k])) k += 1;
+          return k < len ? { ch: raw[k], idx: k } : { ch: '', idx: len };
+        };
+
+        let i = 0;
+        while (i < len) {
+          const ch = raw[i];
+
+          if (!inString) {
+            if (ch === '"') {
+              const top = stack[stack.length - 1];
+              stringIsKey = top === '{' && (lastNonWsToken === '{' || lastNonWsToken === ',');
+              inString = true;
+              out += ch;
+              lastNonWsToken = '"';
+              i += 1;
+              continue;
+            }
+            if (ch === '{' || ch === '[') {
+              stack.push(ch);
+              out += ch;
+              lastNonWsToken = ch;
+              i += 1;
+              continue;
+            }
+            if (ch === '}' || ch === ']') {
+              // Strip trailing comma before closing bracket/brace
+              out = out.replace(/,\s*$/, '');
+              if (stack.length > 0) stack.pop();
+              out += ch;
+              lastNonWsToken = ch;
+              i += 1;
+              continue;
+            }
+            out += ch;
+            if (!/\s/.test(ch)) lastNonWsToken = ch;
+            i += 1;
+            continue;
+          }
+
+          // Inside a JSON string literal
+          if (ch === '\\') {
+            if (i + 1 >= len) {
+              // Drop dangling backslash at EOF
+              i += 1;
+              continue;
+            }
+            const next = raw[i + 1];
+            if (
+              next === '"' ||
+              next === '\\' ||
+              next === '/' ||
+              next === 'b' ||
+              next === 'f' ||
+              next === 'n' ||
+              next === 'r' ||
+              next === 't'
+            ) {
+              out += '\\' + next;
+              i += 2;
+              continue;
+            }
+            if (next === 'u') {
+              const hex = raw.slice(i + 2, i + 6);
+              if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+                out += '\\u' + hex;
+                i += 6;
+                continue;
+              }
+              out += '\\\\u';
+              i += 2;
+              continue;
+            }
+            out += '\\\\' + next;
+            i += 2;
+            continue;
+          }
+
+          if (ch === '\n') {
+            out += '\\n';
+            i += 1;
+            continue;
+          }
+          if (ch === '\r') {
+            out += '\\r';
+            i += 1;
+            continue;
+          }
+          if (ch === '\t') {
+            out += '\\t';
+            i += 1;
+            continue;
+          }
+          const code = ch.charCodeAt(0);
+          if (code < 0x20) {
+            out += `\\u${code.toString(16).padStart(4, '0')}`;
+            i += 1;
+            continue;
+          }
+
+          if (ch === '"') {
+            const next = peekNextNonWs(i + 1);
+            let isRealClose = false;
+
+            if (next.ch === '') {
+              isRealClose = true;
+            } else if (stringIsKey) {
+              isRealClose = next.ch === ':';
+            } else if (next.ch === '}' || next.ch === ']') {
+              isRealClose = true;
+            } else if (next.ch === ',') {
+              // Verify what follows the comma looks like a real next JSON key/value/close, not prose like `"foo", che...`
+              const afterComma = peekNextNonWs(next.idx + 1);
+              const top = stack[stack.length - 1];
+              if (top === '{') {
+                isRealClose = afterComma.ch === '"' || afterComma.ch === '}' || afterComma.ch === '';
+              } else {
+                isRealClose =
+                  afterComma.ch === '"' ||
+                  afterComma.ch === '{' ||
+                  afterComma.ch === '[' ||
+                  afterComma.ch === ']' ||
+                  afterComma.ch === '-' ||
+                  afterComma.ch === '' ||
+                  /[0-9]/.test(afterComma.ch) ||
+                  raw.slice(afterComma.idx, afterComma.idx + 4) === 'true' ||
+                  raw.slice(afterComma.idx, afterComma.idx + 5) === 'false' ||
+                  raw.slice(afterComma.idx, afterComma.idx + 4) === 'null';
+              }
+            }
+
+            if (isRealClose) {
+              inString = false;
+              stringIsKey = false;
+              out += '"';
+              lastNonWsToken = '"';
+            } else {
+              // Unescaped double quote inside string prose/LaTeX -> escape it
+              out += '\\"';
+            }
+            i += 1;
+            continue;
+          }
+
+          out += ch;
+          i += 1;
+        }
+
+        // If truncated inside a string, close the string cleanly
+        if (inString) {
+          // Ensure we don't end with an odd number of backslashes before the closing quote
+          let bs = 0;
+          for (let j = out.length - 1; j >= 0 && out[j] === '\\'; j--) bs += 1;
+          if (bs % 2 === 1) out = out.slice(0, -1);
+          out += '"';
+          inString = false;
+          // If it was a truncated object key without value, supply null so object closes cleanly
+          if (stringIsKey) {
+            out += ': null';
+          }
+        }
+
+        // Clean incomplete trailing tokens at EOF (e.g. `, "key":` or `, ` or `:` without value)
+        out = out.trimEnd();
+        if (out.endsWith(':')) {
+          out += ' null';
+        }
+        // Remove dangling incomplete property or trailing comma
+        out = out.replace(/,\s*"(?:\\.|[^"\\])*"\s*:\s*$/, '');
+        out = out.replace(/,\s*"(?:\\.|[^"\\])*"\s*$/, '');
+        out = out.replace(/,\s*$/, '');
+
+        // Close any still-open objects/arrays in LIFO order
+        while (stack.length > 0) {
+          const open = stack.pop();
+          out = out.replace(/,\s*$/, '');
+          out += open === '{' ? '}' : ']';
+        }
+
+        return out;
+      };
+
       const tryParseAuditPayload = (
         rawText: string
       ): { ok: true; payload: ParsedAuditPayload; repaired: boolean } | { ok: false; error: Error } => {
@@ -1868,23 +2062,23 @@ Principi editoriali e scientifici obbligatori:
           const fromSanitized = normalizeAndValidateAuditPayload(JSON.parse(sanitized));
           if (fromSanitized) return { ok: true, payload: fromSanitized, repaired: true };
         } catch {
-          // continue to jsonrepair
+          // continue to structural repair
         }
 
-        // Pass 3: LaTeX sanitizer + jsonrepair (fixes unescaped quotes, trailing commas, unclosed brackets/strings)
+        // Pass 3: Zero-dependency structural + quote + truncation repair on raw cleaned text
         try {
-          const repairedJson = jsonrepair(sanitized);
-          const fromRepaired = normalizeAndValidateAuditPayload(JSON.parse(repairedJson));
-          if (fromRepaired) return { ok: true, payload: fromRepaired, repaired: true };
-        } catch {
-          // continue to raw jsonrepair
-        }
-
-        // Pass 4: direct jsonrepair on raw cleaned text
-        try {
-          const repairedRaw = jsonrepair(cleaned);
+          const repairedRaw = repairMalformedJson(cleaned);
           const fromRawRepaired = normalizeAndValidateAuditPayload(JSON.parse(repairedRaw));
           if (fromRawRepaired) return { ok: true, payload: fromRawRepaired, repaired: true };
+        } catch {
+          // continue to sanitized repair
+        }
+
+        // Pass 4: Structural repair on pre-sanitized text
+        try {
+          const repairedSanitized = repairMalformedJson(sanitized);
+          const fromSanitizedRepaired = normalizeAndValidateAuditPayload(JSON.parse(repairedSanitized));
+          if (fromSanitizedRepaired) return { ok: true, payload: fromSanitizedRepaired, repaired: true };
         } catch {
           // fall through
         }

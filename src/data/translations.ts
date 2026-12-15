@@ -12,6 +12,7 @@ export const TRANSLATIONS = {
       batch: 'Schemas & Suite',
       history: 'RawJournal',
       results: 'Results Viewer',
+      latexEditor: 'Editor LaTeX',
       guide: 'Bridge & Setup'
     },
     status: {
@@ -66,6 +67,7 @@ export const TRANSLATIONS = {
       batch: 'Schemi & Suite',
       history: 'RawJournal',
       results: 'Report Risultati',
+      latexEditor: 'Editor LaTeX',
       guide: 'Bridge & Setup'
     },
     status: {

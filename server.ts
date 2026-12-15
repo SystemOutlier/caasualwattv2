@@ -14,6 +14,7 @@ import {
 import type { MaefSemanticJudgeRequest, MaefTaskClass } from './src/types';
 import { registerMudilabRoutes } from './src/server/mudilabService';
 import { registerGeneralizationRoutes } from './src/server/ncasGeneralizationService';
+import { registerThesisAuditRoutes } from './src/server/thesisAuditService';
 
 const execFileAsync = promisify(execFile);
 
@@ -4967,6 +4968,8 @@ print(json.dumps({
       return targetUrl || null;
     }
   });
+
+  registerThesisAuditRoutes(app);
 
   app.get(['/api/download/docs', '/CasualWatt_Docs_Completa.zip'], (_req: Request, res: Response) => {
     const zipPath = path.resolve(process.cwd(), 'CasualWatt_Docs_Completa.zip');

@@ -1,6 +1,6 @@
 export type Language = 'en' | 'it';
 
-export type AppTab = 'bench' | 'mudilab' | 'campaign' | 'comparator' | 'hardware' | 'batch' | 'history' | 'results' | 'guide';
+export type AppTab = 'bench' | 'mudilab' | 'campaign' | 'comparator' | 'hardware' | 'batch' | 'history' | 'results' | 'latex_editor' | 'guide';
 
 export type HardwareCategory = 'apple_silicon' | 'nvidia_gpu' | 'amd_gpu' | 'cpu_only' | 'custom';
 

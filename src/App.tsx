@@ -9,6 +9,7 @@ import { ResultsViewer } from './components/ResultsViewer';
 import { OllamaSetupGuide } from './components/OllamaSetupGuide';
 import { ThesisCampaignStudio } from './components/ThesisCampaignStudio';
 import { MudilabWorkbench } from './components/MudilabWorkbench';
+import { LatexEditorWorkbench } from './components/LatexEditorWorkbench';
 import {
   AppTab,
   Language,
@@ -646,6 +647,10 @@ export function App() {
           />
         )}
 
+        {currentTab === 'latex_editor' && (
+          <LatexEditorWorkbench lang={lang} />
+        )}
+
         {currentTab === 'guide' && (
           <OllamaSetupGuide
             lang={lang}
@@ -686,6 +691,13 @@ export function App() {
                 className="text-slate-400 hover:text-emerald-400 transition-colors"
               >
                 Results Viewer
+              </button>
+              <span>•</span>
+              <button
+                onClick={() => setCurrentTab('latex_editor')}
+                className="text-slate-400 hover:text-emerald-400 transition-colors cursor-pointer"
+              >
+                Editor LaTeX
               </button>
               <span>•</span>
               <button

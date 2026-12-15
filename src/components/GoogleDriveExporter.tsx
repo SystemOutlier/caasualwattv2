@@ -1,14 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { initializeApp, getApps } from 'firebase/app';
+import type { User } from 'firebase/auth';
 import {
-  getAuth,
-  signInWithPopup,
-  GoogleAuthProvider,
-  onAuthStateChanged,
-  User,
-  signOut
-} from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+  clearDriveAccessToken,
+  getDriveAccessToken,
+  googleDriveSignIn,
+  googleDriveSignOut,
+  initDriveAuth
+} from '../services/googleDriveAuth';
 import {
   Cloud,
   Upload,
@@ -21,21 +19,7 @@ import {
   X
 } from 'lucide-react';
 
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
-const auth = getAuth(app);
-
-const SCOPES = ['https://www.googleapis.com/auth/drive.file'];
-
-const provider = new GoogleAuthProvider();
-for (const scope of SCOPES) {
-  provider.addScope(scope);
-}
-
 const DRIVE_FOLDER_NAME = 'CasualWatt Reports';
-
-// Strictly in-memory OAuth access token cache (never localStorage or sessionStorage)
-let cachedAccessToken: string | null = null;
-let isSigningIn = false;
 
 export interface DriveExportArtifact {
   id: string;
@@ -138,7 +122,7 @@ export const GoogleDriveExporter: React.FC<GoogleDriveExporterProps> = ({
 }) => {
   const isIt = lang === 'it';
   const [user, setUser] = useState<User | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(cachedAccessToken);
+  const [accessToken, setAccessToken] = useState<string | null>(getDriveAccessToken());
   const [selectedArtifactId, setSelectedArtifactId] = useState<string>(artifacts[0]?.id || '');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState(false);
@@ -159,15 +143,16 @@ export const GoogleDriveExporter: React.FC<GoogleDriveExporterProps> = ({
   }, [artifacts, selectedArtifactId]);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-      if (currentUser && cachedAccessToken) {
-        setAccessToken(cachedAccessToken);
-      } else if (!isSigningIn) {
-        cachedAccessToken = null;
+    const unsubscribe = initDriveAuth(
+      (currentUser, token) => {
+        setUser(currentUser);
+        setAccessToken(token);
+      },
+      () => {
+        setUser(null);
         setAccessToken(null);
       }
-    });
+    );
     return () => unsubscribe();
   }, []);
 
@@ -182,32 +167,21 @@ export const GoogleDriveExporter: React.FC<GoogleDriveExporterProps> = ({
     setIsLoggingIn(true);
     setErrorMsg(null);
     try {
-      isSigningIn = true;
-      const result = await signInWithPopup(auth, provider);
-      const credential = GoogleAuthProvider.credentialFromResult(result);
-      if (!credential?.accessToken) {
-        throw new Error(
-          isIt
-            ? 'Impossibile ottenere il token di accesso Google Drive.'
-            : 'Failed to retrieve Google Drive access token.'
-        );
-      }
-      cachedAccessToken = credential.accessToken;
+      const result = await googleDriveSignIn();
       setUser(result.user);
-      setAccessToken(cachedAccessToken);
+      setAccessToken(result.accessToken);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error('Google Sign-In error:', err);
       setErrorMsg(msg || (isIt ? 'Autenticazione Google non riuscita.' : 'Google authentication failed.'));
     } finally {
-      isSigningIn = false;
       setIsLoggingIn(false);
     }
   };
 
   const handleSignOut = async () => {
-    await signOut(auth);
-    cachedAccessToken = null;
+    await googleDriveSignOut();
+    setUser(null);
     setAccessToken(null);
     setUploadedFile(null);
     setUserFolderUrl(null);
@@ -291,7 +265,7 @@ export const GoogleDriveExporter: React.FC<GoogleDriveExporterProps> = ({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg === 'TOKEN_EXPIRED') {
-        cachedAccessToken = null;
+        clearDriveAccessToken();
         setAccessToken(null);
         setErrorMsg(
           isIt

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "katex/dist/katex.min.css";
 
 @layer base {
   body {
@@ -34,4 +35,26 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #334155;
+}
+
+/* Clean A4 PDF print layout when exporting from Editor LaTeX preview */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #latex-a4-printable-sheet,
+  #latex-a4-printable-sheet * {
+    visibility: visible;
+  }
+  #latex-a4-printable-sheet {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100% !important;
+    max-width: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    transform: none !important;
+    padding: 16mm 18mm !important;
+  }
 }

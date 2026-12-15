@@ -740,29 +740,10 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
 
     setIsRunningAudit(true);
     setAuditError(null);
-    setAuditStageLabel(
-      isIt
-        ? '1/3 · Controlli statici LaTeX e confronto ground truth locale...'
-        : '1/3 · Running deterministic LaTeX checks & loading local ground truth...'
-    );
-
-    const stageTimer1 = window.setTimeout(() => {
-      setAuditStageLabel(
-        isIt
-          ? selectedPdfFileId
-            ? '2/3 · Lettura PDF e analisi multimodale con Gemini 4...'
-            : '2/3 · Analisi approfondita dei capitoli LaTeX con Gemini 4...'
-          : '2/3 · Running deep Gemini 4 academic & data audit...'
-      );
-    }, 1800);
-
-    const stageTimer2 = window.setTimeout(() => {
-      setAuditStageLabel(
-        isIt
-          ? '3/3 · Generazione valutazione accademica e patch LaTeX pronte da applicare...'
-          : '3/3 · Generating structured evaluation & ready-to-apply LaTeX patches...'
-      );
-    }, 7500);
+    let baseStageText = isIt
+      ? '1/3 · Controlli statici LaTeX, BibTeX e ground truth locale...'
+      : '1/3 · Running static LaTeX/BibTeX checks & loading local ground truth...';
+    setAuditStageLabel(baseStageText);
 
     try {
       const selectedPdfMeta = scanResult.files.find((f) => f.id === selectedPdfFileId) || null;
@@ -783,7 +764,10 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
         }
       }
 
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/x-ndjson, application/json'
+      };
       if (token && sourceMode === 'drive') {
         headers.Authorization = `Bearer ${token}`;
       }
@@ -797,6 +781,7 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
           focus: auditFocus,
           includeGroundTruth,
           lang,
+          streamProgress: true,
           texFiles: texPayload,
           allDrivePaths: scanResult.files.map((f) => f.relativePath),
           pdfFileId: sourceMode === 'drive' ? selectedPdfMeta?.id || null : null,
@@ -811,11 +796,98 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
       }
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
+        if (res.status === 502 || res.status === 504) {
+          throw new Error(
+            isIt
+              ? 'Timeout del gateway (HTTP 502/504) durante la verifica: riprova tra qualche secondo oppure esegui la verifica sui soli file .tex senza il PDF allegato.'
+              : 'Gateway timeout (HTTP 502/504) during audit: please retry shortly or run on .tex sources without attaching the PDF.'
+          );
+        }
+        if (res.status === 503) {
+          throw new Error(
+            errJson.error ||
+              (isIt
+                ? 'I server Gemini stanno registrando un picco temporaneo di traffico (503). Riprova tra 20-30 secondi.'
+                : 'Gemini servers are experiencing high demand (503). Please retry in 20-30 seconds.')
+          );
+        }
         throw new Error(errJson.error || `Verifica tesi fallita (HTTP ${res.status})`);
       }
 
-      const report = (await res.json()) as ThesisAuditReport;
+      let report: ThesisAuditReport | null = null;
+      const contentType = res.headers.get('content-type') || '';
+
+      if (contentType.includes('application/x-ndjson') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        const processLine = (line: string) => {
+          const trimmed = line.trim();
+          if (!trimmed) return;
+          let evt: {
+            type?: string;
+            message?: string;
+            elapsedSec?: number;
+            charsReceived?: number;
+            report?: ThesisAuditReport;
+            error?: string;
+            status?: number;
+          };
+          try {
+            evt = JSON.parse(trimmed);
+          } catch {
+            return;
+          }
+          if (evt.type === 'status' && evt.message) {
+            baseStageText = evt.message;
+            setAuditStageLabel(baseStageText);
+          } else if (evt.type === 'heartbeat') {
+            const sec = typeof evt.elapsedSec === 'number' ? evt.elapsedSec : 0;
+            const kb =
+              typeof evt.charsReceived === 'number' && evt.charsReceived > 0
+                ? ` · ${(evt.charsReceived / 1024).toFixed(1)} KB`
+                : '';
+            setAuditStageLabel(`${baseStageText} (${sec}s${kb})`);
+          } else if (evt.type === 'result' && evt.report) {
+            report = evt.report;
+          } else if (evt.type === 'error') {
+            if (evt.status === 401 && sourceMode === 'drive') {
+              handleTokenExpired();
+            }
+            throw new Error(evt.error || 'Errore durante la verifica della tesi.');
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split('\n');
+          buffer = parts.pop() ?? '';
+          for (const part of parts) {
+            processLine(part);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          processLine(buffer);
+        }
+      } else {
+        report = (await res.json()) as ThesisAuditReport;
+      }
+
+      if (!report) {
+        throw new Error(
+          isIt
+            ? 'La connessione si è interrotta prima del completamento del report. Clicca "Riprova Verifica".'
+            : 'Connection ended before the audit report completed. Click "Retry Audit".'
+        );
+      }
+
       setAuditReport(report);
+      setAuditSubTab('overview');
+      setAppliedFormulaIds({});
       setActiveView('audit');
       try {
         localStorage.setItem(`casualwatt_thesis_audit_${scanResult.folderId}`, JSON.stringify(report));
@@ -824,15 +896,13 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
       }
       showToast(
         isIt
-          ? `Verifica completata: ${report.findings.length} riscontri analizzati con patch LaTeX.`
-          : `Audit complete: ${report.findings.length} findings with LaTeX patches.`
+          ? `Verifica completata (${report.modelUsed}): ${report.findings.length} riscontri, ${report.formulaAudit?.length ?? 0} formule e ${report.bibtexPatches?.length ?? 0} patch .bib.`
+          : `Audit complete (${report.modelUsed}): ${report.findings.length} findings, ${report.formulaAudit?.length ?? 0} formulas, ${report.bibtexPatches?.length ?? 0} .bib patches.`
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setAuditError(msg);
     } finally {
-      window.clearTimeout(stageTimer1);
-      window.clearTimeout(stageTimer2);
       setIsRunningAudit(false);
       setAuditStageLabel('');
     }
@@ -1989,9 +2059,20 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
             )}
 
             {auditError && (
-              <div className="flex items-start gap-2.5 px-4 py-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-xs text-rose-200">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                <span>{auditError}</span>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-xs text-rose-200">
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{auditError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleRunAudit()}
+                  disabled={isRunningAudit}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-100 font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>{isIt ? 'Riprova Verifica' : 'Retry Audit'}</span>
+                </button>
               </div>
             )}
 

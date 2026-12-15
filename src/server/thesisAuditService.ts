@@ -1201,6 +1201,10 @@ export function registerThesisAuditRoutes(app: Express): void {
       return;
     }
 
+    const wantStream =
+      req.body?.streamProgress === true ||
+      (typeof req.headers.accept === 'string' && req.headers.accept.includes('application/x-ndjson'));
+
     const folderId = typeof req.body?.folderId === 'string' ? req.body.folderId.trim() : 'local';
     const folderName = typeof req.body?.folderName === 'string' ? req.body.folderName.trim() : 'Tesi';
     const focusRaw = typeof req.body?.focus === 'string' ? req.body.focus : 'full';
@@ -1231,7 +1235,70 @@ export function registerThesisAuditRoutes(app: Express): void {
       return;
     }
 
+    let clientDisconnected = false;
+    let streamStarted = false;
+    let heartbeatTimer: NodeJS.Timeout | null = null;
+    const startedAtMs = Date.now();
+    let streamedChars = 0;
+
+    const writeNdjson = (payload: Record<string, unknown>) => {
+      if (!streamStarted || clientDisconnected || res.writableEnded) return;
+      try {
+        res.write(`${JSON.stringify(payload)}\n`);
+      } catch {
+        clientDisconnected = true;
+      }
+    };
+
+    const emitStatus = (message: string) => {
+      writeNdjson({ type: 'status', message });
+    };
+
+    const failRequest = (statusCode: number, errorMessage: string) => {
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+      if (streamStarted) {
+        writeNdjson({ type: 'error', status: statusCode, error: errorMessage });
+        if (!res.writableEnded) res.end();
+      } else if (!res.headersSent) {
+        res.status(statusCode).json({ error: errorMessage });
+      }
+    };
+
+    if (wantStream) {
+      req.socket?.setTimeout(0);
+      res.socket?.setTimeout(0);
+      res.status(200);
+      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders();
+      streamStarted = true;
+      res.on('close', () => {
+        clientDisconnected = true;
+        if (heartbeatTimer) {
+          clearInterval(heartbeatTimer);
+          heartbeatTimer = null;
+        }
+      });
+      heartbeatTimer = setInterval(() => {
+        writeNdjson({
+          type: 'heartbeat',
+          elapsedSec: Math.max(1, Math.round((Date.now() - startedAtMs) / 1000)),
+          charsReceived: streamedChars
+        });
+      }, 2500);
+    }
+
     try {
+      emitStatus(
+        lang === 'it'
+          ? '1/3 · Controlli statici LaTeX, BibTeX e ground truth locale...'
+          : '1/3 · Running static LaTeX/BibTeX checks & loading local ground truth...'
+      );
+
       const allKnownPaths = Array.isArray(req.body?.allDrivePaths)
         ? (req.body.allDrivePaths as unknown[]).filter((p): p is string => typeof p === 'string')
         : texFiles.map((f) => f.relativePath);
@@ -1250,12 +1317,17 @@ export function registerThesisAuditRoutes(app: Express): void {
       let pdfBase64: string | null = null;
       let includedPdfName: string | null = null;
       if (pdfFileId && token) {
+        emitStatus(
+          lang === 'it'
+            ? `1/3 · Recupero PDF compilato "${pdfFileName || 'tesi.pdf'}" da Google Drive...`
+            : `1/3 · Fetching compiled PDF "${pdfFileName || 'tesi.pdf'}" from Google Drive...`
+        );
         const pdfDl = await downloadDriveFileBuffer(pdfFileId, token, MAX_PDF_MULTIMODAL_BYTES);
         if (pdfDl.ok) {
           pdfBase64 = pdfDl.buffer.toString('base64');
           includedPdfName = pdfFileName || 'tesi.pdf';
         } else if (pdfDl.status === 401) {
-          res.status(401).json({ error: 'Sessione Google Drive scaduta durante il recupero del PDF. Accedi nuovamente.' });
+          failRequest(401, 'Sessione Google Drive scaduta durante il recupero del PDF. Accedi nuovamente.');
           return;
         }
       } else if (rawInlinePdfBase64 && /^[A-Za-z0-9+/=]+$/.test(rawInlinePdfBase64)) {
@@ -1267,8 +1339,8 @@ export function registerThesisAuditRoutes(app: Express): void {
         }
       }
 
-      // Build combined LaTeX & BibTeX corpus with line numbers (bounded safely to ~260k chars)
-      let charBudget = 260_000;
+      // Build combined LaTeX & BibTeX corpus with line numbers (bounded safely to ~180k chars for fast, reliable turnaround)
+      let charBudget = 180_000;
       const texCorpusParts: string[] = [];
       for (const tf of texFiles) {
         if (charBudget <= 0) break;
@@ -1305,14 +1377,13 @@ Principi editoriali e scientifici obbligatori:
      a) "replacementLatex": riscrittura asciutta, chiara e focalizzata sui risultati per il capitolo principale;
      b) "appendixTargetFile" (es. "capitoli/appendice_dettagli_operativi.tex") e "appendixExtractLatex": il blocco LaTeX completo dei dettagli tecnici/operativi da spostare in Appendice senza perdere riproducibilità.
 4. MATRICE DELLE FORMULE ("formulaAudit"):
-   - Analizza tutte le formule matematiche e statistiche chiave presenti nella tesi (e includi come status="missing_formula" eventuali formule fondanti del progetto non ancora formalizzate, come energia incrementale E_inc, baseline-v2 pre+post, ECPC, propagazione dell'incertezza, test non parametrici/bootstrap, formulazione SCM/controfattuali).
+   - Analizza le formule matematiche e statistiche chiave presenti nella tesi (fino a 10 formule più rilevanti, includendo come status="missing_formula" eventuali formule fondanti del progetto non ancora formalizzate, come energia incrementale E_inc, baseline-v2 pre+post, ECPC, propagazione dell'incertezza, test non parametrici/bootstrap, formulazione SCM/controfattuali).
    - Per ogni formula verifica: simboli e unità definiti? Spiegato chiaramente il PERCHÉ si usa quella formula? Validata scientificamente? Fornisci "suggestedPatchLatex" pronto da integrare.
 5. VALIDAZIONE SCIENTIFICA, RIFERIMENTI E BIBLIOGRAFIA ("scientificValidation", "citationAudit", "bibtexPatches"):
-   - Valuta rigorosamente se la tesi valida in modo convincente il progetto e i risultati (ipotesi/RQ, baseline & controllo derive, significatività statistica, riproducibilità, minacce alla validità).
-   - Segnala ogni affermazione scientifica, formula, standard hardware/software (es. Intel RAPL, NVIDIA NVML, Windows EMI, EnergiBridge, CodeCarbon, EcoLogits, Pearl SCM/do-calculus, GBNF/llguidance, test statistici) o documentazione usata che manca di citazione o ha una chiave \\cite{} non risolta.
-   - Genera voci BibTeX sintatticamente perfette in "bibtexPatches" pronte da aggiungere al file .bib.
-6. Categorie riscontri ("findings"): "error", "outdated", "missing", "process_bloat", "latex_style". Per OGNI riscontro fornisci una patch LaTeX REALMENTE applicabile (originalSnippet fedele per replace). Rispondi in italiano rigoroso, chiaro e senza punteggi arbitrari.`
-          : `You are a senior Computer Science thesis supervisor conducting a rigorous scientific audit of a Master's thesis. Verify recency against workspace ground truth, check missing chapters/sections, flag operational work-log prose in main chapters as category="process_bloat" with two-part patches (concise results-focused replacement + appendixExtractLatex to move details to Appendix), audit every mathematical/statistical formula (symbols, why it was chosen, scientific validation), verify scientific rigor and citations, and provide ready-to-append BibTeX entries.`;
+   - Valuta rigorosamente 5-6 pilastri di validazione scientifica del progetto e dei risultati (ipotesi/RQ, baseline & controllo derive, significatività statistica, riproducibilità, minacce alla validità).
+   - Segnala le affermazioni scientifiche, formule, standard hardware/software o documentazione che mancano di citazione o hanno chiavi \\cite{} non risolte, e genera fino a 10 voci BibTeX sintatticamente perfette in "bibtexPatches".
+6. Categorie riscontri ("findings", max 14 riscontri prioritari ordinati per impatto): "error", "outdated", "missing", "process_bloat", "latex_style". Per OGNI riscontro fornisci una patch LaTeX REALMENTE applicabile (originalSnippet fedele per replace). Mantieni ogni descrizione chiara, precisa e concisa in italiano.`
+          : `You are a senior Computer Science thesis supervisor conducting a rigorous scientific audit of a Master's thesis. Verify recency against workspace ground truth, check missing chapters/sections, flag operational work-log prose in main chapters as category="process_bloat" with two-part patches (concise results-focused replacement + appendixExtractLatex to move details to Appendix), audit up to 10 key mathematical/statistical formulas (symbols, why it was chosen, scientific validation), verify 5-6 scientific rigor pillars and citations, provide up to 10 ready-to-append BibTeX entries, and up to 14 prioritized actionable findings.`;
 
       const promptText = [
         `## Focus Richiesto\n${focusInstructionMap[focus]}`,
@@ -1354,29 +1425,79 @@ Principi editoriali e scientifici obbligatori:
         text: promptText
       });
 
-      const modelId = 'gemini-4-hydrogen';
-      const interaction = await ai.interactions.create({
-        model: modelId,
-        input: inputBlocks,
-        system_instruction: systemInstruction,
-        generation_config: {
-          thinking_level: 'high'
-        },
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: AUDIT_RESPONSE_SCHEMA
-        },
-        store: false
-      });
+      const extractGeminiErrorDetail = (err: unknown): { status: number | null; message: string } => {
+        if (!err || typeof err !== 'object') {
+          return { status: null, message: String(err || 'Errore sconosciuto Gemini') };
+        }
+        const e = err as {
+          status?: number;
+          statusCode?: number;
+          body?: string;
+          rawMessage?: string;
+          message?: string;
+        };
+        let status =
+          typeof e.statusCode === 'number'
+            ? e.statusCode
+            : typeof e.status === 'number'
+              ? e.status
+              : null;
 
-      const rawOutput = interaction.output_text?.trim();
-      if (!rawOutput) {
-        res.status(502).json({ error: 'Il modello Gemini non ha restituito output testuale.' });
-        return;
-      }
+        let detail = '';
+        if (typeof e.body === 'string' && e.body.trim()) {
+          try {
+            const rawParsed = JSON.parse(e.body) as unknown;
+            const firstObj = Array.isArray(rawParsed) ? rawParsed[0] : rawParsed;
+            const errObj = (firstObj as { error?: { message?: string; status?: string; code?: number } })?.error;
+            if (errObj?.code && !status) status = errObj.code;
+            if (errObj?.message) {
+              detail = errObj.status ? `${errObj.status}: ${errObj.message}` : errObj.message;
+            } else {
+              detail = e.body.trim().slice(0, 350);
+            }
+          } catch {
+            detail = e.body.trim().slice(0, 350);
+          }
+        }
+        if (!detail && typeof e.rawMessage === 'string' && e.rawMessage.trim()) {
+          detail = e.rawMessage.trim();
+        }
+        if (!detail && typeof e.message === 'string' && e.message.trim()) {
+          detail = e.message.trim();
+        }
+        return {
+          status,
+          message: status && detail && !detail.startsWith(String(status)) ? `${status} ${detail}` : detail || 'Errore sconosciuto Gemini'
+        };
+      };
 
-      const parsed = JSON.parse(rawOutput) as Omit<
+      const isTransientUpstreamError = (errMsg: string, status: number | null): boolean =>
+        status === 503 ||
+        status === 502 ||
+        status === 504 ||
+        status === 500 ||
+        status === 429 ||
+        /\b(503|502|504|500|429)\b|UNAVAILABLE|high demand|overloaded|RESOURCE_EXHAUSTED|temporarily|ECONNRESET|ETIMEDOUT|fetch failed|network|socket/i.test(
+          errMsg
+        );
+
+      const cleanJsonOutput = (text: string): string => {
+        const trimmed = text.trim();
+        const fenceMatch = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+        return fenceMatch ? fenceMatch[1].trim() : trimmed;
+      };
+
+      const candidateChain: Array<{
+        model: string;
+        thinkingLevel?: 'medium' | 'low';
+        maxAttempts: number;
+        label: string;
+      }> = [
+        { model: 'gemini-4-hydrogen', thinkingLevel: 'low', maxAttempts: 3, label: 'gemini-4-hydrogen' },
+        { model: 'gemini-3.5-flash-lite', maxAttempts: 2, label: 'gemini-3.5-flash-lite' }
+      ];
+
+      type ParsedAuditPayload = Omit<
         ThesisAuditReport,
         | 'reportId'
         | 'generatedAtUtc'
@@ -1390,13 +1511,154 @@ Principi editoriali e scientifici obbligatori:
         | 'groundTruthHighlightsUsed'
       >;
 
+      let parsed: ParsedAuditPayload | null = null;
+      let modelUsed = 'gemini-4-hydrogen';
+      let lastErrorMessage = 'Errore durante la verifica della tesi.';
+      let lastErrorStatus: number | null = null;
+
+      outerLoop: for (let cIdx = 0; cIdx < candidateChain.length; cIdx++) {
+        const cand = candidateChain[cIdx];
+        if (cIdx > 0) {
+          emitStatus(
+            lang === 'it'
+              ? `2/3 · Picco di traffico su gemini-4-hydrogen: passaggio automatico a ${cand.label}...`
+              : `2/3 · High demand on gemini-4-hydrogen: switching automatically to ${cand.label}...`
+          );
+        }
+
+        for (let attempt = 1; attempt <= cand.maxAttempts; attempt++) {
+          if (clientDisconnected) return;
+          streamedChars = 0;
+
+          if (cIdx === 0 && attempt === 1) {
+            emitStatus(
+              lang === 'it'
+                ? includedPdfName
+                  ? `2/3 · Analisi multimodale (LaTeX + PDF) con ${cand.label}...`
+                  : `2/3 · Analisi scientifica, formule e bibliografia con ${cand.label}...`
+                : `2/3 · Running scientific, formula & citation audit with ${cand.label}...`
+            );
+          }
+
+          try {
+            const stream = await ai.interactions.create({
+              model: cand.model,
+              input: inputBlocks,
+              system_instruction: systemInstruction,
+              ...(cand.thinkingLevel ? { generation_config: { thinking_level: cand.thinkingLevel } } : {}),
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: AUDIT_RESPONSE_SCHEMA
+              },
+              stream: true,
+              store: false
+            });
+            let accumulated = '';
+            let completedOutputText = '';
+            let switchedToJsonStage = false;
+
+            for await (const event of stream) {
+              if (clientDisconnected) return;
+              if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
+                accumulated += event.delta.text;
+                streamedChars = accumulated.length;
+                if (!switchedToJsonStage && streamedChars > 80) {
+                  switchedToJsonStage = true;
+                  emitStatus(
+                    lang === 'it'
+                      ? `3/3 · Generazione matrice formule, patch LaTeX e BibTeX (${cand.label})...`
+                      : `3/3 · Generating formula matrix, LaTeX & BibTeX patches (${cand.label})...`
+                  );
+                }
+              } else if (event.event_type === 'interaction.completed') {
+                const maybeText = (event as { interaction?: { output_text?: string } }).interaction?.output_text;
+                if (typeof maybeText === 'string' && maybeText.trim()) {
+                  completedOutputText = maybeText.trim();
+                }
+              }
+            }
+
+            const rawOutput = cleanJsonOutput(accumulated || completedOutputText);
+            if (!rawOutput) {
+              throw new Error('Il modello Gemini non ha restituito output testuale (risposta vuota).');
+            }
+
+            parsed = JSON.parse(rawOutput) as ParsedAuditPayload;
+            modelUsed = cIdx > 0 ? `${cand.model} (fallback)` : cand.model;
+            break outerLoop;
+          } catch (attemptErr: unknown) {
+            const extracted = extractGeminiErrorDetail(attemptErr);
+            lastErrorMessage = extracted.message;
+            lastErrorStatus = extracted.status;
+
+            const isAuthOrClientErr =
+              extracted.status === 401 ||
+              extracted.status === 403 ||
+              /API_KEY_INVALID|API key not valid|PERMISSION_DENIED|\b403\b|\b401\b/i.test(lastErrorMessage);
+            if (isAuthOrClientErr) {
+              break outerLoop;
+            }
+
+            const isTransient =
+              isTransientUpstreamError(lastErrorMessage, extracted.status) ||
+              attemptErr instanceof SyntaxError ||
+              /risposta vuota/i.test(lastErrorMessage);
+
+            if (isTransient && attempt < cand.maxAttempts) {
+              const delayMs = Math.round(2200 * Math.pow(1.9, attempt - 1) + Math.random() * 600);
+              emitStatus(
+                lang === 'it'
+                  ? `Picco di carico su ${cand.label}: nuovo tentativo (${attempt + 1}/${cand.maxAttempts}) tra ${Math.ceil(delayMs / 1000)}s...`
+                  : `High demand on ${cand.label}: retrying (${attempt + 1}/${cand.maxAttempts}) in ${Math.ceil(delayMs / 1000)}s...`
+              );
+              await new Promise((r) => setTimeout(r, delayMs));
+              continue;
+            }
+
+            if (!isTransient && cIdx === candidateChain.length - 1) {
+              break outerLoop;
+            }
+            // Otherwise move to next fallback model in candidateChain
+            break;
+          }
+        }
+      }
+
+      if (!parsed) {
+        const isHighDemand =
+          lastErrorStatus === 503 || /503|UNAVAILABLE|high demand|overloaded/i.test(lastErrorMessage);
+        const isRateLimit =
+          lastErrorStatus === 429 || /RESOURCE_EXHAUSTED|\b429\b/i.test(lastErrorMessage);
+        const isAuth =
+          lastErrorStatus === 403 ||
+          lastErrorStatus === 401 ||
+          /API_KEY_INVALID|API key not valid|PERMISSION_DENIED|\b403\b/i.test(lastErrorMessage);
+        const statusCode = isAuth ? 403 : isRateLimit ? 429 : isHighDemand ? 503 : lastErrorStatus || 502;
+        const friendlyMsg = isAuth
+          ? lang === 'it'
+            ? 'Chiave Gemini API non valida o non autorizzata: verifica GEMINI_API_KEY nel pannello Settings > Secrets (o nel file .env locale).'
+            : 'Invalid or unauthorized Gemini API key: please check GEMINI_API_KEY in Settings > Secrets (or your local .env).'
+          : isHighDemand
+            ? lang === 'it'
+              ? 'I server Gemini stanno registrando un picco temporaneo di traffico (503) su tutti i modelli disponibili. Riprova tra 20-30 secondi cliccando "Riprova Verifica".'
+              : 'Gemini servers are experiencing a temporary high-demand spike (503). Please try again in 20-30 seconds.'
+            : isRateLimit
+              ? lang === 'it'
+                ? 'Quota temporanea Gemini esaurita (429). Attendi qualche secondo o verifica la chiave API nel pannello Settings > Secrets.'
+                : 'Gemini quota temporarily exhausted (429). Wait briefly or check your API key in Settings > Secrets.'
+              : lastErrorMessage;
+        failRequest(statusCode, friendlyMsg);
+        return;
+      }
+
       const report: ThesisAuditReport = {
         reportId: `audit_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
         generatedAtUtc: new Date().toISOString(),
         folderId,
         folderName,
         focus,
-        modelUsed: modelId,
+        modelUsed,
         includedPdfName,
         includedGroundTruth: includeGroundTruth && Boolean(groundTruthText),
         executiveSummary: parsed.executiveSummary || '',
@@ -1434,15 +1696,27 @@ Principi editoriali e scientifici obbligatori:
           : []
       };
 
-      res.json(report);
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+
+      if (streamStarted) {
+        writeNdjson({ type: 'result', report });
+        if (!res.writableEnded) res.end();
+      } else {
+        res.json(report);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Errore durante la verifica della tesi.';
-      const status = /RESOURCE_EXHAUSTED|429/i.test(msg)
+      const status = /RESOURCE_EXHAUSTED|\b429\b/i.test(msg)
         ? 429
-        : /API_KEY_INVALID|PERMISSION_DENIED|403/i.test(msg)
-          ? 403
-          : 500;
-      res.status(status).json({ error: msg });
+        : /503|UNAVAILABLE|high demand|overloaded/i.test(msg)
+          ? 503
+          : /API_KEY_INVALID|PERMISSION_DENIED|\b403\b/i.test(msg)
+            ? 403
+            : 500;
+      failRequest(status, msg);
     }
   });
 

@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { GoogleGenAI } from '@google/genai';
+import { jsonrepair } from 'jsonrepair';
 import type {
   CompilerCapabilities,
   CompileDiagnostic,
@@ -1382,8 +1383,9 @@ Principi editoriali e scientifici obbligatori:
 5. VALIDAZIONE SCIENTIFICA, RIFERIMENTI E BIBLIOGRAFIA ("scientificValidation", "citationAudit", "bibtexPatches"):
    - Valuta rigorosamente 5-6 pilastri di validazione scientifica del progetto e dei risultati (ipotesi/RQ, baseline & controllo derive, significatività statistica, riproducibilità, minacce alla validità).
    - Segnala le affermazioni scientifiche, formule, standard hardware/software o documentazione che mancano di citazione o hanno chiavi \\cite{} non risolte, e genera fino a 10 voci BibTeX sintatticamente perfette in "bibtexPatches".
-6. Categorie riscontri ("findings", max 14 riscontri prioritari ordinati per impatto): "error", "outdated", "missing", "process_bloat", "latex_style". Per OGNI riscontro fornisci una patch LaTeX REALMENTE applicabile (originalSnippet fedele per replace). Mantieni ogni descrizione chiara, precisa e concisa in italiano.`
-          : `You are a senior Computer Science thesis supervisor conducting a rigorous scientific audit of a Master's thesis. Verify recency against workspace ground truth, check missing chapters/sections, flag operational work-log prose in main chapters as category="process_bloat" with two-part patches (concise results-focused replacement + appendixExtractLatex to move details to Appendix), audit up to 10 key mathematical/statistical formulas (symbols, why it was chosen, scientific validation), verify 5-6 scientific rigor pillars and citations, provide up to 10 ready-to-append BibTeX entries, and up to 14 prioritized actionable findings.`;
+6. Categorie riscontri ("findings", max 14 riscontri prioritari ordinati per impatto): "error", "outdated", "missing", "process_bloat", "latex_style". Per OGNI riscontro fornisci una patch LaTeX REALMENTE applicabile (originalSnippet fedele per replace). Mantieni ogni descrizione chiara, precisa e concisa in italiano.
+7. FORMATO JSON STRETTO: restituisci ESCLUSIVAMENTE un oggetto JSON valido conforme allo schema, senza blocchi markdown né testo esterno. Dentro le stringhe JSON usa SEMPRE \\n (mai a-capo letterali), esegui il doppio escape dei backslash LaTeX (es. \\\\section, \\\\cite, \\\\begin{equation}) e usa le virgolette caporali «...» al posto di virgolette doppie non escapate.`
+          : `You are a senior Computer Science thesis supervisor conducting a rigorous scientific audit of a Master's thesis. Verify recency against workspace ground truth, check missing chapters/sections, flag operational work-log prose in main chapters as category="process_bloat" with two-part patches (concise results-focused replacement + appendixExtractLatex to move details to Appendix), audit up to 10 key mathematical/statistical formulas (symbols, why it was chosen, scientific validation), verify 5-6 scientific rigor pillars and citations, provide up to 10 ready-to-append BibTeX entries, and up to 14 prioritized actionable findings. Return strictly valid JSON only: escape all LaTeX backslashes as \\\\, never emit raw literal newlines inside JSON strings (use \\n), and escape all double quotes inside strings.`;
 
       const promptText = [
         `## Focus Richiesto\n${focusInstructionMap[focus]}`,
@@ -1482,9 +1484,461 @@ Principi editoriali e scientifici obbligatori:
         );
 
       const cleanJsonOutput = (text: string): string => {
-        const trimmed = text.trim();
+        let trimmed = text.trim();
         const fenceMatch = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
-        return fenceMatch ? fenceMatch[1].trim() : trimmed;
+        if (fenceMatch) {
+          trimmed = fenceMatch[1].trim();
+        } else if (trimmed.startsWith('```')) {
+          trimmed = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+        }
+        const firstBrace = trimmed.indexOf('{');
+        if (firstBrace > 0) {
+          trimmed = trimmed.slice(firstBrace);
+        }
+        return trimmed;
+      };
+
+      // Fix common LLM-in-LaTeX JSON syntax errors before JSON.parse / jsonrepair:
+      // 1) Raw literal newlines/tabs/control chars inside JSON strings
+      // 2) Unescaped LaTeX backslashes (\section, \cite, \usepackage, \{, \}, \%, etc.)
+      const sanitizeLatexEscapesInJson = (raw: string): string => {
+        let out = '';
+        let inString = false;
+        let i = 0;
+
+        while (i < raw.length) {
+          const ch = raw[i];
+          if (!inString) {
+            if (ch === '"') inString = true;
+            out += ch;
+            i += 1;
+            continue;
+          }
+
+          // Inside JSON string literal
+          if (ch === '"') {
+            inString = false;
+            out += ch;
+            i += 1;
+            continue;
+          }
+
+          if (ch === '\\') {
+            if (i + 1 >= raw.length) {
+              // Dangling backslash at EOF — omit so closing quote works cleanly
+              i += 1;
+              continue;
+            }
+            const next = raw[i + 1];
+            if (
+              next === '"' ||
+              next === '\\' ||
+              next === '/' ||
+              next === 'b' ||
+              next === 'f' ||
+              next === 'n' ||
+              next === 'r' ||
+              next === 't'
+            ) {
+              out += '\\' + next;
+              i += 2;
+              continue;
+            }
+            if (next === 'u') {
+              const hex = raw.slice(i + 2, i + 6);
+              if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+                out += '\\u' + hex;
+                i += 6;
+                continue;
+              }
+              // e.g. \usepackage or \underline -> escape the backslash
+              out += '\\\\u';
+              i += 2;
+              continue;
+            }
+            // Any other \X (e.g. \section, \cite, \alpha, \{, \}, \%) -> double-escape backslash
+            out += '\\\\' + next;
+            i += 2;
+            continue;
+          }
+
+          if (ch === '\n') {
+            out += '\\n';
+            i += 1;
+            continue;
+          }
+          if (ch === '\r') {
+            out += '\\r';
+            i += 1;
+            continue;
+          }
+          if (ch === '\t') {
+            out += '\\t';
+            i += 1;
+            continue;
+          }
+          const code = ch.charCodeAt(0);
+          if (code < 0x20) {
+            out += `\\u${code.toString(16).padStart(4, '0')}`;
+            i += 1;
+            continue;
+          }
+
+          out += ch;
+          i += 1;
+        }
+
+        return out;
+      };
+
+      const normalizeAndValidateAuditPayload = (rawObj: unknown): ParsedAuditPayload | null => {
+        if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) return null;
+        const obj = rawObj as Record<string, unknown>;
+
+        const str = (val: unknown, fallback = ''): string => (typeof val === 'string' ? val : fallback);
+        const bool = (val: unknown): boolean => Boolean(val);
+        const numOrNull = (val: unknown): number | null =>
+          typeof val === 'number' && Number.isFinite(val) && val > 0 ? Math.round(val) : null;
+        const strArr = (val: unknown): string[] =>
+          Array.isArray(val) ? val.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : [];
+
+        const executiveSummary = str(obj.executiveSummary).trim();
+        const readinessRaw = str(obj.readinessStatus);
+        const readinessStatus: ThesisAuditReport['readinessStatus'] =
+          readinessRaw === 'ready' || readinessRaw === 'minor_revisions' || readinessRaw === 'major_revisions'
+            ? readinessRaw
+            : 'minor_revisions';
+        const readinessRationale = str(obj.readinessRationale).trim();
+
+        const evaluationMatrix: ParsedAuditPayload['evaluationMatrix'] = Array.isArray(obj.evaluationMatrix)
+          ? obj.evaluationMatrix
+              .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object' && typeof (x as Record<string, unknown>).label === 'string'))
+              .map((item, idx) => {
+                const st = str(item.status);
+                const status =
+                  st === 'strong' || st === 'acceptable' || st === 'needs_revision' || st === 'critical_gap'
+                    ? st
+                    : 'acceptable';
+                return {
+                  id: str(item.id) || `eval-${idx + 1}`,
+                  label: str(item.label).trim(),
+                  status,
+                  summary: str(item.summary),
+                  strengths: strArr(item.strengths),
+                  weaknesses: strArr(item.weaknesses)
+                };
+              })
+          : [];
+
+        const chapterCompleteness: NonNullable<ParsedAuditPayload['chapterCompleteness']> = Array.isArray(
+          obj.chapterCompleteness
+        )
+          ? obj.chapterCompleteness
+              .filter(
+                (x): x is Record<string, unknown> =>
+                  Boolean(x && typeof x === 'object' && typeof (x as Record<string, unknown>).expectedSection === 'string')
+              )
+              .map((item, idx) => {
+                const st = str(item.status);
+                const status =
+                  st === 'present' || st === 'partial' || st === 'outdated' || st === 'missing' ? st : 'partial';
+                return {
+                  id: str(item.id) || `ch-${idx + 1}`,
+                  expectedSection: str(item.expectedSection).trim(),
+                  status,
+                  foundInFile: str(item.foundInFile, 'Assente'),
+                  assessment: str(item.assessment),
+                  suggestedLatexSkeleton: str(item.suggestedLatexSkeleton)
+                };
+              })
+          : [];
+
+        const formulaAudit: NonNullable<ParsedAuditPayload['formulaAudit']> = Array.isArray(obj.formulaAudit)
+          ? obj.formulaAudit
+              .filter(
+                (x): x is Record<string, unknown> =>
+                  Boolean(
+                    x &&
+                      typeof x === 'object' &&
+                      (typeof (x as Record<string, unknown>).name === 'string' ||
+                        typeof (x as Record<string, unknown>).latexExpression === 'string')
+                  )
+              )
+              .map((item, idx) => {
+                const st = str(item.status);
+                const status =
+                  st === 'verified' ||
+                  st === 'needs_explanation' ||
+                  st === 'missing_formula' ||
+                  st === 'inconsistent'
+                    ? st
+                    : 'needs_explanation';
+                return {
+                  id: str(item.id) || `formula-${idx + 1}`,
+                  name: str(item.name, `Formula ${idx + 1}`).trim(),
+                  latexExpression: str(item.latexExpression),
+                  file: str(item.file),
+                  lineHint: numOrNull(item.lineHint),
+                  symbolsDefined: bool(item.symbolsDefined),
+                  whyExplained: bool(item.whyExplained),
+                  scientificallyValidated: bool(item.scientificallyValidated),
+                  status,
+                  critique: str(item.critique),
+                  suggestedPatchLatex: str(item.suggestedPatchLatex)
+                };
+              })
+          : [];
+
+        const scientificValidation: NonNullable<ParsedAuditPayload['scientificValidation']> = Array.isArray(
+          obj.scientificValidation
+        )
+          ? obj.scientificValidation
+              .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object' && typeof (x as Record<string, unknown>).pillar === 'string'))
+              .map((item, idx) => {
+                const st = str(item.status);
+                const status =
+                  st === 'validated' || st === 'partial' || st === 'missing_rigor' ? st : 'partial';
+                return {
+                  id: str(item.id) || `val-${idx + 1}`,
+                  pillar: str(item.pillar).trim(),
+                  status,
+                  evidence: str(item.evidence),
+                  gap: str(item.gap)
+                };
+              })
+          : [];
+
+        const citationAudit: NonNullable<ParsedAuditPayload['citationAudit']> = Array.isArray(obj.citationAudit)
+          ? obj.citationAudit
+              .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object' && typeof (x as Record<string, unknown>).claim === 'string'))
+              .map((item, idx) => {
+                const it = str(item.issueType);
+                const issueType =
+                  it === 'missing_citation' || it === 'broken_cite_key' || it === 'weak_documentation'
+                    ? it
+                    : 'missing_citation';
+                return {
+                  id: str(item.id) || `cite-${idx + 1}`,
+                  claim: str(item.claim).trim(),
+                  file: str(item.file),
+                  sectionRef: str(item.sectionRef),
+                  issueType,
+                  citeKey: str(item.citeKey),
+                  recommendation: str(item.recommendation)
+                };
+              })
+          : [];
+
+        const bibtexPatches: NonNullable<ParsedAuditPayload['bibtexPatches']> = Array.isArray(obj.bibtexPatches)
+          ? obj.bibtexPatches
+              .filter(
+                (x): x is Record<string, unknown> =>
+                  Boolean(
+                    x &&
+                      typeof x === 'object' &&
+                      typeof (x as Record<string, unknown>).citeKey === 'string' &&
+                      typeof (x as Record<string, unknown>).bibtexEntry === 'string' &&
+                      ((x as Record<string, unknown>).bibtexEntry as string).trim().length > 0
+                  )
+              )
+              .map((item, idx) => ({
+                id: str(item.id) || `bib-${idx + 1}`,
+                citeKey: str(item.citeKey).trim(),
+                title: str(item.title, str(item.citeKey)),
+                reason: str(item.reason),
+                bibtexEntry: str(item.bibtexEntry).trim(),
+                suggestedInlineCiteContext: str(item.suggestedInlineCiteContext)
+              }))
+          : [];
+
+        const findings: ParsedAuditPayload['findings'] = Array.isArray(obj.findings)
+          ? obj.findings
+              .filter(
+                (x): x is Record<string, unknown> =>
+                  Boolean(
+                    x &&
+                      typeof x === 'object' &&
+                      typeof (x as Record<string, unknown>).title === 'string' &&
+                      ((x as Record<string, unknown>).title as string).trim().length > 0
+                  )
+              )
+              .map((item, idx) => {
+                const cat = str(item.category);
+                const category =
+                  cat === 'error' ||
+                  cat === 'outdated' ||
+                  cat === 'missing' ||
+                  cat === 'process_bloat' ||
+                  cat === 'latex_style'
+                    ? cat
+                    : 'latex_style';
+                const sev = str(item.severity);
+                const severity = sev === 'critical' || sev === 'major' || sev === 'minor' ? sev : 'minor';
+
+                const rawPatch =
+                  item.patch && typeof item.patch === 'object' && !Array.isArray(item.patch)
+                    ? (item.patch as Record<string, unknown>)
+                    : null;
+                const patchActionRaw = rawPatch ? str(rawPatch.action) : '';
+                const patchAction =
+                  patchActionRaw === 'replace' ||
+                  patchActionRaw === 'insert_after' ||
+                  patchActionRaw === 'new_section'
+                    ? patchActionRaw
+                    : 'replace';
+
+                return {
+                  id: str(item.id) || `finding-${idx + 1}`,
+                  category,
+                  severity,
+                  title: str(item.title).trim(),
+                  file: str(item.file),
+                  sectionRef: str(item.sectionRef),
+                  lineHint: numOrNull(item.lineHint),
+                  description: str(item.description),
+                  thesisQuote: str(item.thesisQuote),
+                  referenceEvidence: str(item.referenceEvidence),
+                  academicImpact: str(item.academicImpact),
+                  patch: rawPatch
+                    ? {
+                        targetFile: str(rawPatch.targetFile, str(item.file)),
+                        action: patchAction,
+                        targetAnchor: str(rawPatch.targetAnchor),
+                        originalSnippet: str(rawPatch.originalSnippet),
+                        replacementLatex: str(rawPatch.replacementLatex),
+                        integrationNote: str(rawPatch.integrationNote),
+                        appendixTargetFile: str(rawPatch.appendixTargetFile),
+                        appendixExtractLatex: str(rawPatch.appendixExtractLatex)
+                      }
+                    : null
+                };
+              })
+          : [];
+
+        const missingTopicsChecklist = strArr(obj.missingTopicsChecklist);
+
+        // Guard against accepting a severely truncated stub (e.g. cut off at position 443 inside executiveSummary)
+        const hasSubstantiveBody =
+          findings.length > 0 ||
+          evaluationMatrix.length > 0 ||
+          chapterCompleteness.length > 0 ||
+          formulaAudit.length > 0 ||
+          scientificValidation.length > 0;
+
+        if (executiveSummary.length < 25 || !hasSubstantiveBody) {
+          return null;
+        }
+
+        return {
+          executiveSummary,
+          readinessStatus,
+          readinessRationale: readinessRationale || executiveSummary,
+          evaluationMatrix,
+          chapterCompleteness,
+          formulaAudit,
+          scientificValidation,
+          citationAudit,
+          bibtexPatches,
+          findings,
+          missingTopicsChecklist
+        };
+      };
+
+      const tryParseAuditPayload = (
+        rawText: string
+      ): { ok: true; payload: ParsedAuditPayload; repaired: boolean } | { ok: false; error: Error } => {
+        const cleaned = cleanJsonOutput(rawText);
+        if (!cleaned) {
+          return { ok: false, error: new Error('Il modello Gemini non ha restituito output testuale (risposta vuota).') };
+        }
+
+        let firstErr: Error = new Error('Impossibile interpretare il JSON restituito dal modello.');
+
+        // Pass 1: strict native JSON.parse
+        try {
+          const direct = normalizeAndValidateAuditPayload(JSON.parse(cleaned));
+          if (direct) return { ok: true, payload: direct, repaired: false };
+        } catch (err) {
+          firstErr = err instanceof Error ? err : new Error(String(err));
+        }
+
+        // Pass 2: LaTeX backslash & literal newline sanitizer -> native JSON.parse
+        const sanitized = sanitizeLatexEscapesInJson(cleaned);
+        try {
+          const fromSanitized = normalizeAndValidateAuditPayload(JSON.parse(sanitized));
+          if (fromSanitized) return { ok: true, payload: fromSanitized, repaired: true };
+        } catch {
+          // continue to jsonrepair
+        }
+
+        // Pass 3: LaTeX sanitizer + jsonrepair (fixes unescaped quotes, trailing commas, unclosed brackets/strings)
+        try {
+          const repairedJson = jsonrepair(sanitized);
+          const fromRepaired = normalizeAndValidateAuditPayload(JSON.parse(repairedJson));
+          if (fromRepaired) return { ok: true, payload: fromRepaired, repaired: true };
+        } catch {
+          // continue to raw jsonrepair
+        }
+
+        // Pass 4: direct jsonrepair on raw cleaned text
+        try {
+          const repairedRaw = jsonrepair(cleaned);
+          const fromRawRepaired = normalizeAndValidateAuditPayload(JSON.parse(repairedRaw));
+          if (fromRawRepaired) return { ok: true, payload: fromRawRepaired, repaired: true };
+        } catch {
+          // fall through
+        }
+
+        return { ok: false, error: firstErr };
+      };
+
+      const extractUnaryInteractionText = (interaction: unknown): string => {
+        if (!interaction || typeof interaction !== 'object') return '';
+        const obj = interaction as {
+          output_text?: string;
+          outputs?: Array<{ type?: string; text?: string }>;
+        };
+        if (typeof obj.output_text === 'string' && obj.output_text.trim()) {
+          return obj.output_text.trim();
+        }
+        if (Array.isArray(obj.outputs)) {
+          return obj.outputs
+            .filter((o) => o && o.type === 'text' && typeof o.text === 'string')
+            .map((o) => o.text || '')
+            .join('')
+            .trim();
+        }
+        return '';
+      };
+
+      const repairAuditJsonWithLlm = async (brokenJson: string): Promise<ParsedAuditPayload | null> => {
+        if (clientDisconnected) return null;
+        emitStatus(
+          lang === 'it'
+            ? '3/3 · Auto-correzione automatica sintassi JSON del report...'
+            : '3/3 · Automatically repairing report JSON syntax...'
+        );
+        try {
+          const repairedInteraction = await ai.interactions.create({
+            model: 'gemini-3.5-flash-lite',
+            input:
+              `Correggi esclusivamente la sintassi JSON di questo output malformato (es. virgolette non escapate, a-capo letterali, backslash LaTeX, parentesi non chiuse) preservando tutti i contenuti, le formule, i riscontri e le patch LaTeX. Restituisci SOLO JSON valido conforme allo schema.\n\n` +
+              brokenJson.slice(0, 60_000),
+            generation_config: { max_output_tokens: 16384 },
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: AUDIT_RESPONSE_SCHEMA
+            },
+            stream: false,
+            store: false
+          });
+          const fixedText = extractUnaryInteractionText(repairedInteraction);
+          const attemptFix = tryParseAuditPayload(fixedText);
+          return attemptFix.ok ? attemptFix.payload : null;
+        } catch {
+          return null;
+        }
       };
 
       const candidateChain: Array<{
@@ -1515,14 +1969,15 @@ Principi editoriali e scientifici obbligatori:
       let modelUsed = 'gemini-4-hydrogen';
       let lastErrorMessage = 'Errore durante la verifica della tesi.';
       let lastErrorStatus: number | null = null;
+      let preferUnaryMode = false;
 
       outerLoop: for (let cIdx = 0; cIdx < candidateChain.length; cIdx++) {
         const cand = candidateChain[cIdx];
         if (cIdx > 0) {
           emitStatus(
             lang === 'it'
-              ? `2/3 · Picco di traffico su gemini-4-hydrogen: passaggio automatico a ${cand.label}...`
-              : `2/3 · High demand on gemini-4-hydrogen: switching automatically to ${cand.label}...`
+              ? `2/3 · Passaggio automatico al modello secondario ${cand.label}...`
+              : `2/3 · Switching automatically to fallback model ${cand.label}...`
           );
         }
 
@@ -1540,52 +1995,123 @@ Principi editoriali e scientifici obbligatori:
             );
           }
 
-          try {
-            const stream = await ai.interactions.create({
-              model: cand.model,
-              input: inputBlocks,
-              system_instruction: systemInstruction,
-              ...(cand.thinkingLevel ? { generation_config: { thinking_level: cand.thinkingLevel } } : {}),
-              response_format: {
-                type: 'text',
-                mime_type: 'application/json',
-                schema: AUDIT_RESPONSE_SCHEMA
-              },
-              stream: true,
-              store: false
-            });
-            let accumulated = '';
-            let completedOutputText = '';
-            let switchedToJsonStage = false;
+          const useStreaming = !preferUnaryMode && attempt === 1;
+          const genConfig = {
+            ...(cand.thinkingLevel ? { thinking_level: cand.thinkingLevel } : {}),
+            max_output_tokens: 16384
+          };
 
-            for await (const event of stream) {
-              if (clientDisconnected) return;
-              if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
-                accumulated += event.delta.text;
-                streamedChars = accumulated.length;
-                if (!switchedToJsonStage && streamedChars > 80) {
-                  switchedToJsonStage = true;
-                  emitStatus(
-                    lang === 'it'
-                      ? `3/3 · Generazione matrice formule, patch LaTeX e BibTeX (${cand.label})...`
-                      : `3/3 · Generating formula matrix, LaTeX & BibTeX patches (${cand.label})...`
+          try {
+            let candidateOutputs: string[] = [];
+
+            if (useStreaming) {
+              const stream = await ai.interactions.create({
+                model: cand.model,
+                input: inputBlocks,
+                system_instruction: systemInstruction,
+                generation_config: genConfig,
+                response_format: {
+                  type: 'text',
+                  mime_type: 'application/json',
+                  schema: AUDIT_RESPONSE_SCHEMA
+                },
+                stream: true,
+                store: false
+              });
+              let accumulated = '';
+              let completedOutputText = '';
+              let switchedToJsonStage = false;
+
+              for await (const event of stream) {
+                if (clientDisconnected) return;
+                if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
+                  accumulated += event.delta.text;
+                  streamedChars = accumulated.length;
+                  if (!switchedToJsonStage && streamedChars > 80) {
+                    switchedToJsonStage = true;
+                    emitStatus(
+                      lang === 'it'
+                        ? `3/3 · Generazione matrice formule, patch LaTeX e BibTeX (${cand.label})...`
+                        : `3/3 · Generating formula matrix, LaTeX & BibTeX patches (${cand.label})...`
+                    );
+                  }
+                } else if (event.event_type === 'interaction.completed') {
+                  const maybeText = extractUnaryInteractionText(
+                    (event as { interaction?: unknown }).interaction
                   );
-                }
-              } else if (event.event_type === 'interaction.completed') {
-                const maybeText = (event as { interaction?: { output_text?: string } }).interaction?.output_text;
-                if (typeof maybeText === 'string' && maybeText.trim()) {
-                  completedOutputText = maybeText.trim();
+                  if (maybeText && maybeText.length >= completedOutputText.length) {
+                    completedOutputText = maybeText;
+                  }
                 }
               }
+
+              // Try the longer candidate first, then the other
+              candidateOutputs = [accumulated, completedOutputText]
+                .filter((s) => s.trim().length > 0)
+                .sort((a, b) => b.length - a.length);
+            } else {
+              emitStatus(
+                lang === 'it'
+                  ? `2/3 · Rigenerazione completa in modalità sicura con ${cand.label}...`
+                  : `2/3 · Regenerating full report in safe mode with ${cand.label}...`
+              );
+              const interaction = await ai.interactions.create({
+                model: cand.model,
+                input: inputBlocks,
+                system_instruction: systemInstruction,
+                generation_config: genConfig,
+                response_format: {
+                  type: 'text',
+                  mime_type: 'application/json',
+                  schema: AUDIT_RESPONSE_SCHEMA
+                },
+                stream: false,
+                store: false
+              });
+              const unaryText = extractUnaryInteractionText(interaction);
+              streamedChars = unaryText.length;
+              if (unaryText) candidateOutputs = [unaryText];
             }
 
-            const rawOutput = cleanJsonOutput(accumulated || completedOutputText);
-            if (!rawOutput) {
+            if (candidateOutputs.length === 0) {
               throw new Error('Il modello Gemini non ha restituito output testuale (risposta vuota).');
             }
 
-            parsed = JSON.parse(rawOutput) as ParsedAuditPayload;
-            modelUsed = cIdx > 0 ? `${cand.model} (fallback)` : cand.model;
+            let parseErr: Error = new Error('JSON del report non valido o troncato.');
+            let repairedViaDeterminism = false;
+
+            for (const rawCandidate of candidateOutputs) {
+              const resParse = tryParseAuditPayload(rawCandidate);
+              if (resParse.ok) {
+                parsed = resParse.payload;
+                repairedViaDeterminism = resParse.repaired;
+                break;
+              }
+              parseErr = resParse.error;
+            }
+
+            // If deterministic repair failed on a substantial output (>= 900 chars), try silent LLM JSON repair
+            const longestRaw = candidateOutputs[0];
+            if (!parsed && longestRaw.length >= 900) {
+              const llmRepaired = await repairAuditJsonWithLlm(longestRaw);
+              if (llmRepaired) {
+                parsed = llmRepaired;
+                repairedViaDeterminism = true;
+              }
+            }
+
+            if (!parsed) {
+              // Truncated stream (e.g. cut off at pos 443) or unrecoverable JSON -> switch retries to unary mode
+              preferUnaryMode = true;
+              throw new SyntaxError(parseErr.message);
+            }
+
+            modelUsed =
+              cIdx > 0
+                ? `${cand.model} (fallback${repairedViaDeterminism ? ', auto-repaired' : ''})`
+                : repairedViaDeterminism
+                  ? `${cand.model} (auto-repaired)`
+                  : cand.model;
             break outerLoop;
           } catch (attemptErr: unknown) {
             const extracted = extractGeminiErrorDetail(attemptErr);
@@ -1600,17 +2126,28 @@ Principi editoriali e scientifici obbligatori:
               break outerLoop;
             }
 
-            const isTransient =
-              isTransientUpstreamError(lastErrorMessage, extracted.status) ||
+            const isJsonOrEmptyErr =
               attemptErr instanceof SyntaxError ||
-              /risposta vuota/i.test(lastErrorMessage);
+              /JSON|Unterminated string|Unexpected end|risposta vuota/i.test(lastErrorMessage);
+            if (isJsonOrEmptyErr) {
+              preferUnaryMode = true;
+            }
+
+            const isTransient =
+              isTransientUpstreamError(lastErrorMessage, extracted.status) || isJsonOrEmptyErr;
 
             if (isTransient && attempt < cand.maxAttempts) {
-              const delayMs = Math.round(2200 * Math.pow(1.9, attempt - 1) + Math.random() * 600);
+              const delayMs = isJsonOrEmptyErr
+                ? 1200
+                : Math.round(2200 * Math.pow(1.9, attempt - 1) + Math.random() * 600);
               emitStatus(
-                lang === 'it'
-                  ? `Picco di carico su ${cand.label}: nuovo tentativo (${attempt + 1}/${cand.maxAttempts}) tra ${Math.ceil(delayMs / 1000)}s...`
-                  : `High demand on ${cand.label}: retrying (${attempt + 1}/${cand.maxAttempts}) in ${Math.ceil(delayMs / 1000)}s...`
+                isJsonOrEmptyErr
+                  ? lang === 'it'
+                    ? `JSON incompleto o interrotto: auto-ripristino e nuovo tentativo (${attempt + 1}/${cand.maxAttempts})...`
+                    : `Incomplete/malformed JSON: auto-recovering (${attempt + 1}/${cand.maxAttempts})...`
+                  : lang === 'it'
+                    ? `Picco di carico su ${cand.label}: nuovo tentativo (${attempt + 1}/${cand.maxAttempts}) tra ${Math.ceil(delayMs / 1000)}s...`
+                    : `High demand on ${cand.label}: retrying (${attempt + 1}/${cand.maxAttempts}) in ${Math.ceil(delayMs / 1000)}s...`
               );
               await new Promise((r) => setTimeout(r, delayMs));
               continue;
@@ -1634,6 +2171,7 @@ Principi editoriali e scientifici obbligatori:
           lastErrorStatus === 403 ||
           lastErrorStatus === 401 ||
           /API_KEY_INVALID|API key not valid|PERMISSION_DENIED|\b403\b/i.test(lastErrorMessage);
+        const isJsonErr = /JSON|Unterminated string|Unexpected end/i.test(lastErrorMessage);
         const statusCode = isAuth ? 403 : isRateLimit ? 429 : isHighDemand ? 503 : lastErrorStatus || 502;
         const friendlyMsg = isAuth
           ? lang === 'it'
@@ -1647,7 +2185,11 @@ Principi editoriali e scientifici obbligatori:
               ? lang === 'it'
                 ? 'Quota temporanea Gemini esaurita (429). Attendi qualche secondo o verifica la chiave API nel pannello Settings > Secrets.'
                 : 'Gemini quota temporarily exhausted (429). Wait briefly or check your API key in Settings > Secrets.'
-              : lastErrorMessage;
+              : isJsonErr
+                ? lang === 'it'
+                  ? 'La risposta JSON del modello è stata troncata ripetutamente anche dopo auto-riparazione. Clicca "Riprova Verifica" oppure seleziona un focus mirato (es. Formule & Riferimenti) o escludi il PDF allegato.'
+                  : 'Model JSON output was repeatedly truncated even after auto-repair. Click "Retry Audit" or run with a targeted focus.'
+                : lastErrorMessage;
         failRequest(statusCode, friendlyMsg);
         return;
       }
@@ -1661,39 +2203,19 @@ Principi editoriali e scientifici obbligatori:
         modelUsed,
         includedPdfName,
         includedGroundTruth: includeGroundTruth && Boolean(groundTruthText),
-        executiveSummary: parsed.executiveSummary || '',
-        readinessStatus: parsed.readinessStatus || 'minor_revisions',
-        readinessRationale: parsed.readinessRationale || '',
-        evaluationMatrix: Array.isArray(parsed.evaluationMatrix) ? parsed.evaluationMatrix : [],
+        executiveSummary: parsed.executiveSummary,
+        readinessStatus: parsed.readinessStatus,
+        readinessRationale: parsed.readinessRationale,
+        evaluationMatrix: parsed.evaluationMatrix,
         staticSummary,
-        findings: Array.isArray(parsed.findings)
-          ? parsed.findings.map((f, idx) => ({
-              ...f,
-              id: f.id || `finding-${idx + 1}`,
-              lineHint: typeof f.lineHint === 'number' && f.lineHint > 0 ? f.lineHint : null
-            }))
-          : [],
-        missingTopicsChecklist: Array.isArray(parsed.missingTopicsChecklist) ? parsed.missingTopicsChecklist : [],
+        findings: parsed.findings,
+        missingTopicsChecklist: parsed.missingTopicsChecklist,
         groundTruthHighlightsUsed: groundTruthHighlights,
-        chapterCompleteness: Array.isArray(parsed.chapterCompleteness)
-          ? parsed.chapterCompleteness.map((c, idx) => ({ ...c, id: c.id || `ch-${idx + 1}` }))
-          : [],
-        formulaAudit: Array.isArray(parsed.formulaAudit)
-          ? parsed.formulaAudit.map((fm, idx) => ({
-              ...fm,
-              id: fm.id || `formula-${idx + 1}`,
-              lineHint: typeof fm.lineHint === 'number' && fm.lineHint > 0 ? fm.lineHint : null
-            }))
-          : [],
-        scientificValidation: Array.isArray(parsed.scientificValidation)
-          ? parsed.scientificValidation.map((sv, idx) => ({ ...sv, id: sv.id || `val-${idx + 1}` }))
-          : [],
-        citationAudit: Array.isArray(parsed.citationAudit)
-          ? parsed.citationAudit.map((ci, idx) => ({ ...ci, id: ci.id || `cite-${idx + 1}` }))
-          : [],
-        bibtexPatches: Array.isArray(parsed.bibtexPatches)
-          ? parsed.bibtexPatches.map((bp, idx) => ({ ...bp, id: bp.id || `bib-${idx + 1}` }))
-          : []
+        chapterCompleteness: parsed.chapterCompleteness,
+        formulaAudit: parsed.formulaAudit,
+        scientificValidation: parsed.scientificValidation,
+        citationAudit: parsed.citationAudit,
+        bibtexPatches: parsed.bibtexPatches
       };
 
       if (heartbeatTimer) {

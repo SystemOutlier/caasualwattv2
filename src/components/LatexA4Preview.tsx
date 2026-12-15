@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import katex from 'katex';
 import {
   Play,
@@ -14,7 +14,10 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
-  Wand2
+  Wand2,
+  ExternalLink,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import type { CompileDiagnostic, CompileResult } from '../types/thesisAudit';
 import { normalizeLatexAccents } from '../utils/latexStudioEngine';
@@ -24,6 +27,7 @@ interface LatexA4PreviewProps {
   compileResult: CompileResult | null;
   isCompiling: boolean;
   isFixingWarnings?: boolean;
+  isExpanded?: boolean;
   resolvedFallbackLatex: string;
   imageAssets: Record<string, string>;
   drivePdfBlobUrl: string | null;
@@ -32,6 +36,9 @@ interface LatexA4PreviewProps {
   isLoadingDrivePdf: boolean;
   onRecompile: () => void;
   onFixAllWarnings?: () => void;
+  warningFixBanner?: { text: string; tone: 'success' | 'warning' | 'info' } | null;
+  onDismissFixBanner?: () => void;
+  onToggleExpand?: () => void;
   onJumpToDiagnostic: (diag: CompileDiagnostic) => void;
   onLoadDrivePdf?: () => void;
 }
@@ -580,6 +587,7 @@ export const LatexA4Preview: React.FC<LatexA4PreviewProps> = ({
   compileResult,
   isCompiling,
   isFixingWarnings = false,
+  isExpanded = false,
   resolvedFallbackLatex,
   imageAssets,
   drivePdfBlobUrl,
@@ -588,6 +596,9 @@ export const LatexA4Preview: React.FC<LatexA4PreviewProps> = ({
   isLoadingDrivePdf,
   onRecompile,
   onFixAllWarnings,
+  warningFixBanner,
+  onDismissFixBanner,
+  onToggleExpand,
   onJumpToDiagnostic,
   onLoadDrivePdf
 }) => {
@@ -596,6 +607,13 @@ export const LatexA4Preview: React.FC<LatexA4PreviewProps> = ({
   const [previewMode, setPreviewMode] = useState<'compiled' | 'drive_pdf'>('compiled');
   const [zoom, setZoom] = useState<number>(100);
   const [showLog, setShowLog] = useState<boolean>(false);
+  const popoutBlobUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (warningFixBanner) {
+      setShowLog(true);
+    }
+  }, [warningFixBanner]);
 
   const nativePdfUrl = useMemo(() => {
     if (!compileResult?.pdfBase64) return null;
@@ -618,6 +636,15 @@ export const LatexA4Preview: React.FC<LatexA4PreviewProps> = ({
     };
   }, [nativePdfUrl]);
 
+  useEffect(() => {
+    return () => {
+      if (popoutBlobUrlRef.current) {
+        URL.revokeObjectURL(popoutBlobUrlRef.current);
+        popoutBlobUrlRef.current = null;
+      }
+    };
+  }, []);
+
   const effectiveLatex = compileResult?.resolvedLatex || resolvedFallbackLatex;
   const typeset = useMemo(
     () => buildTypesetDocument(effectiveLatex, imageAssets),
@@ -637,6 +664,54 @@ export const LatexA4Preview: React.FC<LatexA4PreviewProps> = ({
     a.href = nativePdfUrl;
     a.download = (compileResult?.mainFile || 'tesi.tex').replace(/\.tex$/i, '.pdf');
     a.click();
+  };
+
+  const activeDirectPdfUrl =
+    previewMode === 'drive_pdf' ? drivePdfBlobUrl : nativePdfUrl;
+
+  const handleOpenPreviewInNewTab = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (activeDirectPdfUrl) {
+      e.currentTarget.href = activeDirectPdfUrl;
+      return;
+    }
+    const sheetEl = document.getElementById('latex-a4-printable-sheet');
+    const sheetHtml = sheetEl ? sheetEl.outerHTML : '<p>Nessuna anteprima disponibile.</p>';
+    const headStyles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+      .map((el) => el.outerHTML)
+      .join('\n');
+    const title = (compileResult?.mainFile || 'Anteprima LaTeX').replace(/[<>&"]/g, '');
+    const standaloneHtml = `<!doctype html>
+<html lang="${lang}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${title} — Anteprima A4</title>
+${headStyles}
+<style>
+  body { margin: 0; background: #0f172a; padding: 24px 16px 48px; }
+  .popout-bar { max-width: 794px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #e2e8f0; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 13px; }
+  .popout-btn { background: #10b981; color: #020617; border: 0; border-radius: 8px; padding: 7px 14px; font-weight: 700; font-size: 12px; cursor: pointer; }
+  .popout-wrap { display: flex; justify-content: center; }
+  #latex-a4-printable-sheet { transform: none !important; }
+  @media print { .popout-bar { display: none !important; } body { background: #fff; padding: 0; } #latex-a4-printable-sheet { box-shadow: none !important; border: 0 !important; } }
+</style>
+</head>
+<body>
+  <div class="popout-bar">
+    <span><strong>${title}</strong></span>
+    <button class="popout-btn" onclick="window.print()">${isIt ? 'Stampa / Salva PDF' : 'Print / Save PDF'}</button>
+  </div>
+  <div class="popout-wrap">${sheetHtml}</div>
+</body>
+</html>`;
+
+    if (popoutBlobUrlRef.current) {
+      URL.revokeObjectURL(popoutBlobUrlRef.current);
+    }
+    const blob = new Blob([standaloneHtml], { type: 'text/html;charset=utf-8' });
+    const nextUrl = URL.createObjectURL(blob);
+    popoutBlobUrlRef.current = nextUrl;
+    e.currentTarget.href = nextUrl;
   };
 
   return (
@@ -772,6 +847,45 @@ export const LatexA4Preview: React.FC<LatexA4PreviewProps> = ({
               <span className="hidden xl:inline">{isIt ? 'Stampa PDF' : 'Print PDF'}</span>
             </button>
           )}
+
+          <a
+            href={activeDirectPdfUrl || '#preview-tab'}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={handleOpenPreviewInNewTab}
+            title={
+              activeDirectPdfUrl
+                ? isIt
+                  ? 'Apri PDF nativo in una nuova scheda'
+                  : 'Open native PDF in new tab'
+                : isIt
+                  ? 'Apri anteprima A4 in una nuova scheda'
+                  : 'Open A4 preview in new tab'
+            }
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-800 hover:border-slate-700 text-xs text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="hidden 2xl:inline">{isIt ? 'Nuova scheda' : 'New tab'}</span>
+          </a>
+
+          {onToggleExpand && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              title={
+                isExpanded
+                  ? isIt
+                    ? 'Esci da schermo intero (Esc)'
+                    : 'Exit fullscreen (Esc)'
+                  : isIt
+                    ? 'Espandi anteprima a schermo intero'
+                    : 'Expand preview fullscreen'
+              }
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-800 hover:border-slate-700 text-xs text-slate-300 hover:text-white cursor-pointer"
+            >
+              {isExpanded ? <Minimize2 className="w-3.5 h-3.5 text-emerald-400" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            </button>
+          )}
         </div>
       </div>
 
@@ -794,7 +908,30 @@ export const LatexA4Preview: React.FC<LatexA4PreviewProps> = ({
 
       {/* Collapsible Compile Diagnostics & Raw Log Drawer */}
       {showLog && (
-        <div className="border-b border-slate-800 bg-slate-900/95 max-h-56 overflow-y-auto p-3 space-y-2 shrink-0">
+        <div className="border-b border-slate-800 bg-slate-900/95 max-h-64 overflow-y-auto p-3 space-y-2 shrink-0">
+          {warningFixBanner && (
+            <div
+              className={`flex items-start justify-between gap-2 px-2.5 py-2 rounded-md border text-[11px] leading-snug ${
+                warningFixBanner.tone === 'success'
+                  ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-200'
+                  : warningFixBanner.tone === 'warning'
+                    ? 'bg-amber-950/50 border-amber-500/40 text-amber-200'
+                    : 'bg-slate-950 border-slate-700 text-slate-300'
+              }`}
+            >
+              <span>{warningFixBanner.text}</span>
+              {onDismissFixBanner && (
+                <button
+                  type="button"
+                  onClick={onDismissFixBanner}
+                  className="text-slate-400 hover:text-white cursor-pointer px-1 shrink-0"
+                  aria-label="Chiudi avviso"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          )}
           {compileResult && compileResult.diagnostics.length > 0 ? (
             <div className="space-y-1.5">
               {onFixAllWarnings && (

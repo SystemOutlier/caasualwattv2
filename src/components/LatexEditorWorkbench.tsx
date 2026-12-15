@@ -29,7 +29,9 @@ import {
   HardDrive,
   Cloud,
   Save,
-  BookMarked
+  BookMarked,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import {
   clearDriveAccessToken,
@@ -45,6 +47,11 @@ import {
   FormulaAuditMatrixPanel,
   ValidationAndBibPanel
 } from './ThesisScientificAuditPanels';
+import {
+  AUDIT_INSTRUCTION_PRESETS,
+  DEFAULT_AUDIT_PRESET_IDS,
+  ThesisAuditConfigPanel
+} from './ThesisAuditConfigPanel';
 import {
   applyLatexPatchToContent,
   buildAuditMarkdownReport,
@@ -65,11 +72,13 @@ import {
   type LocalPcFolderLoadResult
 } from '../utils/localPcFolderLoader';
 import type {
+  AuditInstructionPresetId,
   BibtexPatchItem,
   ChapterCompletenessItem,
   CompilerCapabilities,
   CompileDiagnostic,
   CompileResult,
+  CustomGroundTruthFile,
   DriveFolderScanResult,
   FormulaAuditItem,
   LoadedDriveProjectPayload,
@@ -154,12 +163,54 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
   const [compileResult, setCompileResult] = useState<CompileResult | null>(null);
   const [isCompiling, setIsCompiling] = useState(false);
   const [isFixingWarnings, setIsFixingWarnings] = useState(false);
+  const [warningFixBanner, setWarningFixBanner] = useState<{
+    text: string;
+    tone: 'success' | 'warning' | 'info';
+  } | null>(null);
   const [drivePdfBlobUrl, setDrivePdfBlobUrl] = useState<string | null>(null);
   const [isLoadingDrivePdf, setIsLoadingDrivePdf] = useState(false);
 
   // Audit state
   const [auditFocus, setAuditFocus] = useState<ThesisAuditFocus>('full');
   const [includeGroundTruth, setIncludeGroundTruth] = useState<boolean>(true);
+  const [isAuditConfigOpen, setIsAuditConfigOpen] = useState<boolean>(true);
+  const [selectedAuditPresets, setSelectedAuditPresets] = useState<AuditInstructionPresetId[]>(() => {
+    try {
+      const saved = localStorage.getItem('casualwatt_audit_presets_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const validIds = new Set(AUDIT_INSTRUCTION_PRESETS.map((p) => p.id));
+          return parsed.filter((id): id is AuditInstructionPresetId => typeof id === 'string' && validIds.has(id as AuditInstructionPresetId));
+        }
+      }
+    } catch {
+      // ignore invalid storage
+    }
+    return DEFAULT_AUDIT_PRESET_IDS;
+  });
+  const [customAuditInstructions, setCustomAuditInstructions] = useState<string>(() => {
+    try {
+      return localStorage.getItem('casualwatt_audit_custom_instructions_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [selectedGroundTruthIds, setSelectedGroundTruthIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('casualwatt_audit_gt_ids_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((id): id is string => typeof id === 'string');
+        }
+      }
+    } catch {
+      // ignore invalid storage
+    }
+    return [];
+  });
+  const [customGroundTruthFiles, setCustomGroundTruthFiles] = useState<CustomGroundTruthFile[]>([]);
   const [isRunningAudit, setIsRunningAudit] = useState(false);
   const [auditStageLabel, setAuditStageLabel] = useState<string>('');
   const [auditError, setAuditError] = useState<string | null>(null);
@@ -176,9 +227,11 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [expandedFindings, setExpandedFindings] = useState<Record<string, boolean>>({});
   const [showDriveExportDrawer, setShowDriveExportDrawer] = useState(false);
+  const [expandedStudioPane, setExpandedStudioPane] = useState<'none' | 'editor' | 'preview'>('none');
 
   const codeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const localFolderInputRef = useRef<HTMLInputElement | null>(null);
+  const editorPopoutBlobUrlRef = useRef<string | null>(null);
   const hasAutoScannedRef = useRef(false);
 
   const attachDirInputRef = useCallback((el: HTMLInputElement | null) => {
@@ -215,22 +268,103 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
     return unsub;
   }, []);
 
-  // Fetch compiler capabilities once
+  // Fetch compiler capabilities & Ground Truth catalog once
   useEffect(() => {
     fetch('/api/thesis-audit/capabilities')
       .then((r) => (r.ok ? r.json() : null))
       .then((data: CompilerCapabilities | null) => {
-        if (data) setCapabilities(data);
+        if (!data) return;
+        setCapabilities(data);
+        const catalog = data.groundTruthSources || [];
+        if (catalog.length > 0) {
+          const validIds = new Set(catalog.map((s) => s.id));
+          let hasSaved = false;
+          try {
+            hasSaved = localStorage.getItem('casualwatt_audit_gt_ids_v1') !== null;
+          } catch {
+            hasSaved = false;
+          }
+          setSelectedGroundTruthIds((prev) => {
+            if (!hasSaved) {
+              return catalog.filter((s) => s.defaultSelected).map((s) => s.id);
+            }
+            return prev.filter((id) => validIds.has(id));
+          });
+        }
       })
       .catch(() => undefined);
   }, []);
 
-  // Cleanup Drive PDF object URL on unmount or change
+  // Persist user audit instruction presets & custom instructions
+  useEffect(() => {
+    try {
+      localStorage.setItem('casualwatt_audit_presets_v1', JSON.stringify(selectedAuditPresets));
+    } catch {
+      // ignore storage quota
+    }
+  }, [selectedAuditPresets]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('casualwatt_audit_custom_instructions_v1', customAuditInstructions);
+    } catch {
+      // ignore storage quota
+    }
+  }, [customAuditInstructions]);
+
+  const handleChangeSelectedGroundTruthIds = useCallback((next: string[]) => {
+    setSelectedGroundTruthIds(next);
+    try {
+      localStorage.setItem('casualwatt_audit_gt_ids_v1', JSON.stringify(next));
+    } catch {
+      // ignore storage quota
+    }
+  }, []);
+
+  const handleAddCustomGroundTruthFiles = useCallback(
+    (incoming: CustomGroundTruthFile[]) => {
+      setCustomGroundTruthFiles((prev) => {
+        const merged = [...prev, ...incoming].slice(0, 8);
+        return merged;
+      });
+      setIncludeGroundTruth(true);
+      showToast(
+        isIt
+          ? `Aggiunte ${incoming.length} fonti Ground Truth dal PC.`
+          : `Added ${incoming.length} custom Ground Truth file(s) from PC.`
+      );
+    },
+    [isIt, showToast]
+  );
+
+  const handleRemoveCustomGroundTruthFile = useCallback((id: string) => {
+    setCustomGroundTruthFiles((prev) => prev.filter((f) => f.id !== id));
+  }, []);
+
+  // Cleanup Drive PDF & popout object URLs on unmount or change
   useEffect(() => {
     return () => {
       if (drivePdfBlobUrl) URL.revokeObjectURL(drivePdfBlobUrl);
     };
   }, [drivePdfBlobUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (editorPopoutBlobUrlRef.current) {
+        URL.revokeObjectURL(editorPopoutBlobUrlRef.current);
+        editorPopoutBlobUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (expandedStudioPane === 'none') return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpandedStudioPane('none');
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [expandedStudioPane]);
 
   const handleTokenExpired = useCallback(() => {
     clearDriveAccessToken();
@@ -280,11 +414,15 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
   };
 
   const handleCompileProject = useCallback(
-    async (overrideMain?: string, overrideFiles?: Record<string, string>, overrideAssets?: Record<string, string>) => {
+    async (
+      overrideMain?: string,
+      overrideFiles?: Record<string, string>,
+      overrideAssets?: Record<string, string>
+    ): Promise<CompileResult | null> => {
       const targetMain = overrideMain || mainTexPath || activeFilePath;
       const filesMap = overrideFiles || workingFiles;
       const assetsMap = overrideAssets || imageAssets;
-      if (!targetMain || !filesMap[targetMain]) return;
+      if (!targetMain || !filesMap[targetMain]) return null;
 
       setIsCompiling(true);
       try {
@@ -303,9 +441,11 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
         }
         const data = (await res.json()) as CompileResult;
         setCompileResult(data);
+        return data;
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         showToast(msg);
+        return null;
       } finally {
         setIsCompiling(false);
       }
@@ -723,7 +863,9 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
 
   const handleFixAllLatexWarnings = async () => {
     if (isFixingWarnings || Object.keys(workingFiles).length === 0) return;
+    const beforeDiagsCount = compileResult?.diagnostics.length ?? 0;
     setIsFixingWarnings(true);
+    setWarningFixBanner(null);
     try {
       const res = await fetch('/api/thesis-audit/fix-warnings', {
         method: 'POST',
@@ -732,6 +874,7 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
           mainFile: mainTexPath || activeFilePath,
           files: workingFiles,
           diagnostics: compileResult?.diagnostics || [],
+          rawLog: compileResult?.rawLog || '',
           lang
         })
       });
@@ -744,16 +887,18 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
         updatedFiles: Record<string, string>;
         changedFiles: string[];
         appliedFixes: Array<{ file: string; reason: string }>;
+        phase2Note?: string | null;
         summary: string;
       };
 
       if (!data.changedFiles || data.changedFiles.length === 0) {
-        showToast(
+        const msg =
           data.summary ||
-            (isIt
-              ? 'Nessuna modifica automatica necessaria: i warning rimanenti dipendono da file esterni non caricati.'
-              : 'No automatic changes needed.')
-        );
+          (isIt
+            ? 'Nessuna modifica automatica applicata sui file caricati.'
+            : 'No automatic changes applied to loaded files.');
+        setWarningFixBanner({ text: msg, tone: data.phase2Note ? 'warning' : 'info' });
+        showToast(msg);
         return;
       }
 
@@ -787,18 +932,27 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
       }
 
       if (primaryChanged) setActiveFilePath(primaryChanged);
-      showToast(
-        `${data.summary} (${isIt ? 'Annulla disponibile nello Studio' : 'Undo available in Studio'})`
-      );
-      await handleCompileProject(mainTexPath || primaryChanged, nextFiles, imageAssets);
+      const recompiled = await handleCompileProject(mainTexPath || primaryChanged, nextFiles, imageAssets);
+      const afterDiagsCount = recompiled?.diagnostics.length ?? 0;
+
+      const deltaMsg = isIt
+        ? `${data.summary} Avvisi: ${beforeDiagsCount} → ${afterDiagsCount}.${data.phase2Note ? ` ${data.phase2Note}` : ''}`
+        : `${data.summary} Diagnostics: ${beforeDiagsCount} → ${afterDiagsCount}.${data.phase2Note ? ` ${data.phase2Note}` : ''}`;
+
+      setWarningFixBanner({
+        text: deltaMsg,
+        tone: afterDiagsCount === 0 || afterDiagsCount < beforeDiagsCount ? 'success' : 'warning'
+      });
+      showToast(deltaMsg);
     } catch (err: unknown) {
-      showToast(
+      const msg =
         err instanceof Error
           ? err.message
           : isIt
             ? 'Errore durante la correzione automatica dei warning LaTeX.'
-            : 'Failed to auto-fix LaTeX warnings.'
-      );
+            : 'Failed to auto-fix LaTeX warnings.';
+      setWarningFixBanner({ text: msg, tone: 'warning' });
+      showToast(msg);
     } finally {
       setIsFixingWarnings(false);
     }
@@ -866,6 +1020,10 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
           folderName: scanResult.folderName,
           focus: auditFocus,
           includeGroundTruth,
+          instructionPresets: selectedAuditPresets,
+          customInstructions: customAuditInstructions.trim(),
+          selectedGroundTruthIds,
+          customGroundTruthFiles: customGroundTruthFiles.map(({ name, content }) => ({ name, content })),
           lang,
           streamProgress: true,
           texFiles: texPayload,
@@ -1681,6 +1839,143 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const handleOpenEditorInNewTab = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    const escapeHtml = (s: string) =>
+      s
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    const revokePrev = () => {
+      if (editorPopoutBlobUrlRef.current) {
+        URL.revokeObjectURL(editorPopoutBlobUrlRef.current);
+        editorPopoutBlobUrlRef.current = null;
+      }
+    };
+
+    // In Visual mode: if native compiled PDF is available, open the native PDF directly in a new tab;
+    // otherwise open the rendered A4 + KaTeX Visual document cleanly in a new tab.
+    if (editorMode === 'visual') {
+      if (compileResult?.pdfBase64) {
+        try {
+          const binary = atob(compileResult.pdfBase64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          revokePrev();
+          const pdfUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+          editorPopoutBlobUrlRef.current = pdfUrl;
+          e.currentTarget.href = pdfUrl;
+          return;
+        } catch {
+          // fall back to HTML A4 sheet
+        }
+      }
+      if (drivePdfBlobUrl && !activeFilePath) {
+        e.currentTarget.href = drivePdfBlobUrl;
+        return;
+      }
+      const sheetEl = document.getElementById('latex-a4-printable-sheet');
+      const headStyles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+        .map((el) => el.outerHTML)
+        .join('\n');
+      const safeTitle = escapeHtml(activeFilePath || mainTexPath || 'Visual Editor');
+      const bodyMarkup = sheetEl
+        ? sheetEl.outerHTML
+        : `<pre style="white-space:pre-wrap;font-family:Georgia,serif;line-height:1.7;">${escapeHtml(activeContent)}</pre>`;
+      const visualHtml = `<!doctype html>
+<html lang="${lang}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${safeTitle} — Visual Editor</title>
+${headStyles}
+<style>
+  body { margin: 0; background: #0f172a; padding: 24px 16px 48px; }
+  .bar { max-width: 794px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: space-between; color: #e2e8f0; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 13px; }
+  .btn { background: #10b981; color: #020617; border: 0; border-radius: 8px; padding: 7px 14px; font-weight: 700; font-size: 12px; cursor: pointer; }
+  .wrap { display: flex; justify-content: center; }
+  #latex-a4-printable-sheet { transform: none !important; }
+  @media print { .bar { display: none !important; } body { background: #fff; padding: 0; } #latex-a4-printable-sheet { box-shadow: none !important; border: 0 !important; } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <span><strong>${safeTitle}</strong> · Visual Editor</span>
+    <button class="btn" onclick="window.print()">${isIt ? 'Stampa / Salva PDF' : 'Print / Save PDF'}</button>
+  </div>
+  <div class="wrap">${bodyMarkup}</div>
+</body>
+</html>`;
+      revokePrev();
+      const url = URL.createObjectURL(new Blob([visualHtml], { type: 'text/html;charset=utf-8' }));
+      editorPopoutBlobUrlRef.current = url;
+      e.currentTarget.href = url;
+      return;
+    }
+
+    // In LaTeX Code mode: open a crisp, line-numbered full-screen code viewer in a new tab
+    const safeFile = escapeHtml(activeFilePath || mainTexPath || 'documento.tex');
+    const lines = (activeContent || '').split('\n');
+    const numberedRows = lines
+      .map(
+        (line, idx) =>
+          `<div class="ln"><span class="no">${idx + 1}</span><span class="tx">${escapeHtml(line) || '&nbsp;'}</span></div>`
+      )
+      .join('');
+    const jsonRawForCopy = JSON.stringify(activeContent || '').replace(/<\/script/gi, '<\\/script');
+    const codeHtml = `<!doctype html>
+<html lang="${lang}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${safeFile} — Codice LaTeX</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #020617; color: #e2e8f0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; background: #0f172a; border-bottom: 1px solid #1e293b; font-family: ui-sans-serif, system-ui, sans-serif; }
+  .meta { font-size: 13px; color: #f8fafc; font-weight: 600; }
+  .sub { font-size: 12px; color: #94a3b8; margin-left: 10px; font-weight: 400; }
+  .actions { display: flex; gap: 8px; }
+  button { background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  button.primary { background: #10b981; color: #020617; border-color: #10b981; }
+  main { padding: 14px 0 40px; overflow-x: auto; font-size: 13px; line-height: 1.55; }
+  .ln { display: flex; padding: 0 16px; }
+  .ln:hover { background: rgba(30, 41, 59, 0.55); }
+  .no { width: 52px; flex-shrink: 0; text-align: right; padding-right: 16px; color: #475569; user-select: none; font-variant-numeric: tabular-nums; }
+  .tx { white-space: pre; color: #f1f5f9; }
+</style>
+</head>
+<body>
+  <header>
+    <div><span class="meta">${safeFile}</span><span class="sub">${lines.length} ${isIt ? 'righe' : 'lines'}</span></div>
+    <div class="actions">
+      <button id="copyBtn" class="primary">${isIt ? 'Copia LaTeX' : 'Copy LaTeX'}</button>
+      <button id="dlBtn">${isIt ? 'Scarica file' : 'Download'}</button>
+    </div>
+  </header>
+  <main>${numberedRows}</main>
+  <script>
+    const raw = ${jsonRawForCopy};
+    document.getElementById('copyBtn').onclick = async () => {
+      try { await navigator.clipboard.writeText(raw); document.getElementById('copyBtn').textContent = '${isIt ? 'Copiato!' : 'Copied!'}'; } catch {}
+    };
+    document.getElementById('dlBtn').onclick = () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([raw], { type: 'application/x-tex;charset=utf-8' }));
+      a.download = ${JSON.stringify((activeFilePath || 'documento.tex').split('/').pop() || 'documento.tex')};
+      a.click();
+    };
+  </script>
+</body>
+</html>`;
+    revokePrev();
+    const codeUrl = URL.createObjectURL(new Blob([codeHtml], { type: 'text/html;charset=utf-8' }));
+    editorPopoutBlobUrlRef.current = codeUrl;
+    e.currentTarget.href = codeUrl;
+  };
+
   const outlineItems = useMemo(() => extractLatexOutline(workingFiles), [workingFiles]);
 
   const modifiedPaths = useMemo(() => {
@@ -2403,27 +2698,52 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
                 </select>
               </div>
 
-              <div className="flex items-end pb-1">
-                <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={includeGroundTruth}
-                    onChange={(e) => setIncludeGroundTruth(e.target.checked)}
-                    className="mt-0.5 accent-emerald-500 rounded"
-                  />
-                  <span className="text-slate-300 leading-snug">
-                    <strong className="text-white block">
-                      {isIt ? 'Confronto con Ground Truth locale' : 'Cross-check Local Ground Truth'}
-                    </strong>
-                    <span className="text-slate-400">
-                      {isIt
-                        ? `${capabilities?.localResultDatasetsCount ?? 0} dataset certificati + capitoli locali`
-                        : `${capabilities?.localResultDatasetsCount ?? 0} verified datasets + local chapters`}
+              <div className="flex items-end pb-0.5">
+                <div className="w-full flex items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2">
+                  <label className="flex items-center gap-2 cursor-pointer select-none min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={includeGroundTruth}
+                      onChange={(e) => setIncludeGroundTruth(e.target.checked)}
+                      className="accent-emerald-500 rounded shrink-0"
+                    />
+                    <span className="text-slate-200 font-semibold truncate">
+                      {isIt ? 'Ground Truth attiva' : 'Ground Truth active'}
                     </span>
-                  </span>
-                </label>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setIsAuditConfigOpen((prev) => !prev)}
+                    className="text-[11px] font-medium text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+                  >
+                    {includeGroundTruth
+                      ? `${selectedGroundTruthIds.length + customGroundTruthFiles.length} ${isIt ? 'fonti' : 'sources'}`
+                      : isIt
+                        ? 'Disattivata'
+                        : 'Off'}
+                  </button>
+                </div>
               </div>
             </div>
+
+            {/* Configurable Audit Instructions & Ground Truth Selector */}
+            <ThesisAuditConfigPanel
+              lang={lang}
+              isOpen={isAuditConfigOpen}
+              onToggleOpen={() => setIsAuditConfigOpen((prev) => !prev)}
+              selectedPresets={selectedAuditPresets}
+              onChangePresets={setSelectedAuditPresets}
+              customInstructions={customAuditInstructions}
+              onChangeCustomInstructions={setCustomAuditInstructions}
+              includeGroundTruth={includeGroundTruth}
+              onToggleIncludeGroundTruth={setIncludeGroundTruth}
+              availableGroundTruthSources={capabilities?.groundTruthSources || []}
+              selectedGroundTruthIds={selectedGroundTruthIds}
+              onChangeSelectedGroundTruthIds={handleChangeSelectedGroundTruthIds}
+              customGroundTruthFiles={customGroundTruthFiles}
+              onAddCustomGroundTruthFiles={handleAddCustomGroundTruthFiles}
+              onRemoveCustomGroundTruthFile={handleRemoveCustomGroundTruthFile}
+            />
 
             {/* Progress / Error / File Table */}
             {isRunningAudit && (
@@ -3453,7 +3773,13 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
           </aside>
 
           {/* CENTER PANE: Dual-Mode Editor (Visual WYSIWYM | LaTeX Code) */}
-          <div className="lg:col-span-5 flex flex-col border-b lg:border-b-0 border-slate-800 max-h-[780px]">
+          <div
+            className={
+              expandedStudioPane === 'editor'
+                ? 'fixed inset-4 z-50 flex flex-col rounded-xl border border-slate-700 bg-slate-950 shadow-2xl overflow-hidden'
+                : 'lg:col-span-5 flex flex-col border-b lg:border-b-0 border-slate-800 max-h-[780px]'
+            }
+          >
             {/* Editor Mode Switcher Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-800 bg-slate-900/95 shrink-0">
               <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-xs">
@@ -3494,13 +3820,52 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
                   <button
                     type="button"
                     onClick={handleResetActiveFile}
-                    title={isIt ? 'Ripristina versione originale da Drive' : 'Reset to Drive original'}
+                    title={isIt ? 'Ripristina versione originale' : 'Reset to original'}
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-800 hover:border-slate-700 text-xs text-amber-300 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span className="hidden xl:inline">Reset</span>
                   </button>
                 )}
+                <a
+                  href="#open-editor-tab"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={handleOpenEditorInNewTab}
+                  title={
+                    editorMode === 'visual'
+                      ? isIt
+                        ? 'Apri Visual Editor / PDF nativo in una nuova scheda'
+                        : 'Open Visual Editor / Native PDF in a new tab'
+                      : isIt
+                        ? 'Apri Codice LaTeX in una nuova scheda'
+                        : 'Open LaTeX Code in a new tab'
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-800 hover:border-slate-700 text-xs text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="hidden 2xl:inline">{isIt ? 'Nuova scheda' : 'New tab'}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setExpandedStudioPane((p) => (p === 'editor' ? 'none' : 'editor'))}
+                  title={
+                    expandedStudioPane === 'editor'
+                      ? isIt
+                        ? 'Riduci schermata (Esc)'
+                        : 'Exit fullscreen (Esc)'
+                      : isIt
+                        ? 'Espandi editor a schermo intero'
+                        : 'Expand editor fullscreen'
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-800 hover:border-slate-700 text-xs text-slate-300 hover:text-white cursor-pointer"
+                >
+                  {expandedStudioPane === 'editor' ? (
+                    <Minimize2 className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
               </div>
             </div>
 
@@ -3562,12 +3927,19 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
           </div>
 
           {/* RIGHT PANE: Overleaf-Style Recompile & A4 / Native PDF Preview */}
-          <div className="lg:col-span-4 max-h-[780px] flex flex-col">
+          <div
+            className={
+              expandedStudioPane === 'preview'
+                ? 'fixed inset-4 z-50 flex flex-col rounded-xl border border-slate-700 bg-slate-950 shadow-2xl overflow-hidden'
+                : 'lg:col-span-4 max-h-[780px] flex flex-col'
+            }
+          >
             <LatexA4Preview
               lang={lang}
               compileResult={compileResult}
               isCompiling={isCompiling}
               isFixingWarnings={isFixingWarnings}
+              isExpanded={expandedStudioPane === 'preview'}
               resolvedFallbackLatex={workingFiles[mainTexPath] || activeContent}
               imageAssets={imageAssets}
               drivePdfBlobUrl={drivePdfBlobUrl}
@@ -3584,6 +3956,9 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
               isLoadingDrivePdf={isLoadingDrivePdf}
               onRecompile={() => void handleCompileProject()}
               onFixAllWarnings={() => void handleFixAllLatexWarnings()}
+              warningFixBanner={warningFixBanner}
+              onDismissFixBanner={() => setWarningFixBanner(null)}
+              onToggleExpand={() => setExpandedStudioPane((p) => (p === 'preview' ? 'none' : 'preview'))}
               onJumpToDiagnostic={handleJumpToDiagnostic}
               onLoadDrivePdf={selectedPdfFileId ? () => void handleLoadDrivePdf() : undefined}
             />

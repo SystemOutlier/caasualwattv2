@@ -8,11 +8,13 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { GoogleGenAI } from '@google/genai';
 import type {
+  AuditInstructionPresetId,
   CompilerCapabilities,
   CompileDiagnostic,
   CompileResult,
   DriveFolderScanResult,
   DriveThesisFile,
+  GroundTruthSourceItem,
   LoadedDriveProjectPayload,
   StaticAuditSummary,
   StaticLatexDiagnostic,
@@ -125,21 +127,125 @@ async function listLocalReferenceFiles(): Promise<string[]> {
   return collected.sort();
 }
 
+const DEFAULT_CANONICAL_RESULT_DATASETS = new Set<string>([
+  'ncas_frozen_heldout_summary.json',
+  'ncas_gen_scm_continuous_all_qwen35_4b.json',
+  'ncas_gen_smt_constraints_all_qwen35_4b.json',
+  'mudilab_paired_summary.json'
+]);
+
+async function listAvailableGroundTruthSources(): Promise<GroundTruthSourceItem[]> {
+  const sources: GroundTruthSourceItem[] = [];
+  const tesiDir = path.resolve(process.cwd(), 'tesi_latex');
+  const docsDir = path.resolve(process.cwd(), 'docs');
+  const docsResultsDir = path.resolve(docsDir, 'results');
+
+  // 1. Local reference thesis (tesi_latex/)
+  const mainTexPath = path.resolve(tesiDir, 'main_tesi.tex');
+  if (mainTexPath.startsWith(tesiDir + path.sep) && fsSync.existsSync(mainTexPath)) {
+    const stat = await fs.stat(mainTexPath).catch(() => null);
+    sources.push({
+      id: 'thesis_ref:main_tesi',
+      label: 'Abstract & struttura main_tesi.tex',
+      relativePath: 'tesi_latex/main_tesi.tex',
+      group: 'thesis_ref',
+      sizeBytes: stat?.size ?? 0,
+      defaultSelected: true
+    });
+  }
+
+  const capDir = path.resolve(tesiDir, 'capitoli');
+  if (capDir.startsWith(tesiDir + path.sep) && fsSync.existsSync(capDir)) {
+    const capFiles = (await fs.readdir(capDir).catch(() => [])).filter((f) => f.endsWith('.tex')).sort();
+    if (capFiles.length > 0) {
+      let totalSize = 0;
+      for (const f of capFiles) {
+        const full = path.resolve(capDir, f);
+        if (!full.startsWith(capDir + path.sep)) continue;
+        const st = await fs.stat(full).catch(() => null);
+        totalSize += st?.size ?? 0;
+      }
+      sources.push({
+        id: 'thesis_ref:capitoli',
+        label: `Inventario capitoli locali (${capFiles.length} file .tex)`,
+        relativePath: 'tesi_latex/capitoli/*.tex',
+        group: 'thesis_ref',
+        sizeBytes: totalSize,
+        defaultSelected: true
+      });
+    }
+  }
+
+  // 2. Experimental datasets in docs/results/ (.json & .csv)
+  if (fsSync.existsSync(docsResultsDir)) {
+    const entries = await fs.readdir(docsResultsDir, { withFileTypes: true }).catch(() => []);
+    const datasetFiles = entries
+      .filter((e) => e.isFile() && /\.(json|csv)$/i.test(e.name))
+      .map((e) => e.name)
+      .sort((a, b) => {
+        const aDef = DEFAULT_CANONICAL_RESULT_DATASETS.has(a) ? 0 : 1;
+        const bDef = DEFAULT_CANONICAL_RESULT_DATASETS.has(b) ? 0 : 1;
+        if (aDef !== bDef) return aDef - bDef;
+        return a.localeCompare(b);
+      });
+
+    for (const fileName of datasetFiles) {
+      const full = path.resolve(docsResultsDir, fileName);
+      if (!full.startsWith(docsResultsDir + path.sep)) continue;
+      const st = await fs.stat(full).catch(() => null);
+      sources.push({
+        id: `dataset:${fileName}`,
+        label: fileName,
+        relativePath: `docs/results/${fileName}`,
+        group: 'dataset',
+        sizeBytes: st?.size ?? 0,
+        defaultSelected: DEFAULT_CANONICAL_RESULT_DATASETS.has(fileName)
+      });
+    }
+  }
+
+  // 3. Methodological & reference documentation in docs/ (.md & .tex)
+  if (fsSync.existsSync(docsDir)) {
+    const entries = await fs.readdir(docsDir, { withFileTypes: true }).catch(() => []);
+    const docFiles = entries
+      .filter((e) => e.isFile() && /\.(md|tex)$/i.test(e.name))
+      .map((e) => e.name)
+      .sort((a, b) => a.localeCompare(b));
+
+    for (const fileName of docFiles) {
+      const full = path.resolve(docsDir, fileName);
+      if (!full.startsWith(docsDir + path.sep)) continue;
+      const st = await fs.stat(full).catch(() => null);
+      sources.push({
+        id: `doc:${fileName}`,
+        label: fileName,
+        relativePath: `docs/${fileName}`,
+        group: 'documentation',
+        sizeBytes: st?.size ?? 0,
+        defaultSelected: false
+      });
+    }
+  }
+
+  return sources;
+}
+
 let cachedCompiler: CompilerCapabilities | null = null;
 
 async function detectHostCompilerCapabilities(): Promise<CompilerCapabilities> {
-  const localThesisFiles = await listLocalReferenceFiles();
-  const resultsDir = path.resolve(process.cwd(), 'docs', 'results');
-  const localResultFiles = fsSync.existsSync(resultsDir)
-    ? (await fs.readdir(resultsDir).catch(() => [])).filter((f) => f.endsWith('.json'))
-    : [];
+  const [localThesisFiles, groundTruthSources] = await Promise.all([
+    listLocalReferenceFiles(),
+    listAvailableGroundTruthSources()
+  ]);
+  const localResultDatasetsCount = groundTruthSources.filter((s) => s.group === 'dataset').length;
 
   if (cachedCompiler) {
     return {
       ...cachedCompiler,
       localThesisFilesCount: localThesisFiles.length,
-      localResultDatasetsCount: localResultFiles.length,
-      localReferenceFiles: localThesisFiles
+      localResultDatasetsCount,
+      localReferenceFiles: localThesisFiles,
+      groundTruthSources
     };
   }
 
@@ -162,8 +268,9 @@ async function detectHostCompilerCapabilities(): Promise<CompilerCapabilities> {
         compilerName: bin,
         compilerVersion: firstLine,
         localThesisFilesCount: localThesisFiles.length,
-        localResultDatasetsCount: localResultFiles.length,
-        localReferenceFiles: localThesisFiles
+        localResultDatasetsCount,
+        localReferenceFiles: localThesisFiles,
+        groundTruthSources
       };
       return cachedCompiler;
     } catch {
@@ -176,8 +283,9 @@ async function detectHostCompilerCapabilities(): Promise<CompilerCapabilities> {
     compilerName: null,
     compilerVersion: null,
     localThesisFilesCount: localThesisFiles.length,
-    localResultDatasetsCount: localResultFiles.length,
-    localReferenceFiles: localThesisFiles
+    localResultDatasetsCount,
+    localReferenceFiles: localThesisFiles,
+    groundTruthSources
   };
   return cachedCompiler;
 }
@@ -636,77 +744,166 @@ export function runStaticLatexAnalysis(
   };
 }
 
-async function buildLocalWorkspaceGroundTruth(): Promise<{ digestText: string; highlights: string[] }> {
-  const highlights: string[] = [];
-  const chunks: string[] = [];
-
-  const tesiDir = path.resolve(process.cwd(), 'tesi_latex');
-  const docsResultsDir = path.resolve(process.cwd(), 'docs', 'results');
-
-  // 1. Canonical local thesis main_tesi.tex abstract & structure
-  const mainTexPath = path.resolve(tesiDir, 'main_tesi.tex');
-  if (mainTexPath.startsWith(tesiDir + path.sep) && fsSync.existsSync(mainTexPath)) {
-    const mainContent = await fs.readFile(mainTexPath, 'utf8').catch(() => '');
-    const abstractMatch = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/.exec(mainContent);
-    if (abstractMatch?.[1]) {
-      chunks.push(`### Abstract di riferimento locale (tesi_latex/main_tesi.tex)\n${abstractMatch[1].trim()}`);
-      highlights.push('Abstract canonico tesi_latex/main_tesi.tex');
-    }
-    const inputs = Array.from(mainContent.matchAll(/\\input\{([^}]+)\}/g)).map((m) => m[1]);
-    if (inputs.length > 0) {
-      chunks.push(`### Struttura capitoli locali inclusi in main_tesi.tex\n- ${inputs.join('\n- ')}`);
-    }
-  }
-
-  // 2. Local chapters headings inventory
-  const capDir = path.resolve(tesiDir, 'capitoli');
-  if (capDir.startsWith(tesiDir + path.sep) && fsSync.existsSync(capDir)) {
-    const capFiles = (await fs.readdir(capDir).catch(() => [])).filter((f) => f.endsWith('.tex')).sort();
-    const chapterSummaries: string[] = [];
-    for (const file of capFiles) {
-      const full = path.resolve(capDir, file);
-      if (!full.startsWith(capDir + path.sep)) continue;
-      const content = await fs.readFile(full, 'utf8').catch(() => '');
-      const headings = Array.from(content.matchAll(/\\(?:chapter|section)\*?\{([^}]+)\}/g))
-        .slice(0, 14)
-        .map((m) => m[1]);
-      chapterSummaries.push(`- ${file}: ${headings.join(' | ') || '(tabelle/definizioni)'}`);
-    }
-    if (chapterSummaries.length > 0) {
-      chunks.push(`### Inventario Capitoli e Sezioni Locali (tesi_latex/capitoli)\n${chapterSummaries.join('\n')}`);
-      highlights.push(`${capFiles.length} file capitoli/tabelle in tesi_latex/capitoli`);
-    }
-  }
-
-  // 3. Verified experimental JSON summaries in docs/results/
-  const keyResultFiles = [
-    'ncas_frozen_heldout_summary.json',
-    'ncas_gen_scm_continuous_all_qwen35_4b.json',
-    'ncas_gen_smt_constraints_all_qwen35_4b.json',
-    'mudilab_paired_summary.json'
-  ];
-
-  for (const fileName of keyResultFiles) {
-    const full = path.resolve(docsResultsDir, fileName);
-    if (!full.startsWith(docsResultsDir + path.sep) || !fsSync.existsSync(full)) continue;
-    try {
-      const raw = await fs.readFile(full, 'utf8');
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      // Extract compact top-level summary without huge raw run arrays
+function compactJsonForGroundTruth(raw: string, maxChars: number): string {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const compact: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(parsed)) {
-        if (k === 'runs' || k === 'records' || k === 'samples' || k === 'per_query') {
-          if (Array.isArray(v)) compact[`${k}_count`] = v.length;
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (
+          (k === 'runs' ||
+            k === 'records' ||
+            k === 'samples' ||
+            k === 'per_query' ||
+            k === 'items' ||
+            k === 'rows' ||
+            k === 'telemetry') &&
+          Array.isArray(v) &&
+          v.length > 6
+        ) {
+          compact[`${k}_count`] = v.length;
+          compact[`${k}_sample`] = v.slice(0, 2);
         } else {
           compact[k] = v;
         }
       }
-      const serialized = JSON.stringify(compact, null, 2).slice(0, 4500);
-      chunks.push(`### Dataset Certificato Locale: docs/results/${fileName}\n${serialized}`);
-      highlights.push(`Dataset verificato ${fileName}`);
-    } catch {
-      // skip malformed file
+      return JSON.stringify(compact, null, 2).slice(0, maxChars);
     }
+    return JSON.stringify(parsed, null, 2).slice(0, maxChars);
+  } catch {
+    return raw.slice(0, maxChars);
+  }
+}
+
+async function buildLocalWorkspaceGroundTruth(
+  selectedIds?: string[] | null,
+  customFiles?: Array<{ name: string; content: string }>
+): Promise<{ digestText: string; highlights: string[] }> {
+  const highlights: string[] = [];
+  const chunks: string[] = [];
+
+  const catalog = await listAvailableGroundTruthSources();
+  const catalogById = new Map<string, GroundTruthSourceItem>(catalog.map((item) => [item.id, item]));
+
+  const activeIds: string[] = Array.isArray(selectedIds)
+    ? Array.from(new Set(selectedIds.filter((id) => catalogById.has(id))))
+    : catalog.filter((item) => item.defaultSelected).map((item) => item.id);
+
+  const tesiDir = path.resolve(process.cwd(), 'tesi_latex');
+  const docsDir = path.resolve(process.cwd(), 'docs');
+  const docsResultsDir = path.resolve(docsDir, 'results');
+
+  let remainingChars = 36_000;
+  const pushChunk = (header: string, body: string, highlight?: string) => {
+    const trimmedBody = body.trim();
+    if (!trimmedBody || remainingChars <= 200) return;
+    const allowedBody = trimmedBody.slice(0, Math.max(0, remainingChars - header.length - 8));
+    if (!allowedBody) return;
+    const block = `${header}\n${allowedBody}`;
+    chunks.push(block);
+    remainingChars -= block.length + 2;
+    if (highlight) highlights.push(highlight);
+  };
+
+  for (const id of activeIds) {
+    if (remainingChars <= 200) break;
+    const source = catalogById.get(id);
+    if (!source) continue;
+
+    if (id === 'thesis_ref:main_tesi') {
+      const mainTexPath = path.resolve(tesiDir, 'main_tesi.tex');
+      if (mainTexPath.startsWith(tesiDir + path.sep) && fsSync.existsSync(mainTexPath)) {
+        const mainContent = await fs.readFile(mainTexPath, 'utf8').catch(() => '');
+        const abstractMatch = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/.exec(mainContent);
+        if (abstractMatch?.[1]) {
+          pushChunk(
+            '### Abstract di riferimento locale (tesi_latex/main_tesi.tex)',
+            abstractMatch[1].slice(0, 4000),
+            'Abstract canonico tesi_latex/main_tesi.tex'
+          );
+        }
+        const inputs = Array.from(mainContent.matchAll(/\\input\{([^}]+)\}/g)).map((m) => m[1]);
+        if (inputs.length > 0) {
+          pushChunk(
+            '### Struttura capitoli locali inclusi in main_tesi.tex',
+            `- ${inputs.join('\n- ')}`
+          );
+        }
+      }
+      continue;
+    }
+
+    if (id === 'thesis_ref:capitoli') {
+      const capDir = path.resolve(tesiDir, 'capitoli');
+      if (capDir.startsWith(tesiDir + path.sep) && fsSync.existsSync(capDir)) {
+        const capFiles = (await fs.readdir(capDir).catch(() => [])).filter((f) => f.endsWith('.tex')).sort();
+        const chapterSummaries: string[] = [];
+        for (const file of capFiles) {
+          const full = path.resolve(capDir, file);
+          if (!full.startsWith(capDir + path.sep)) continue;
+          const content = await fs.readFile(full, 'utf8').catch(() => '');
+          const headings = Array.from(content.matchAll(/\\(?:chapter|section)\*?\{([^}]+)\}/g))
+            .slice(0, 14)
+            .map((m) => m[1]);
+          chapterSummaries.push(`- ${file}: ${headings.join(' | ') || '(tabelle/definizioni)'}`);
+        }
+        if (chapterSummaries.length > 0) {
+          pushChunk(
+            '### Inventario Capitoli e Sezioni Locali (tesi_latex/capitoli)',
+            chapterSummaries.join('\n').slice(0, 5000),
+            `${capFiles.length} file capitoli/tabelle in tesi_latex/capitoli`
+          );
+        }
+      }
+      continue;
+    }
+
+    if (source.group === 'dataset' && id.startsWith('dataset:')) {
+      const fileName = id.slice('dataset:'.length);
+      const full = path.resolve(docsResultsDir, fileName);
+      if (!full.startsWith(docsResultsDir + path.sep) || !fsSync.existsSync(full)) continue;
+      const raw = await fs.readFile(full, 'utf8').catch(() => '');
+      if (!raw.trim()) continue;
+      const formatted = fileName.toLowerCase().endsWith('.json')
+        ? compactJsonForGroundTruth(raw, 4500)
+        : raw.slice(0, 4500);
+      pushChunk(
+        `### Dataset Certificato Locale: docs/results/${fileName}`,
+        formatted,
+        `Dataset ${fileName}`
+      );
+      continue;
+    }
+
+    if (source.group === 'documentation' && id.startsWith('doc:')) {
+      const fileName = id.slice('doc:'.length);
+      const full = path.resolve(docsDir, fileName);
+      if (!full.startsWith(docsDir + path.sep) || !fsSync.existsSync(full)) continue;
+      const raw = await fs.readFile(full, 'utf8').catch(() => '');
+      if (!raw.trim()) continue;
+      pushChunk(
+        `### Documentazione di Riferimento Locale: docs/${fileName}`,
+        raw.slice(0, 5500),
+        `Doc ${fileName}`
+      );
+    }
+  }
+
+  // Optional user-uploaded custom Ground Truth files from PC
+  const safeCustomFiles = Array.isArray(customFiles) ? customFiles.slice(0, 8) : [];
+  for (const cf of safeCustomFiles) {
+    if (remainingChars <= 200) break;
+    const safeName = sanitizeRelativePath(String(cf.name || 'custom_gt.txt')) || 'custom_gt.txt';
+    const rawContent = typeof cf.content === 'string' ? cf.content : '';
+    if (!rawContent.trim()) continue;
+    const formatted = safeName.toLowerCase().endsWith('.json')
+      ? compactJsonForGroundTruth(rawContent, 5500)
+      : rawContent.slice(0, 5500);
+    pushChunk(
+      `### Fonte Ground Truth Personalizzata (PC): ${safeName}`,
+      formatted,
+      `GT PC: ${safeName}`
+    );
   }
 
   return {
@@ -785,10 +982,83 @@ function resolveMultiFileLatex(
   return { resolvedLatex, filesIncluded, diagnostics };
 }
 
-function parsePdflatexLog(logText: string, defaultFile: string): CompileDiagnostic[] {
+function parsePdflatexLog(
+  logText: string,
+  defaultFile: string,
+  knownProjectFiles: string[] = []
+): CompileDiagnostic[] {
   const diagnostics: CompileDiagnostic[] = [];
   const seen = new Set<string>();
   const lines = logText.split(/\r?\n/);
+
+  const projectFilesNorm = knownProjectFiles.map((k) => ({
+    orig: k,
+    norm: k.replace(/\\/g, '/').toLowerCase(),
+    base: path.posix.basename(k.replace(/\\/g, '/')).toLowerCase()
+  }));
+
+  const matchProjectFile = (rawPath: string): string | null => {
+    const cleaned = rawPath
+      .replace(/^["']+/, '')
+      .replace(/["']+$/, '')
+      .replace(/\\/g, '/')
+      .replace(/^\.\//, '')
+      .trim()
+      .toLowerCase();
+    if (!cleaned || !/\.(tex|bib|cls|sty|ltx)$/i.test(cleaned)) return null;
+    const exact = projectFilesNorm.find((p) => p.norm === cleaned);
+    if (exact) return exact.orig;
+    const suffix = projectFilesNorm.find((p) => cleaned.endsWith('/' + p.norm) || p.norm.endsWith('/' + cleaned));
+    if (suffix) return suffix.orig;
+    const base = path.posix.basename(cleaned);
+    const byBase = projectFilesNorm.filter((p) => p.base === base);
+    if (byBase.length === 1) return byBase[0].orig;
+    return null;
+  };
+
+  // Track TeX open-file stack from (...) tokens in pdflatex stdout
+  const fileStack: Array<string | null> = [];
+  const currentProjectFile = (): string => {
+    for (let k = fileStack.length - 1; k >= 0; k--) {
+      if (fileStack[k]) return fileStack[k]!;
+    }
+    return defaultFile;
+  };
+
+  const updateFileStackFromLine = (line: string) => {
+    // Skip warning / error / box diagnostic lines so prose parens don't skew the TeX file stack
+    if (
+      /^(?:! |LaTeX |Package |Class |Overfull |Underfull |l\.\d+\b|\[|\s*\[\])/.test(line)
+    ) {
+      return;
+    }
+    let idx = 0;
+    while (idx < line.length) {
+      const ch = line[idx];
+      if (ch === '(') {
+        const rest = line.slice(idx + 1);
+        const pathMatch = /^("[^"]+"|[^\s()]+)/.exec(rest);
+        const token = pathMatch?.[1] || '';
+        const matched = matchProjectFile(token);
+        fileStack.push(matched);
+        idx += 1 + token.length;
+      } else if (ch === ')') {
+        if (fileStack.length > 0) fileStack.pop();
+        idx += 1;
+      } else {
+        idx += 1;
+      }
+    }
+  };
+
+  const cleanTexBoxExcerpt = (raw: string): string =>
+    raw
+      .replace(/^\s*\[\]/, '')
+      .replace(/\\[A-Z0-9]+\/[a-zA-Z0-9_-]+\/[a-z]+\/[a-z]+\/[0-9.]+(?:\s+)?/g, ' ')
+      .replace(/\$+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 95);
 
   const pushUnique = (diag: CompileDiagnostic) => {
     const key = `${diag.severity}|${diag.file}|${diag.line ?? ''}|${diag.message}`;
@@ -797,8 +1067,12 @@ function parsePdflatexLog(logText: string, defaultFile: string): CompileDiagnost
     diagnostics.push(diag);
   };
 
+  const summaryOnlyDiags: CompileDiagnostic[] = [];
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    const activeFile = currentProjectFile();
+
     if (line.startsWith('! ')) {
       let lineNum: number | null = null;
       for (let j = i + 1; j < Math.min(i + 6, lines.length); j++) {
@@ -809,40 +1083,237 @@ function parsePdflatexLog(logText: string, defaultFile: string): CompileDiagnost
         }
       }
       pushUnique({
-        file: defaultFile,
+        file: activeFile,
         line: lineNum,
         severity: 'error',
         message: line.slice(2).trim()
       });
-    } else if (/^LaTeX Warning:/i.test(line) || /^Package .* Warning:/i.test(line)) {
+    } else if (
+      /^LaTeX(?: Font)? Warning:/i.test(line) ||
+      /^Package .* Warning:/i.test(line) ||
+      /^Class .* Warning:/i.test(line)
+    ) {
       let msg = line.trim();
-      // Merge wrapped continuation line if indented
-      if (i + 1 < lines.length && /^\s{2,}\S/.test(lines[i + 1]) && !lines[i + 1].trim().startsWith('(')) {
-        msg = `${msg} ${lines[i + 1].trim()}`;
+      // Merge wrapped continuation lines (up to 3 indented lines)
+      let look = i + 1;
+      while (
+        look < lines.length &&
+        look <= i + 3 &&
+        (/^\s{2,}\S/.test(lines[look]) || /^\([a-zA-Z0-9_-]+\)\s+/.test(lines[look])) &&
+        !lines[look].trim().startsWith('(./') &&
+        !/^(?:LaTeX|Package|Class|Overfull|Underfull|! )/.test(lines[look].trim())
+      ) {
+        msg = `${msg} ${lines[look].trim()}`;
+        look++;
       }
       const lineMatch = /on input line (\d+)/i.exec(msg);
-      pushUnique({
-        file: defaultFile,
+      const isPureSummary =
+        /LaTeX Warning:\s*(?:There were undefined references|There were multiply-defined labels|Label\(s\) may have changed)/i.test(
+          msg
+        );
+      const diagObj: CompileDiagnostic = {
+        file: activeFile,
         line: lineMatch ? Number(lineMatch[1]) : null,
         severity: 'warning',
         message: msg
-      });
+      };
+      if (isPureSummary) {
+        summaryOnlyDiags.push(diagObj);
+      } else {
+        pushUnique(diagObj);
+      }
     } else if (/^Overfull \\hbox \(([0-9.]+)pt too wide\)/i.test(line)) {
       const ptMatch = /^Overfull \\hbox \(([0-9.]+)pt too wide\)/i.exec(line);
       const pts = ptMatch ? Number(ptMatch[1]) : 0;
       if (pts >= 2.0) {
         const lineMatch = /at lines (\d+)--(\d+)|at line (\d+)/i.exec(line);
         const lineNum = lineMatch ? Number(lineMatch[1] || lineMatch[3]) : null;
+        let msg = line.trim();
+        if (i + 1 < lines.length && /^\s*(?:\[\]|\\[A-Z0-9]+\/)/.test(lines[i + 1])) {
+          const excerpt = cleanTexBoxExcerpt(lines[i + 1]);
+          if (excerpt.length >= 4) {
+            msg = `${msg} — «${excerpt}»`;
+          }
+        }
         pushUnique({
-          file: defaultFile,
+          file: activeFile,
           line: lineNum,
           severity: 'warning',
-          message: line.trim()
+          message: msg
         });
+      }
+    } else {
+      updateFileStackFromLine(line);
+    }
+  }
+
+  if (diagnostics.length === 0 && summaryOnlyDiags.length > 0) {
+    for (const d of summaryOnlyDiags) pushUnique(d);
+  }
+
+  return diagnostics.slice(0, 80);
+}
+
+function sanitizeLatexEscapesInJsonShared(raw: string): string {
+  let out = '';
+  let inString = false;
+  let i = 0;
+
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (!inString) {
+      if (ch === '"') inString = true;
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = false;
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '\\') {
+      if (i + 1 >= raw.length) {
+        i += 1;
+        continue;
+      }
+      const next = raw[i + 1];
+      if (
+        next === '"' ||
+        next === '\\' ||
+        next === '/' ||
+        next === 'b' ||
+        next === 'f' ||
+        next === 'n' ||
+        next === 'r' ||
+        next === 't'
+      ) {
+        out += '\\' + next;
+        i += 2;
+        continue;
+      }
+      if (next === 'u') {
+        const hex = raw.slice(i + 2, i + 6);
+        if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+          out += '\\u' + hex;
+          i += 6;
+          continue;
+        }
+        out += '\\\\u';
+        i += 2;
+        continue;
+      }
+      out += '\\\\' + next;
+      i += 2;
+      continue;
+    }
+
+    if (ch === '\n') {
+      out += '\\n';
+      i += 1;
+      continue;
+    }
+    if (ch === '\r') {
+      out += '\\r';
+      i += 1;
+      continue;
+    }
+    if (ch === '\t') {
+      out += '\\t';
+      i += 1;
+      continue;
+    }
+    const code = ch.charCodeAt(0);
+    if (code < 0x20) {
+      out += `\\u${code.toString(16).padStart(4, '0')}`;
+      i += 1;
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
+
+function restoreCorruptedLatexControlChars(str: string): string {
+  return str
+    .replace(/\x08/g, '\\b')
+    .replace(/\x0c/g, '\\f')
+    .replace(/\r(?=[a-zA-Z])/g, '\\r');
+}
+
+function applySurgicalSnippetPatch(
+  content: string,
+  rawOriginal: string,
+  rawReplacement: string
+): { applied: boolean; updated: string } {
+  const usesCrlf = content.includes('\r\n');
+  const normContent = content.replace(/\r\n/g, '\n');
+  const original = restoreCorruptedLatexControlChars(rawOriginal).replace(/\r\n/g, '\n');
+  const replacement = restoreCorruptedLatexControlChars(rawReplacement).replace(/\r\n/g, '\n');
+
+  if (!original.trim()) return { applied: false, updated: content };
+
+  const finalize = (nextNorm: string) => ({
+    applied: true,
+    updated: usesCrlf ? nextNorm.replace(/\n/g, '\r\n') : nextNorm
+  });
+
+  // 1. Exact substring match
+  if (normContent.includes(original)) {
+    return finalize(normContent.replace(original, replacement));
+  }
+
+  // 2. Trimmed line-sequence match
+  const fileLines = normContent.split('\n');
+  const origLines = original
+    .trim()
+    .split('\n')
+    .map((l) => l.trim());
+  const nonEmptyChars = origLines.join('').length;
+  if (origLines.length > 0 && nonEmptyChars >= 3) {
+    for (let idx = 0; idx <= fileLines.length - origLines.length; idx++) {
+      let allMatch = true;
+      for (let k = 0; k < origLines.length; k++) {
+        if (fileLines[idx + k].trim() !== origLines[k]) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) {
+        const leadingIndent = /^\s*/.exec(fileLines[idx])?.[0] || '';
+        const replText =
+          origLines.length === 1 && !replacement.includes('\n') && leadingIndent && !/^\s/.test(replacement)
+            ? `${leadingIndent}${replacement}`
+            : replacement;
+        fileLines.splice(idx, origLines.length, replText);
+        return finalize(fileLines.join('\n'));
       }
     }
   }
-  return diagnostics.slice(0, 80);
+
+  // 3. Whitespace-collapsed single-line fallback
+  if (origLines.length === 1 && origLines[0].length >= 6) {
+    const targetCollapsed = origLines[0].replace(/\s+/g, ' ');
+    for (let idx = 0; idx < fileLines.length; idx++) {
+      if (fileLines[idx].trim().replace(/\s+/g, ' ') === targetCollapsed) {
+        const leadingIndent = /^\s*/.exec(fileLines[idx])?.[0] || '';
+        const replText =
+          !replacement.includes('\n') && leadingIndent && !/^\s/.test(replacement)
+            ? `${leadingIndent}${replacement}`
+            : replacement;
+        fileLines.splice(idx, 1, replText);
+        return finalize(fileLines.join('\n'));
+      }
+    }
+  }
+
+  return { applied: false, updated: content };
 }
 
 function repairJsonLoose(raw: string): string {
@@ -1524,10 +1995,39 @@ export function registerThesisAuditRoutes(app: Express): void {
 
       const staticSummary = runStaticLatexAnalysis(texFiles, allKnownPaths);
 
+      // Parse user-selected instruction presets, free-text instructions, and custom Ground Truth selection
+      const rawInstructionPresets = Array.isArray(req.body?.instructionPresets)
+        ? (req.body.instructionPresets as unknown[]).filter((v): v is string => typeof v === 'string')
+        : [];
+      const customInstructions =
+        typeof req.body?.customInstructions === 'string'
+          ? req.body.customInstructions.trim().slice(0, 4000)
+          : '';
+      const selectedGroundTruthIds: string[] | null = Array.isArray(req.body?.selectedGroundTruthIds)
+        ? (req.body.selectedGroundTruthIds as unknown[]).filter((v): v is string => typeof v === 'string')
+        : null;
+      const customGroundTruthFiles: Array<{ name: string; content: string }> = Array.isArray(
+        req.body?.customGroundTruthFiles
+      )
+        ? (req.body.customGroundTruthFiles as unknown[])
+            .filter(
+              (item): item is { name: string; content: string } =>
+                Boolean(item) &&
+                typeof item === 'object' &&
+                typeof (item as { name?: unknown }).name === 'string' &&
+                typeof (item as { content?: unknown }).content === 'string'
+            )
+            .slice(0, 8)
+            .map((item) => ({
+              name: item.name.trim().slice(0, 140),
+              content: item.content.slice(0, 25_000)
+            }))
+        : [];
+
       let groundTruthText = '';
       let groundTruthHighlights: string[] = [];
       if (includeGroundTruth) {
-        const gt = await buildLocalWorkspaceGroundTruth();
+        const gt = await buildLocalWorkspaceGroundTruth(selectedGroundTruthIds, customGroundTruthFiles);
         groundTruthText = gt.digestText;
         groundTruthHighlights = gt.highlights;
       }
@@ -1581,11 +2081,49 @@ export function registerThesisAuditRoutes(app: Express): void {
         latex_and_pdf: 'Concentrati sulla correttezza LaTeX (riferimenti incrociati, bibliografia .bib, ambienti, tabelle, formule matematiche, impaginazione nel PDF, overfull hbox, coerenza strutturale).'
       };
 
+      const PRESET_DIRECTIVE_MAP: Record<AuditInstructionPresetId, string> = {
+        results_first_move_ops_appendix:
+          'Focus sui risultati: riduci drasticamente la cronaca operativa/implementativa nei capitoli principali (category="process_bloat") e sposta i dettagli operativi in Appendice tramite appendixTargetFile + appendixExtractLatex.',
+        explain_all_formulas_why:
+          'Rigore formule matematiche/statistiche: per ogni equazione verifica la definizione di tutti i simboli e unità di misura, la spiegazione chiara del PERCHÉ si utilizza quella formula e la sua validazione scientifica.',
+        strict_citations_bibtex:
+          'Verifica citazioni e bibliografia: individua ogni affermazione scientifica, metrica, standard o strumento privo di fonte o con \\cite{} non risolta, e fornisci voci BibTeX sintatticamente pronte in bibtexPatches.',
+        check_chapter_completeness:
+          'Completezza strutturale e attualità: verifica l’eventuale assenza di capitoli o sezioni fondamentali di una tesi magistrale e individua le parti superate rispetto ai risultati più recenti.',
+        verify_numbers_against_gt:
+          'Verifica numerica incrociata con Ground Truth: confronta ogni numero chiave (run, Joule, ECPC, accuratezze, p-value, CI, tabelle e abstract) con le fonti Ground Truth selezionate, segnalando discrepanze esatte.',
+        check_threats_reproducibility:
+          'Validazione sperimentale, minacce alla validità e riproducibilità: controlla baseline, test statistici, controllo derive/contaminazione e limiti metodologici dichiarati.',
+        academic_italian_concise:
+          'Stile accademico chiaro, asciutto e rigoroso: segnala frasi vaghe, ridondanze, ripetizioni o registro colloquiale, proponendo riscritture LaTeX pronte all’uso.',
+        check_latex_tables_figures:
+          'Qualità LaTeX e impaginazione: controlla \\label/\\ref, ambienti, tabelle booktabs, figure, unità di misura e formattazione matematica.'
+      };
+
+      const activePresetDirectives = rawInstructionPresets
+        .filter((id): id is AuditInstructionPresetId => id in PRESET_DIRECTIVE_MAP)
+        .map((id) => `- ${PRESET_DIRECTIVE_MAP[id]}`);
+
+      const userCustomDirectivesBlock =
+        activePresetDirectives.length > 0 || customInstructions
+          ? [
+              '## Criteri Selezionati e Istruzioni Personalizzate dell’Utente (Priorità Alta)',
+              activePresetDirectives.length > 0
+                ? `Criteri attivi richiesti esplicitamente dall’utente:\n${activePresetDirectives.join('\n')}`
+                : '',
+              customInstructions
+                ? `Istruzioni personalizzate aggiuntive fornite dall’utente (rispettale con priorità massima nei riscontri, nei suggerimenti e nelle patch):\n${customInstructions}`
+                : ''
+            ]
+              .filter(Boolean)
+              .join('\n\n')
+          : '';
+
       const systemInstruction =
         lang === 'it'
           ? `Sei un relatore e revisore accademico senior di Informatica (specializzato in sistemi LLM, metrologia energetica e ragionamento neuro-simbolico) incaricato di validare rigorosamente una tesi magistrale.
 Principi editoriali e scientifici obbligatori:
-1. Basati SOLO sui file .tex/.bib caricati, sul PDF allegato (se presente) e sulla Ground Truth certificata del workspace fornita nel prompt. Non inventare numeri sperimentali né DOI fittizi.
+1. Basati SOLO sui file .tex/.bib caricati, sul PDF allegato (se presente) e sulla Ground Truth certificata selezionata dall'utente fornita nel prompt. Non inventare numeri sperimentali né DOI fittizi.
 2. ATTUALITÀ E COMPLETEZZA STRUTTURALE (popola "chapterCompleteness"):
    - Verifica se la tesi è attuale rispetto ai risultati più recenti e controlla la presenza di tutti i capitoli/sezioni fondamentali di una tesi magistrale (Abstract, Introduzione e Domande di Ricerca, Stato dell'Arte/Background, Metodologia e Modello Matematico/Formule, Architettura e Setup Sperimentale, Risultati Sperimentali, Discussione e Minacce alla Validità, Conclusioni e Sviluppi Futuri, Bibliografia, Appendici di Riproducibilità).
    - Per ogni capitolo mancante o incompleto fornisci uno scheletro LaTeX pulito e focalizzato sui risultati.
@@ -1603,10 +2141,11 @@ Principi editoriali e scientifici obbligatori:
    - Segnala le affermazioni scientifiche, formule, standard hardware/software o documentazione che mancano di citazione o hanno chiavi \\cite{} non risolte, e genera fino a 10 voci BibTeX sintatticamente perfette in "bibtexPatches".
 6. Categorie riscontri ("findings", max 14 riscontri prioritari ordinati per impatto): "error", "outdated", "missing", "process_bloat", "latex_style". Per OGNI riscontro fornisci una patch LaTeX REALMENTE applicabile (originalSnippet fedele per replace). Mantieni ogni descrizione chiara, precisa e concisa in italiano.
 7. FORMATO JSON STRETTO: restituisci ESCLUSIVAMENTE un oggetto JSON valido conforme allo schema, senza blocchi markdown né testo esterno. Dentro le stringhe JSON usa SEMPRE \\n (mai a-capo letterali), esegui il doppio escape dei backslash LaTeX (es. \\\\section, \\\\cite, \\\\begin{equation}) e usa le virgolette caporali «...» al posto di virgolette doppie non escapate.`
-          : `You are a senior Computer Science thesis supervisor conducting a rigorous scientific audit of a Master's thesis. Verify recency against workspace ground truth, check missing chapters/sections, flag operational work-log prose in main chapters as category="process_bloat" with two-part patches (concise results-focused replacement + appendixExtractLatex to move details to Appendix), audit up to 10 key mathematical/statistical formulas (symbols, why it was chosen, scientific validation), verify 5-6 scientific rigor pillars and citations, provide up to 10 ready-to-append BibTeX entries, and up to 14 prioritized actionable findings. Return strictly valid JSON only: escape all LaTeX backslashes as \\\\, never emit raw literal newlines inside JSON strings (use \\n), and escape all double quotes inside strings.`;
+          : `You are a senior Computer Science thesis supervisor conducting a rigorous scientific audit of a Master's thesis. Follow all user-selected criteria and custom instructions with highest priority. Verify recency against selected ground truth sources, check missing chapters/sections, flag operational work-log prose in main chapters as category="process_bloat" with two-part patches (concise results-focused replacement + appendixExtractLatex to move details to Appendix), audit up to 10 key mathematical/statistical formulas (symbols, why it was chosen, scientific validation), verify 5-6 scientific rigor pillars and citations, provide up to 10 ready-to-append BibTeX entries, and up to 14 prioritized actionable findings. Return strictly valid JSON only: escape all LaTeX backslashes as \\\\, never emit raw literal newlines inside JSON strings (use \\n), and escape all double quotes inside strings.`;
 
       const promptText = [
         `## Focus Richiesto\n${focusInstructionMap[focus]}`,
+        userCustomDirectivesBlock,
         `## Diagnostica Statica LaTeX & BibTeX (pre-calcolata deterministicamente)\n` +
           `- File sorgenti analizzati (.tex/.bib): ${staticSummary.filesAnalyzed}\n` +
           `- Righe totali: ${staticSummary.totalLines} (~${staticSummary.totalWordsApprox} parole)\n` +
@@ -1620,13 +2159,17 @@ Principi editoriali e scientifici obbligatori:
           `- Marcatori TODO/FIXME/??: ${staticSummary.todoMarkersCount}\n` +
           `- Capitoli e sezioni rilevati nel progetto:\n${(staticSummary.chaptersDetected || []).slice(0, 50).map((c) => `  * ${c}`).join('\n') || '  (Nessun \\chapter o \\section rilevato)'}`,
         includeGroundTruth && groundTruthText
-          ? `## Ground Truth Certificata dal Workspace Locale (CasualWatt & NCAS)\n${groundTruthText}`
-          : '## Ground Truth Locale\nConfronto con il workspace locale disattivato dall’utente.',
+          ? `## Ground Truth Certificata Selezionata dall’Utente (${groundTruthHighlights.length} fonti attive)\n${groundTruthText}`
+          : includeGroundTruth
+            ? '## Ground Truth Locale\nNessuna fonte Ground Truth selezionata dall’utente.'
+            : '## Ground Truth Locale\nConfronto con la Ground Truth disattivato dall’utente.',
         `## Sorgenti LaTeX & BibTeX della Tesi (${folderName})\n${texCorpusParts.join('\n\n')}`,
         includedPdfName
           ? `Nota: È allegato anche il file PDF compilato "${includedPdfName}". Verifica la coerenza visiva/strutturale, le formule rese e i numeri tra il PDF compilato e i file .tex.`
           : 'Nota: Nessun file PDF allegato; esegui l’analisi completa sui sorgenti LaTeX/BibTeX forniti.'
-      ].join('\n\n');
+      ]
+        .filter(Boolean)
+        .join('\n\n');
 
       const inputBlocks: Array<
         | { type: 'text'; text: string }
@@ -2785,7 +3328,7 @@ Principi editoriali e scientifici obbligatori:
         }
 
         // Parse diagnostics ONLY from the final pass log (avoids phantom Pass 1 unresolved ref/cite warnings)
-        const logDiagnostics = parsePdflatexLog(lastPassLog || rawLog, mainFile);
+        const logDiagnostics = parsePdflatexLog(lastPassLog || rawLog, mainFile, Object.keys(cleanFiles));
         const result: CompileResult = {
           ok: !compileFailed && Boolean(pdfBase64),
           engine: 'native_pdflatex',
@@ -2841,6 +3384,7 @@ Principi editoriali e scientifici obbligatori:
     const rawFiles =
       req.body?.files && typeof req.body.files === 'object' ? (req.body.files as Record<string, unknown>) : {};
     const rawDiagnostics = Array.isArray(req.body?.diagnostics) ? (req.body.diagnostics as CompileDiagnostic[]) : [];
+    const rawLog = typeof req.body?.rawLog === 'string' ? req.body.rawLog : '';
 
     const working: Record<string, string> = {};
     for (const [key, val] of Object.entries(rawFiles)) {
@@ -2859,91 +3403,383 @@ Principi editoriali e scientifici obbligatori:
       (mainFile && working[mainFile] ? mainFile : Object.keys(working).find((k) => k.endsWith('.tex'))) ||
       Object.keys(working)[0];
 
+    // If rawLog came from native pdflatex, re-parse with exact file-stack tracking to improve file attribution
+    const enrichedDiagnostics: CompileDiagnostic[] =
+      rawLog && rawDiagnostics.some((d) => d.file === effectiveMain)
+        ? (() => {
+            const lastPassMarker = rawLog.lastIndexOf('--- Pass ');
+            const finalSlice = lastPassMarker >= 0 ? rawLog.slice(lastPassMarker) : rawLog;
+            const reparsed = parsePdflatexLog(finalSlice, effectiveMain, Object.keys(working));
+            return reparsed.length > 0 ? reparsed : rawDiagnostics;
+          })()
+        : rawDiagnostics;
+
     const appliedFixes: Array<{ file: string; reason: string }> = [];
     const changedSet = new Set<string>();
+    const resolvedDiagIndices = new Set<number>();
 
-    // Collect all existing \label{...} and BibTeX keys across the project
+    // Collect all existing \label{...} and BibTeX / \bibitem keys across the project
     const allLabels = new Set<string>();
+    const allBibKeys = new Set<string>();
     for (const [relPath, content] of Object.entries(working)) {
+      if (relPath.toLowerCase().endsWith('.bib')) {
+        for (const m of content.matchAll(/@[a-zA-Z]+\s*\{\s*([^,\s}]+)\s*,/g)) {
+          allBibKeys.add(m[1].trim());
+        }
+        continue;
+      }
       if (!relPath.toLowerCase().endsWith('.tex')) continue;
       for (const m of content.matchAll(/\\label\{([^}]+)\}/g)) {
         allLabels.add(m[1].trim());
       }
+      for (const m of content.matchAll(/\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}/g)) {
+        allBibKeys.add(m[1].trim());
+      }
     }
     const labelList = Array.from(allLabels);
+    const bibKeyList = Array.from(allBibKeys);
 
+    // Helper: ensure a preamble line exists right before \begin{document}
+    const injectIntoMainPreamble = (snippet: string, reason: string, guardRegex: RegExp): boolean => {
+      const mainText = working[effectiveMain];
+      if (!mainText || guardRegex.test(mainText) || !/\\begin\{document\}/.test(mainText)) return false;
+      const idx = mainText.indexOf('\\begin{document}');
+      working[effectiveMain] =
+        mainText.slice(0, idx).trimEnd() + '\n' + snippet.trim() + '\n\n' + mainText.slice(idx);
+      changedSet.add(effectiveMain);
+      appliedFixes.push({ file: effectiveMain, reason });
+      return true;
+    };
+
+    // Helper: locate the real file & 0-indexed line for any diagnostic (even if pdflatex pointed to main_tesi.tex)
+    const resolveDiagnosticLocation = (
+      diag: CompileDiagnostic
+    ): { fileKey: string; lineIdx: number } => {
+      const directKey =
+        Object.keys(working).find((k) => k.toLowerCase() === (diag.file || '').toLowerCase()) ||
+        Object.keys(working).find((k) =>
+          k.toLowerCase().endsWith(`/${path.posix.basename(diag.file || '').toLowerCase()}`)
+        ) ||
+        effectiveMain;
+      const directContent = working[directKey] || '';
+      const directLines = directContent.split(/\r?\n/);
+
+      // Check if directKey + diag.line looks trustworthy
+      const lineIdx = diag.line && diag.line > 0 ? diag.line - 1 : -1;
+      const lineIsInputOnly =
+        lineIdx >= 0 && lineIdx < directLines.length && /^\s*\\(?:input|include)\{/.test(directLines[lineIdx]);
+      if (directKey !== effectiveMain && lineIdx >= 0 && lineIdx < directLines.length) {
+        return { fileKey: directKey, lineIdx };
+      }
+
+      // Extract distinctive tokens from the warning message (excerpt «...», Citation '...', Reference '...', Label '...')
+      const quoteExcerpt = /«([^»]{5,})»/.exec(diag.message)?.[1];
+      const citedKey = /Citation [`'‘]([^`'’]+)[`'’]/i.exec(diag.message)?.[1];
+      const refKey = /Reference [`'‘]([^`'’]+)[`'’]/i.exec(diag.message)?.[1];
+      const labelKey = /Label [`'‘]([^`'’]+)[`'’]/i.exec(diag.message)?.[1];
+
+      const searchPatterns: string[] = [];
+      if (citedKey) searchPatterns.push(citedKey);
+      if (refKey) searchPatterns.push(refKey);
+      if (labelKey) searchPatterns.push(`\\label{${labelKey}}`);
+      if (quoteExcerpt) {
+        // Pick the longest informative word/token (e.g. identifier or phrase) from the box excerpt
+        const words = quoteExcerpt
+          .split(/\s+/)
+          .filter((w) => w.length >= 6 && !/^[0-9.,%-]+$/.test(w))
+          .sort((a, b) => b.length - a.length);
+        if (words[0]) searchPatterns.push(words[0].replace(/[-–—]+$/, ''));
+        if (words[1]) searchPatterns.push(words[1].replace(/[-–—]+$/, ''));
+      }
+
+      for (const pat of searchPatterns) {
+        if (!pat || pat.length < 3) continue;
+        for (const [k, text] of Object.entries(working)) {
+          if (!k.toLowerCase().endsWith('.tex')) continue;
+          const fileLines = text.split(/\r?\n/);
+          for (let i = 0; i < fileLines.length; i++) {
+            if (fileLines[i].includes(pat)) {
+              return { fileKey: k, lineIdx: i };
+            }
+          }
+        }
+      }
+
+      if (lineIdx >= 0 && lineIdx < directLines.length && !lineIsInputOnly) {
+        return { fileKey: directKey, lineIdx };
+      }
+      return { fileKey: directKey, lineIdx: Math.max(0, Math.min(Math.max(0, directLines.length - 1), lineIdx)) };
+    };
+
+    // =========================================================================
     // PHASE 1: Deterministic zero-risk LaTeX warning fixes
-    const hasOverfullWarn = rawDiagnostics.some((d) => /Overfull \\hbox/i.test(d.message));
-    const hasFloatWarn = rawDiagnostics.some((d) => /float specifier|Float too large/i.test(d.message));
+    // =========================================================================
+    const hasOverfullWarn = enrichedDiagnostics.some((d) => /Overfull \\hbox/i.test(d.message));
+    const hasFloatWarn = enrichedDiagnostics.some((d) => /float specifier|Float too large/i.test(d.message));
+    const hasHyperrefPdfStringWarn = enrichedDiagnostics.some((d) =>
+      /Token not allowed in a PDF string/i.test(d.message)
+    );
 
-    // 1a. Fix strict [h] / [h!] float specifiers causing LaTeX Warning: `h' float specifier changed to `ht'
+    // 1a. Fix strict float specifiers ([h], [!h], [h!], and if float warning active also [t]/[b]/[ht]/[hb]) -> [htbp]
     for (const [relPath, content] of Object.entries(working)) {
       if (!relPath.toLowerCase().endsWith('.tex')) continue;
-      if (hasFloatWarn || /\\begin\{(figure|table)\*?\}\[h!?\]/.test(content)) {
-        const replaced = content.replace(/\\begin\{(figure|table)(\*?)\}\[h!?\]/g, '\\begin{$1$2}[htbp]');
-        if (replaced !== content) {
-          working[relPath] = replaced;
-          changedSet.add(relPath);
+      let replaced = content.replace(/\\begin\{(figure|table)(\*?)\}\[(?:h!?|!h)\]/g, '\\begin{$1$2}[htbp]');
+      if (hasFloatWarn) {
+        replaced = replaced.replace(
+          /\\begin\{(figure|table)(\*?)\}\[(?:!?[tb]|!?h[tb]|!?[tb]h)\]/g,
+          '\\begin{$1$2}[htbp]'
+        );
+      }
+      if (replaced !== content) {
+        working[relPath] = replaced;
+        changedSet.add(relPath);
+        appliedFixes.push({
+          file: relPath,
+          reason:
+            lang === 'it'
+              ? 'Aggiornati gli specificatori float restrittivi ([h]/[ht]/[t]) in [htbp] per eliminare i warning di posizionamento.'
+              : 'Updated restrictive float specifiers ([h]/[ht]/[t]) to [htbp] to resolve float placement warnings.'
+        });
+      }
+    }
+    enrichedDiagnostics.forEach((d, idx) => {
+      if (/float specifier changed/i.test(d.message) && changedSet.size > 0) {
+        resolvedDiagIndices.add(idx);
+      }
+    });
+
+    // 1b. Fix Package fancyhdr Warning: \headheight is too small (Xpt): Make it at least Ypt
+    for (let idx = 0; idx < enrichedDiagnostics.length; idx++) {
+      const m = /headheight is too small[^:]*:\s*Make it at least ([0-9.]+)pt/i.exec(enrichedDiagnostics[idx].message);
+      if (!m) continue;
+      const neededPt = Math.ceil(Number(m[1]) + 0.1);
+      if (!Number.isFinite(neededPt) || neededPt < 12 || neededPt > 120) continue;
+      const mainText = working[effectiveMain] || '';
+      if (/headheight\s*=\s*[0-9.]+pt/.test(mainText)) {
+        const updated = mainText.replace(/headheight\s*=\s*[0-9.]+pt/, `headheight=${neededPt}pt`);
+        if (updated !== mainText) {
+          working[effectiveMain] = updated;
+          changedSet.add(effectiveMain);
           appliedFixes.push({
-            file: relPath,
+            file: effectiveMain,
             reason:
               lang === 'it'
-                ? 'Sostituito specificatore float [h] con [htbp] per eliminare i warning di posizionamento.'
-                : 'Updated strict [h] float specifier to [htbp] to resolve float placement warnings.'
+                ? `Aggiornato headheight=${neededPt}pt in geometry per eliminare il warning fancyhdr.`
+                : `Updated headheight=${neededPt}pt in geometry to eliminate fancyhdr warning.`
           });
+          resolvedDiagIndices.add(idx);
         }
+      } else if (
+        injectIntoMainPreamble(
+          `% Correzione automatica warning fancyhdr headheight\n\\setlength{\\headheight}{${neededPt}pt}`,
+          lang === 'it'
+            ? `Aggiunto \\setlength{\\headheight}{${neededPt}pt} nel preambolo per eliminare il warning fancyhdr.`
+            : `Added \\setlength{\\headheight}{${neededPt}pt} in preamble to fix fancyhdr warning.`,
+          new RegExp(`\\\\setlength\\{\\\\headheight\\}\\{${neededPt}pt\\}`)
+        )
+      ) {
+        resolvedDiagIndices.add(idx);
       }
     }
 
-    // 1b. Eliminate Overfull \hbox warnings gently via \emergencystretch=1.5em in preamble
+    // 1c. Fix Overfull \hbox: preamble tolerance/emergencystretch + xurl + automatic \resizebox on overflowing tabulars
     if (hasOverfullWarn && working[effectiveMain]) {
       const mainText = working[effectiveMain];
-      if (!/\\emergencystretch/.test(mainText) && /\\begin\{document\}/.test(mainText)) {
-        const idx = mainText.indexOf('\\begin{document}');
-        working[effectiveMain] =
-          mainText.slice(0, idx).trimEnd() +
-          '\n% Riduzione automatica warning Overfull \\hbox\n\\emergencystretch=1.5em\n\n' +
-          mainText.slice(idx);
+      if (!/\\emergencystretch/.test(mainText)) {
+        injectIntoMainPreamble(
+          `% Riduzione automatica warning Overfull \\hbox\n\\emergencystretch=3em\n\\tolerance=1500\n\\hbadness=10000`,
+          lang === 'it'
+            ? 'Aggiunti \\emergencystretch=3em e \\tolerance=1500 nel preambolo per assorbire i warning Overfull \\hbox.'
+            : 'Added \\emergencystretch=3em and \\tolerance=1500 in preamble to absorb Overfull \\hbox warnings.',
+          /\\emergencystretch/
+        );
+      } else if (/\\emergencystretch\s*=\s*1\.5em/.test(mainText)) {
+        working[effectiveMain] = mainText.replace(
+          /\\emergencystretch\s*=\s*1\.5em/,
+          '\\emergencystretch=3em\n\\tolerance=1500\n\\hbadness=10000'
+        );
         changedSet.add(effectiveMain);
         appliedFixes.push({
           file: effectiveMain,
           reason:
             lang === 'it'
-              ? 'Aggiunto \\emergencystretch=1.5em nel preambolo per eliminare i warning Overfull \\hbox.'
-              : 'Added \\emergencystretch=1.5em in preamble to eliminate Overfull \\hbox warnings.'
+              ? 'Potenziato \\emergencystretch a 3em con \\tolerance=1500 per ridurre gli Overfull \\hbox residui.'
+              : 'Upgraded \\emergencystretch to 3em with \\tolerance=1500 to resolve remaining Overfull \\hbox warnings.'
         });
+      }
+
+      // Ensure xurl when hyperref/url is present so long URLs & paths break cleanly
+      const updatedMain = working[effectiveMain];
+      if (
+        (/\\usepackage(?:\[[^\]]*\])?\{(?:hyperref|url)\}/.test(updatedMain) || /\\url\{/.test(updatedMain)) &&
+        !/\\usepackage(?:\[[^\]]*\])?\{xurl\}/.test(updatedMain)
+      ) {
+        const hyperrefIdx = updatedMain.search(/\\usepackage(?:\[[^\]]*\])?\{hyperref\}/);
+        if (hyperrefIdx >= 0) {
+          working[effectiveMain] =
+            updatedMain.slice(0, hyperrefIdx) +
+            '\\usepackage{xurl}\n' +
+            updatedMain.slice(hyperrefIdx);
+          changedSet.add(effectiveMain);
+          appliedFixes.push({
+            file: effectiveMain,
+            reason:
+              lang === 'it'
+                ? 'Aggiunto \\usepackage{xurl} prima di hyperref per spezzare automaticamente URL e percorsi lunghi.'
+                : 'Added \\usepackage{xurl} before hyperref to break long URLs and file paths cleanly.'
+          });
+        }
+      }
+
+      // Automatically wrap overflowing \begin{tabular}...\end{tabular} tables with \resizebox{\linewidth}{!}{...}
+      const wrappedTableKeys = new Set<string>();
+      for (let idx = 0; idx < enrichedDiagnostics.length; idx++) {
+        const d = enrichedDiagnostics[idx];
+        if (!/Overfull \\hbox/i.test(d.message)) continue;
+        const loc = resolveDiagnosticLocation(d);
+        const content = working[loc.fileKey];
+        if (!content) continue;
+        const lines = content.split(/\r?\n/);
+
+        // Search around loc.lineIdx (+/- 8 lines) for an enclosing \begin{tabular}...\end{tabular}
+        let tabStart = -1;
+        let tabEnd = -1;
+        for (let up = Math.min(lines.length - 1, loc.lineIdx + 3); up >= Math.max(0, loc.lineIdx - 45); up--) {
+          if (/\\end\{tabular\}/.test(lines[up]) && up < loc.lineIdx - 1) break;
+          if (/\\begin\{tabular\}\{/.test(lines[up])) {
+            tabStart = up;
+            break;
+          }
+        }
+        if (tabStart >= 0) {
+          for (let dn = tabStart; dn < Math.min(lines.length, tabStart + 80); dn++) {
+            if (/\\end\{tabular\}/.test(lines[dn])) {
+              tabEnd = dn;
+              break;
+            }
+          }
+        }
+        if (tabStart >= 0 && tabEnd >= tabStart) {
+          const prevLine = tabStart > 0 ? lines[tabStart - 1] : '';
+          const startLine = lines[tabStart];
+          const alreadyResized =
+            /\\(?:resizebox|adjustbox|scalebox)\b/.test(prevLine) ||
+            /\\(?:resizebox|adjustbox|scalebox)\b/.test(startLine);
+          const tableKey = `${loc.fileKey}:${tabStart}`;
+          if (!alreadyResized && !wrappedTableKeys.has(tableKey)) {
+            wrappedTableKeys.add(tableKey);
+            const indent = /^\s*/.exec(lines[tabStart])?.[0] || '';
+            lines[tabStart] = `${indent}\\resizebox{\\linewidth}{!}{%\n${lines[tabStart]}`;
+            lines[tabEnd] = `${lines[tabEnd]}\n${indent}}`;
+            working[loc.fileKey] = lines.join(content.includes('\r\n') ? '\r\n' : '\n');
+            changedSet.add(loc.fileKey);
+            resolvedDiagIndices.add(idx);
+            appliedFixes.push({
+              file: loc.fileKey,
+              reason:
+                lang === 'it'
+                  ? `Adattata automaticamente la tabella alla riga ${tabStart + 1} con \\resizebox{\\linewidth}{!}{...} per eliminare l'Overfull \\hbox.`
+                  : `Wrapped overflowing tabular at line ${tabStart + 1} with \\resizebox{\\linewidth}{!}{...} to eliminate Overfull \\hbox.`
+            });
+            // Make sure graphicx is loaded
+            injectIntoMainPreamble(
+              '\\usepackage{graphicx}',
+              lang === 'it'
+                ? 'Aggiunto \\usepackage{graphicx} nel preambolo per supportare \\resizebox sulle tabelle.'
+                : 'Added \\usepackage{graphicx} in preamble to support \\resizebox on tables.',
+              /\\usepackage(?:\[[^\]]*\])?\{graphicx\}/
+            );
+          } else if (alreadyResized) {
+            // Already wrapped
+          }
+        }
       }
     }
 
-    // 1c. Auto-fix close typos in unresolved \ref{...} / \eqref{...}
+    // 1d. Fix hyperref "Token not allowed in a PDF string" on section/chapter headings containing inline math $...$
+    if (hasHyperrefPdfStringWarn) {
+      const mathToPlain = (mathExpr: string): string =>
+        mathExpr
+          .replace(/\\(?:text|mathrm|mathbf|mathit|texttt)\{([^}]*)\}/g, '$1')
+          .replace(/\\times\b/g, 'x')
+          .replace(/\\pm\b/g, '+/-')
+          .replace(/\\leq?\b/g, '<=')
+          .replace(/\\geq?\b/g, '>=')
+          .replace(/\\approx\b/g, '~')
+          .replace(/\\alpha\b/g, 'alpha')
+          .replace(/\\beta\b/g, 'beta')
+          .replace(/\\Delta\b/g, 'Delta')
+          .replace(/\\sigma\b/g, 'sigma')
+          .replace(/\\mu\b/g, 'mu')
+          .replace(/\\[a-zA-Z]+/g, '')
+          .replace(/[{}^_]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim() || 'formula';
+
+      for (const [relPath, content] of Object.entries(working)) {
+        if (!relPath.toLowerCase().endsWith('.tex')) continue;
+        let touched = false;
+        const lines = content.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (
+            !/\\(?:part|chapter|section|subsection|subsubsection)\*?\{/.test(line) ||
+            line.includes('\\texorpdfstring') ||
+            !line.includes('$')
+          ) {
+            continue;
+          }
+          const replacedLine = line.replace(/\$([^$]+)\$/g, (_m, inner: string) => {
+            touched = true;
+            return `\\texorpdfstring{$${inner}$}{${mathToPlain(inner)}}`;
+          });
+          lines[i] = replacedLine;
+        }
+        if (touched) {
+          working[relPath] = lines.join(content.includes('\r\n') ? '\r\n' : '\n');
+          changedSet.add(relPath);
+          appliedFixes.push({
+            file: relPath,
+            reason:
+              lang === 'it'
+                ? 'Wrappate espressioni matematiche nei titoli di sezione con \\texorpdfstring per eliminare i warning hyperref.'
+                : 'Wrapped inline math in section headings with \\texorpdfstring to eliminate hyperref PDF string warnings.'
+          });
+        }
+      }
+    }
+
+    // 1e. Auto-fix close typos in unresolved \ref{...} / \eqref{...}
     for (const [relPath, content] of Object.entries(working)) {
       if (!relPath.toLowerCase().endsWith('.tex')) continue;
-      let nextContent = content;
       const fixedKeys: string[] = [];
 
-      nextContent = nextContent.replace(/(\\(?:eq|page|auto|c|C)?ref)\{([^}]+)\}/g, (full, cmd: string, rawKey: string) => {
-        const key = rawKey.trim();
-        if (allLabels.has(key)) return full;
-        const lowerMatch = labelList.find((l) => l.toLowerCase() === key.toLowerCase());
-        if (lowerMatch) {
-          fixedKeys.push(`${key} -> ${lowerMatch}`);
-          return `${cmd}{${lowerMatch}}`;
-        }
-        let bestLabel = '';
-        let bestDist = 3;
-        for (const cand of labelList) {
-          const dist = levenshteinDistance(key.toLowerCase(), cand.toLowerCase());
-          if (dist < bestDist) {
-            bestDist = dist;
-            bestLabel = cand;
+      const nextContent = content.replace(
+        /(\\(?:eq|page|auto|c|C)?ref)\{([^}]+)\}/g,
+        (full, cmd: string, rawKey: string) => {
+          const key = rawKey.trim();
+          if (allLabels.has(key)) return full;
+          const lowerMatch = labelList.find((l) => l.toLowerCase() === key.toLowerCase());
+          if (lowerMatch) {
+            fixedKeys.push(`${key} -> ${lowerMatch}`);
+            return `${cmd}{${lowerMatch}}`;
           }
+          let bestLabel = '';
+          let bestDist = 3;
+          for (const cand of labelList) {
+            const dist = levenshteinDistance(key.toLowerCase(), cand.toLowerCase());
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestLabel = cand;
+            }
+          }
+          if (bestLabel && bestDist <= 2) {
+            fixedKeys.push(`${key} -> ${bestLabel}`);
+            return `${cmd}{${bestLabel}}`;
+          }
+          return full;
         }
-        if (bestLabel && bestDist <= 2) {
-          fixedKeys.push(`${key} -> ${bestLabel}`);
-          return `${cmd}{${bestLabel}}`;
-        }
-        return full;
-      });
+      );
 
       if (fixedKeys.length > 0 && nextContent !== content) {
         working[relPath] = nextContent;
@@ -2958,7 +3794,64 @@ Principi editoriali e scientifici obbligatori:
       }
     }
 
-    // Re-evaluate remaining static warnings + unresolved native diagnostics
+    // 1f. Auto-fix close typos in unresolved \cite{...} against existing .bib / \bibitem keys
+    if (bibKeyList.length > 0) {
+      for (const [relPath, content] of Object.entries(working)) {
+        if (!relPath.toLowerCase().endsWith('.tex')) continue;
+        const fixedCites: string[] = [];
+
+        const nextContent = content.replace(
+          /(\\(?:auto|text|parenc|foot|full)?cite[pt]?\*?(?:\[[^\]]*\])*)\{([^}]+)\}/g,
+          (full, cmd: string, rawKeyList: string) => {
+            const keys = rawKeyList.split(',').map((k) => k.trim());
+            let changedAny = false;
+            const mapped = keys.map((key) => {
+              if (!key || allBibKeys.has(key)) return key;
+              const lowerMatch = bibKeyList.find((b) => b.toLowerCase() === key.toLowerCase());
+              if (lowerMatch) {
+                changedAny = true;
+                fixedCites.push(`${key} -> ${lowerMatch}`);
+                return lowerMatch;
+              }
+              let bestBib = '';
+              let bestDist = 3;
+              for (const cand of bibKeyList) {
+                const dist = levenshteinDistance(key.toLowerCase(), cand.toLowerCase());
+                if (dist < bestDist) {
+                  bestDist = dist;
+                  bestBib = cand;
+                }
+              }
+              if (bestBib && bestDist <= 2) {
+                changedAny = true;
+                fixedCites.push(`${key} -> ${bestBib}`);
+                return bestBib;
+              }
+              return key;
+            });
+            return changedAny ? `${cmd}{${mapped.join(', ')}}` : full;
+          }
+        );
+
+        if (fixedCites.length > 0 && nextContent !== content) {
+          working[relPath] = nextContent;
+          changedSet.add(relPath);
+          appliedFixes.push({
+            file: relPath,
+            reason:
+              lang === 'it'
+                ? `Corrette chiavi \\cite con refusi: ${fixedCites.join(', ')}`
+                : `Fixed typo'd \\cite keys: ${fixedCites.join(', ')}`
+          });
+        }
+      }
+    }
+
+    // =========================================================================
+    // PHASE 2: Gemini surgical fixer for ALL remaining warnings/errors
+    // (remaining Overfull \hbox, hyperref, missing citations, broken refs,
+    //  duplicate labels, font warnings, unclosed envs, TODO/?? markers)
+    // =========================================================================
     const postStatic = runStaticLatexAnalysis(
       Object.entries(working).map(([relativePath, content]) => ({ relativePath, content })),
       Object.keys(working)
@@ -2970,51 +3863,81 @@ Principi editoriali e scientifici obbligatori:
       message: `[${d.code}] ${d.message}`
     }));
 
-    const remainingNativeDiags = rawDiagnostics.filter(
-      (d) =>
-        !/float specifier/i.test(d.message) &&
-        !/Overfull \\hbox/i.test(d.message) &&
-        !/^\[(UNRESOLVED_REF|UNRESOLVED_CITE|PLACEHOLDER_MARKER|UNCLOSED_ENV|MISMATCHED_ENV|UNMATCHED_END|MISSING_INPUT)\]/.test(
+    const remainingNativeDiags = enrichedDiagnostics.filter((d, idx) => {
+      if (resolvedDiagIndices.has(idx)) return false;
+      // Skip pure summary echoes
+      if (
+        /LaTeX Warning:\s*(?:There were undefined references|There were multiply-defined labels|Label\(s\) may have changed)/i.test(
           d.message
         )
-    );
+      ) {
+        return false;
+      }
+      // Avoid duplicating static diagnostics already included in remainingStaticDiags
+      if (
+        /^\[(UNRESOLVED_REF|UNRESOLVED_CITE|PLACEHOLDER_MARKER|UNCLOSED_ENV|MISMATCHED_ENV|UNMATCHED_END|MISSING_INPUT)\]/.test(
+          d.message
+        )
+      ) {
+        return false;
+      }
+      return true;
+    });
 
     const remainingAll: CompileDiagnostic[] = [...remainingStaticDiags, ...remainingNativeDiags].slice(0, 30);
+    let phase2Note: string | null = null;
 
-    // PHASE 2: Gemini surgical fixer for remaining LaTeX warnings/errors (missing citations, hyperref PDF strings, unclosed envs, broken refs, TODOs)
     const ai = createGeminiClient();
+    if (!ai && remainingAll.length > 0 && appliedFixes.length === 0) {
+      phase2Note =
+        lang === 'it'
+          ? 'Chiave GEMINI_API_KEY non configurata sul server: eseguiti solo i fix deterministici.'
+          : 'GEMINI_API_KEY is not configured on the server: only deterministic fixes ran.';
+    }
+
     if (ai && remainingAll.length > 0) {
-      // Collect compact line-numbered snippets around each warning
       const contextBlocks: string[] = [];
       const seenWindows = new Set<string>();
+      const normalizedDiagsForPrompt: string[] = [];
 
-      for (const diag of remainingAll.slice(0, 18)) {
-        const targetKey =
-          Object.keys(working).find((k) => k.toLowerCase() === diag.file.toLowerCase()) || effectiveMain;
-        const content = working[targetKey];
-        if (!content) continue;
+      const addWindow = (fileKey: string, centerIdx: number) => {
+        const content = working[fileKey];
+        if (!content) return;
         const lines = content.split(/\r?\n/);
-        const center = diag.line && diag.line > 0 ? diag.line - 1 : 0;
-        const start = Math.max(0, center - 15);
-        const end = Math.min(lines.length, center + 16);
-        const winKey = `${targetKey}:${Math.floor(start / 10)}`;
-        if (seenWindows.has(winKey)) continue;
+        const start = Math.max(0, centerIdx - 12);
+        const end = Math.min(lines.length, centerIdx + 14);
+        const winKey = `${fileKey}:${Math.floor(start / 10)}`;
+        if (seenWindows.has(winKey)) return;
         seenWindows.add(winKey);
         const excerpt = lines
           .slice(start, end)
           .map((l, idx) => `${start + idx + 1}: ${l}`)
           .join('\n');
-        contextBlocks.push(`=== ${targetKey} (righe ${start + 1}-${end}) ===\n${excerpt}`);
+        contextBlocks.push(`=== ${fileKey} (righe ${start + 1}-${end}) ===\n${excerpt}`);
+      };
+
+      for (let dIdx = 0; dIdx < Math.min(remainingAll.length, 20); dIdx++) {
+        const diag = remainingAll[dIdx];
+        const loc = resolveDiagnosticLocation(diag);
+        normalizedDiagsForPrompt.push(
+          `${dIdx + 1}. [${diag.severity}] ${loc.fileKey}:${loc.lineIdx + 1} — ${diag.message}`
+        );
+        addWindow(loc.fileKey, loc.lineIdx);
+
+        // If multiply-defined label, include ALL occurrences across all files
+        const multLabel = /Label [`'‘]([^`'’]+)[`'’] multiply defined/i.exec(diag.message)?.[1];
+        if (multLabel) {
+          for (const [k, text] of Object.entries(working)) {
+            if (!k.toLowerCase().endsWith('.tex')) continue;
+            const fileLines = text.split(/\r?\n/);
+            fileLines.forEach((l, li) => {
+              if (l.includes(`\\label{${multLabel}}`)) addWindow(k, li);
+            });
+          }
+        }
       }
 
       const mainPreamble = (working[effectiveMain] || '').split('\\begin{document}')[0]?.slice(0, 3500) || '';
-      const bibKeysFound: string[] = [];
-      for (const [k, v] of Object.entries(working)) {
-        if (!k.toLowerCase().endsWith('.bib')) continue;
-        for (const m of v.matchAll(/@[a-zA-Z]+\s*\{\s*([^,\s}]+)\s*,/g)) {
-          bibKeysFound.push(m[1].trim());
-        }
-      }
 
       const FIX_SCHEMA = {
         type: 'object',
@@ -3050,18 +3973,22 @@ Principi editoriali e scientifici obbligatori:
       };
 
       const fixPrompt = [
-        `Sei un esperto compilatore LaTeX. Risolvi in modo chirurgico e NON distruttivo i seguenti warning ed errori LaTeX senza alterare i contenuti scientifici o i dati della tesi.`,
+        `Sei un esperto compilatore LaTeX. Risolvi in modo chirurgico e NON distruttivo TUTTI i seguenti warning ed errori LaTeX senza alterare i contenuti scientifici o i dati numerici della tesi.`,
         `Regole rigide:\n` +
-          `- Per ogni patch, "originalSnippet" DEVE essere una copia LETTERALE ESATTA di 1-6 righe presenti nel file (senza i numeri di riga).\n` +
+          `- Per ogni patch, "originalSnippet" DEVE essere una copia LETTERALE ESATTA di 1-6 righe presenti nel file estratto (senza i numeri di riga "123: ").\n` +
+          `- Per warning Overfull \\hbox su testo/\\texttt/identificativi: aggiungi punti di a-capo (\\- o \\allowbreak dopo underscore \\_) oppure usa \\sloppy/riformulazione minima; se è una tabella larga, racchiudila in \\resizebox{\\linewidth}{!}{...} o riduci \\tabcolsep/\\footnotesize; se è una formula lunga, usa split/multline/aligned.\n` +
           `- Per warning hyperref ("Token not allowed in a PDF string"): usa \\texorpdfstring{...}{...} nel titolo.\n` +
-          `- Per warning UNRESOLVED_CITE: se la chiave esiste in una variante vicina nelle chiavi BibTeX esistenti, correggi \\cite{...}; altrimenti aggiungi la voce BibTeX accurata in "bibtexToAppend".\n` +
-          `- Per warning UNRESOLVED_REF: se esiste una \\label compatibile, aggiorna \\ref{...}; se il riferimento è a una sezione/tabella priva di \\label, aggiungi la \\label o sistema il riferimento.\n` +
+          `- Per warning UNRESOLVED_CITE o "Citation ... undefined": se esiste una chiave simile tra le chiavi BibTeX esistenti, correggi \\cite{...}; altrimenti aggiungi la voce BibTeX accurata in "bibtexToAppend".\n` +
+          `- Per warning UNRESOLVED_REF o "Reference ... undefined": se esiste una \\label compatibile, aggiorna \\ref{...}; se la sezione/tabella/figura è priva di \\label, aggiungi la \\label mancante.\n` +
+          `- Per warning "Label ... multiply defined": rinomina in modo univoco le \\label duplicate (es. suffisso _b) aggiornando eventuali \\ref locali.\n` +
+          `- Per warning "Float too large": riduci leggermente altezza/larghezza della figura o usa \\footnotesize / \\resizebox sulla tabella.\n` +
           `- Per warning UNCLOSED_ENV / MISMATCHED_ENV: chiudi o allinea l'ambiente LaTeX.\n` +
-          `- Per falsi positivi (es. "??" scritto dentro una frase descrittiva tipo "verificare l'assenza di ??"): riscrivi quel frammento in modo pulito (es. "riferimenti irrisolti") così il warning scompare.\n` +
-          `- Restituisci SOLO JSON valido conforme allo schema.`,
-        `## Warning ed Errori da Risolvere\n${remainingAll.map((d, idx) => `${idx + 1}. [${d.severity}] ${d.file}${d.line ? `:${d.line}` : ''} — ${d.message}`).join('\n')}`,
+          `- Per warning Font shape undefined: sostituisci la combinazione non supportata (es. \\textsc{\\textbf{...}} -> \\textbf{...}) o aggiungi il pacchetto font adeguato nel preambolo.\n` +
+          `- Per falsi positivi (es. "??" scritto dentro una frase descrittiva): riscrivi quel frammento in modo pulito così il warning scompare.\n` +
+          `- FORMATO JSON STRETTO: esegui sempre il doppio escape di tutti i backslash LaTeX (es. \\\\resizebox, \\\\texorpdfstring, \\\\label, \\\\cite, \\\\begin) e usa \\n per gli a-capo nelle stringhe JSON. Restituisci SOLO JSON valido conforme allo schema.`,
+        `## Warning ed Errori da Risolvere\n${normalizedDiagsForPrompt.join('\n')}`,
         `## Label \\label{} esistenti nel progetto\n${labelList.slice(0, 120).join(', ') || '(nessuna)'}`,
-        `## Chiavi BibTeX esistenti\n${bibKeysFound.slice(0, 120).join(', ') || '(nessuna)'}`,
+        `## Chiavi BibTeX esistenti\n${bibKeyList.slice(0, 120).join(', ') || '(nessuna)'}`,
         `## Preambolo (${effectiveMain})\n${mainPreamble}`,
         `## Estratti dei file interessati\n${contextBlocks.join('\n\n')}`
       ].join('\n\n');
@@ -3072,7 +3999,33 @@ Principi editoriali e scientifici obbligatori:
         bibtexToAppend?: Array<{ citeKey: string; bibtexEntry: string; reason: string }>;
       }
 
+      const tryParseFixJson = (rawText: string): FixResponsePayload | null => {
+        const cleaned = rawText
+          .trim()
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+        const startIdx = cleaned.indexOf('{');
+        const body = startIdx > 0 ? cleaned.slice(startIdx) : cleaned;
+        const candidates = [
+          body,
+          sanitizeLatexEscapesInJsonShared(body),
+          repairJsonLoose(sanitizeLatexEscapesInJsonShared(body)),
+          repairJsonLoose(body)
+        ];
+        for (const cand of candidates) {
+          try {
+            const parsed = JSON.parse(cand) as FixResponsePayload;
+            if (parsed && typeof parsed === 'object') return parsed;
+          } catch {
+            // Try next repair stage
+          }
+        }
+        return null;
+      };
+
       let fixParsed: FixResponsePayload | null = null;
+      let lastModelErr = '';
       for (const model of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']) {
         try {
           const interaction = await ai.interactions.create({
@@ -3095,55 +4048,50 @@ Principi editoriali e scientifici obbligatori:
               .filter((o) => o?.type === 'text' && typeof o.text === 'string')
               .map((o) => o.text || '')
               .join('');
-          if (!rawOut.trim()) continue;
-          try {
-            fixParsed = JSON.parse(rawOut.trim()) as FixResponsePayload;
-          } catch {
-            fixParsed = JSON.parse(repairJsonLoose(rawOut)) as FixResponsePayload;
+          if (!rawOut.trim()) {
+            lastModelErr = `${model}: risposta vuota`;
+            continue;
           }
-          if (fixParsed && typeof fixParsed === 'object') break;
-        } catch {
-          // Try fallback model
+          fixParsed = tryParseFixJson(rawOut);
+          if (fixParsed) break;
+          lastModelErr = `${model}: risposta JSON non valida`;
+        } catch (err: unknown) {
+          lastModelErr = err instanceof Error ? err.message : String(err);
         }
+      }
+
+      if (!fixParsed && lastModelErr) {
+        phase2Note =
+          lang === 'it'
+            ? `Analisi AI dei warning residui temporaneamente non disponibile (${lastModelErr.slice(0, 140)}). Riprova tra qualche secondo.`
+            : `AI fixer temporarily unavailable (${lastModelErr.slice(0, 140)}). Please retry shortly.`;
       }
 
       if (fixParsed) {
         for (const patch of fixParsed.patches || []) {
           if (!patch?.originalSnippet?.trim() || typeof patch.replacementSnippet !== 'string') continue;
-          const targetKey =
+          const preferredKey =
             Object.keys(working).find((k) => k.toLowerCase() === (patch.file || '').toLowerCase()) ||
             Object.keys(working).find((k) =>
               k.toLowerCase().endsWith(`/${path.posix.basename(patch.file || '').toLowerCase()}`)
             ) ||
             effectiveMain;
-          const current = working[targetKey];
-          if (!current) continue;
 
-          if (current.includes(patch.originalSnippet)) {
-            working[targetKey] = current.replace(patch.originalSnippet, patch.replacementSnippet);
-            changedSet.add(targetKey);
-            appliedFixes.push({ file: targetKey, reason: patch.reason || 'Warning LaTeX corretto' });
-          } else {
-            // Line-trimmed fallback match
-            const fileLines = current.split('\n');
-            const origLines = patch.originalSnippet.trim().split('\n').map((l) => l.trim());
-            if (origLines.length > 0 && origLines[0].length >= 8) {
-              for (let idx = 0; idx <= fileLines.length - origLines.length; idx++) {
-                let allMatch = true;
-                for (let k = 0; k < origLines.length; k++) {
-                  if (fileLines[idx + k].trim() !== origLines[k]) {
-                    allMatch = false;
-                    break;
-                  }
-                }
-                if (allMatch) {
-                  fileLines.splice(idx, origLines.length, patch.replacementSnippet);
-                  working[targetKey] = fileLines.join('\n');
-                  changedSet.add(targetKey);
-                  appliedFixes.push({ file: targetKey, reason: patch.reason || 'Warning LaTeX corretto' });
-                  break;
-                }
-              }
+          // Try preferred file first, then search every other .tex/.bib file in working!
+          const candidateFileOrder = [
+            preferredKey,
+            ...Object.keys(working).filter((k) => k !== preferredKey && /\.(tex|bib)$/i.test(k))
+          ];
+
+          for (const targetKey of candidateFileOrder) {
+            const current = working[targetKey];
+            if (!current) continue;
+            const resPatch = applySurgicalSnippetPatch(current, patch.originalSnippet, patch.replacementSnippet);
+            if (resPatch.applied && resPatch.updated !== current) {
+              working[targetKey] = resPatch.updated;
+              changedSet.add(targetKey);
+              appliedFixes.push({ file: targetKey, reason: patch.reason || 'Warning LaTeX corretto' });
+              break;
             }
           }
         }
@@ -3188,14 +4136,16 @@ Principi editoriali e scientifici obbligatori:
       changedFiles: Array.from(changedSet),
       appliedFixes,
       remainingStaticWarnings: finalStatic.diagnostics.length,
+      phase2Note,
       summary:
         appliedFixes.length > 0
           ? lang === 'it'
             ? `Applicati ${appliedFixes.length} interventi su ${changedSet.size} file per sistemare i warning LaTeX.`
             : `Applied ${appliedFixes.length} fixes across ${changedSet.size} files.`
-          : lang === 'it'
-            ? 'Nessun warning modificabile trovato nei file attualmente selezionati.'
-            : 'No fixable warnings found in the currently loaded files.'
+          : phase2Note ||
+            (lang === 'it'
+              ? 'Nessun warning modificabile trovato nei file attualmente caricati.'
+              : 'No fixable warnings found in the currently loaded files.')
     });
   });
 }

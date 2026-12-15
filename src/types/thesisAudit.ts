@@ -39,6 +39,24 @@ export interface LoadedDriveProjectPayload {
   warnings: string[];
 }
 
+export type GroundTruthSourceGroup = 'dataset' | 'thesis_ref' | 'documentation';
+
+export interface GroundTruthSourceItem {
+  id: string;
+  label: string;
+  relativePath: string;
+  group: GroundTruthSourceGroup;
+  sizeBytes: number;
+  defaultSelected: boolean;
+}
+
+export interface CustomGroundTruthFile {
+  id: string;
+  name: string;
+  content: string;
+  sizeBytes: number;
+}
+
 export interface CompilerCapabilities {
   nativeCompilerAvailable: boolean;
   compilerName: 'pdflatex' | 'xelatex' | 'latexmk' | 'tectonic' | null;
@@ -46,6 +64,7 @@ export interface CompilerCapabilities {
   localThesisFilesCount: number;
   localResultDatasetsCount: number;
   localReferenceFiles?: string[];
+  groundTruthSources?: GroundTruthSourceItem[];
 }
 
 export interface StaticLatexDiagnostic {
@@ -81,6 +100,16 @@ export type ThesisAuditFocus =
   | 'outdated_and_missing'
   | 'latex_and_pdf'
   | 'scientific_formulas_and_refs';
+
+export type AuditInstructionPresetId =
+  | 'results_first_move_ops_appendix'
+  | 'explain_all_formulas_why'
+  | 'strict_citations_bibtex'
+  | 'check_chapter_completeness'
+  | 'verify_numbers_against_gt'
+  | 'check_threats_reproducibility'
+  | 'academic_italian_concise'
+  | 'check_latex_tables_figures';
 
 export type ThesisAuditCategory = 'error' | 'outdated' | 'missing' | 'latex_style' | 'process_bloat';
 

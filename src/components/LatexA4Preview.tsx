@@ -13,7 +13,8 @@ import {
   Terminal,
   ChevronDown,
   ChevronUp,
-  Download
+  Download,
+  Wand2
 } from 'lucide-react';
 import type { CompileDiagnostic, CompileResult } from '../types/thesisAudit';
 import { normalizeLatexAccents } from '../utils/latexStudioEngine';
@@ -22,6 +23,7 @@ interface LatexA4PreviewProps {
   lang: 'it' | 'en';
   compileResult: CompileResult | null;
   isCompiling: boolean;
+  isFixingWarnings?: boolean;
   resolvedFallbackLatex: string;
   imageAssets: Record<string, string>;
   drivePdfBlobUrl: string | null;
@@ -29,6 +31,7 @@ interface LatexA4PreviewProps {
   originalPdfLabel?: string;
   isLoadingDrivePdf: boolean;
   onRecompile: () => void;
+  onFixAllWarnings?: () => void;
   onJumpToDiagnostic: (diag: CompileDiagnostic) => void;
   onLoadDrivePdf?: () => void;
 }
@@ -576,6 +579,7 @@ export const LatexA4Preview: React.FC<LatexA4PreviewProps> = ({
   lang,
   compileResult,
   isCompiling,
+  isFixingWarnings = false,
   resolvedFallbackLatex,
   imageAssets,
   drivePdfBlobUrl,
@@ -583,6 +587,7 @@ export const LatexA4Preview: React.FC<LatexA4PreviewProps> = ({
   originalPdfLabel,
   isLoadingDrivePdf,
   onRecompile,
+  onFixAllWarnings,
   onJumpToDiagnostic,
   onLoadDrivePdf
 }) => {
@@ -666,6 +671,35 @@ export const LatexA4Preview: React.FC<LatexA4PreviewProps> = ({
             </span>
             {showLog ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           </button>
+
+          {onFixAllWarnings && errorCount + warningCount > 0 && (
+            <button
+              type="button"
+              onClick={onFixAllWarnings}
+              disabled={isFixingWarnings || isCompiling}
+              title={
+                isIt
+                  ? 'Sistema automaticamente i warning e gli errori LaTeX rilevati (reversibile con Annulla)'
+                  : 'Automatically fix detected LaTeX warnings and errors (reversible with Undo)'
+              }
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-50 text-amber-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {isFixingWarnings ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Wand2 className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {isFixingWarnings
+                  ? isIt
+                    ? 'Correzione...'
+                    : 'Fixing...'
+                  : isIt
+                    ? 'Sistema Warning'
+                    : 'Fix Warnings'}
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -762,7 +796,37 @@ export const LatexA4Preview: React.FC<LatexA4PreviewProps> = ({
       {showLog && (
         <div className="border-b border-slate-800 bg-slate-900/95 max-h-56 overflow-y-auto p-3 space-y-2 shrink-0">
           {compileResult && compileResult.diagnostics.length > 0 ? (
-            <div className="space-y-1">
+            <div className="space-y-1.5">
+              {onFixAllWarnings && (
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
+                  <span className="text-[11px] text-slate-400">
+                    {isIt
+                      ? 'Clicca una riga per saltare al codice oppure correggi automaticamente:'
+                      : 'Click any line to jump to code or auto-fix all:'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onFixAllWarnings}
+                    disabled={isFixingWarnings || isCompiling}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    {isFixingWarnings ? (
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Wand2 className="w-3 h-3" />
+                    )}
+                    <span>
+                      {isFixingWarnings
+                        ? isIt
+                          ? 'Correzione in corso...'
+                          : 'Fixing warnings...'
+                        : isIt
+                          ? `Sistema Tutti (${errorCount + warningCount})`
+                          : `Fix All (${errorCount + warningCount})`}
+                    </span>
+                  </button>
+                </div>
+              )}
               {compileResult.diagnostics.map((d, idx) => (
                 <button
                   key={idx}

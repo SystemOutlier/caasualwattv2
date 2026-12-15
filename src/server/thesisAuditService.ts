@@ -787,7 +787,15 @@ function resolveMultiFileLatex(
 
 function parsePdflatexLog(logText: string, defaultFile: string): CompileDiagnostic[] {
   const diagnostics: CompileDiagnostic[] = [];
+  const seen = new Set<string>();
   const lines = logText.split(/\r?\n/);
+
+  const pushUnique = (diag: CompileDiagnostic) => {
+    const key = `${diag.severity}|${diag.file}|${diag.line ?? ''}|${diag.message}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    diagnostics.push(diag);
+  };
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -800,23 +808,234 @@ function parsePdflatexLog(logText: string, defaultFile: string): CompileDiagnost
           break;
         }
       }
-      diagnostics.push({
+      pushUnique({
         file: defaultFile,
         line: lineNum,
         severity: 'error',
         message: line.slice(2).trim()
       });
     } else if (/^LaTeX Warning:/i.test(line) || /^Package .* Warning:/i.test(line)) {
-      const lineMatch = /on input line (\d+)/i.exec(line);
-      diagnostics.push({
+      let msg = line.trim();
+      // Merge wrapped continuation line if indented
+      if (i + 1 < lines.length && /^\s{2,}\S/.test(lines[i + 1]) && !lines[i + 1].trim().startsWith('(')) {
+        msg = `${msg} ${lines[i + 1].trim()}`;
+      }
+      const lineMatch = /on input line (\d+)/i.exec(msg);
+      pushUnique({
         file: defaultFile,
         line: lineMatch ? Number(lineMatch[1]) : null,
         severity: 'warning',
-        message: line.trim()
+        message: msg
       });
+    } else if (/^Overfull \\hbox \(([0-9.]+)pt too wide\)/i.test(line)) {
+      const ptMatch = /^Overfull \\hbox \(([0-9.]+)pt too wide\)/i.exec(line);
+      const pts = ptMatch ? Number(ptMatch[1]) : 0;
+      if (pts >= 2.0) {
+        const lineMatch = /at lines (\d+)--(\d+)|at line (\d+)/i.exec(line);
+        const lineNum = lineMatch ? Number(lineMatch[1] || lineMatch[3]) : null;
+        pushUnique({
+          file: defaultFile,
+          line: lineNum,
+          severity: 'warning',
+          message: line.trim()
+        });
+      }
     }
   }
   return diagnostics.slice(0, 80);
+}
+
+function repairJsonLoose(raw: string): string {
+  let trimmed = raw.trim();
+  const fenceMatch = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  if (fenceMatch) {
+    trimmed = fenceMatch[1].trim();
+  } else if (trimmed.startsWith('```')) {
+    trimmed = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  }
+  const firstBrace = trimmed.indexOf('{');
+  if (firstBrace > 0) trimmed = trimmed.slice(firstBrace);
+
+  const len = trimmed.length;
+  let out = '';
+  let inString = false;
+  let stringIsKey = false;
+  const stack: Array<'{' | '['> = [];
+  let lastNonWsToken = '';
+
+  const peekNextNonWs = (startIdx: number): { ch: string; idx: number } => {
+    let k = startIdx;
+    while (k < len && /\s/.test(trimmed[k])) k += 1;
+    return k < len ? { ch: trimmed[k], idx: k } : { ch: '', idx: len };
+  };
+
+  let i = 0;
+  while (i < len) {
+    const ch = trimmed[i];
+    if (!inString) {
+      if (ch === '"') {
+        const top = stack[stack.length - 1];
+        stringIsKey = top === '{' && (lastNonWsToken === '{' || lastNonWsToken === ',');
+        inString = true;
+        out += ch;
+        lastNonWsToken = '"';
+        i += 1;
+        continue;
+      }
+      if (ch === '{' || ch === '[') {
+        stack.push(ch);
+        out += ch;
+        lastNonWsToken = ch;
+        i += 1;
+        continue;
+      }
+      if (ch === '}' || ch === ']') {
+        out = out.replace(/,\s*$/, '');
+        if (stack.length > 0) stack.pop();
+        out += ch;
+        lastNonWsToken = ch;
+        i += 1;
+        continue;
+      }
+      out += ch;
+      if (!/\s/.test(ch)) lastNonWsToken = ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '\\') {
+      if (i + 1 >= len) {
+        i += 1;
+        continue;
+      }
+      const next = trimmed[i + 1];
+      if (
+        next === '"' ||
+        next === '\\' ||
+        next === '/' ||
+        next === 'b' ||
+        next === 'f' ||
+        next === 'n' ||
+        next === 'r' ||
+        next === 't'
+      ) {
+        out += '\\' + next;
+        i += 2;
+        continue;
+      }
+      if (next === 'u') {
+        const hex = trimmed.slice(i + 2, i + 6);
+        if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+          out += '\\u' + hex;
+          i += 6;
+          continue;
+        }
+        out += '\\\\u';
+        i += 2;
+        continue;
+      }
+      out += '\\\\' + next;
+      i += 2;
+      continue;
+    }
+
+    if (ch === '\n') {
+      out += '\\n';
+      i += 1;
+      continue;
+    }
+    if (ch === '\r') {
+      out += '\\r';
+      i += 1;
+      continue;
+    }
+    if (ch === '\t') {
+      out += '\\t';
+      i += 1;
+      continue;
+    }
+    const code = ch.charCodeAt(0);
+    if (code < 0x20) {
+      out += `\\u${code.toString(16).padStart(4, '0')}`;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '"') {
+      const next = peekNextNonWs(i + 1);
+      let isRealClose = false;
+      if (next.ch === '') isRealClose = true;
+      else if (stringIsKey) isRealClose = next.ch === ':';
+      else if (next.ch === '}' || next.ch === ']') isRealClose = true;
+      else if (next.ch === ',') {
+        const afterComma = peekNextNonWs(next.idx + 1);
+        const top = stack[stack.length - 1];
+        if (top === '{') {
+          isRealClose = afterComma.ch === '"' || afterComma.ch === '}' || afterComma.ch === '';
+        } else {
+          isRealClose =
+            afterComma.ch === '"' ||
+            afterComma.ch === '{' ||
+            afterComma.ch === '[' ||
+            afterComma.ch === ']' ||
+            afterComma.ch === '-' ||
+            afterComma.ch === '' ||
+            /[0-9]/.test(afterComma.ch) ||
+            trimmed.slice(afterComma.idx, afterComma.idx + 4) === 'true' ||
+            trimmed.slice(afterComma.idx, afterComma.idx + 5) === 'false' ||
+            trimmed.slice(afterComma.idx, afterComma.idx + 4) === 'null';
+        }
+      }
+      if (isRealClose) {
+        inString = false;
+        stringIsKey = false;
+        out += '"';
+        lastNonWsToken = '"';
+      } else {
+        out += '\\"';
+      }
+      i += 1;
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  if (inString) {
+    let bs = 0;
+    for (let j = out.length - 1; j >= 0 && out[j] === '\\'; j--) bs += 1;
+    if (bs % 2 === 1) out = out.slice(0, -1);
+    out += '"';
+    if (stringIsKey) out += ': null';
+  }
+  out = out.trimEnd();
+  if (out.endsWith(':')) out += ' null';
+  out = out.replace(/,\s*"(?:\\.|[^"\\])*"\s*:\s*$/, '');
+  out = out.replace(/,\s*"(?:\\.|[^"\\])*"\s*$/, '');
+  out = out.replace(/,\s*$/, '');
+  while (stack.length > 0) {
+    const open = stack.pop();
+    out = out.replace(/,\s*$/, '');
+    out += open === '{' ? '}' : ']';
+  }
+  return out;
+}
+
+function levenshteinDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > 3) return 99;
+  const dp = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[m][n];
 }
 
 const AUDIT_RESPONSE_SCHEMA = {
@@ -2501,40 +2720,76 @@ Principi editoriali e scientifici obbligatori:
         }
 
         const mainBaseName = path.basename(mainFile);
+        const mainStem = mainBaseName.replace(/\.tex$/i, '');
         const mainDir = path.dirname(path.resolve(tempDir, mainFile));
         const args = ['-no-shell-escape', '-interaction=nonstopmode', '-halt-on-error', mainBaseName];
+        const hasBibFiles = Object.keys(cleanFiles).some((k) => k.toLowerCase().endsWith('.bib'));
+        const usesBiblatex = /\\usepackage(?:\[[^\]]*\])?\{biblatex\}/.test(cleanFiles[mainFile] || '');
 
         let rawLog = '';
+        let lastPassLog = '';
         let compileFailed = false;
-        // Two passes to resolve TOC, figures, and \ref numbers
-        for (let pass = 1; pass <= 2; pass++) {
+
+        const runTexPass = async (label: string): Promise<boolean> => {
           try {
-            const { stdout, stderr } = await execFileAsync(caps.compilerName, args, {
+            const { stdout, stderr } = await execFileAsync(caps.compilerName!, args, {
               cwd: mainDir,
               timeout: 30_000,
               maxBuffer: 4 * 1024 * 1024
             });
-            rawLog += `\n--- Pass ${pass} (${caps.compilerName}) ---\n${stdout}\n${stderr}`;
+            lastPassLog = `${stdout}\n${stderr}`;
+            rawLog += `\n--- ${label} (${caps.compilerName}) ---\n${lastPassLog}`;
+            return true;
           } catch (execErr: unknown) {
             compileFailed = true;
             const errObj = execErr as { stdout?: string; stderr?: string; message?: string };
-            rawLog += `\n--- Pass ${pass} FAILED ---\n${errObj.stdout || ''}\n${errObj.stderr || errObj.message || ''}`;
-            break;
+            lastPassLog = `${errObj.stdout || ''}\n${errObj.stderr || errObj.message || ''}`;
+            rawLog += `\n--- ${label} FAILED ---\n${lastPassLog}`;
+            return false;
+          }
+        };
+
+        // Pass 1
+        const pass1Ok = await runTexPass('Pass 1');
+
+        // Optional bibliography pass (biber or bibtex) so \cite{} warnings resolve automatically
+        let ranBibPass = false;
+        if (pass1Ok && hasBibFiles) {
+          const bibBin = usesBiblatex ? 'biber' : 'bibtex';
+          try {
+            const { stdout, stderr } = await execFileAsync(bibBin, [mainStem], {
+              cwd: mainDir,
+              timeout: 20_000,
+              maxBuffer: 2 * 1024 * 1024
+            });
+            rawLog += `\n--- Bibliography (${bibBin}) ---\n${stdout}\n${stderr}`;
+            ranBibPass = true;
+          } catch {
+            // bibtex/biber not installed or no citations; proceed cleanly
           }
         }
 
-        const pdfPath = path.resolve(mainDir, mainBaseName.replace(/\.tex$/i, '.pdf'));
+        // Pass 2 (and Pass 3 if bibliography ran or labels still changed)
+        if (pass1Ok) {
+          const pass2Ok = await runTexPass('Pass 2');
+          if (pass2Ok && (ranBibPass || /Rerun to get cross-references right|Label\(s\) may have changed/i.test(lastPassLog))) {
+            await runTexPass('Pass 3');
+          }
+        }
+
+        const pdfPath = path.resolve(mainDir, `${mainStem}.pdf`);
         let pdfBase64: string | null = null;
         if (pdfPath.startsWith(tempDir + path.sep) && fsSync.existsSync(pdfPath)) {
           const pdfBuf = await fs.readFile(pdfPath);
           pdfBase64 = pdfBuf.toString('base64');
         }
 
-        const logDiagnostics = parsePdflatexLog(rawLog, mainFile);
+        // Parse diagnostics ONLY from the final pass log (avoids phantom Pass 1 unresolved ref/cite warnings)
+        const logDiagnostics = parsePdflatexLog(lastPassLog || rawLog, mainFile);
         const result: CompileResult = {
           ok: !compileFailed && Boolean(pdfBase64),
           engine: 'native_pdflatex',
-          compilerLabel: `${caps.compilerName} (nativo)`,
+          compilerLabel: `${caps.compilerName} (nativo${ranBibPass ? ' + bib' : ''})`,
           compiledAtUtc: new Date().toISOString(),
           durationMs: Date.now() - startMs,
           mainFile,
@@ -2577,5 +2832,370 @@ Principi editoriali e scientifici obbligatori:
       filesIncluded
     };
     res.json(result);
+  });
+
+  app.post('/api/thesis-audit/fix-warnings', largeJsonParser, async (req: Request, res: Response) => {
+    const rawMain = typeof req.body?.mainFile === 'string' ? req.body.mainFile : '';
+    const mainFile = sanitizeRelativePath(rawMain);
+    const lang = req.body?.lang === 'en' ? 'en' : 'it';
+    const rawFiles =
+      req.body?.files && typeof req.body.files === 'object' ? (req.body.files as Record<string, unknown>) : {};
+    const rawDiagnostics = Array.isArray(req.body?.diagnostics) ? (req.body.diagnostics as CompileDiagnostic[]) : [];
+
+    const working: Record<string, string> = {};
+    for (const [key, val] of Object.entries(rawFiles)) {
+      const safeKey = sanitizeRelativePath(key);
+      if (safeKey && typeof val === 'string' && val.length <= MAX_TEXT_FILE_BYTES) {
+        working[safeKey] = val;
+      }
+    }
+
+    if (Object.keys(working).length === 0) {
+      res.status(400).json({ error: 'Nessun file LaTeX caricato da correggere.' });
+      return;
+    }
+
+    const effectiveMain =
+      (mainFile && working[mainFile] ? mainFile : Object.keys(working).find((k) => k.endsWith('.tex'))) ||
+      Object.keys(working)[0];
+
+    const appliedFixes: Array<{ file: string; reason: string }> = [];
+    const changedSet = new Set<string>();
+
+    // Collect all existing \label{...} and BibTeX keys across the project
+    const allLabels = new Set<string>();
+    for (const [relPath, content] of Object.entries(working)) {
+      if (!relPath.toLowerCase().endsWith('.tex')) continue;
+      for (const m of content.matchAll(/\\label\{([^}]+)\}/g)) {
+        allLabels.add(m[1].trim());
+      }
+    }
+    const labelList = Array.from(allLabels);
+
+    // PHASE 1: Deterministic zero-risk LaTeX warning fixes
+    const hasOverfullWarn = rawDiagnostics.some((d) => /Overfull \\hbox/i.test(d.message));
+    const hasFloatWarn = rawDiagnostics.some((d) => /float specifier|Float too large/i.test(d.message));
+
+    // 1a. Fix strict [h] / [h!] float specifiers causing LaTeX Warning: `h' float specifier changed to `ht'
+    for (const [relPath, content] of Object.entries(working)) {
+      if (!relPath.toLowerCase().endsWith('.tex')) continue;
+      if (hasFloatWarn || /\\begin\{(figure|table)\*?\}\[h!?\]/.test(content)) {
+        const replaced = content.replace(/\\begin\{(figure|table)(\*?)\}\[h!?\]/g, '\\begin{$1$2}[htbp]');
+        if (replaced !== content) {
+          working[relPath] = replaced;
+          changedSet.add(relPath);
+          appliedFixes.push({
+            file: relPath,
+            reason:
+              lang === 'it'
+                ? 'Sostituito specificatore float [h] con [htbp] per eliminare i warning di posizionamento.'
+                : 'Updated strict [h] float specifier to [htbp] to resolve float placement warnings.'
+          });
+        }
+      }
+    }
+
+    // 1b. Eliminate Overfull \hbox warnings gently via \emergencystretch=1.5em in preamble
+    if (hasOverfullWarn && working[effectiveMain]) {
+      const mainText = working[effectiveMain];
+      if (!/\\emergencystretch/.test(mainText) && /\\begin\{document\}/.test(mainText)) {
+        const idx = mainText.indexOf('\\begin{document}');
+        working[effectiveMain] =
+          mainText.slice(0, idx).trimEnd() +
+          '\n% Riduzione automatica warning Overfull \\hbox\n\\emergencystretch=1.5em\n\n' +
+          mainText.slice(idx);
+        changedSet.add(effectiveMain);
+        appliedFixes.push({
+          file: effectiveMain,
+          reason:
+            lang === 'it'
+              ? 'Aggiunto \\emergencystretch=1.5em nel preambolo per eliminare i warning Overfull \\hbox.'
+              : 'Added \\emergencystretch=1.5em in preamble to eliminate Overfull \\hbox warnings.'
+        });
+      }
+    }
+
+    // 1c. Auto-fix close typos in unresolved \ref{...} / \eqref{...}
+    for (const [relPath, content] of Object.entries(working)) {
+      if (!relPath.toLowerCase().endsWith('.tex')) continue;
+      let nextContent = content;
+      const fixedKeys: string[] = [];
+
+      nextContent = nextContent.replace(/(\\(?:eq|page|auto|c|C)?ref)\{([^}]+)\}/g, (full, cmd: string, rawKey: string) => {
+        const key = rawKey.trim();
+        if (allLabels.has(key)) return full;
+        const lowerMatch = labelList.find((l) => l.toLowerCase() === key.toLowerCase());
+        if (lowerMatch) {
+          fixedKeys.push(`${key} -> ${lowerMatch}`);
+          return `${cmd}{${lowerMatch}}`;
+        }
+        let bestLabel = '';
+        let bestDist = 3;
+        for (const cand of labelList) {
+          const dist = levenshteinDistance(key.toLowerCase(), cand.toLowerCase());
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestLabel = cand;
+          }
+        }
+        if (bestLabel && bestDist <= 2) {
+          fixedKeys.push(`${key} -> ${bestLabel}`);
+          return `${cmd}{${bestLabel}}`;
+        }
+        return full;
+      });
+
+      if (fixedKeys.length > 0 && nextContent !== content) {
+        working[relPath] = nextContent;
+        changedSet.add(relPath);
+        appliedFixes.push({
+          file: relPath,
+          reason:
+            lang === 'it'
+              ? `Corretti riferimenti incrociati \\ref: ${fixedKeys.join(', ')}`
+              : `Fixed cross-references \\ref: ${fixedKeys.join(', ')}`
+        });
+      }
+    }
+
+    // Re-evaluate remaining static warnings + unresolved native diagnostics
+    const postStatic = runStaticLatexAnalysis(
+      Object.entries(working).map(([relativePath, content]) => ({ relativePath, content })),
+      Object.keys(working)
+    );
+    const remainingStaticDiags: CompileDiagnostic[] = postStatic.diagnostics.map((d) => ({
+      file: d.file,
+      line: d.line,
+      severity: d.severity,
+      message: `[${d.code}] ${d.message}`
+    }));
+
+    const remainingNativeDiags = rawDiagnostics.filter(
+      (d) =>
+        !/float specifier/i.test(d.message) &&
+        !/Overfull \\hbox/i.test(d.message) &&
+        !/^\[(UNRESOLVED_REF|UNRESOLVED_CITE|PLACEHOLDER_MARKER|UNCLOSED_ENV|MISMATCHED_ENV|UNMATCHED_END|MISSING_INPUT)\]/.test(
+          d.message
+        )
+    );
+
+    const remainingAll: CompileDiagnostic[] = [...remainingStaticDiags, ...remainingNativeDiags].slice(0, 30);
+
+    // PHASE 2: Gemini surgical fixer for remaining LaTeX warnings/errors (missing citations, hyperref PDF strings, unclosed envs, broken refs, TODOs)
+    const ai = createGeminiClient();
+    if (ai && remainingAll.length > 0) {
+      // Collect compact line-numbered snippets around each warning
+      const contextBlocks: string[] = [];
+      const seenWindows = new Set<string>();
+
+      for (const diag of remainingAll.slice(0, 18)) {
+        const targetKey =
+          Object.keys(working).find((k) => k.toLowerCase() === diag.file.toLowerCase()) || effectiveMain;
+        const content = working[targetKey];
+        if (!content) continue;
+        const lines = content.split(/\r?\n/);
+        const center = diag.line && diag.line > 0 ? diag.line - 1 : 0;
+        const start = Math.max(0, center - 15);
+        const end = Math.min(lines.length, center + 16);
+        const winKey = `${targetKey}:${Math.floor(start / 10)}`;
+        if (seenWindows.has(winKey)) continue;
+        seenWindows.add(winKey);
+        const excerpt = lines
+          .slice(start, end)
+          .map((l, idx) => `${start + idx + 1}: ${l}`)
+          .join('\n');
+        contextBlocks.push(`=== ${targetKey} (righe ${start + 1}-${end}) ===\n${excerpt}`);
+      }
+
+      const mainPreamble = (working[effectiveMain] || '').split('\\begin{document}')[0]?.slice(0, 3500) || '';
+      const bibKeysFound: string[] = [];
+      for (const [k, v] of Object.entries(working)) {
+        if (!k.toLowerCase().endsWith('.bib')) continue;
+        for (const m of v.matchAll(/@[a-zA-Z]+\s*\{\s*([^,\s}]+)\s*,/g)) {
+          bibKeysFound.push(m[1].trim());
+        }
+      }
+
+      const FIX_SCHEMA = {
+        type: 'object',
+        properties: {
+          summary: { type: 'string' },
+          patches: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                file: { type: 'string' },
+                originalSnippet: { type: 'string' },
+                replacementSnippet: { type: 'string' },
+                reason: { type: 'string' }
+              },
+              required: ['file', 'originalSnippet', 'replacementSnippet', 'reason']
+            }
+          },
+          bibtexToAppend: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                citeKey: { type: 'string' },
+                bibtexEntry: { type: 'string' },
+                reason: { type: 'string' }
+              },
+              required: ['citeKey', 'bibtexEntry', 'reason']
+            }
+          }
+        },
+        required: ['summary', 'patches', 'bibtexToAppend']
+      };
+
+      const fixPrompt = [
+        `Sei un esperto compilatore LaTeX. Risolvi in modo chirurgico e NON distruttivo i seguenti warning ed errori LaTeX senza alterare i contenuti scientifici o i dati della tesi.`,
+        `Regole rigide:\n` +
+          `- Per ogni patch, "originalSnippet" DEVE essere una copia LETTERALE ESATTA di 1-6 righe presenti nel file (senza i numeri di riga).\n` +
+          `- Per warning hyperref ("Token not allowed in a PDF string"): usa \\texorpdfstring{...}{...} nel titolo.\n` +
+          `- Per warning UNRESOLVED_CITE: se la chiave esiste in una variante vicina nelle chiavi BibTeX esistenti, correggi \\cite{...}; altrimenti aggiungi la voce BibTeX accurata in "bibtexToAppend".\n` +
+          `- Per warning UNRESOLVED_REF: se esiste una \\label compatibile, aggiorna \\ref{...}; se il riferimento è a una sezione/tabella priva di \\label, aggiungi la \\label o sistema il riferimento.\n` +
+          `- Per warning UNCLOSED_ENV / MISMATCHED_ENV: chiudi o allinea l'ambiente LaTeX.\n` +
+          `- Per falsi positivi (es. "??" scritto dentro una frase descrittiva tipo "verificare l'assenza di ??"): riscrivi quel frammento in modo pulito (es. "riferimenti irrisolti") così il warning scompare.\n` +
+          `- Restituisci SOLO JSON valido conforme allo schema.`,
+        `## Warning ed Errori da Risolvere\n${remainingAll.map((d, idx) => `${idx + 1}. [${d.severity}] ${d.file}${d.line ? `:${d.line}` : ''} — ${d.message}`).join('\n')}`,
+        `## Label \\label{} esistenti nel progetto\n${labelList.slice(0, 120).join(', ') || '(nessuna)'}`,
+        `## Chiavi BibTeX esistenti\n${bibKeysFound.slice(0, 120).join(', ') || '(nessuna)'}`,
+        `## Preambolo (${effectiveMain})\n${mainPreamble}`,
+        `## Estratti dei file interessati\n${contextBlocks.join('\n\n')}`
+      ].join('\n\n');
+
+      interface FixResponsePayload {
+        summary?: string;
+        patches?: Array<{ file: string; originalSnippet: string; replacementSnippet: string; reason: string }>;
+        bibtexToAppend?: Array<{ citeKey: string; bibtexEntry: string; reason: string }>;
+      }
+
+      let fixParsed: FixResponsePayload | null = null;
+      for (const model of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']) {
+        try {
+          const interaction = await ai.interactions.create({
+            model,
+            input: fixPrompt,
+            ...(model === 'gemini-4-hydrogen'
+              ? { generation_config: { thinking_level: 'low', max_output_tokens: 8192 } }
+              : { generation_config: { max_output_tokens: 8192 } }),
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: FIX_SCHEMA
+            },
+            stream: false,
+            store: false
+          });
+          const rawOut =
+            (interaction as { output_text?: string }).output_text ||
+            ((interaction as { outputs?: Array<{ type?: string; text?: string }> }).outputs || [])
+              .filter((o) => o?.type === 'text' && typeof o.text === 'string')
+              .map((o) => o.text || '')
+              .join('');
+          if (!rawOut.trim()) continue;
+          try {
+            fixParsed = JSON.parse(rawOut.trim()) as FixResponsePayload;
+          } catch {
+            fixParsed = JSON.parse(repairJsonLoose(rawOut)) as FixResponsePayload;
+          }
+          if (fixParsed && typeof fixParsed === 'object') break;
+        } catch {
+          // Try fallback model
+        }
+      }
+
+      if (fixParsed) {
+        for (const patch of fixParsed.patches || []) {
+          if (!patch?.originalSnippet?.trim() || typeof patch.replacementSnippet !== 'string') continue;
+          const targetKey =
+            Object.keys(working).find((k) => k.toLowerCase() === (patch.file || '').toLowerCase()) ||
+            Object.keys(working).find((k) =>
+              k.toLowerCase().endsWith(`/${path.posix.basename(patch.file || '').toLowerCase()}`)
+            ) ||
+            effectiveMain;
+          const current = working[targetKey];
+          if (!current) continue;
+
+          if (current.includes(patch.originalSnippet)) {
+            working[targetKey] = current.replace(patch.originalSnippet, patch.replacementSnippet);
+            changedSet.add(targetKey);
+            appliedFixes.push({ file: targetKey, reason: patch.reason || 'Warning LaTeX corretto' });
+          } else {
+            // Line-trimmed fallback match
+            const fileLines = current.split('\n');
+            const origLines = patch.originalSnippet.trim().split('\n').map((l) => l.trim());
+            if (origLines.length > 0 && origLines[0].length >= 8) {
+              for (let idx = 0; idx <= fileLines.length - origLines.length; idx++) {
+                let allMatch = true;
+                for (let k = 0; k < origLines.length; k++) {
+                  if (fileLines[idx + k].trim() !== origLines[k]) {
+                    allMatch = false;
+                    break;
+                  }
+                }
+                if (allMatch) {
+                  fileLines.splice(idx, origLines.length, patch.replacementSnippet);
+                  working[targetKey] = fileLines.join('\n');
+                  changedSet.add(targetKey);
+                  appliedFixes.push({ file: targetKey, reason: patch.reason || 'Warning LaTeX corretto' });
+                  break;
+                }
+              }
+            }
+          }
+        }
+
+        const bibEntries = (fixParsed.bibtexToAppend || []).filter(
+          (b) => b?.citeKey?.trim() && b?.bibtexEntry?.trim()
+        );
+        if (bibEntries.length > 0) {
+          const existingBib = Object.keys(working).find((k) => k.toLowerCase().endsWith('.bib'));
+          const bibKey = existingBib || 'bibliografia.bib';
+          const currentBib = working[bibKey] ?? '';
+          const toAdd = bibEntries.filter((item) => {
+            const esc = item.citeKey.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            return !new RegExp(`@\\w+\\s*\\{\\s*${esc}\\s*,`, 'i').test(currentBib);
+          });
+          if (toAdd.length > 0) {
+            const block = toAdd.map((b) => `% ${b.reason}\n${b.bibtexEntry.trim()}`).join('\n\n');
+            working[bibKey] = currentBib.trim()
+              ? currentBib.trimEnd() + '\n\n' + block + '\n'
+              : `% Voci BibTeX aggiunte automaticamente per risolvere warning \\cite\n\n` + block + '\n';
+            changedSet.add(bibKey);
+            appliedFixes.push({
+              file: bibKey,
+              reason:
+                lang === 'it'
+                  ? `Aggiunte ${toAdd.length} voci BibTeX mancanti per risolvere i warning \\cite.`
+                  : `Appended ${toAdd.length} missing BibTeX entries to resolve \\cite warnings.`
+            });
+          }
+        }
+      }
+    }
+
+    const finalStatic = runStaticLatexAnalysis(
+      Object.entries(working).map(([relativePath, content]) => ({ relativePath, content })),
+      Object.keys(working)
+    );
+
+    res.json({
+      ok: true,
+      updatedFiles: working,
+      changedFiles: Array.from(changedSet),
+      appliedFixes,
+      remainingStaticWarnings: finalStatic.diagnostics.length,
+      summary:
+        appliedFixes.length > 0
+          ? lang === 'it'
+            ? `Applicati ${appliedFixes.length} interventi su ${changedSet.size} file per sistemare i warning LaTeX.`
+            : `Applied ${appliedFixes.length} fixes across ${changedSet.size} files.`
+          : lang === 'it'
+            ? 'Nessun warning modificabile trovato nei file attualmente selezionati.'
+            : 'No fixable warnings found in the currently loaded files.'
+    });
   });
 }

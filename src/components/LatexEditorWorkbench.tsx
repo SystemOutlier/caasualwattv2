@@ -153,6 +153,7 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
   // Compile & PDF Preview state
   const [compileResult, setCompileResult] = useState<CompileResult | null>(null);
   const [isCompiling, setIsCompiling] = useState(false);
+  const [isFixingWarnings, setIsFixingWarnings] = useState(false);
   const [drivePdfBlobUrl, setDrivePdfBlobUrl] = useState<string | null>(null);
   const [isLoadingDrivePdf, setIsLoadingDrivePdf] = useState(false);
 
@@ -717,6 +718,89 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
       showToast(err instanceof Error ? err.message : 'Errore nel caricamento del PDF da Drive.');
     } finally {
       setIsLoadingDrivePdf(false);
+    }
+  };
+
+  const handleFixAllLatexWarnings = async () => {
+    if (isFixingWarnings || Object.keys(workingFiles).length === 0) return;
+    setIsFixingWarnings(true);
+    try {
+      const res = await fetch('/api/thesis-audit/fix-warnings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mainFile: mainTexPath || activeFilePath,
+          files: workingFiles,
+          diagnostics: compileResult?.diagnostics || [],
+          lang
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as {
+        ok: boolean;
+        updatedFiles: Record<string, string>;
+        changedFiles: string[];
+        appliedFixes: Array<{ file: string; reason: string }>;
+        summary: string;
+      };
+
+      if (!data.changedFiles || data.changedFiles.length === 0) {
+        showToast(
+          data.summary ||
+            (isIt
+              ? 'Nessuna modifica automatica necessaria: i warning rimanenti dipendono da file esterni non caricati.'
+              : 'No automatic changes needed.')
+        );
+        return;
+      }
+
+      const undoChanges = data.changedFiles.map((file) => ({
+        file,
+        previousContent: workingFiles[file]
+      }));
+      const primaryChanged = data.changedFiles[0] || mainTexPath;
+
+      setUndoStack((prev) => [
+        {
+          changes: undoChanges,
+          primaryFile: primaryChanged,
+          label: isIt ? 'Sistema Warning LaTeX' : 'Fix LaTeX Warnings'
+        },
+        ...prev.slice(0, 24)
+      ]);
+
+      const nextFiles = { ...workingFiles, ...data.updatedFiles };
+      setWorkingFiles(nextFiles);
+
+      const newFiles = data.changedFiles.filter((f) => workingFiles[f] === undefined);
+      if (newFiles.length > 0) {
+        setSelectedTexPaths((prev) => {
+          const merged = [...prev];
+          for (const f of newFiles) {
+            if (!merged.includes(f)) merged.push(f);
+          }
+          return merged;
+        });
+      }
+
+      if (primaryChanged) setActiveFilePath(primaryChanged);
+      showToast(
+        `${data.summary} (${isIt ? 'Annulla disponibile nello Studio' : 'Undo available in Studio'})`
+      );
+      await handleCompileProject(mainTexPath || primaryChanged, nextFiles, imageAssets);
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : isIt
+            ? 'Errore durante la correzione automatica dei warning LaTeX.'
+            : 'Failed to auto-fix LaTeX warnings.'
+      );
+    } finally {
+      setIsFixingWarnings(false);
     }
   };
 
@@ -3483,6 +3567,7 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
               lang={lang}
               compileResult={compileResult}
               isCompiling={isCompiling}
+              isFixingWarnings={isFixingWarnings}
               resolvedFallbackLatex={workingFiles[mainTexPath] || activeContent}
               imageAssets={imageAssets}
               drivePdfBlobUrl={drivePdfBlobUrl}
@@ -3498,6 +3583,7 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
               }
               isLoadingDrivePdf={isLoadingDrivePdf}
               onRecompile={() => void handleCompileProject()}
+              onFixAllWarnings={() => void handleFixAllLatexWarnings()}
               onJumpToDiagnostic={handleJumpToDiagnostic}
               onLoadDrivePdf={selectedPdfFileId ? () => void handleLoadDrivePdf() : undefined}
             />

@@ -67,12 +67,22 @@ export interface StaticAuditSummary {
   missingInputs: string[];
   unclosedEnvironments: string[];
   todoMarkersCount: number;
+  equationsDetected?: number;
+  bibKeysDefined?: number;
+  citationsUsed?: number;
+  unresolvedCitations?: string[];
+  chaptersDetected?: string[];
   diagnostics: StaticLatexDiagnostic[];
 }
 
-export type ThesisAuditFocus = 'full' | 'data_consistency' | 'outdated_and_missing' | 'latex_and_pdf';
+export type ThesisAuditFocus =
+  | 'full'
+  | 'data_consistency'
+  | 'outdated_and_missing'
+  | 'latex_and_pdf'
+  | 'scientific_formulas_and_refs';
 
-export type ThesisAuditCategory = 'error' | 'outdated' | 'missing' | 'latex_style';
+export type ThesisAuditCategory = 'error' | 'outdated' | 'missing' | 'latex_style' | 'process_bloat';
 
 export type ThesisAuditSeverity = 'critical' | 'major' | 'minor';
 
@@ -85,6 +95,8 @@ export interface LatexPatchSpec {
   originalSnippet: string;
   replacementLatex: string;
   integrationNote: string;
+  appendixTargetFile?: string;
+  appendixExtractLatex?: string;
 }
 
 export interface ThesisAuditFinding {
@@ -111,6 +123,56 @@ export interface AcademicEvaluationCriterion {
   weaknesses: string[];
 }
 
+export interface ChapterCompletenessItem {
+  id: string;
+  expectedSection: string;
+  status: 'present' | 'partial' | 'outdated' | 'missing';
+  foundInFile: string;
+  assessment: string;
+  suggestedLatexSkeleton: string;
+}
+
+export interface FormulaAuditItem {
+  id: string;
+  name: string;
+  latexExpression: string;
+  file: string;
+  lineHint: number | null;
+  symbolsDefined: boolean;
+  whyExplained: boolean;
+  scientificallyValidated: boolean;
+  status: 'verified' | 'needs_explanation' | 'missing_formula' | 'inconsistent';
+  critique: string;
+  suggestedPatchLatex: string;
+}
+
+export interface ScientificValidationCheck {
+  id: string;
+  pillar: string;
+  status: 'validated' | 'partial' | 'missing_rigor';
+  evidence: string;
+  gap: string;
+}
+
+export interface CitationAuditItem {
+  id: string;
+  claim: string;
+  file: string;
+  sectionRef: string;
+  issueType: 'missing_citation' | 'broken_cite_key' | 'weak_documentation';
+  citeKey: string;
+  recommendation: string;
+}
+
+export interface BibtexPatchItem {
+  id: string;
+  citeKey: string;
+  title: string;
+  reason: string;
+  bibtexEntry: string;
+  suggestedInlineCiteContext: string;
+}
+
 export interface ThesisAuditReport {
   reportId: string;
   generatedAtUtc: string;
@@ -128,6 +190,11 @@ export interface ThesisAuditReport {
   findings: ThesisAuditFinding[];
   missingTopicsChecklist: string[];
   groundTruthHighlightsUsed: string[];
+  chapterCompleteness?: ChapterCompletenessItem[];
+  formulaAudit?: FormulaAuditItem[];
+  scientificValidation?: ScientificValidationCheck[];
+  citationAudit?: CitationAuditItem[];
+  bibtexPatches?: BibtexPatchItem[];
 }
 
 export type CompileEngineKind = 'native_pdflatex' | 'browser_typeset_a4';

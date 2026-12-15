@@ -28,7 +28,8 @@ import {
   FileCheck2,
   HardDrive,
   Cloud,
-  Save
+  Save,
+  BookMarked
 } from 'lucide-react';
 import {
   clearDriveAccessToken,
@@ -40,8 +41,14 @@ import { GoogleDriveExporter, type DriveExportArtifact } from './GoogleDriveExpo
 import { LatexVisualEditor } from './LatexVisualEditor';
 import { LatexA4Preview } from './LatexA4Preview';
 import {
+  ChapterCompletenessPanel,
+  FormulaAuditMatrixPanel,
+  ValidationAndBibPanel
+} from './ThesisScientificAuditPanels';
+import {
   applyLatexPatchToContent,
   buildAuditMarkdownReport,
+  buildBibtexPatchesFile,
   buildConsolidatedLatexPatchesFile,
   buildOverleafProjectZipBlob,
   extractLatexOutline
@@ -58,10 +65,13 @@ import {
   type LocalPcFolderLoadResult
 } from '../utils/localPcFolderLoader';
 import type {
+  BibtexPatchItem,
+  ChapterCompletenessItem,
   CompilerCapabilities,
   CompileDiagnostic,
   CompileResult,
   DriveFolderScanResult,
+  FormulaAuditItem,
   LoadedDriveProjectPayload,
   ThesisAuditCategory,
   ThesisAuditFinding,
@@ -79,8 +89,8 @@ interface LatexEditorWorkbenchProps {
 }
 
 interface UndoSnapshot {
-  file: string;
-  previousContent: string;
+  changes: Array<{ file: string; previousContent: string | undefined }>;
+  primaryFile: string;
   label: string;
 }
 
@@ -151,7 +161,9 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
   const [auditStageLabel, setAuditStageLabel] = useState<string>('');
   const [auditError, setAuditError] = useState<string | null>(null);
   const [auditReport, setAuditReport] = useState<ThesisAuditReport | null>(null);
+  const [auditSubTab, setAuditSubTab] = useState<'overview' | 'findings' | 'formulas' | 'validation_bib'>('overview');
   const [resolvedFindingIds, setResolvedFindingIds] = useState<Record<string, boolean>>({});
+  const [appliedFormulaIds, setAppliedFormulaIds] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Findings filters
@@ -874,12 +886,55 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
       return;
     }
 
+    const undoChanges: Array<{ file: string; previousContent: string | undefined }> = [
+      { file: targetKey, previousContent: currentContent }
+    ];
+    const nextFiles: Record<string, string> = { ...workingFiles, [targetKey]: applied.updatedContent };
+    let appendixNote = '';
+
+    // Two-part patch (process_bloat): also move technical operational details into Appendix file
+    const appendixExtract = finding.patch.appendixExtractLatex?.trim();
+    if (appendixExtract) {
+      const requestedAppendix = (finding.patch.appendixTargetFile || '').trim();
+      const existingAppendixKey = Object.keys(nextFiles).find(
+        (k) =>
+          (requestedAppendix && k.toLowerCase() === requestedAppendix.toLowerCase()) ||
+          /appendic/i.test(k)
+      );
+      const appendixKey =
+        existingAppendixKey || requestedAppendix || 'capitoli/appendice_dettagli_operativi.tex';
+
+      if (appendixKey !== targetKey) {
+        const prevAppendix = nextFiles[appendixKey];
+        undoChanges.push({ file: appendixKey, previousContent: prevAppendix });
+
+        if (prevAppendix === undefined) {
+          nextFiles[appendixKey] =
+            `% Appendice tecnica generata automaticamente dall'Audit CasualWatt\n` +
+            `\\chapter{Dettagli Operativi e Implementativi}\n\\label{app:dettagli_operativi}\n\n` +
+            appendixExtract +
+            '\n';
+          setSelectedTexPaths((prev) => (prev.includes(appendixKey) ? prev : [...prev, appendixKey]));
+        } else {
+          const endDocIdx = prevAppendix.lastIndexOf('\\end{document}');
+          nextFiles[appendixKey] =
+            endDocIdx !== -1
+              ? prevAppendix.slice(0, endDocIdx).trimEnd() +
+                '\n\n' +
+                appendixExtract +
+                '\n\n' +
+                prevAppendix.slice(endDocIdx)
+              : prevAppendix.trimEnd() + '\n\n' + appendixExtract + '\n';
+        }
+        appendixNote = isIt ? ` + dettagli spostati in ${appendixKey}` : ` + details moved to ${appendixKey}`;
+      }
+    }
+
     setUndoStack((prev) => [
-      { file: targetKey, previousContent: currentContent, label: finding.title },
+      { changes: undoChanges, primaryFile: targetKey, label: finding.title },
       ...prev.slice(0, 24)
     ]);
 
-    const nextFiles = { ...workingFiles, [targetKey]: applied.updatedContent };
     setWorkingFiles(nextFiles);
     setActiveFilePath(targetKey);
     setHighlightedLine(applied.lineNumber);
@@ -898,30 +953,218 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
       return next;
     });
 
-    showToast(`${applied.message} (${targetKey}:${applied.lineNumber})`);
+    showToast(`${applied.message} (${targetKey}:${applied.lineNumber})${appendixNote}`);
     void handleCompileProject(mainTexPath || targetKey, nextFiles, imageAssets);
+  };
+
+  const handleApplyFormulaPatch = (formula: FormulaAuditItem) => {
+    const patchCode = formula.suggestedPatchLatex.trim();
+    if (!patchCode) return;
+    const targetKey = resolveTargetFileKey(formula.file || mainTexPath);
+    if (!targetKey || typeof workingFiles[targetKey] !== 'string') {
+      showToast(
+        isIt
+          ? `File "${formula.file}" non trovato nei sorgenti caricati.`
+          : `Target file "${formula.file}" not loaded.`
+      );
+      return;
+    }
+
+    const currentContent = workingFiles[targetKey];
+    let updatedContent: string;
+    let lineNumber: number;
+
+    if (formula.lineHint && formula.lineHint > 0) {
+      const lines = currentContent.split('\n');
+      const insertIdx = Math.min(formula.lineHint, lines.length);
+      lines.splice(insertIdx, 0, '', `% Patch Formula: ${formula.name}`, patchCode, '');
+      updatedContent = lines.join('\n');
+      lineNumber = insertIdx + 2;
+    } else {
+      const endDocIdx = currentContent.lastIndexOf('\\end{document}');
+      if (endDocIdx !== -1) {
+        updatedContent =
+          currentContent.slice(0, endDocIdx).trimEnd() +
+          `\n\n% Patch Formula: ${formula.name}\n` +
+          patchCode +
+          '\n\n' +
+          currentContent.slice(endDocIdx);
+        lineNumber = currentContent.slice(0, endDocIdx).split('\n').length + 2;
+      } else {
+        updatedContent = currentContent.trimEnd() + `\n\n% Patch Formula: ${formula.name}\n` + patchCode + '\n';
+        lineNumber = currentContent.split('\n').length + 2;
+      }
+    }
+
+    setUndoStack((prev) => [
+      {
+        changes: [{ file: targetKey, previousContent: currentContent }],
+        primaryFile: targetKey,
+        label: `Formula: ${formula.name}`
+      },
+      ...prev.slice(0, 24)
+    ]);
+
+    const nextFiles = { ...workingFiles, [targetKey]: updatedContent };
+    setWorkingFiles(nextFiles);
+    setAppliedFormulaIds((prev) => ({ ...prev, [formula.id]: true }));
+    setActiveFilePath(targetKey);
+    setHighlightedLine(lineNumber);
+    setActiveView('studio');
+    setEditorMode('code');
+    showToast(
+      isIt
+        ? `Patch formula "${formula.name}" inserita in ${targetKey}:${lineNumber}`
+        : `Formula patch "${formula.name}" inserted in ${targetKey}:${lineNumber}`
+    );
+    void handleCompileProject(mainTexPath || targetKey, nextFiles, imageAssets);
+  };
+
+  const handleInsertChapterSkeleton = (chapter: ChapterCompletenessItem) => {
+    const skeleton = chapter.suggestedLatexSkeleton.trim();
+    if (!skeleton) return;
+
+    const existingKey =
+      chapter.foundInFile && workingFiles[chapter.foundInFile] !== undefined
+        ? chapter.foundInFile
+        : null;
+
+    const hasChaptersDir = Object.keys(workingFiles).some((k) => k.startsWith('capitoli/'));
+    const slug = chapter.expectedSection
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 40) || 'nuova_sezione';
+
+    const targetKey = existingKey || (hasChaptersDir ? `capitoli/${slug}.tex` : `${slug}.tex`);
+    const prevContent = workingFiles[targetKey];
+
+    const updatedContent =
+      prevContent === undefined
+        ? `% Scheletro generato dall'Audit CasualWatt: ${chapter.expectedSection}\n\n${skeleton}\n`
+        : (() => {
+            const endDocIdx = prevContent.lastIndexOf('\\end{document}');
+            return endDocIdx !== -1
+              ? prevContent.slice(0, endDocIdx).trimEnd() + '\n\n' + skeleton + '\n\n' + prevContent.slice(endDocIdx)
+              : prevContent.trimEnd() + '\n\n' + skeleton + '\n';
+          })();
+
+    setUndoStack((prev) => [
+      {
+        changes: [{ file: targetKey, previousContent: prevContent }],
+        primaryFile: targetKey,
+        label: `Scheletro: ${chapter.expectedSection}`
+      },
+      ...prev.slice(0, 24)
+    ]);
+
+    const nextFiles = { ...workingFiles, [targetKey]: updatedContent };
+    setWorkingFiles(nextFiles);
+    if (prevContent === undefined) {
+      setSelectedTexPaths((prev) => (prev.includes(targetKey) ? prev : [...prev, targetKey]));
+    }
+    setActiveFilePath(targetKey);
+    setHighlightedLine(1);
+    setActiveView('studio');
+    setEditorMode('code');
+    showToast(
+      prevContent === undefined
+        ? isIt
+          ? `Creato nuovo file ${targetKey} (ricorda \\input{${targetKey.replace(/\.tex$/, '')}} nel main).`
+          : `Created ${targetKey} (add \\input{${targetKey.replace(/\.tex$/, '')}} to main).`
+        : isIt
+          ? `Scheletro "${chapter.expectedSection}" accodato in ${targetKey}.`
+          : `Skeleton "${chapter.expectedSection}" appended to ${targetKey}.`
+    );
+    void handleCompileProject(mainTexPath || targetKey, nextFiles, imageAssets);
+  };
+
+  const handleAppendBibtexEntries = (entries: BibtexPatchItem[]) => {
+    if (entries.length === 0) return;
+    const existingBibFile = Object.keys(workingFiles).find((k) => k.toLowerCase().endsWith('.bib'));
+    const targetBibKey = existingBibFile || 'bibliografia.bib';
+    const prevContent = workingFiles[targetBibKey];
+    const currentText = prevContent ?? '';
+
+    const toAppend = entries.filter((item) => {
+      const key = item.citeKey.trim();
+      if (!key) return false;
+      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return !new RegExp(`@\\w+\\s*\\{\\s*${escaped}\\s*,`, 'i').test(currentText);
+    });
+
+    if (toAppend.length === 0) {
+      showToast(isIt ? 'Tutte le chiavi BibTeX selezionate sono già presenti nel .bib.' : 'All selected BibTeX keys already exist.');
+      return;
+    }
+
+    const appendedBlock = toAppend
+      .map((item) => `% ${item.reason}\n${item.bibtexEntry.trim()}`)
+      .join('\n\n');
+
+    const updatedContent = currentText.trim()
+      ? currentText.trimEnd() + '\n\n' + appendedBlock + '\n'
+      : `% Bibliografia integrata dall'Audit Scientifico CasualWatt\n\n` + appendedBlock + '\n';
+
+    setUndoStack((prev) => [
+      {
+        changes: [{ file: targetBibKey, previousContent: prevContent }],
+        primaryFile: targetBibKey,
+        label: `BibTeX (+${toAppend.length})`
+      },
+      ...prev.slice(0, 24)
+    ]);
+
+    const nextFiles = { ...workingFiles, [targetBibKey]: updatedContent };
+    setWorkingFiles(nextFiles);
+    if (prevContent === undefined) {
+      setSelectedTexPaths((prev) => (prev.includes(targetBibKey) ? prev : [...prev, targetBibKey]));
+    }
+    showToast(
+      isIt
+        ? `${toAppend.length} voci BibTeX aggiunte a ${targetBibKey} (Annulla disponibile nello Studio).`
+        : `Appended ${toAppend.length} BibTeX entries to ${targetBibKey}.`
+    );
   };
 
   const handleUndo = () => {
     const [latest, ...rest] = undoStack;
     if (!latest) return;
-    const nextFiles = { ...workingFiles, [latest.file]: latest.previousContent };
+    const nextFiles = { ...workingFiles };
+    for (const ch of latest.changes) {
+      if (ch.previousContent === undefined) {
+        delete nextFiles[ch.file];
+      } else {
+        nextFiles[ch.file] = ch.previousContent;
+      }
+    }
     setWorkingFiles(nextFiles);
     setUndoStack(rest);
-    setActiveFilePath(latest.file);
-    showToast(isIt ? `Ripristinato stato precedente di ${latest.file}` : `Undid change in ${latest.file}`);
-    void handleCompileProject(mainTexPath || latest.file, nextFiles, imageAssets);
+    if (nextFiles[latest.primaryFile] !== undefined) {
+      setActiveFilePath(latest.primaryFile);
+    } else if (mainTexPath && nextFiles[mainTexPath] !== undefined) {
+      setActiveFilePath(mainTexPath);
+    }
+    const touchedNames = latest.changes.map((c) => c.file).join(', ');
+    showToast(isIt ? `Annullata modifica (${touchedNames})` : `Undid change (${touchedNames})`);
+    void handleCompileProject(mainTexPath || latest.primaryFile, nextFiles, imageAssets);
   };
 
   const handleResetActiveFile = () => {
     if (!activeFilePath || originalFiles[activeFilePath] === undefined) return;
     setUndoStack((prev) => [
-      { file: activeFilePath, previousContent: workingFiles[activeFilePath], label: 'Reset to Drive original' },
+      {
+        changes: [{ file: activeFilePath, previousContent: workingFiles[activeFilePath] }],
+        primaryFile: activeFilePath,
+        label: 'Reset to original'
+      },
       ...prev.slice(0, 24)
     ]);
     const nextFiles = { ...workingFiles, [activeFilePath]: originalFiles[activeFilePath] };
     setWorkingFiles(nextFiles);
-    showToast(isIt ? `Ripristinato originale Drive per ${activeFilePath}` : `Reset ${activeFilePath} to Drive original`);
+    showToast(isIt ? `Ripristinato originale per ${activeFilePath}` : `Reset ${activeFilePath} to original`);
     void handleCompileProject(mainTexPath || activeFilePath, nextFiles, imageAssets);
   };
 
@@ -968,7 +1211,8 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
 
   const handleDownloadOverleafZip = async () => {
     const markdown = auditReport ? buildAuditMarkdownReport(auditReport) : undefined;
-    const blob = await buildOverleafProjectZipBlob(workingFiles, imageAssets, markdown);
+    const bibtexPatchesContent = auditReport ? buildBibtexPatchesFile(auditReport) : undefined;
+    const blob = await buildOverleafProjectZipBlob(workingFiles, imageAssets, markdown, bibtexPatchesContent);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -992,10 +1236,23 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
   const modifiedPaths = useMemo(() => {
     const set = new Set<string>();
     for (const [k, v] of Object.entries(workingFiles)) {
-      if (originalFiles[k] !== undefined && originalFiles[k] !== v) set.add(k);
+      if (originalFiles[k] !== v) set.add(k);
     }
     return set;
   }, [originalFiles, workingFiles]);
+
+  const existingBibKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const [path, content] of Object.entries(workingFiles)) {
+      if (!path.toLowerCase().endsWith('.bib')) continue;
+      const re = /@\w+\s*\{\s*([^,\s]+)\s*,/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(content)) !== null) {
+        if (m[1]) keys.add(m[1].trim());
+      }
+    }
+    return keys;
+  }, [workingFiles]);
 
   const filteredFindings = useMemo(() => {
     if (!auditReport) return [];
@@ -1019,6 +1276,7 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
       error: list.filter((f) => f.category === 'error').length,
       outdated: list.filter((f) => f.category === 'outdated').length,
       missing: list.filter((f) => f.category === 'missing').length,
+      process_bloat: list.filter((f) => f.category === 'process_bloat').length,
       latex_style: list.filter((f) => f.category === 'latex_style').length,
       resolved: list.filter((f) => resolvedFindingIds[f.id]).length
     };
@@ -1032,7 +1290,7 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
         label: isIt ? 'Report Audit (.md)' : 'Audit Report (.md)',
         fileName: `Audit_Tesi_${auditReport.folderName.replace(/[^A-Za-z0-9_-]/g, '_')}.md`,
         mimeType: 'text/markdown;charset=utf-8',
-        description: 'Report completo di verifica e valutazione tesi generato da CasualWatt Editor LaTeX.',
+        description: 'Report completo di verifica scientifica e valutazione tesi generato da CasualWatt Editor LaTeX.',
         getContent: () => buildAuditMarkdownReport(auditReport)
       });
       list.push({
@@ -1043,6 +1301,16 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
         description: 'Snippet e patch LaTeX pronte da integrare nella tesi.',
         getContent: () => buildConsolidatedLatexPatchesFile(auditReport)
       });
+      if ((auditReport.bibtexPatches?.length ?? 0) > 0) {
+        list.push({
+          id: 'patches-bib',
+          label: isIt ? 'Patch BibTeX (.bib)' : 'BibTeX Patches (.bib)',
+          fileName: `Patch_BibTeX_${auditReport.folderName.replace(/[^A-Za-z0-9_-]/g, '_')}.bib`,
+          mimeType: 'application/x-bibtex;charset=utf-8',
+          description: 'Voci BibTeX suggerite per validare scientificamente formule, standard e bibliografia.',
+          getContent: () => buildBibtexPatchesFile(auditReport)
+        });
+      }
     }
     if (activeFilePath && workingFiles[activeFilePath]) {
       list.push({
@@ -1596,8 +1864,8 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
                 </h2>
                 <p className="text-xs text-slate-400">
                   {isIt
-                    ? 'Seleziona i file .tex e il PDF da analizzare. L’audit verifica errori numerici/metodologici, sezioni superate e contenuti mancanti rispetto ai risultati certificati CasualWatt/NCAS.'
-                    : 'Select the .tex and .pdf files to audit for errors, outdated sections, and missing content against verified CasualWatt/NCAS results.'}
+                    ? 'Verifica attualità, completezza dei capitoli, focus sui risultati (spostando i dettagli operativi in Appendice), spiegazione e validazione di tutte le formule, citazioni e patch BibTeX/LaTeX.'
+                    : 'Audits thesis currency, chapter completeness, results-first focus (moving operational steps to Appendix), formula rationale & validation, citations, and BibTeX/LaTeX patches.'}
                 </p>
               </div>
 
@@ -1633,13 +1901,20 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
                 >
                   <option value="full">
-                    {isIt ? 'Completo (Errori + Superate + Mancanti + LaTeX)' : 'Full Audit (Errors + Outdated + Missing + LaTeX)'}
+                    {isIt
+                      ? 'Completo (Risultati, Formule, Validazione, Capitoli & Fasi)'
+                      : 'Full Scientific Audit (Results, Formulas, Validation, Chapters & Scope)'}
+                  </option>
+                  <option value="scientific_formulas_and_refs">
+                    {isIt
+                      ? 'Rigore Scientifico, Formule & Bibliografia'
+                      : 'Scientific Rigor, Formulas & References'}
                   </option>
                   <option value="data_consistency">
                     {isIt ? 'Coerenza Numerica & Dati Sperimentali' : 'Numerical & Experimental Data Consistency'}
                   </option>
                   <option value="outdated_and_missing">
-                    {isIt ? 'Sezioni Superate & Contenuti Mancanti' : 'Outdated Sections & Missing Content'}
+                    {isIt ? 'Attualità, Capitoli Mancanti & Sintesi Fasi' : 'Currency, Missing Chapters & Operational Trim'}
                   </option>
                   <option value="latex_and_pdf">
                     {isIt ? 'Sintassi LaTeX, Riferimenti & PDF' : 'LaTeX Syntax, Cross-References & PDF'}
@@ -1938,13 +2213,29 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
                       <FileCode2 className="w-3.5 h-3.5 text-emerald-400" />
                       <span>Patch .tex</span>
                     </button>
+                    {(auditReport.bibtexPatches?.length ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleDownloadTextFile(
+                            `Patch_BibTeX_${auditReport.folderName.replace(/[^A-Za-z0-9_-]/g, '_')}.bib`,
+                            buildBibtexPatchesFile(auditReport),
+                            'application/x-bibtex;charset=utf-8'
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 hover:border-slate-600 text-xs font-semibold text-slate-200 cursor-pointer whitespace-nowrap"
+                      >
+                        <BookMarked className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Patch .bib</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 {/* Deterministic Static Checks Summary Strip (tabular-nums) */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4 pt-4 border-t border-slate-800 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4 pt-4 border-t border-slate-800 text-xs">
                   <div>
-                    <div className="text-slate-400">{isIt ? 'File .tex' : '.tex files'}</div>
+                    <div className="text-slate-400">{isIt ? 'File analizzati' : 'Files'}</div>
                     <div className="text-base font-bold font-mono text-white tabular-nums">
                       {auditReport.staticSummary.filesAnalyzed}
                     </div>
@@ -1962,15 +2253,21 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
                     </div>
                   </div>
                   <div>
-                    <div className="text-slate-400">{isIt ? 'Sezioni superate' : 'Outdated'}</div>
-                    <div className={`text-base font-bold font-mono tabular-nums ${findingCounts.outdated > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                      {findingCounts.outdated}
+                    <div className="text-slate-400">{isIt ? 'Superate / Mancanti' : 'Outdated / Missing'}</div>
+                    <div className={`text-base font-bold font-mono tabular-nums ${findingCounts.outdated + findingCounts.missing > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                      {findingCounts.outdated + findingCounts.missing}
                     </div>
                   </div>
                   <div>
-                    <div className="text-slate-400">{isIt ? 'Da integrare' : 'Missing'}</div>
-                    <div className={`text-base font-bold font-mono tabular-nums ${findingCounts.missing > 0 ? 'text-amber-300' : 'text-emerald-400'}`}>
-                      {findingCounts.missing}
+                    <div className="text-slate-400">{isIt ? 'Fasi → Appendice' : 'Steps → Appendix'}</div>
+                    <div className={`text-base font-bold font-mono tabular-nums ${findingCounts.process_bloat > 0 ? 'text-amber-300' : 'text-emerald-400'}`}>
+                      {findingCounts.process_bloat}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">{isIt ? 'Formule verificate' : 'Formulas audited'}</div>
+                    <div className="text-base font-bold font-mono text-white tabular-nums">
+                      {auditReport.formulaAudit?.length ?? 0}
                     </div>
                   </div>
                   <div>
@@ -1984,356 +2281,508 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
                 {/* Static LaTeX issues highlight if any */}
                 {(auditReport.staticSummary.missingInputs.length > 0 ||
                   auditReport.staticSummary.unresolvedRefs.length > 0 ||
+                  (auditReport.staticSummary.unresolvedCitations?.length ?? 0) > 0 ||
                   auditReport.staticSummary.unclosedEnvironments.length > 0 ||
                   auditReport.staticSummary.todoMarkersCount > 0) && (
                   <div className="pt-4 border-t border-slate-800/80 text-xs space-y-1.5 text-slate-300">
                     <div className="font-semibold text-white">
-                      {isIt ? 'Verifiche statiche LaTeX (deterministiche)' : 'Deterministic LaTeX static checks'}
+                      {isIt ? 'Verifiche statiche LaTeX & Bibliografia (deterministiche)' : 'Deterministic LaTeX & Bibliography checks'}
                     </div>
                     <div className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-[11px] text-slate-400 tabular-nums">
                       <span>\input mancanti: {auditReport.staticSummary.missingInputs.length}</span>
                       <span>\ref non risolti: {auditReport.staticSummary.unresolvedRefs.length}</span>
+                      <span>\cite non risolte: {auditReport.staticSummary.unresolvedCitations?.length ?? 0}</span>
                       <span>Ambienti non chiusi: {auditReport.staticSummary.unclosedEnvironments.length}</span>
                       <span>Marcatori TODO/??: {auditReport.staticSummary.todoMarkersCount}</span>
                     </div>
                   </div>
                 )}
+
+                {/* 4-Tab Scientific Audit Sub-Navigation */}
+                <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      [
+                        'overview',
+                        isIt
+                          ? `Panoramica & Capitoli (${auditReport.chapterCompleteness?.length ?? 0})`
+                          : `Overview & Chapters (${auditReport.chapterCompleteness?.length ?? 0})`
+                      ],
+                      [
+                        'findings',
+                        isIt
+                          ? `Riscontri & Sintesi Fasi (${findingCounts.total})`
+                          : `Findings & Trim Steps (${findingCounts.total})`
+                      ],
+                      [
+                        'formulas',
+                        isIt
+                          ? `Matrice Formule (${auditReport.formulaAudit?.length ?? 0})`
+                          : `Formula Matrix (${auditReport.formulaAudit?.length ?? 0})`
+                      ],
+                      [
+                        'validation_bib',
+                        isIt
+                          ? `Validazione & Bibliografia (${(auditReport.bibtexPatches?.length ?? 0)} .bib)`
+                          : `Validation & Bibliography (${(auditReport.bibtexPatches?.length ?? 0)} .bib)`
+                      ]
+                    ] as const
+                  ).map(([tabId, label]) => (
+                    <button
+                      key={tabId}
+                      type="button"
+                      onClick={() => setAuditSubTab(tabId)}
+                      className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                        auditSubTab === tabId
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'bg-slate-950 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              {/* 5-Dimension Academic Evaluation Matrix */}
-              {auditReport.evaluationMatrix.length > 0 && (
-                <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
-                  <h3 className="text-base font-bold text-white">
-                    {isIt ? 'Matrice di Valutazione Accademica' : 'Academic Evaluation Matrix'}
-                  </h3>
-                  <div className="divide-y divide-slate-800">
-                    {auditReport.evaluationMatrix.map((crit) => {
-                      const statusColor =
-                        crit.status === 'strong'
-                          ? 'text-emerald-400'
-                          : crit.status === 'acceptable'
-                            ? 'text-sky-400'
-                            : crit.status === 'needs_revision'
-                              ? 'text-amber-400'
-                              : 'text-rose-400';
-                      const statusLabel =
-                        crit.status === 'strong'
-                          ? isIt
-                            ? 'Solido'
-                            : 'Strong'
-                          : crit.status === 'acceptable'
-                            ? isIt
-                              ? 'Adeguato'
-                              : 'Acceptable'
-                            : crit.status === 'needs_revision'
-                              ? isIt
-                                ? 'Da revisionare'
-                                : 'Needs revision'
-                              : isIt
-                                ? 'Lacuna critica'
-                                : 'Critical gap';
+              {/* SUB-TAB 1: OVERVIEW, CHAPTER COMPLETENESS & ACADEMIC EVALUATION */}
+              {auditSubTab === 'overview' && (
+                <div className="space-y-6">
+                  <ChapterCompletenessPanel
+                    items={auditReport.chapterCompleteness || []}
+                    lang={lang}
+                    copiedId={copiedId}
+                    workingFiles={workingFiles}
+                    onCopyText={(id, text) => void handleCopyText(id, text)}
+                    onOpenFile={(file) => {
+                      setActiveFilePath(file);
+                      setActiveView('studio');
+                    }}
+                    onInsertSkeleton={handleInsertChapterSkeleton}
+                  />
 
-                      return (
-                        <div key={crit.id} className="py-4 first:pt-0 last:pb-0 grid grid-cols-1 lg:grid-cols-12 gap-4">
-                          <div className="lg:col-span-3 space-y-1">
-                            <div className="text-sm font-semibold text-white">{crit.label}</div>
-                            <div className={`text-xs font-semibold ${statusColor}`}>{statusLabel}</div>
-                          </div>
-                          <div className="lg:col-span-9 space-y-2 text-xs">
-                            <p className="text-slate-200 leading-relaxed">{crit.summary}</p>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-                              {crit.strengths.length > 0 && (
-                                <div className="space-y-1">
-                                  <div className="font-semibold text-emerald-400">
-                                    {isIt ? 'Punti di forza' : 'Strengths'}
-                                  </div>
-                                  <ul className="space-y-1 text-slate-300 list-disc pl-4">
-                                    {crit.strengths.map((s, idx) => (
-                                      <li key={idx}>{s}</li>
-                                    ))}
-                                  </ul>
+                  {/* Academic Evaluation Matrix */}
+                  {auditReport.evaluationMatrix.length > 0 && (
+                    <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
+                      <h3 className="text-base font-bold text-white">
+                        {isIt ? 'Matrice di Valutazione Accademica' : 'Academic Evaluation Matrix'}
+                      </h3>
+                      <div className="divide-y divide-slate-800">
+                        {auditReport.evaluationMatrix.map((crit) => {
+                          const statusColor =
+                            crit.status === 'strong'
+                              ? 'text-emerald-400'
+                              : crit.status === 'acceptable'
+                                ? 'text-sky-400'
+                                : crit.status === 'needs_revision'
+                                  ? 'text-amber-400'
+                                  : 'text-rose-400';
+                          const statusLabel =
+                            crit.status === 'strong'
+                              ? isIt
+                                ? 'Solido'
+                                : 'Strong'
+                              : crit.status === 'acceptable'
+                                ? isIt
+                                  ? 'Adeguato'
+                                  : 'Acceptable'
+                                : crit.status === 'needs_revision'
+                                  ? isIt
+                                    ? 'Da revisionare'
+                                    : 'Needs revision'
+                                  : isIt
+                                    ? 'Lacuna critica'
+                                    : 'Critical gap';
+
+                          return (
+                            <div key={crit.id} className="py-4 first:pt-0 last:pb-0 grid grid-cols-1 lg:grid-cols-12 gap-4">
+                              <div className="lg:col-span-3 space-y-1">
+                                <div className="text-sm font-semibold text-white">{crit.label}</div>
+                                <div className={`text-xs font-semibold ${statusColor}`}>{statusLabel}</div>
+                              </div>
+                              <div className="lg:col-span-9 space-y-2 text-xs">
+                                <p className="text-slate-200 leading-relaxed">{crit.summary}</p>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                                  {crit.strengths.length > 0 && (
+                                    <div className="space-y-1">
+                                      <div className="font-semibold text-emerald-400">
+                                        {isIt ? 'Punti di forza' : 'Strengths'}
+                                      </div>
+                                      <ul className="space-y-1 text-slate-300 list-disc pl-4">
+                                        {crit.strengths.map((s, idx) => (
+                                          <li key={idx}>{s}</li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
+                                  {crit.weaknesses.length > 0 && (
+                                    <div className="space-y-1">
+                                      <div className="font-semibold text-amber-400">
+                                        {isIt ? 'Aspetti da correggere' : 'Areas to improve'}
+                                      </div>
+                                      <ul className="space-y-1 text-slate-300 list-disc pl-4">
+                                        {crit.weaknesses.map((w, idx) => (
+                                          <li key={idx}>{w}</li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
                                 </div>
-                              )}
-                              {crit.weaknesses.length > 0 && (
-                                <div className="space-y-1">
-                                  <div className="font-semibold text-amber-400">
-                                    {isIt ? 'Aspetti da correggere' : 'Areas to improve'}
-                                  </div>
-                                  <ul className="space-y-1 text-slate-300 list-disc pl-4">
-                                    {crit.weaknesses.map((w, idx) => (
-                                      <li key={idx}>{w}</li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              )}
+                              </div>
                             </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Missing Topics Checklist */}
+                  {auditReport.missingTopicsChecklist.length > 0 && (
+                    <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-3">
+                      <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                        <ListChecks className="w-4 h-4 text-emerald-400" />
+                        <span>{isIt ? 'Checklist Elementi Mancanti da Integrare' : 'Missing Content Checklist'}</span>
+                      </h3>
+                      <ul className="space-y-2 text-xs text-slate-300 list-disc pl-5">
+                        {auditReport.missingTopicsChecklist.map((item, idx) => (
+                          <li key={idx} className="leading-relaxed">
+                            {item}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SUB-TAB 2: FINDINGS, PROCESS BLOAT -> APPENDIX & READY LATEX PATCHES */}
+              {auditSubTab === 'findings' && (
+                <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-5">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <h3 className="text-base font-bold text-white">
+                        {isIt ? 'Riscontri Dettagliati, Sintesi Fasi & Patch LaTeX' : 'Detailed Findings, Operational Trim & LaTeX Patches'}
+                      </h3>
+                      <p className="text-xs text-slate-400">
+                        {isIt
+                          ? 'Per le sezioni troppo focalizzate sulle fasi operative ("Fasi → Appendice"), clicca "Sintetizza & Sposta in Appendice" per snellire il capitolo principale e trasferire i dettagli in Appendice in un solo clic.'
+                          : 'For operational work-log sections ("Steps → Appendix"), click "Summarize & Move to Appendix" to streamline the main chapter and relocate details in one click.'}
+                      </p>
+                    </div>
+
+                    {/* Category Segmented Filter */}
+                    <div className="flex flex-wrap items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg p-1 text-xs">
+                      {(
+                        [
+                          ['all', isIt ? `Tutti (${findingCounts.total})` : `All (${findingCounts.total})`],
+                          ['error', isIt ? `Errori (${findingCounts.error})` : `Errors (${findingCounts.error})`],
+                          ['process_bloat', isIt ? `Fasi → App. (${findingCounts.process_bloat})` : `Steps → App. (${findingCounts.process_bloat})`],
+                          ['outdated', isIt ? `Superate (${findingCounts.outdated})` : `Outdated (${findingCounts.outdated})`],
+                          ['missing', isIt ? `Mancanti (${findingCounts.missing})` : `Missing (${findingCounts.missing})`],
+                          ['latex_style', `LaTeX (${findingCounts.latex_style})`]
+                        ] as const
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setCategoryFilter(id)}
+                          className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                            categoryFilter === id
+                              ? 'bg-slate-800 text-white'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Secondary filters: Search, Severity, File */}
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 text-xs">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder={isIt ? 'Cerca per sezione, numero, formula, errore o file...' : 'Search findings...'}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <select
+                      value={severityFilter}
+                      onChange={(e) => setSeverityFilter(e.target.value as 'all' | ThesisAuditSeverity)}
+                      className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200"
+                    >
+                      <option value="all">{isIt ? 'Tutte le severità' : 'All severities'}</option>
+                      <option value="critical">{isIt ? 'Solo Critici' : 'Critical only'}</option>
+                      <option value="major">{isIt ? 'Solo Maggiori' : 'Major only'}</option>
+                      <option value="minor">{isIt ? 'Solo Minori' : 'Minor only'}</option>
+                    </select>
+                    <select
+                      value={fileFilter}
+                      onChange={(e) => setFileFilter(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono text-slate-200"
+                    >
+                      <option value="all">{isIt ? 'Tutti i file' : 'All files'}</option>
+                      {Array.from(new Set(auditReport.findings.map((f) => f.file))).map((file) => (
+                        <option key={file} value={file}>
+                          {file}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Findings List */}
+                  <div className="divide-y divide-slate-800">
+                    {filteredFindings.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-slate-400">
+                        {isIt ? 'Nessun riscontro corrisponde ai filtri selezionati.' : 'No findings match the current filters.'}
+                      </div>
+                    ) : (
+                      filteredFindings.map((finding) => {
+                        const isResolved = Boolean(resolvedFindingIds[finding.id]);
+                        const isPatchOpen = expandedFindings[finding.id] !== false;
+                        const hasAppendixMove = Boolean(finding.patch?.appendixExtractLatex?.trim());
+                        const severityColor =
+                          finding.severity === 'critical'
+                            ? 'text-rose-400'
+                            : finding.severity === 'major'
+                              ? 'text-amber-400'
+                              : 'text-slate-300';
+                        const catLabel =
+                          finding.category === 'error'
+                            ? isIt
+                              ? 'Errore'
+                              : 'Error'
+                            : finding.category === 'process_bloat'
+                              ? isIt
+                                ? 'Fasi → Appendice'
+                                : 'Steps → Appendix'
+                              : finding.category === 'outdated'
+                                ? isIt
+                                  ? 'Sezione superata'
+                                  : 'Outdated'
+                                : finding.category === 'missing'
+                                  ? isIt
+                                    ? 'Mancante da integrare'
+                                    : 'Missing'
+                                  : 'LaTeX & Stile';
+
+                        return (
+                          <div key={finding.id} className={`py-5 first:pt-2 last:pb-0 space-y-3 ${isResolved ? 'opacity-70' : ''}`}>
+                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                  <span className={`font-semibold uppercase tracking-wide ${severityColor}`}>
+                                    {finding.severity}
+                                  </span>
+                                  <span className="text-slate-600" aria-hidden="true">·</span>
+                                  <span
+                                    className={`font-medium ${
+                                      finding.category === 'process_bloat' ? 'text-amber-300' : 'text-slate-300'
+                                    }`}
+                                  >
+                                    {catLabel}
+                                  </span>
+                                  <span className="text-slate-600" aria-hidden="true">·</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleJumpToLine(finding.file, finding.lineHint)}
+                                    className="font-mono text-emerald-400 hover:underline cursor-pointer tabular-nums"
+                                  >
+                                    {finding.file}
+                                    {finding.lineHint ? `:${finding.lineHint}` : ''}
+                                  </button>
+                                  {finding.sectionRef && (
+                                    <>
+                                      <span className="text-slate-600" aria-hidden="true">·</span>
+                                      <span className="text-slate-400">{finding.sectionRef}</span>
+                                    </>
+                                  )}
+                                </div>
+                                <h4 className="text-sm font-bold text-white">{finding.title}</h4>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleResolved(finding.id)}
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer whitespace-nowrap ${
+                                    isResolved
+                                      ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-300'
+                                      : 'border-slate-800 text-slate-300 hover:border-slate-700'
+                                  }`}
+                                >
+                                  <FileCheck2 className="w-3.5 h-3.5" />
+                                  <span>{isResolved ? (isIt ? 'Integrata' : 'Resolved') : isIt ? 'Segna integrata' : 'Mark resolved'}</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            <p className="text-xs text-slate-200 leading-relaxed">{finding.description}</p>
+
+                            {(finding.thesisQuote || finding.referenceEvidence) && (
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                                {finding.thesisQuote && (
+                                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-1">
+                                    <div className="text-[11px] font-semibold text-slate-400">
+                                      {isIt ? 'Estratto rilevato nella tesi' : 'Quoted from thesis'}
+                                    </div>
+                                    <p className="font-mono text-[11px] text-rose-200/90 whitespace-pre-wrap break-words">
+                                      {finding.thesisQuote}
+                                    </p>
+                                  </div>
+                                )}
+                                {finding.referenceEvidence && (
+                                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-1">
+                                    <div className="text-[11px] font-semibold text-slate-400">
+                                      {isIt ? 'Evidenza di riferimento / Ground Truth' : 'Reference evidence'}
+                                    </div>
+                                    <p className="text-emerald-200/90 leading-relaxed">{finding.referenceEvidence}</p>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Ready-to-Integrate LaTeX Patch Section (with optional 2-part Appendix move) */}
+                            {finding.patch && finding.patch.replacementLatex.trim() && (
+                              <div className="pt-1 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedFindings((prev) => ({ ...prev, [finding.id]: !isPatchOpen }))
+                                    }
+                                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                                  >
+                                    {isPatchOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                                    <span>
+                                      {hasAppendixMove
+                                        ? isIt
+                                          ? `Sintesi capitolo (${finding.patch.targetFile}) + Spostamento in Appendice (${finding.patch.appendixTargetFile || 'appendice_dettagli_operativi.tex'})`
+                                          : `Chapter summary (${finding.patch.targetFile}) + Move to Appendix`
+                                        : `${isIt ? 'Patch LaTeX pronta' : 'Ready LaTeX Patch'} · ${finding.patch.targetFile} (${finding.patch.action})`}
+                                    </span>
+                                  </button>
+
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleCopyText(finding.id, finding.patch!.replacementLatex)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-800 hover:border-slate-700 text-xs text-slate-200 cursor-pointer whitespace-nowrap"
+                                    >
+                                      {copiedId === finding.id ? (
+                                        <>
+                                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                          <span>{isIt ? 'Copiata' : 'Copied'}</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Copy className="w-3.5 h-3.5" />
+                                          <span>{isIt ? 'Copia LaTeX' : 'Copy LaTeX'}</span>
+                                        </>
+                                      )}
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => handleApplyPatchToEditor(finding)}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer whitespace-nowrap"
+                                    >
+                                      <Wand2 className="w-3.5 h-3.5" />
+                                      <span>
+                                        {hasAppendixMove
+                                          ? isIt
+                                            ? 'Sintetizza & Sposta in Appendice'
+                                            : 'Summarize & Move to Appendix'
+                                          : isIt
+                                            ? 'Applica nell’Editor'
+                                            : 'Apply in Editor'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {isPatchOpen && (
+                                  <div className="space-y-2.5">
+                                    {finding.patch.integrationNote && (
+                                      <p className="text-[11px] text-slate-400">{finding.patch.integrationNote}</p>
+                                    )}
+                                    <div className={hasAppendixMove ? 'grid grid-cols-1 lg:grid-cols-2 gap-3' : ''}>
+                                      <div className="space-y-1">
+                                        {hasAppendixMove && (
+                                          <div className="text-[11px] font-semibold text-emerald-400">
+                                            {isIt
+                                              ? `Testo sintetico (Risultati) → ${finding.patch.targetFile}`
+                                              : `Concise text (Results) → ${finding.patch.targetFile}`}
+                                          </div>
+                                        )}
+                                        <pre className="bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs font-mono text-emerald-200 overflow-x-auto whitespace-pre-wrap leading-relaxed">
+                                          {finding.patch.replacementLatex}
+                                        </pre>
+                                      </div>
+
+                                      {hasAppendixMove && (
+                                        <div className="space-y-1">
+                                          <div className="text-[11px] font-semibold text-amber-300">
+                                            {isIt
+                                              ? `Dettagli operativi → ${finding.patch.appendixTargetFile || 'capitoli/appendice_dettagli_operativi.tex'}`
+                                              : `Operational details → ${finding.patch.appendixTargetFile || 'capitoli/appendice_dettagli_operativi.tex'}`}
+                                          </div>
+                                          <pre className="bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs font-mono text-amber-200/95 overflow-x-auto whitespace-pre-wrap leading-relaxed">
+                                            {finding.patch.appendixExtractLatex}
+                                          </pre>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               )}
 
-              {/* Findings & Ready-to-Apply LaTeX Patches Explorer */}
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-5">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <h3 className="text-base font-bold text-white">
-                      {isIt ? 'Riscontri Dettagliati & Patch LaTeX Pronte' : 'Detailed Findings & Ready LaTeX Patches'}
-                    </h3>
-                    <p className="text-xs text-slate-400">
-                      {isIt
-                        ? 'Ogni riscontro include il codice LaTeX pronto: clicca "Applica nell’Editor" per integrarlo subito nella bozza e ricompilare.'
-                        : 'Each finding includes compilable LaTeX code: click "Apply in Editor" to patch your working draft and recompile.'}
-                    </p>
-                  </div>
+              {/* SUB-TAB 3: FORMULA AUDIT MATRIX */}
+              {auditSubTab === 'formulas' && (
+                <FormulaAuditMatrixPanel
+                  items={auditReport.formulaAudit || []}
+                  equationsDetected={auditReport.staticSummary.equationsDetected}
+                  lang={lang}
+                  copiedId={copiedId}
+                  appliedFormulaIds={appliedFormulaIds}
+                  onCopyText={(id, text) => void handleCopyText(id, text)}
+                  onJumpToLine={handleJumpToLine}
+                  onApplyFormulaPatch={handleApplyFormulaPatch}
+                />
+              )}
 
-                  {/* Category Segmented Filter */}
-                  <div className="flex flex-wrap items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg p-1 text-xs">
-                    {(
-                      [
-                        ['all', isIt ? `Tutti (${findingCounts.total})` : `All (${findingCounts.total})`],
-                        ['error', isIt ? `Errori (${findingCounts.error})` : `Errors (${findingCounts.error})`],
-                        ['outdated', isIt ? `Superate (${findingCounts.outdated})` : `Outdated (${findingCounts.outdated})`],
-                        ['missing', isIt ? `Mancanti (${findingCounts.missing})` : `Missing (${findingCounts.missing})`],
-                        ['latex_style', `LaTeX (${findingCounts.latex_style})`]
-                      ] as const
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setCategoryFilter(id)}
-                        className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                          categoryFilter === id
-                            ? 'bg-slate-800 text-white'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Secondary filters: Search, Severity, File */}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 text-xs">
-                  <div className="relative flex-1">
-                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder={isIt ? 'Cerca per sezione, numero, errore o file...' : 'Search findings...'}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-                  <select
-                    value={severityFilter}
-                    onChange={(e) => setSeverityFilter(e.target.value as 'all' | ThesisAuditSeverity)}
-                    className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200"
-                  >
-                    <option value="all">{isIt ? 'Tutte le severità' : 'All severities'}</option>
-                    <option value="critical">{isIt ? 'Solo Critici' : 'Critical only'}</option>
-                    <option value="major">{isIt ? 'Solo Maggiori' : 'Major only'}</option>
-                    <option value="minor">{isIt ? 'Solo Minori' : 'Minor only'}</option>
-                  </select>
-                  <select
-                    value={fileFilter}
-                    onChange={(e) => setFileFilter(e.target.value)}
-                    className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono text-slate-200"
-                  >
-                    <option value="all">{isIt ? 'Tutti i file' : 'All files'}</option>
-                    {Array.from(new Set(auditReport.findings.map((f) => f.file))).map((file) => (
-                      <option key={file} value={file}>
-                        {file}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Findings List */}
-                <div className="divide-y divide-slate-800">
-                  {filteredFindings.length === 0 ? (
-                    <div className="py-10 text-center text-xs text-slate-400">
-                      {isIt ? 'Nessun riscontro corrisponde ai filtri selezionati.' : 'No findings match the current filters.'}
-                    </div>
-                  ) : (
-                    filteredFindings.map((finding) => {
-                      const isResolved = Boolean(resolvedFindingIds[finding.id]);
-                      const isPatchOpen = expandedFindings[finding.id] !== false;
-                      const severityColor =
-                        finding.severity === 'critical'
-                          ? 'text-rose-400'
-                          : finding.severity === 'major'
-                            ? 'text-amber-400'
-                            : 'text-slate-300';
-                      const catLabel =
-                        finding.category === 'error'
-                          ? isIt
-                            ? 'Errore'
-                            : 'Error'
-                          : finding.category === 'outdated'
-                            ? isIt
-                              ? 'Sezione superata'
-                              : 'Outdated'
-                            : finding.category === 'missing'
-                              ? isIt
-                                ? 'Mancante da integrare'
-                                : 'Missing'
-                              : 'LaTeX & Stile';
-
-                      return (
-                        <div key={finding.id} className={`py-5 first:pt-2 last:pb-0 space-y-3 ${isResolved ? 'opacity-70' : ''}`}>
-                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                            <div className="space-y-1">
-                              <div className="flex flex-wrap items-center gap-2 text-xs">
-                                <span className={`font-semibold uppercase tracking-wide ${severityColor}`}>
-                                  {finding.severity}
-                                </span>
-                                <span className="text-slate-600" aria-hidden="true">·</span>
-                                <span className="text-slate-300 font-medium">{catLabel}</span>
-                                <span className="text-slate-600" aria-hidden="true">·</span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleJumpToLine(finding.file, finding.lineHint)}
-                                  className="font-mono text-emerald-400 hover:underline cursor-pointer"
-                                >
-                                  {finding.file}
-                                  {finding.lineHint ? `:${finding.lineHint}` : ''}
-                                </button>
-                                {finding.sectionRef && (
-                                  <>
-                                    <span className="text-slate-600" aria-hidden="true">·</span>
-                                    <span className="text-slate-400">{finding.sectionRef}</span>
-                                  </>
-                                )}
-                              </div>
-                              <h4 className="text-sm font-bold text-white">{finding.title}</h4>
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => toggleResolved(finding.id)}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer whitespace-nowrap ${
-                                  isResolved
-                                    ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-300'
-                                    : 'border-slate-800 text-slate-300 hover:border-slate-700'
-                                }`}
-                              >
-                                <FileCheck2 className="w-3.5 h-3.5" />
-                                <span>{isResolved ? (isIt ? 'Integrata' : 'Resolved') : isIt ? 'Segna integrata' : 'Mark resolved'}</span>
-                              </button>
-                            </div>
-                          </div>
-
-                          <p className="text-xs text-slate-200 leading-relaxed">{finding.description}</p>
-
-                          {(finding.thesisQuote || finding.referenceEvidence) && (
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                              {finding.thesisQuote && (
-                                <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-1">
-                                  <div className="text-[11px] font-semibold text-slate-400">
-                                    {isIt ? 'Estratto rilevato nella tesi' : 'Quoted from thesis'}
-                                  </div>
-                                  <p className="font-mono text-[11px] text-rose-200/90 whitespace-pre-wrap break-words">
-                                    {finding.thesisQuote}
-                                  </p>
-                                </div>
-                              )}
-                              {finding.referenceEvidence && (
-                                <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-1">
-                                  <div className="text-[11px] font-semibold text-slate-400">
-                                    {isIt ? 'Evidenza di riferimento / Ground Truth' : 'Reference evidence'}
-                                  </div>
-                                  <p className="text-emerald-200/90 leading-relaxed">{finding.referenceEvidence}</p>
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Ready-to-Integrate LaTeX Patch Section */}
-                          {finding.patch && finding.patch.replacementLatex.trim() && (
-                            <div className="pt-1 space-y-2">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setExpandedFindings((prev) => ({ ...prev, [finding.id]: !isPatchOpen }))
-                                  }
-                                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer"
-                                >
-                                  {isPatchOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                                  <span>
-                                    {isIt ? 'Patch LaTeX pronta' : 'Ready LaTeX Patch'} · {finding.patch.targetFile} ({finding.patch.action})
-                                  </span>
-                                </button>
-
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleCopyText(finding.id, finding.patch!.replacementLatex)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-800 hover:border-slate-700 text-xs text-slate-200 cursor-pointer whitespace-nowrap"
-                                  >
-                                    {copiedId === finding.id ? (
-                                      <>
-                                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                        <span>{isIt ? 'Copiata' : 'Copied'}</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Copy className="w-3.5 h-3.5" />
-                                        <span>{isIt ? 'Copia LaTeX' : 'Copy LaTeX'}</span>
-                                      </>
-                                    )}
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => handleApplyPatchToEditor(finding)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer whitespace-nowrap"
-                                  >
-                                    <Wand2 className="w-3.5 h-3.5" />
-                                    <span>{isIt ? 'Applica nell’Editor' : 'Apply in Editor'}</span>
-                                  </button>
-                                </div>
-                              </div>
-
-                              {isPatchOpen && (
-                                <div className="space-y-2">
-                                  {finding.patch.integrationNote && (
-                                    <p className="text-[11px] text-slate-400">{finding.patch.integrationNote}</p>
-                                  )}
-                                  <pre className="bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs font-mono text-emerald-200 overflow-x-auto whitespace-pre-wrap leading-relaxed">
-                                    {finding.patch.replacementLatex}
-                                  </pre>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              {/* Missing Topics Checklist */}
-              {auditReport.missingTopicsChecklist.length > 0 && (
-                <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-3">
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    <ListChecks className="w-4 h-4 text-emerald-400" />
-                    <span>{isIt ? 'Checklist Elementi Mancanti da Integrare' : 'Missing Content Checklist'}</span>
-                  </h3>
-                  <ul className="space-y-2 text-xs text-slate-300 list-disc pl-5">
-                    {auditReport.missingTopicsChecklist.map((item, idx) => (
-                      <li key={idx} className="leading-relaxed">
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+              {/* SUB-TAB 4: SCIENTIFIC VALIDATION, CITATIONS & BIBTEX PATCHES */}
+              {auditSubTab === 'validation_bib' && (
+                <ValidationAndBibPanel
+                  staticSummary={auditReport.staticSummary}
+                  scientificValidation={auditReport.scientificValidation || []}
+                  citationAudit={auditReport.citationAudit || []}
+                  bibtexPatches={auditReport.bibtexPatches || []}
+                  existingBibKeys={existingBibKeys}
+                  lang={lang}
+                  copiedId={copiedId}
+                  onCopyText={(id, text) => void handleCopyText(id, text)}
+                  onJumpToFile={(file) => handleJumpToLine(file, null)}
+                  onAppendBibtexEntries={handleAppendBibtexEntries}
+                  onDownloadBibFile={() =>
+                    handleDownloadTextFile(
+                      `Patch_BibTeX_${auditReport.folderName.replace(/[^A-Za-z0-9_-]/g, '_')}.bib`,
+                      buildBibtexPatchesFile(auditReport),
+                      'application/x-bibtex;charset=utf-8'
+                    )
+                  }
+                />
               )}
             </div>
           )}

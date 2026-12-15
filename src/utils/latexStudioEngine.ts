@@ -660,7 +660,8 @@ export function applyLatexPatchToContent(
 export async function buildOverleafProjectZipBlob(
   textFiles: Record<string, string>,
   imageAssets: Record<string, string>,
-  auditMarkdown?: string
+  auditMarkdown?: string,
+  bibtexPatchesContent?: string
 ): Promise<Blob> {
   const zip = new JSZip();
 
@@ -679,10 +680,50 @@ export async function buildOverleafProjectZipBlob(
     zip.file('AUDIT_TESI_CASUALWATT.md', auditMarkdown);
   }
 
+  if (bibtexPatchesContent && bibtexPatchesContent.trim()) {
+    zip.file('Patch_Bibliografia_Audit.bib', bibtexPatchesContent);
+  }
+
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
 
+export function buildBibtexPatchesFile(report: ThesisAuditReport): string {
+  const patches = report.bibtexPatches || [];
+  if (patches.length === 0) return '';
+
+  const header = [
+    `% ==============================================================================`,
+    `% CasualWatt — Patch BibTeX consigliate dall'Audit Scientifico`,
+    `% Cartella: ${report.folderName} (${report.folderId})`,
+    `% Generato il: ${report.generatedAtUtc}`,
+    `% ==============================================================================`,
+    ''
+  ];
+
+  const blocks = patches
+    .filter((b) => b.bibtexEntry && b.bibtexEntry.trim())
+    .map((b, idx) =>
+      [
+        `% [${idx + 1}] Chiave: ${b.citeKey} — ${b.title}`,
+        `% Motivazione: ${b.reason}`,
+        b.suggestedInlineCiteContext ? `% Contesto citazione: ${b.suggestedInlineCiteContext}` : '',
+        b.bibtexEntry.trim(),
+        ''
+      ]
+        .filter((line) => line !== '')
+        .join('\n')
+    );
+
+  return [...header, ...blocks].join('\n\n') + '\n';
+}
+
 export function buildAuditMarkdownReport(report: ThesisAuditReport): string {
+  const chapterCompleteness = report.chapterCompleteness || [];
+  const formulaAudit = report.formulaAudit || [];
+  const scientificValidation = report.scientificValidation || [];
+  const citationAudit = report.citationAudit || [];
+  const bibtexPatches = report.bibtexPatches || [];
+
   const lines: string[] = [
     `# Verifica & Valutazione Tesi — ${report.folderName}`,
     '',
@@ -691,12 +732,29 @@ export function buildAuditMarkdownReport(report: ThesisAuditReport): string {
     `- **PDF verificato**: ${report.includedPdfName || 'Solo sorgenti .tex'}`,
     `- **Ground truth locale**: ${report.includedGroundTruth ? 'Attiva (' + report.groundTruthHighlightsUsed.join(', ') + ')' : 'Disattivata'}`,
     `- **Stato prontezza**: ${report.readinessStatus}`,
+    `- **Metriche statiche**: ${report.staticSummary.filesAnalyzed} file · ~${report.staticSummary.totalWordsApprox} parole · ${report.staticSummary.equationsDetected ?? 0} equazioni · ${report.staticSummary.bibKeysDefined ?? 0} chiavi .bib · ${report.staticSummary.citationsUsed ?? 0} \\cite (${report.staticSummary.unresolvedCitations?.length ?? 0} irrisolte)`,
     '',
     `## Sintesi Esecutiva`,
     report.executiveSummary,
     '',
     `> **Motivazione stato**: ${report.readinessRationale}`,
-    '',
+    ''
+  ];
+
+  if (chapterCompleteness.length > 0) {
+    lines.push(`## Mappa Completezza Capitoli (${chapterCompleteness.length})`);
+    for (const ch of chapterCompleteness) {
+      lines.push(`- **[${ch.status.toUpperCase()}] ${ch.expectedSection}** (${ch.foundInFile || 'Non presente'}): ${ch.assessment}`);
+      if (ch.suggestedLatexSkeleton && ch.suggestedLatexSkeleton.trim()) {
+        lines.push('```latex');
+        lines.push(ch.suggestedLatexSkeleton.trim());
+        lines.push('```');
+      }
+    }
+    lines.push('');
+  }
+
+  lines.push(
     `## Valutazione Accademica`,
     ...report.evaluationMatrix.flatMap((c) => [
       `### ${c.label} (${c.status})`,
@@ -704,26 +762,86 @@ export function buildAuditMarkdownReport(report: ThesisAuditReport): string {
       c.strengths.length > 0 ? `- **Punti di forza**: ${c.strengths.join('; ')}` : '',
       c.weaknesses.length > 0 ? `- **Criticità**: ${c.weaknesses.join('; ')}` : '',
       ''
-    ]),
-    `## Riscontri & Patch LaTeX (${report.findings.length})`,
-    ...report.findings.flatMap((f, idx) => [
-      `### ${idx + 1}. [${f.severity.toUpperCase()} · ${f.category}] ${f.title}`,
-      `- **File**: \`${f.file}\` (${f.sectionRef}${f.lineHint ? `, riga ~${f.lineHint}` : ''})`,
-      `- **Descrizione**: ${f.description}`,
-      f.thesisQuote ? `- **Estratto tesi**: "${f.thesisQuote}"` : '',
-      f.referenceEvidence ? `- **Evidenza di riferimento**: ${f.referenceEvidence}` : '',
-      `- **Impatto**: ${f.academicImpact}`,
-      f.patch
-        ? [
-            `- **Patch LaTeX** (\`${f.patch.action}\` su \`${f.patch.targetFile}\` — ${f.patch.integrationNote}):`,
-            '```latex',
-            f.patch.replacementLatex,
-            '```'
-          ].join('\n')
-        : '',
-      ''
     ])
-  ];
+  );
+
+  if (formulaAudit.length > 0) {
+    lines.push(`## Matrice Formule & Validazione Matematica (${formulaAudit.length})`);
+    for (const fm of formulaAudit) {
+      lines.push(
+        `### ${fm.name} [${fm.status.toUpperCase()}]`,
+        `- **Posizione**: \`${fm.file}\`${fm.lineHint ? ` (riga ~${fm.lineHint})` : ''}`,
+        `- **Formula**: \`${fm.latexExpression}\``,
+        `- **Verifiche**: Simboli/Unità: ${fm.symbolsDefined ? 'Sì' : 'No'} · Perché spiegato: ${fm.whyExplained ? 'Sì' : 'No'} · Validazione scientifica: ${fm.scientificallyValidated ? 'Sì' : 'No'}`,
+        `- **Critica**: ${fm.critique}`
+      );
+      if (fm.suggestedPatchLatex && fm.suggestedPatchLatex.trim()) {
+        lines.push('```latex', fm.suggestedPatchLatex.trim(), '```');
+      }
+      lines.push('');
+    }
+  }
+
+  if (scientificValidation.length > 0) {
+    lines.push(`## Validazione Scientifica del Progetto e dei Risultati (${scientificValidation.length})`);
+    for (const sv of scientificValidation) {
+      lines.push(
+        `- **[${sv.status.toUpperCase()}] ${sv.pillar}**`,
+        `  - Evidenza: ${sv.evidence}`,
+        sv.gap ? `  - Gap: ${sv.gap}` : ''
+      );
+    }
+    lines.push('');
+  }
+
+  if (citationAudit.length > 0) {
+    lines.push(`## Verifica Citazioni & Documentazione (${citationAudit.length})`);
+    for (const cit of citationAudit) {
+      lines.push(
+        `- **[${cit.issueType}]** \`${cit.file}\` (${cit.sectionRef})${cit.citeKey ? ` · \`\\cite{${cit.citeKey}}\`` : ''}`,
+        `  - Affermazione: ${cit.claim}`,
+        `  - Raccomandazione: ${cit.recommendation}`
+      );
+    }
+    lines.push('');
+  }
+
+  lines.push(
+    `## Riscontri & Patch LaTeX (${report.findings.length})`,
+    ...report.findings.flatMap((f, idx) => {
+      const entry = [
+        `### ${idx + 1}. [${f.severity.toUpperCase()} · ${f.category}] ${f.title}`,
+        `- **File**: \`${f.file}\` (${f.sectionRef}${f.lineHint ? `, riga ~${f.lineHint}` : ''})`,
+        `- **Descrizione**: ${f.description}`,
+        f.thesisQuote ? `- **Estratto tesi**: "${f.thesisQuote}"` : '',
+        f.referenceEvidence ? `- **Evidenza di riferimento**: ${f.referenceEvidence}` : '',
+        `- **Impatto**: ${f.academicImpact}`
+      ];
+      if (f.patch) {
+        entry.push(
+          `- **Patch LaTeX (testo principale)** (\`${f.patch.action}\` su \`${f.patch.targetFile}\` — ${f.patch.integrationNote}):`,
+          '```latex',
+          f.patch.replacementLatex,
+          '```'
+        );
+        if (f.patch.appendixExtractLatex && f.patch.appendixExtractLatex.trim()) {
+          entry.push(
+            `- **Estratto da spostare in Appendice** (\`${f.patch.appendixTargetFile || 'capitoli/appendice_dettagli_operativi.tex'}\`):`,
+            '```latex',
+            f.patch.appendixExtractLatex.trim(),
+            '```'
+          );
+        }
+      }
+      entry.push('');
+      return entry;
+    })
+  );
+
+  if (bibtexPatches.length > 0) {
+    lines.push(`## Patch BibTeX Pronte (${bibtexPatches.length})`);
+    lines.push('```bibtex', buildBibtexPatchesFile(report).trim(), '```', '');
+  }
 
   if (report.missingTopicsChecklist.length > 0) {
     lines.push('## Checklist Elementi Mancanti da Integrare');
@@ -732,14 +850,14 @@ export function buildAuditMarkdownReport(report: ThesisAuditReport): string {
     }
   }
 
-  return lines.filter((l) => l !== undefined).join('\n');
+  return lines.filter((l) => l !== undefined && l !== '').join('\n');
 }
 
 export function buildConsolidatedLatexPatchesFile(report: ThesisAuditReport): string {
   const header = [
     `% ==============================================================================`,
     `% CasualWatt — Pacchetto Patch LaTeX da Integrare`,
-    `% Cartella Drive: ${report.folderName} (${report.folderId})`,
+    `% Cartella: ${report.folderName} (${report.folderId})`,
     `% Generato il: ${report.generatedAtUtc}`,
     `% ==============================================================================`,
     ''
@@ -749,17 +867,50 @@ export function buildConsolidatedLatexPatchesFile(report: ThesisAuditReport): st
     .filter((f) => f.patch && f.patch.replacementLatex.trim())
     .map((f, idx) => {
       const p = f.patch!;
-      return [
+      const parts = [
         `% ------------------------------------------------------------------------------`,
         `% PATCH #${idx + 1}: [${f.severity.toUpperCase()} / ${f.category}] ${f.title}`,
         `% Target: ${p.targetFile} (${p.action})`,
         `% Ancoraggio: ${p.targetAnchor}`,
         `% Nota: ${p.integrationNote}`,
         `% ------------------------------------------------------------------------------`,
-        p.replacementLatex.trim(),
-        ''
-      ].join('\n');
+        p.replacementLatex.trim()
+      ];
+      if (p.appendixExtractLatex && p.appendixExtractLatex.trim()) {
+        parts.push(
+          '',
+          `% >>> ESTRATTO PER APPENDICE (${p.appendixTargetFile || 'capitoli/appendice_dettagli_operativi.tex'}) <<<`,
+          p.appendixExtractLatex.trim()
+        );
+      }
+      parts.push('');
+      return parts.join('\n');
     });
 
-  return [...header, ...blocks].join('\n');
+  const formulaBlocks = (report.formulaAudit || [])
+    .filter((fm) => fm.suggestedPatchLatex && fm.suggestedPatchLatex.trim())
+    .map((fm, idx) =>
+      [
+        `% ------------------------------------------------------------------------------`,
+        `% FORMULA PATCH #${idx + 1}: [${fm.status.toUpperCase()}] ${fm.name}`,
+        `% File: ${fm.file}${fm.lineHint ? ` (riga ~${fm.lineHint})` : ''}`,
+        `% ------------------------------------------------------------------------------`,
+        fm.suggestedPatchLatex.trim(),
+        ''
+      ].join('\n')
+    );
+
+  const chapterBlocks = (report.chapterCompleteness || [])
+    .filter((ch) => ch.status !== 'present' && ch.suggestedLatexSkeleton && ch.suggestedLatexSkeleton.trim())
+    .map((ch, idx) =>
+      [
+        `% ------------------------------------------------------------------------------`,
+        `% SCHELETRO CAPITOLO/SEZIONE #${idx + 1}: [${ch.status.toUpperCase()}] ${ch.expectedSection}`,
+        `% ------------------------------------------------------------------------------`,
+        ch.suggestedLatexSkeleton.trim(),
+        ''
+      ].join('\n')
+    );
+
+  return [...header, ...blocks, ...formulaBlocks, ...chapterBlocks].join('\n');
 }

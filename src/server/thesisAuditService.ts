@@ -417,6 +417,9 @@ export function runStaticLatexAnalysis(
   const diagnostics: StaticLatexDiagnostic[] = [];
   const labels = new Set<string>();
   const refs: Array<{ key: string; file: string; line: number }> = [];
+  const bibKeys = new Set<string>();
+  const citations: Array<{ key: string; file: string; line: number }> = [];
+  const chaptersDetected: string[] = [];
   const missingInputs: string[] = [];
   const unclosedEnvironments: string[] = [];
 
@@ -425,6 +428,7 @@ export function runStaticLatexAnalysis(
   let totalLines = 0;
   let totalWordsApprox = 0;
   let todoMarkersCount = 0;
+  let equationsDetected = 0;
   let diagIdx = 0;
 
   const pushDiag = (
@@ -437,9 +441,19 @@ export function runStaticLatexAnalysis(
     diagnostics.push({ id: `st-${++diagIdx}`, file, line, severity, code, message });
   };
 
+  // First pass: harvest all BibTeX keys from .bib files
   for (const tf of texFiles) {
+    if (!tf.relativePath.toLowerCase().endsWith('.bib')) continue;
+    for (const m of tf.content.matchAll(/@[a-zA-Z]+\s*\{\s*([^,\s}]+)\s*,/g)) {
+      bibKeys.add(m[1].trim());
+    }
+  }
+
+  for (const tf of texFiles) {
+    const isBibFile = tf.relativePath.toLowerCase().endsWith('.bib');
     const lines = tf.content.split(/\r?\n/);
     totalLines += lines.length;
+    if (isBibFile) continue;
 
     const envStack: Array<{ name: string; line: number }> = [];
 
@@ -455,6 +469,32 @@ export function runStaticLatexAnalysis(
         .trim();
       if (plainWords) {
         totalWordsApprox += plainWords.split(/\s+/).filter(Boolean).length;
+      }
+
+      // Collect \chapter and top-level \section headings for structural completeness check
+      const chapterM = /\\(chapter|section)\*?(?:\[[^\]]*\])?\{([^}]+)\}/.exec(clean);
+      if (chapterM?.[2]) {
+        const prefix = chapterM[1] === 'chapter' ? 'CAP' : 'SEC';
+        chaptersDetected.push(`[${prefix}] ${chapterM[2].trim()} (${tf.relativePath}:${lineNo})`);
+      }
+
+      // Count display math equations
+      if (/\\begin\{(equation|align|gather|multline)\*?\}/.test(clean) || /\\\[/.test(clean)) {
+        equationsDetected++;
+      }
+
+      // Collect inline \bibitem{key} definitions (for thebibliography environments)
+      for (const m of clean.matchAll(/\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}/g)) {
+        bibKeys.add(m[1].trim());
+      }
+
+      // Collect \cite{...}, \citep{...}, \citet{...}, \autocite{...}, \textcite{...}
+      for (const m of clean.matchAll(/\\(?:auto|text|parenc|foot|full)?cite[pt]?\*?(?:\[[^\]]*\])*\{([^}]+)\}/g)) {
+        const rawKeys = m[1].split(',');
+        for (const k of rawKeys) {
+          const trimmedKey = k.trim();
+          if (trimmedKey) citations.push({ key: trimmedKey, file: tf.relativePath, line: lineNo });
+        }
       }
 
       // TODO / FIXME / placeholder markers
@@ -500,7 +540,7 @@ export function runStaticLatexAnalysis(
             lineNo,
             'error',
             'MISSING_INPUT',
-            `File incluso non trovato nella cartella Drive: \\input{${targetRaw}}`
+            `File incluso non trovato nella cartella progetto: \\input{${targetRaw}}`
           );
         }
       }
@@ -563,6 +603,20 @@ export function runStaticLatexAnalysis(
     }
   }
 
+  const unresolvedCitationsSet = new Set<string>();
+  for (const c of citations) {
+    if (!bibKeys.has(c.key)) {
+      unresolvedCitationsSet.add(c.key);
+      pushDiag(
+        c.file,
+        c.line,
+        'warning',
+        'UNRESOLVED_CITE',
+        `Chiave bibliografica non risolta: \\cite{${c.key}} (assente nei file .bib / \\bibitem caricati)`
+      );
+    }
+  }
+
   return {
     filesAnalyzed: texFiles.length,
     totalLines,
@@ -573,6 +627,11 @@ export function runStaticLatexAnalysis(
     missingInputs,
     unclosedEnvironments,
     todoMarkersCount,
+    equationsDetected,
+    bibKeysDefined: bibKeys.size,
+    citationsUsed: citations.length,
+    unresolvedCitations: Array.from(unresolvedCitationsSet),
+    chaptersDetected: chaptersDetected.slice(0, 80),
     diagnostics: diagnostics.slice(0, 120)
   };
 }
@@ -765,7 +824,7 @@ const AUDIT_RESPONSE_SCHEMA = {
   properties: {
     executiveSummary: {
       type: 'string',
-      description: 'Sintesi esecutiva dettagliata e oggettiva sullo stato attuale della tesi (4-6 frasi).'
+      description: 'Sintesi esecutiva dettagliata e oggettiva sullo stato attuale della tesi, rigore scientifico e aderenza ai risultati (4-6 frasi).'
     },
     readinessStatus: {
       type: 'string',
@@ -778,7 +837,7 @@ const AUDIT_RESPONSE_SCHEMA = {
     },
     evaluationMatrix: {
       type: 'array',
-      description: 'Valutazione strutturata su 5 criteri accademici fondamentali.',
+      description: 'Valutazione strutturata su 6 criteri accademici fondamentali (Attualità, Focus sui Risultati, Rigore Formule, Validazione Scientifica, Bibliografia/Fonti, Qualità LaTeX).',
       items: {
         type: 'object',
         properties: {
@@ -795,14 +854,111 @@ const AUDIT_RESPONSE_SCHEMA = {
         required: ['id', 'label', 'status', 'summary', 'strengths', 'weaknesses']
       }
     },
-    findings: {
+    chapterCompleteness: {
       type: 'array',
-      description: 'Elenco ordinato di errori, sezioni superate, contenuti mancanti e miglioramenti LaTeX con patch pronte.',
+      description: 'Mappa di completezza e attualità dei capitoli e sezioni fondamentali attesi in una tesi scientifica magistrale.',
       items: {
         type: 'object',
         properties: {
           id: { type: 'string' },
-          category: { type: 'string', enum: ['error', 'outdated', 'missing', 'latex_style'] },
+          expectedSection: { type: 'string', description: 'Nome del capitolo o sezione attesa (es. Introduzione & Domande di Ricerca, Stato dell Arte, Metodologia & Formule, Risultati Sperimentali, Discussione & Minacce alla Validità, Conclusioni, Bibliografia, Appendici)' },
+          status: { type: 'string', enum: ['present', 'partial', 'outdated', 'missing'] },
+          foundInFile: { type: 'string', description: 'File .tex dove è presente (oppure "Assente")' },
+          assessment: { type: 'string', description: 'Valutazione sintetica su attualità, chiarezza e focus sui risultati' },
+          suggestedLatexSkeleton: { type: 'string', description: 'Scheletro LaTeX pronto da inserire se mancante o parziale (vuoto se completo)' }
+        },
+        required: ['id', 'expectedSection', 'status', 'foundInFile', 'assessment', 'suggestedLatexSkeleton']
+      }
+    },
+    formulaAudit: {
+      type: 'array',
+      description: 'Matrice completa delle formule matematiche/statistiche usate nella tesi o mancanti ma necessarie, verificando definizione simboli, motivazione (perché) e validazione scientifica.',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          name: { type: 'string', description: 'Nome della formula o metrica (es. Energia Incrementale E_inc, ECPC, Stabilità baseline-v2, Intervallo Bootstrap)' },
+          latexExpression: { type: 'string', description: 'Espressione LaTeX matematica pulita senza delimitatori $ o \\[' },
+          file: { type: 'string' },
+          lineHint: { type: 'integer' },
+          symbolsDefined: { type: 'boolean', description: 'True se tutti i simboli e le unità di misura sono definiti esplicitamente nel testo' },
+          whyExplained: { type: 'boolean', description: 'True se il testo spiega chiaramente il PERCHÉ si usa questa formula rispetto ad alternative' },
+          scientificallyValidated: { type: 'boolean', description: 'True se la formula è supportata da validazione scientifica/statistica o riferimento in letteratura' },
+          status: { type: 'string', enum: ['verified', 'needs_explanation', 'missing_formula', 'inconsistent'] },
+          critique: { type: 'string', description: 'Valutazione puntuale di cosa funziona o cosa manca nella spiegazione/validazione della formula' },
+          suggestedPatchLatex: { type: 'string', description: 'Blocco LaTeX completo (formula + definizione simboli + perché + validazione) pronto da integrare' }
+        },
+        required: [
+          'id',
+          'name',
+          'latexExpression',
+          'file',
+          'lineHint',
+          'symbolsDefined',
+          'whyExplained',
+          'scientificallyValidated',
+          'status',
+          'critique',
+          'suggestedPatchLatex'
+        ]
+      }
+    },
+    scientificValidation: {
+      type: 'array',
+      description: 'Verifica rigorosa dei pilastri di validazione scientifica del progetto e dei risultati.',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          pillar: { type: 'string', description: 'Pilastro scientifico (es. Formulazione Ipotesi/RQ, Controllo Baseline & Derive, Validazione Statistica, Riproducibilità & Anti-Contaminazione, Minacce alla Validità)' },
+          status: { type: 'string', enum: ['validated', 'partial', 'missing_rigor'] },
+          evidence: { type: 'string', description: 'Evidenza concreta riscontrata nella tesi' },
+          gap: { type: 'string', description: 'Eventuale lacuna o punto da rafforzare per la commissione' }
+        },
+        required: ['id', 'pillar', 'status', 'evidence', 'gap']
+      }
+    },
+    citationAudit: {
+      type: 'array',
+      description: 'Elenco di affermazioni scientifiche, formule, standard o strumenti privi di citazione, con chiave \\cite rotta o documentazione carente.',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          claim: { type: 'string', description: 'Affermazione, formula o strumento citato nella tesi che necessita fonte/riferimento' },
+          file: { type: 'string' },
+          sectionRef: { type: 'string' },
+          issueType: { type: 'string', enum: ['missing_citation', 'broken_cite_key', 'weak_documentation'] },
+          citeKey: { type: 'string', description: 'Chiave BibTeX suggerita o rotta (es. pearl2009causality, rapl_intel)' },
+          recommendation: { type: 'string', description: 'Come integrare la fonte o correggere il riferimento' }
+        },
+        required: ['id', 'claim', 'file', 'sectionRef', 'issueType', 'citeKey', 'recommendation']
+      }
+    },
+    bibtexPatches: {
+      type: 'array',
+      description: 'Voci BibTeX accurate e pronte all uso per i riferimenti mancanti o necessari a validare formule, standard e letteratura.',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          citeKey: { type: 'string' },
+          title: { type: 'string' },
+          reason: { type: 'string', description: 'Perché questa fonte è fondamentale per validare la tesi' },
+          bibtexEntry: { type: 'string', description: 'Voce BibTeX completa e sintatticamente valida (@article/@inproceedings/@book/@misc{...})' },
+          suggestedInlineCiteContext: { type: 'string', description: 'Dove e come citare questa voce nel testo (es. \\cite{...})' }
+        },
+        required: ['id', 'citeKey', 'title', 'reason', 'bibtexEntry', 'suggestedInlineCiteContext']
+      }
+    },
+    findings: {
+      type: 'array',
+      description: 'Elenco ordinato di errori, sezioni superate, contenuti mancanti, cronaca operativa da sintetizzare in appendice e miglioramenti LaTeX con patch pronte.',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          category: { type: 'string', enum: ['error', 'outdated', 'missing', 'process_bloat', 'latex_style'] },
           severity: { type: 'string', enum: ['critical', 'major', 'minor'] },
           title: { type: 'string' },
           file: { type: 'string', description: 'Percorso relativo del file .tex interessato (es. main_tesi.tex o capitoli/...)' },
@@ -819,10 +975,21 @@ const AUDIT_RESPONSE_SCHEMA = {
               action: { type: 'string', enum: ['replace', 'insert_after', 'new_section'] },
               targetAnchor: { type: 'string', description: 'Riga o comando LaTeX di ancoraggio nel file target' },
               originalSnippet: { type: 'string', description: 'Estratto LaTeX esatto da sostituire (vuoto per new_section)' },
-              replacementLatex: { type: 'string', description: 'Codice LaTeX completo, compilabile e pronto da integrare' },
-              integrationNote: { type: 'string', description: 'Breve istruzione su dove e come integrare la patch' }
+              replacementLatex: { type: 'string', description: 'Codice LaTeX completo, compilabile e pronto da integrare (per process_bloat: versione sintetica orientata ai risultati)' },
+              integrationNote: { type: 'string', description: 'Breve istruzione su dove e come integrare la patch' },
+              appendixTargetFile: { type: 'string', description: 'Per category=process_bloat: file di Appendice consigliato dove spostare i dettagli operativi (es. capitoli/appendice_dettagli_operativi.tex), altrimenti stringa vuota' },
+              appendixExtractLatex: { type: 'string', description: 'Per category=process_bloat: blocco LaTeX completo dei dettagli operativi da spostare in Appendice, altrimenti stringa vuota' }
             },
-            required: ['targetFile', 'action', 'targetAnchor', 'originalSnippet', 'replacementLatex', 'integrationNote']
+            required: [
+              'targetFile',
+              'action',
+              'targetAnchor',
+              'originalSnippet',
+              'replacementLatex',
+              'integrationNote',
+              'appendixTargetFile',
+              'appendixExtractLatex'
+            ]
           }
         },
         required: [
@@ -844,7 +1011,7 @@ const AUDIT_RESPONSE_SCHEMA = {
     missingTopicsChecklist: {
       type: 'array',
       items: { type: 'string' },
-      description: 'Elenco puntato sintetico di elementi o sezioni mancanti da integrare.'
+      description: 'Elenco puntato sintetico di elementi, capitoli o sezioni mancanti da integrare.'
     }
   },
   required: [
@@ -852,6 +1019,11 @@ const AUDIT_RESPONSE_SCHEMA = {
     'readinessStatus',
     'readinessRationale',
     'evaluationMatrix',
+    'chapterCompleteness',
+    'formulaAudit',
+    'scientificValidation',
+    'citationAudit',
+    'bibtexPatches',
     'findings',
     'missingTopicsChecklist'
   ]
@@ -1033,7 +1205,10 @@ export function registerThesisAuditRoutes(app: Express): void {
     const folderName = typeof req.body?.folderName === 'string' ? req.body.folderName.trim() : 'Tesi';
     const focusRaw = typeof req.body?.focus === 'string' ? req.body.focus : 'full';
     const focus: ThesisAuditFocus =
-      focusRaw === 'data_consistency' || focusRaw === 'outdated_and_missing' || focusRaw === 'latex_and_pdf'
+      focusRaw === 'data_consistency' ||
+      focusRaw === 'outdated_and_missing' ||
+      focusRaw === 'latex_and_pdf' ||
+      focusRaw === 'scientific_formulas_and_refs'
         ? focusRaw
         : 'full';
     const includeGroundTruth = req.body?.includeGroundTruth !== false;
@@ -1092,7 +1267,7 @@ export function registerThesisAuditRoutes(app: Express): void {
         }
       }
 
-      // Build combined LaTeX corpus with line numbers (bounded safely to ~260k chars)
+      // Build combined LaTeX & BibTeX corpus with line numbers (bounded safely to ~260k chars)
       let charBudget = 260_000;
       const texCorpusParts: string[] = [];
       for (const tf of texFiles) {
@@ -1108,43 +1283,58 @@ export function registerThesisAuditRoutes(app: Express): void {
       }
 
       const focusInstructionMap: Record<ThesisAuditFocus, string> = {
-        full: 'Esegui un audit completo a 360 gradi: errori fattuali/numerici/metodologici, incoerenze tra .tex e PDF, sezioni superate rispetto ai risultati sperimentali più recenti, contenuti mancanti da integrare e difetti LaTeX.',
+        full: 'Esegui un audit scientifico completo a 360 gradi: attualità rispetto ai risultati certificati, completezza dei capitoli/sezioni essenziali, rimozione della cronaca operativa delle fasi di lavoro (sintetizzando nel capitolo e spostando i dettagli in Appendice), matrice completa delle formule (simboli, perché, validazione), validazione scientifica rigorosa del progetto e dei risultati, verifica citazioni/riferimenti con patch BibTeX e qualità LaTeX.',
+        scientific_formulas_and_refs: 'Concentrati sul rigore scientifico della tesi: verifica tutte le formule matematiche e statistiche (spiegazione chiara, definizione simboli, motivazione del perché sono scelte e validazione scientifica), controlla la solidità della validazione sperimentale del progetto/risultati e verifica ogni riferimento, documentazione usata e citazione BibTeX.',
         data_consistency: 'Concentrati sulla coerenza numerica, statistica e sperimentale tra tabelle, testo, abstract, PDF e i dataset certificati locali (run counts, Joule, ECPC, accuratezze, percentuali, p-value, intervalli di confidenza).',
-        outdated_and_missing: 'Concentrati sull’identificazione di sezioni rimaste indietro o superate rispetto alle ultime campagne sperimentali (baseline-v2, MAEF v1.0.1, held-out 128/128, B5/B6, generalizzazione 144 run SCM/SMT) e sui contenuti mancanti da integrare.',
-        latex_and_pdf: 'Concentrati sulla correttezza LaTeX (riferimenti incrociati, bibliografia, ambienti, tabelle, formule matematiche, impaginazione nel PDF, overfull hbox, coerenza strutturale).'
+        outdated_and_missing: 'Concentrati sull’attualità dei capitoli rispetto alle ultime campagne sperimentali (baseline-v2, MAEF v1.0.1, held-out 128/128, B5/B6, generalizzazione 144 run SCM/SMT), sui capitoli/sezioni importanti mancanti e sulle parti che descrivono fasi operative superate da spostare in Appendice.',
+        latex_and_pdf: 'Concentrati sulla correttezza LaTeX (riferimenti incrociati, bibliografia .bib, ambienti, tabelle, formule matematiche, impaginazione nel PDF, overfull hbox, coerenza strutturale).'
       };
 
       const systemInstruction =
         lang === 'it'
-          ? `Sei un relatore e revisore accademico senior di Informatica (specializzato in sistemi LLM, metrologia energetica e ragionamento neuro-simbolico) incaricato di fare una verifica rigorosa della tesi magistrale caricata dall'utente su Google Drive.
-Regole ferree:
-1. Basati SOLO sui file .tex, sul PDF allegato (se presente) e sulla Ground Truth certificata del workspace fornita nel prompt. Non inventare numeri o citazioni inesistenti.
-2. Verifica esplicitamente:
-   - ERRORI (category: "error"): errori numerici/matematici, incoerenze interne tra abstract/tabelle/testo/PDF, contraddizioni metodologiche, bug LaTeX o riferimenti rotti.
-   - SEZIONI SUPERATE (category: "outdated"): passaggi che riportano versioni vecchie, conteggi di run/test precedenti, protocolli legacy o risultati superati rispetto alla Ground Truth del workspace.
-   - MANCANTI DA INTEGRARE (category: "missing"): capitoli, sezioni, tabelle, appendici, minacce alla validità, bibliografia o risultati sperimentali recenti assenti o incompleti.
-   - LATEX & STILE (category: "latex_style"): problemi di struttura LaTeX, impaginazione, chiarezza espositiva o formattazione accademica.
-3. Per OGNI riscontro fornisci una patch LaTeX REALMENTE applicabile e compilabile (originalSnippet copiato fedelmente dal file .tex quando action="replace", oppure anchor esatto quando action="insert_after", oppure una sezione LaTeX completa pronta all'uso quando action="new_section").
-4. Rispondi in italiano chiaro, rigoroso e costruttivo. Non assegnare punteggi inventati arbitrari: usa solo i livelli qualitativi dello schema JSON motivandoli con evidenze concrete.`
-          : `You are a senior Computer Science thesis supervisor auditing a Master's thesis loaded from Google Drive. Rely strictly on the provided .tex sources, attached PDF (if present), and local workspace ground truth. Identify factual/numerical errors, outdated sections, missing sections to integrate, and LaTeX issues, providing ready-to-apply compilable LaTeX patches for every finding.`;
+          ? `Sei un relatore e revisore accademico senior di Informatica (specializzato in sistemi LLM, metrologia energetica e ragionamento neuro-simbolico) incaricato di validare rigorosamente una tesi magistrale.
+Principi editoriali e scientifici obbligatori:
+1. Basati SOLO sui file .tex/.bib caricati, sul PDF allegato (se presente) e sulla Ground Truth certificata del workspace fornita nel prompt. Non inventare numeri sperimentali né DOI fittizi.
+2. ATTUALITÀ E COMPLETEZZA STRUTTURALE (popola "chapterCompleteness"):
+   - Verifica se la tesi è attuale rispetto ai risultati più recenti e controlla la presenza di tutti i capitoli/sezioni fondamentali di una tesi magistrale (Abstract, Introduzione e Domande di Ricerca, Stato dell'Arte/Background, Metodologia e Modello Matematico/Formule, Architettura e Setup Sperimentale, Risultati Sperimentali, Discussione e Minacce alla Validità, Conclusioni e Sviluppi Futuri, Bibliografia, Appendici di Riproducibilità).
+   - Per ogni capitolo mancante o incompleto fornisci uno scheletro LaTeX pulito e focalizzato sui risultati.
+3. CHIAREZZA, PRECISIONE E FOCUS SUI RISULTATI (NO CRONACA DELLE FASI DI LAVORO):
+   - La tesi NON deve perdersi a spiegare i dettagli cronologici/operativi delle fasi del lavoro svolto (es. tentativi intermedi, refactoring, log di debug, cronistoria implementativa nei capitoli principali), ma concentrarsi in modo chiaro e rigoroso sui RISULTATI e sulla loro validazione.
+   - Ogni passaggio nei capitoli principali affetto da cronaca operativa va segnalato con category: "process_bloat".
+   - Per OGNI riscontro "process_bloat", la patch DEVE avere due parti:
+     a) "replacementLatex": riscrittura asciutta, chiara e focalizzata sui risultati per il capitolo principale;
+     b) "appendixTargetFile" (es. "capitoli/appendice_dettagli_operativi.tex") e "appendixExtractLatex": il blocco LaTeX completo dei dettagli tecnici/operativi da spostare in Appendice senza perdere riproducibilità.
+4. MATRICE DELLE FORMULE ("formulaAudit"):
+   - Analizza tutte le formule matematiche e statistiche chiave presenti nella tesi (e includi come status="missing_formula" eventuali formule fondanti del progetto non ancora formalizzate, come energia incrementale E_inc, baseline-v2 pre+post, ECPC, propagazione dell'incertezza, test non parametrici/bootstrap, formulazione SCM/controfattuali).
+   - Per ogni formula verifica: simboli e unità definiti? Spiegato chiaramente il PERCHÉ si usa quella formula? Validata scientificamente? Fornisci "suggestedPatchLatex" pronto da integrare.
+5. VALIDAZIONE SCIENTIFICA, RIFERIMENTI E BIBLIOGRAFIA ("scientificValidation", "citationAudit", "bibtexPatches"):
+   - Valuta rigorosamente se la tesi valida in modo convincente il progetto e i risultati (ipotesi/RQ, baseline & controllo derive, significatività statistica, riproducibilità, minacce alla validità).
+   - Segnala ogni affermazione scientifica, formula, standard hardware/software (es. Intel RAPL, NVIDIA NVML, Windows EMI, EnergiBridge, CodeCarbon, EcoLogits, Pearl SCM/do-calculus, GBNF/llguidance, test statistici) o documentazione usata che manca di citazione o ha una chiave \\cite{} non risolta.
+   - Genera voci BibTeX sintatticamente perfette in "bibtexPatches" pronte da aggiungere al file .bib.
+6. Categorie riscontri ("findings"): "error", "outdated", "missing", "process_bloat", "latex_style". Per OGNI riscontro fornisci una patch LaTeX REALMENTE applicabile (originalSnippet fedele per replace). Rispondi in italiano rigoroso, chiaro e senza punteggi arbitrari.`
+          : `You are a senior Computer Science thesis supervisor conducting a rigorous scientific audit of a Master's thesis. Verify recency against workspace ground truth, check missing chapters/sections, flag operational work-log prose in main chapters as category="process_bloat" with two-part patches (concise results-focused replacement + appendixExtractLatex to move details to Appendix), audit every mathematical/statistical formula (symbols, why it was chosen, scientific validation), verify scientific rigor and citations, and provide ready-to-append BibTeX entries.`;
 
       const promptText = [
         `## Focus Richiesto\n${focusInstructionMap[focus]}`,
-        `## Diagnostica Statica LaTeX (pre-calcolata deterministicamente)\n` +
-          `- File .tex analizzati: ${staticSummary.filesAnalyzed}\n` +
+        `## Diagnostica Statica LaTeX & BibTeX (pre-calcolata deterministicamente)\n` +
+          `- File sorgenti analizzati (.tex/.bib): ${staticSummary.filesAnalyzed}\n` +
           `- Righe totali: ${staticSummary.totalLines} (~${staticSummary.totalWordsApprox} parole)\n` +
+          `- Equazioni matematiche display rilevate: ${staticSummary.equationsDetected ?? 0}\n` +
           `- \\label definite: ${staticSummary.labelsDefined}, \\ref controllate: ${staticSummary.refsChecked}\n` +
-          `- Riferimenti non risolti: ${staticSummary.unresolvedRefs.slice(0, 20).join(', ') || 'Nessuno'}\n` +
+          `- Chiavi BibTeX/\\bibitem definite: ${staticSummary.bibKeysDefined ?? 0}, \\cite{} usate: ${staticSummary.citationsUsed ?? 0}\n` +
+          `- Citazioni \\cite{} non risolte: ${(staticSummary.unresolvedCitations || []).slice(0, 25).join(', ') || 'Nessuna'}\n` +
+          `- Riferimenti \\ref{} non risolti: ${staticSummary.unresolvedRefs.slice(0, 20).join(', ') || 'Nessuno'}\n` +
           `- \\input mancanti: ${staticSummary.missingInputs.slice(0, 20).join('; ') || 'Nessuno'}\n` +
           `- Ambienti non chiusi: ${staticSummary.unclosedEnvironments.slice(0, 15).join('; ') || 'Nessuno'}\n` +
-          `- Marcatori TODO/FIXME/??: ${staticSummary.todoMarkersCount}`,
+          `- Marcatori TODO/FIXME/??: ${staticSummary.todoMarkersCount}\n` +
+          `- Capitoli e sezioni rilevati nel progetto:\n${(staticSummary.chaptersDetected || []).slice(0, 50).map((c) => `  * ${c}`).join('\n') || '  (Nessun \\chapter o \\section rilevato)'}`,
         includeGroundTruth && groundTruthText
           ? `## Ground Truth Certificata dal Workspace Locale (CasualWatt & NCAS)\n${groundTruthText}`
           : '## Ground Truth Locale\nConfronto con il workspace locale disattivato dall’utente.',
-        `## Sorgenti LaTeX della Tesi su Google Drive (${folderName})\n${texCorpusParts.join('\n\n')}`,
+        `## Sorgenti LaTeX & BibTeX della Tesi (${folderName})\n${texCorpusParts.join('\n\n')}`,
         includedPdfName
-          ? `Nota: È allegato anche il file PDF compilato "${includedPdfName}". Verifica la coerenza visiva/strutturale e numerica tra il PDF compilato e i file .tex.`
-          : 'Nota: Nessun file PDF allegato; esegui l’analisi completa sui sorgenti LaTeX forniti.'
+          ? `Nota: È allegato anche il file PDF compilato "${includedPdfName}". Verifica la coerenza visiva/strutturale, le formule rese e i numeri tra il PDF compilato e i file .tex.`
+          : 'Nota: Nessun file PDF allegato; esegui l’analisi completa sui sorgenti LaTeX/BibTeX forniti.'
       ].join('\n\n');
 
       const inputBlocks: Array<
@@ -1222,7 +1412,26 @@ Regole ferree:
             }))
           : [],
         missingTopicsChecklist: Array.isArray(parsed.missingTopicsChecklist) ? parsed.missingTopicsChecklist : [],
-        groundTruthHighlightsUsed: groundTruthHighlights
+        groundTruthHighlightsUsed: groundTruthHighlights,
+        chapterCompleteness: Array.isArray(parsed.chapterCompleteness)
+          ? parsed.chapterCompleteness.map((c, idx) => ({ ...c, id: c.id || `ch-${idx + 1}` }))
+          : [],
+        formulaAudit: Array.isArray(parsed.formulaAudit)
+          ? parsed.formulaAudit.map((fm, idx) => ({
+              ...fm,
+              id: fm.id || `formula-${idx + 1}`,
+              lineHint: typeof fm.lineHint === 'number' && fm.lineHint > 0 ? fm.lineHint : null
+            }))
+          : [],
+        scientificValidation: Array.isArray(parsed.scientificValidation)
+          ? parsed.scientificValidation.map((sv, idx) => ({ ...sv, id: sv.id || `val-${idx + 1}` }))
+          : [],
+        citationAudit: Array.isArray(parsed.citationAudit)
+          ? parsed.citationAudit.map((ci, idx) => ({ ...ci, id: ci.id || `cite-${idx + 1}` }))
+          : [],
+        bibtexPatches: Array.isArray(parsed.bibtexPatches)
+          ? parsed.bibtexPatches.map((bp, idx) => ({ ...bp, id: bp.id || `bib-${idx + 1}` }))
+          : []
       };
 
       res.json(report);

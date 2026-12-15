@@ -92,6 +92,8 @@ interface UndoSnapshot {
   changes: Array<{ file: string; previousContent: string | undefined }>;
   primaryFile: string;
   label: string;
+  resolvedFindingIdsToUnset?: string[];
+  appliedFormulaIdsToUnset?: string[];
 }
 
 function formatBytes(bytes: number | null): string {
@@ -1199,6 +1201,279 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
     );
   };
 
+  const pendingSuggestionsSummary = useMemo(() => {
+    if (!auditReport) {
+      return { findingCount: 0, formulaCount: 0, bibCount: 0, total: 0 };
+    }
+    const findingCount = auditReport.findings.filter(
+      (f) => !resolvedFindingIds[f.id] && Boolean(f.patch?.replacementLatex?.trim())
+    ).length;
+
+    const formulaCount = (auditReport.formulaAudit || []).filter(
+      (fm) => fm.status !== 'verified' && !appliedFormulaIds[fm.id] && Boolean(fm.suggestedPatchLatex?.trim())
+    ).length;
+
+    const existingBibFile = Object.keys(workingFiles).find((k) => k.toLowerCase().endsWith('.bib'));
+    const currentBibText = existingBibFile ? workingFiles[existingBibFile] ?? '' : '';
+    const bibCount = (auditReport.bibtexPatches || []).filter((item) => {
+      const key = item.citeKey.trim();
+      if (!key) return false;
+      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return !new RegExp(`@\\w+\\s*\\{\\s*${escaped}\\s*,`, 'i').test(currentBibText);
+    }).length;
+
+    return {
+      findingCount,
+      formulaCount,
+      bibCount,
+      total: findingCount + formulaCount + bibCount
+    };
+  }, [auditReport, resolvedFindingIds, appliedFormulaIds, workingFiles]);
+
+  const handleApplyAllSuggestions = () => {
+    if (!auditReport) return;
+
+    const nextFiles: Record<string, string> = { ...workingFiles };
+    const touchedOriginals = new Map<string, string | undefined>();
+    const createdFiles: string[] = [];
+    const modifiedFilesInBatch = new Set<string>();
+    const newlyResolvedFindings: string[] = [];
+    const newlyAppliedFormulas: string[] = [];
+
+    let appliedFindingsCount = 0;
+    let appendixMovedCount = 0;
+    let appliedFormulasCount = 0;
+    let appendedBibCount = 0;
+    let skippedCount = 0;
+    let firstTouchedFile = '';
+
+    const recordOriginal = (fileKey: string) => {
+      if (!touchedOriginals.has(fileKey)) {
+        touchedOriginals.set(fileKey, workingFiles[fileKey]);
+      }
+    };
+
+    // 1. Apply all pending LaTeX finding patches (including two-part Appendix moves)
+    for (const finding of auditReport.findings) {
+      if (resolvedFindingIds[finding.id] || !finding.patch?.replacementLatex?.trim()) continue;
+      const targetKey = resolveTargetFileKey(finding.patch.targetFile || finding.file || mainTexPath);
+      if (!targetKey || typeof nextFiles[targetKey] !== 'string') {
+        skippedCount += 1;
+        continue;
+      }
+
+      const applied = applyLatexPatchToContent(nextFiles[targetKey], finding.patch);
+      if (!applied.ok) {
+        skippedCount += 1;
+        continue;
+      }
+
+      recordOriginal(targetKey);
+      nextFiles[targetKey] = applied.updatedContent;
+      modifiedFilesInBatch.add(targetKey);
+      if (!firstTouchedFile) firstTouchedFile = targetKey;
+      newlyResolvedFindings.push(finding.id);
+      appliedFindingsCount += 1;
+
+      const appendixExtract = finding.patch.appendixExtractLatex?.trim();
+      if (appendixExtract) {
+        const requestedAppendix = (finding.patch.appendixTargetFile || '').trim();
+        const existingAppendixKey = Object.keys(nextFiles).find(
+          (k) =>
+            (requestedAppendix && k.toLowerCase() === requestedAppendix.toLowerCase()) ||
+            /appendic/i.test(k)
+        );
+        const appendixKey =
+          existingAppendixKey || requestedAppendix || 'capitoli/appendice_dettagli_operativi.tex';
+
+        if (appendixKey !== targetKey) {
+          recordOriginal(appendixKey);
+          const prevAppendix = nextFiles[appendixKey];
+          if (prevAppendix === undefined) {
+            nextFiles[appendixKey] =
+              `% Appendice tecnica generata automaticamente dall'Audit CasualWatt\n` +
+              `\\chapter{Dettagli Operativi e Implementativi}\n\\label{app:dettagli_operativi}\n\n` +
+              appendixExtract +
+              '\n';
+            createdFiles.push(appendixKey);
+          } else {
+            const endDocIdx = prevAppendix.lastIndexOf('\\end{document}');
+            nextFiles[appendixKey] =
+              endDocIdx !== -1
+                ? prevAppendix.slice(0, endDocIdx).trimEnd() +
+                  '\n\n' +
+                  appendixExtract +
+                  '\n\n' +
+                  prevAppendix.slice(endDocIdx)
+                : prevAppendix.trimEnd() + '\n\n' + appendixExtract + '\n';
+          }
+          modifiedFilesInBatch.add(appendixKey);
+          appendixMovedCount += 1;
+        }
+      }
+    }
+
+    // 2. Apply all pending non-verified Formula patches
+    for (const formula of auditReport.formulaAudit || []) {
+      const patchCode = formula.suggestedPatchLatex?.trim();
+      if (formula.status === 'verified' || appliedFormulaIds[formula.id] || !patchCode) continue;
+      const targetKey = resolveTargetFileKey(formula.file || mainTexPath);
+      if (!targetKey || typeof nextFiles[targetKey] !== 'string') {
+        skippedCount += 1;
+        continue;
+      }
+
+      recordOriginal(targetKey);
+      const currentContent = nextFiles[targetKey];
+      let updatedContent: string;
+
+      if (!modifiedFilesInBatch.has(targetKey) && formula.lineHint && formula.lineHint > 0) {
+        const lines = currentContent.split('\n');
+        const insertIdx = Math.min(formula.lineHint, lines.length);
+        lines.splice(insertIdx, 0, '', `% Patch Formula: ${formula.name}`, patchCode, '');
+        updatedContent = lines.join('\n');
+      } else {
+        const endDocIdx = currentContent.lastIndexOf('\\end{document}');
+        if (endDocIdx !== -1) {
+          updatedContent =
+            currentContent.slice(0, endDocIdx).trimEnd() +
+            `\n\n% Patch Formula: ${formula.name}\n` +
+            patchCode +
+            '\n\n' +
+            currentContent.slice(endDocIdx);
+        } else {
+          updatedContent = currentContent.trimEnd() + `\n\n% Patch Formula: ${formula.name}\n` + patchCode + '\n';
+        }
+      }
+
+      nextFiles[targetKey] = updatedContent;
+      modifiedFilesInBatch.add(targetKey);
+      if (!firstTouchedFile) firstTouchedFile = targetKey;
+      newlyAppliedFormulas.push(formula.id);
+      appliedFormulasCount += 1;
+    }
+
+    // 3. Append all pending BibTeX entries
+    if ((auditReport.bibtexPatches?.length ?? 0) > 0) {
+      const existingBibFile = Object.keys(nextFiles).find((k) => k.toLowerCase().endsWith('.bib'));
+      const targetBibKey = existingBibFile || 'bibliografia.bib';
+      const currentText = nextFiles[targetBibKey] ?? '';
+      const toAppend = (auditReport.bibtexPatches || []).filter((item) => {
+        const key = item.citeKey.trim();
+        if (!key) return false;
+        const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return !new RegExp(`@\\w+\\s*\\{\\s*${escaped}\\s*,`, 'i').test(currentText);
+      });
+
+      if (toAppend.length > 0) {
+        recordOriginal(targetBibKey);
+        if (nextFiles[targetBibKey] === undefined) {
+          createdFiles.push(targetBibKey);
+        }
+        const appendedBlock = toAppend
+          .map((item) => `% ${item.reason}\n${item.bibtexEntry.trim()}`)
+          .join('\n\n');
+        nextFiles[targetBibKey] = currentText.trim()
+          ? currentText.trimEnd() + '\n\n' + appendedBlock + '\n'
+          : `% Bibliografia integrata dall'Audit Scientifico CasualWatt\n\n` + appendedBlock + '\n';
+        if (!firstTouchedFile) firstTouchedFile = targetBibKey;
+        appendedBibCount = toAppend.length;
+      }
+    }
+
+    if (touchedOriginals.size === 0) {
+      showToast(
+        isIt
+          ? 'Nessun suggerimento pendente applicabile ai file attualmente caricati.'
+          : 'No pending suggestions applicable to the currently loaded files.'
+      );
+      return;
+    }
+
+    const undoChanges = Array.from(touchedOriginals.entries()).map(([file, previousContent]) => ({
+      file,
+      previousContent
+    }));
+
+    setUndoStack((prev) => [
+      {
+        changes: undoChanges,
+        primaryFile: firstTouchedFile || mainTexPath,
+        label: isIt ? 'Applica Tutti i Suggerimenti' : 'Apply All Suggestions',
+        resolvedFindingIdsToUnset: newlyResolvedFindings,
+        appliedFormulaIdsToUnset: newlyAppliedFormulas
+      },
+      ...prev.slice(0, 24)
+    ]);
+
+    setWorkingFiles(nextFiles);
+    if (createdFiles.length > 0) {
+      setSelectedTexPaths((prev) => {
+        const merged = [...prev];
+        for (const f of createdFiles) {
+          if (!merged.includes(f)) merged.push(f);
+        }
+        return merged;
+      });
+    }
+
+    if (newlyResolvedFindings.length > 0) {
+      setResolvedFindingIds((prev) => {
+        const next = { ...prev };
+        for (const id of newlyResolvedFindings) next[id] = true;
+        if (scanResult?.folderId) {
+          try {
+            localStorage.setItem(`casualwatt_thesis_resolved_${scanResult.folderId}`, JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+        }
+        return next;
+      });
+    }
+
+    if (newlyAppliedFormulas.length > 0) {
+      setAppliedFormulaIds((prev) => {
+        const next = { ...prev };
+        for (const id of newlyAppliedFormulas) next[id] = true;
+        return next;
+      });
+    }
+
+    if (firstTouchedFile) setActiveFilePath(firstTouchedFile);
+    setHighlightedLine(null);
+    setActiveView('studio');
+    setEditorMode('code');
+
+    const parts: string[] = [];
+    if (appliedFindingsCount > 0) {
+      parts.push(
+        isIt
+          ? `${appliedFindingsCount} patch testo${appendixMovedCount > 0 ? ` (${appendixMovedCount} in appendice)` : ''}`
+          : `${appliedFindingsCount} text patches${appendixMovedCount > 0 ? ` (${appendixMovedCount} to appendix)` : ''}`
+      );
+    }
+    if (appliedFormulasCount > 0) {
+      parts.push(isIt ? `${appliedFormulasCount} formule` : `${appliedFormulasCount} formulas`);
+    }
+    if (appendedBibCount > 0) {
+      parts.push(isIt ? `${appendedBibCount} voci BibTeX` : `${appendedBibCount} BibTeX entries`);
+    }
+    const skipSuffix =
+      skippedCount > 0
+        ? isIt
+          ? ` (${skippedCount} saltati: file non selezionato)`
+          : ` (${skippedCount} skipped: file not loaded)`
+        : '';
+
+    showToast(
+      isIt
+        ? `Applicati ${parts.join(', ')} su ${touchedOriginals.size} file${skipSuffix}. Usa "Annulla" per tornare indietro o "Salva su PC" / "Scarica ZIP" per salvare.`
+        : `Applied ${parts.join(', ')} across ${touchedOriginals.size} files${skipSuffix}. Use "Undo" to revert or Save/Export to persist.`
+    );
+    void handleCompileProject(mainTexPath || firstTouchedFile, nextFiles, imageAssets);
+  };
+
   const handleUndo = () => {
     const [latest, ...rest] = undoStack;
     if (!latest) return;
@@ -1212,6 +1487,27 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
     }
     setWorkingFiles(nextFiles);
     setUndoStack(rest);
+    if (latest.resolvedFindingIdsToUnset && latest.resolvedFindingIdsToUnset.length > 0) {
+      setResolvedFindingIds((prev) => {
+        const next = { ...prev };
+        for (const id of latest.resolvedFindingIdsToUnset!) delete next[id];
+        if (scanResult?.folderId) {
+          try {
+            localStorage.setItem(`casualwatt_thesis_resolved_${scanResult.folderId}`, JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+        }
+        return next;
+      });
+    }
+    if (latest.appliedFormulaIdsToUnset && latest.appliedFormulaIdsToUnset.length > 0) {
+      setAppliedFormulaIds((prev) => {
+        const next = { ...prev };
+        for (const id of latest.appliedFormulaIdsToUnset!) delete next[id];
+        return next;
+      });
+    }
     if (nextFiles[latest.primaryFile] !== undefined) {
       setActiveFilePath(latest.primaryFile);
     } else if (mainTexPath && nextFiles[mainTexPath] !== undefined) {
@@ -2268,6 +2564,28 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
+                      onClick={handleApplyAllSuggestions}
+                      disabled={pendingSuggestionsSummary.total === 0}
+                      title={
+                        isIt
+                          ? `Applica in un clic ${pendingSuggestionsSummary.findingCount} patch testo/appendice, ${pendingSuggestionsSummary.formulaCount} formule e ${pendingSuggestionsSummary.bibCount} voci BibTeX (reversibile con Annulla)`
+                          : `Apply ${pendingSuggestionsSummary.findingCount} text/appendix patches, ${pendingSuggestionsSummary.formulaCount} formulas, and ${pendingSuggestionsSummary.bibCount} BibTeX entries in one click (reversible with Undo)`
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-bold cursor-pointer whitespace-nowrap tabular-nums"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      <span>
+                        {pendingSuggestionsSummary.total > 0
+                          ? isIt
+                            ? `Applica Tutti i Suggerimenti (${pendingSuggestionsSummary.total})`
+                            : `Apply All Suggestions (${pendingSuggestionsSummary.total})`
+                          : isIt
+                            ? 'Tutti i Suggerimenti Applicati'
+                            : 'All Suggestions Applied'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() =>
                         handleDownloadTextFile(
                           `Audit_Tesi_${auditReport.folderName.replace(/[^A-Za-z0-9_-]/g, '_')}.md`,
@@ -3005,29 +3323,45 @@ export const LatexEditorWorkbench: React.FC<LatexEditorWorkbenchProps> = ({ lang
                       </button>
                     </div>
                   ) : (
-                    auditReport.findings
-                      .filter((f) => f.patch && f.patch.replacementLatex.trim())
-                      .map((f) => {
-                        const done = Boolean(resolvedFindingIds[f.id]);
-                        return (
-                          <div
-                            key={f.id}
-                            className={`p-2.5 rounded-lg border border-slate-800 space-y-1.5 ${
-                              done ? 'opacity-55 bg-slate-950/30' : 'bg-slate-900/60'
-                            }`}
-                          >
-                            <div className="text-[11px] font-semibold text-white leading-snug">{f.title}</div>
-                            <div className="text-[10px] font-mono text-slate-400 truncate">{f.patch!.targetFile}</div>
-                            <button
-                              type="button"
-                              onClick={() => handleApplyPatchToEditor(f)}
-                              className="w-full py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-semibold text-[11px] cursor-pointer"
+                    <>
+                      {pendingSuggestionsSummary.total > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleApplyAllSuggestions}
+                          className="w-full mb-2 inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] cursor-pointer tabular-nums"
+                        >
+                          <Wand2 className="w-3.5 h-3.5" />
+                          <span>
+                            {isIt
+                              ? `Applica Tutti (${pendingSuggestionsSummary.total})`
+                              : `Apply All (${pendingSuggestionsSummary.total})`}
+                          </span>
+                        </button>
+                      )}
+                      {auditReport.findings
+                        .filter((f) => f.patch && f.patch.replacementLatex.trim())
+                        .map((f) => {
+                          const done = Boolean(resolvedFindingIds[f.id]);
+                          return (
+                            <div
+                              key={f.id}
+                              className={`p-2.5 rounded-lg border border-slate-800 space-y-1.5 ${
+                                done ? 'opacity-55 bg-slate-950/30' : 'bg-slate-900/60'
+                              }`}
                             >
-                              {done ? (isIt ? 'Riapplica Patch' : 'Re-apply Patch') : isIt ? 'Applica ora' : 'Apply now'}
-                            </button>
-                          </div>
-                        );
-                      })
+                              <div className="text-[11px] font-semibold text-white leading-snug">{f.title}</div>
+                              <div className="text-[10px] font-mono text-slate-400 truncate">{f.patch!.targetFile}</div>
+                              <button
+                                type="button"
+                                onClick={() => handleApplyPatchToEditor(f)}
+                                className="w-full py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-semibold text-[11px] cursor-pointer"
+                              >
+                                {done ? (isIt ? 'Riapplica Patch' : 'Re-apply Patch') : isIt ? 'Applica ora' : 'Apply now'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                    </>
                   )}
                 </>
               )}

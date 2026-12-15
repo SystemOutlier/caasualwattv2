@@ -250,7 +250,7 @@ Come illustrato in Figura~\ref{fig:arch1}, il sistema si articola in quattro liv
 
 \begin{figure}[htbp]
   \centering
-  \includesvg[width=\textwidth]{figure/fig_arch_1_sistema_casualwatt_ncas}
+  \includegraphics[width=\textwidth]{figure/fig_arch_1_sistema_casualwatt_ncas}
   \caption{Architettura a 4 strati CasualWatt $\times$ NCAS con confine \textit{black-box}, nucleo causale certificato e separazione fisica dei domini metrologici.}
   \label{fig:arch1}
 \end{figure}
@@ -268,7 +268,7 @@ La Figura~\ref{fig:arch2} dettaglia i sei stadi della pipeline di punta \texttt{
 
 \begin{figure}[htbp]
   \centering
-  \includesvg[width=\textwidth]{figure/fig_arch_2_pipeline_b5_b6_dual_engine}
+  \includegraphics[width=\textwidth]{figure/fig_arch_2_pipeline_b5_b6_dual_engine}
   \caption{Flusso operativo interno della pipeline neuro-simbolica \texttt{B5}/\texttt{B6} Dual-Engine: prefisso KV-aligned, soft schema-linker, decodifica vincolata \texttt{GBNF}/\texttt{llguidance}, verificatore simbolico a 8 invarianti, micro-repair con rollback e solver deterministico.}
   \label{fig:arch2}
 \end{figure}
@@ -501,28 +501,28 @@ I quattro grafici sperimentali seguenti sono generati programmaticamente dal rie
 
 \begin{figure}[htbp]
   \centering
-  \includesvg[width=\textwidth]{figure/fig_exp_1_pareto_ablazione_b5}
+  \includegraphics[width=\textwidth]{figure/fig_exp_1_pareto_ablazione_b5}
   \caption{Frontiera di Pareto locale (\texttt{held-out} certificato con cerchi doppi + ablazione scalare storica) rispetto al riferimento cloud \texttt{Nemotron 120B}. La frontiera locale congiunge \texttt{Qwen3 0.6B*}, \texttt{Qwen2.5 1.5B*}, \texttt{Qwen3.5 4B B3 held-out} (87,5\%, 391,9~J), \texttt{llguidance B5 held-out} (96,9\%, 495,4~J) e \texttt{Ollama B5 held-out} (100\%, 547,8~J).}
   \label{fig:exp1}
 \end{figure}
 
 \begin{figure}[htbp]
   \centering
-  \includesvg[width=\textwidth]{figure/fig_exp_2_confronto_c0_track_a_b}
+  \includegraphics[width=\textwidth]{figure/fig_exp_2_confronto_c0_track_a_b}
   \caption{Confronto completo \texttt{C0} vs Track A (\texttt{A1--A2}) vs Track B (\texttt{B1--B6}) su SLM locali (con \texttt{B3}/\texttt{B5} \texttt{held-out} per \texttt{Qwen3.5 4B}) e LLM cloud ($n=24$, Roofline Tier-2).}
   \label{fig:exp2}
 \end{figure}
 
 \begin{figure}[htbp]
   \centering
-  \includesvg[width=\textwidth]{figure/fig_exp_3_kv_cache_e_gbnf_vs_llguidance}
+  \includegraphics[width=\textwidth]{figure/fig_exp_3_kv_cache_e_gbnf_vs_llguidance}
   \caption{Impatto ingegneristico della KV-cache su \textit{Insurance} ($-41{,}4\%$ su 4B, $-40{,}5\%$ su 14B, fino a 261,5~J in \texttt{B6}) e confronto \texttt{held-out} congelato (\texttt{baseline-v2} pre+post, $n=32$) tra \texttt{Ollama B5}, \texttt{llama-server GBNF} e \texttt{llguidance} ($-15{,}6\%$ $E_{\mathrm{gross}}$, Wilcoxon $p=1{,}38\times 10^{-5}$).}
   \label{fig:exp3}
 \end{figure}
 
 \begin{figure}[htbp]
   \centering
-  \includesvg[width=\textwidth]{figure/fig_exp_4_errori_e_overthinking_controfattuali}
+  \includegraphics[width=\textwidth]{figure/fig_exp_4_errori_e_overthinking_controfattuali}
   \caption{Tassonomia degli errori per famiglia di strategia (sinistra, 0 errori su \texttt{Ollama B5 held-out}) e confronto per ramo di Pearl che evidenzia l'\textit{overthinking} di \texttt{Nemotron 120B} sui controfattuali rispetto a \texttt{Qwen3.5 4B} \texttt{held-out} (destra, $16{,}1\times$).}
   \label{fig:exp4}
 \end{figure}

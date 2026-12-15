@@ -4968,6 +4968,60 @@ print(json.dumps({
     }
   });
 
+  app.get(['/api/download/docs', '/CasualWatt_Docs_Completa.zip'], (_req: Request, res: Response) => {
+    const zipPath = path.resolve(process.cwd(), 'CasualWatt_Docs_Completa.zip');
+    if (!fsSync.existsSync(zipPath)) {
+      res.status(404).json({ error: 'Archivio documentazione non trovato.' });
+      return;
+    }
+    res.download(zipPath, 'CasualWatt_Docs_Completa.zip');
+  });
+
+  app.get(['/api/download/tesi-latex', '/CasualWatt_Tesi_LaTeX.zip'], (_req: Request, res: Response) => {
+    const zipPath = path.resolve(process.cwd(), 'CasualWatt_Tesi_LaTeX.zip');
+    if (!fsSync.existsSync(zipPath)) {
+      res.status(404).json({ error: 'Archivio LaTeX della tesi non trovato.' });
+      return;
+    }
+    res.download(zipPath, 'CasualWatt_Tesi_LaTeX.zip');
+  });
+
+  app.get(['/api/download/project', '/CasualWatt_Consegna_Progetto.zip'], (_req: Request, res: Response) => {
+    const zipPath = path.resolve(process.cwd(), 'CasualWatt_Consegna_Progetto.zip');
+    if (!fsSync.existsSync(zipPath)) {
+      res.status(404).json({ error: 'Archivio progetto non trovato.' });
+      return;
+    }
+    res.download(zipPath, 'CasualWatt_Consegna_Progetto.zip');
+  });
+
+  app.get(['/api/download/pdf/tesi', '/main_tesi.pdf'], (_req: Request, res: Response) => {
+    const pdfPath = path.resolve(process.cwd(), 'docs', 'main_tesi.pdf');
+    if (!fsSync.existsSync(pdfPath)) {
+      res.status(404).json({ error: 'PDF della tesi non trovato.' });
+      return;
+    }
+    res.download(pdfPath, 'CasualWatt_Tesi_Completa.pdf');
+  });
+
+  app.get(['/api/download/pdf/presentazione', '/Presentazione_Una_Pagina_CasualWatt_NCAS.pdf'], (_req: Request, res: Response) => {
+    const pdfPath = path.resolve(process.cwd(), 'docs', 'Presentazione_Una_Pagina_CasualWatt_NCAS.pdf');
+    if (!fsSync.existsSync(pdfPath)) {
+      res.status(404).json({ error: 'PDF della presentazione non trovato.' });
+      return;
+    }
+    res.download(pdfPath, 'Presentazione_Una_Pagina_CasualWatt_NCAS.pdf');
+  });
+
+  app.get(['/api/download/pdf/relazione-ncas', '/Relazione_Completa_NCAS_Tesi.pdf'], (_req: Request, res: Response) => {
+    const pdfPath = path.resolve(process.cwd(), 'docs', 'ncas_relazione', 'Relazione_Completa_NCAS_Tesi.pdf');
+    if (!fsSync.existsSync(pdfPath)) {
+      res.status(404).json({ error: 'PDF della relazione NCAS non trovato.' });
+      return;
+    }
+    res.download(pdfPath, 'Relazione_Completa_NCAS_Tesi.pdf');
+  });
+
   // Never fall through unmatched /api/* routes into Vite middleware or the SPA fallback.
   app.use('/api', (req: Request, res: Response) => {
     res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.originalUrl}` });

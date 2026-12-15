@@ -1,0 +1,43 @@
+\babel@toc {italian}{}\relax 
+\babel@toc {italian}{}\relax 
+\contentsline {section}{\numberline {1}Introduzione, Obiettivo e Domande Scientifiche}{3}{section.1}%
+\contentsline {subsection}{\numberline {1.1}Contesto e Motivazione}{3}{subsection.1.1}%
+\contentsline {subsection}{\numberline {1.2}Domanda Scientifica Principale e Sotto-Domande Operative}{3}{subsection.1.2}%
+\contentsline {subsection}{\numberline {1.3}Metrica ECPC e Separazione dei Domini Metrologici}{3}{subsection.1.3}%
+\contentsline {section}{\numberline {2}Cos'è NCAS (\textit {Neuro-Symbolic Causal Assessment Suite})}{4}{section.2}%
+\contentsline {subsection}{\numberline {2.1}Definizione, Origine da MUDILab, Isolamento Black-Box e Certificazione Multi-Motore}{4}{subsection.2.1}%
+\contentsline {subsection}{\numberline {2.2}Provenienza dei Grafi (\texttt {bnlearn}), Batterie di Test e Motivazione della Scelta}{5}{subsection.2.2}%
+\contentsline {paragraph}{Motivazione scientifica della scelta delle batterie.}{5}{section*.2}%
+\contentsline {paragraph}{Posizionamento metodologico rispetto ai benchmark sintetici della letteratura: il caso di CLadder.}{6}{section*.3}%
+\contentsline {section}{\numberline {3}L'Idea Iniziale e i File Originali}{7}{section.3}%
+\contentsline {section}{\numberline {4}Cosa Non Funzionava nei File Originali e Come è Stato Corretto}{7}{section.4}%
+\contentsline {subsection}{\numberline {4.1}I 7 Bug Strutturali (\texttt {BUG-01}--\texttt {BUG-07})}{7}{subsection.4.1}%
+\contentsline {subsection}{\numberline {4.2}Audit dei 321 Run Storici, Rafforzamento dell'Oracolo (\texttt {mudilab-oracle/2.3.0}) e Tracciabilità SHA-256}{7}{subsection.4.2}%
+\contentsline {section}{\numberline {5}Architettura di NCAS e Flusso Operativo}{8}{section.5}%
+\contentsline {subsection}{\numberline {5.1}Architettura a 4 Strati CasualWatt $\times $ NCAS}{8}{subsection.5.1}%
+\contentsline {subsection}{\numberline {5.2}Pipeline Interna Neuro-Simbolica \texttt {B5}/\texttt {B6} Dual-Engine}{8}{subsection.5.2}%
+\contentsline {section}{\numberline {6}Evoluzione delle Idee Progettuali (\texttt {C0}, \texttt {A1} $\to $ \texttt {B6}) e Riferimenti}{9}{section.6}%
+\contentsline {section}{\numberline {7}I Modelli Testati e Perché \texttt {Qwen3.5:4b} è il Migliore}{9}{section.7}%
+\contentsline {section}{\numberline {8}Tutti i Test Più Significativi Spiegati e a Confronto}{11}{section.8}%
+\contentsline {subsection}{\numberline {8.1}Progressione Longitudinale Locale (\texttt {C0} $\to $ \texttt {B5}, $n=32$, Intel RAPL \texttt {VALID})}{11}{subsection.8.1}%
+\contentsline {subsection}{\numberline {8.2}Campagna Accoppiata Cloud (\texttt {C0} $\to $ \texttt {B3}, $n=24$, Roofline Tier-2 \texttt {UNCERTAIN})}{11}{subsection.8.2}%
+\contentsline {subsection}{\numberline {8.3}Campagna Confermativa Congelata \texttt {Held-Out} con \texttt {baseline-v2} Completo (128 Run Certificati)}{11}{subsection.8.3}%
+\contentsline {subsection}{\numberline {8.4}Ablazione Scalare Storica \texttt {B5} (0,6B $\to $ 120B, Campagna Esplorativa del 12 Dicembre)}{12}{subsection.8.4}%
+\contentsline {subsection}{\numberline {8.5}Impatto Ingegneristico: KV-Cache ($-41{,}4\%$), \texttt {B6} Cache Calda e \textit {Overthinking}}{13}{subsection.8.5}%
+\contentsline {subsection}{\numberline {8.6}Estensione di Generalizzazione Cross-Dominio: SCM Continui e Vincoli SMT (144 Run Hardware)}{13}{subsection.8.6}%
+\contentsline {section}{\numberline {9}Grafici di Pareto e Analisi Visiva}{14}{section.9}%
+\contentsline {section}{\numberline {10}Guida al Pacchetto NCAS Allegato e Spiegazione di Tutti gli Script}{14}{section.10}%
+\contentsline {paragraph}{Verifica rapida del dataset congelato (\texttt {128/128}) e delle estensioni (\texttt {144} run).}{17}{section*.4}%
+\contentsline {section}{\numberline {11}Conclusioni, Risposta alla Domanda Scientifica, Minacce alla Validità e Sviluppi Futuri}{17}{section.11}%
+\contentsline {subsection}{\numberline {11.1}Risposta Finale alla Domanda Scientifica (RQ0)}{17}{subsection.11.1}%
+\contentsline {subsection}{\numberline {11.2}Minacce alla Validità}{18}{subsection.11.2}%
+\contentsline {subsection}{\numberline {11.3}Validazione degli Strumenti, Contributo Scientifico e Limiti di Generalizzazione}{18}{subsection.11.3}%
+\contentsline {subsection}{\numberline {11.4}Sviluppi Futuri}{20}{subsection.11.4}%
+\contentsline {section}{\numberline {12}Glossario dei Termini Chiave}{20}{section.12}%
+\contentsline {subsection}{\numberline {12.1}Intelligenza artificiale e valutazione dei modelli}{20}{subsection.12.1}%
+\contentsline {subsection}{\numberline {12.2}Metriche di accuratezza, prestazioni ed efficienza}{21}{subsection.12.2}%
+\contentsline {subsection}{\numberline {12.3}Analisi statistica e confronto sperimentale}{23}{subsection.12.3}%
+\contentsline {subsection}{\numberline {12.4}Misurazione energetica e metrologia --- CasualWatt}{25}{subsection.12.4}%
+\contentsline {subsection}{\numberline {12.5}Metodi di calcolo e stima energetica}{27}{subsection.12.5}%
+\contentsline {subsection}{\numberline {12.6}Tecnologie, architetture e termini specifici del sistema}{29}{subsection.12.6}%
+\contentsline {subsection}{\numberline {12.7}Termini specifici della metodologia NCAS}{30}{subsection.12.7}%

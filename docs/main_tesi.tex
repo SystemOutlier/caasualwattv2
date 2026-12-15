@@ -1,0 +1,182 @@
+% !TEX encoding = UTF-8 Unicode
+% ==============================================================================
+% CasualWatt & NCAS — Documento Principale di Tesi (main_tesi.tex)
+% 
+% Istruzioni di compilazione rapida:
+%   1) Su Overleaf: carica l'archivio ZIP della cartella 'docs' e imposta 
+%      questo file (main_tesi.tex) come "Main document", poi premi "Recompile".
+%   2) Su PC locale (TeX Live / MiKTeX / MacTeX):
+%      cd docs
+%      pdflatex main_tesi.tex
+%      pdflatex main_tesi.tex  (due passaggi per risolvere numeri, indice e riferimenti)
+% ==============================================================================
+
+\documentclass[12pt,a4paper,twoside,openright]{report}
+
+% --- Codifica e Lingua ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[italian]{babel}
+
+% --- Margini Tipografici Universitari Standard ---
+\usepackage[
+  top=3.0cm,
+  bottom=3.0cm,
+  left=3.5cm,
+  right=2.5cm,
+  bindingoffset=0.5cm,
+  headheight=15pt
+]{geometry}
+
+% --- Matematica e Simboli ---
+\usepackage{amsmath,amssymb,amsfonts}
+
+% --- Tabelle e Formattazione Dati ---
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{array}
+
+% --- Grafica e Figure ---
+\usepackage{graphicx}
+
+% --- Codice Sorgente e Snippet ---
+\usepackage{listings}
+\usepackage{xcolor}
+
+\definecolor{codebg}{HTML}{F8FAFC}
+\definecolor{codegray}{HTML}{475569}
+\definecolor{codeblue}{HTML}{1D4ED8}
+
+\lstset{
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  captionpos=b,
+  commentstyle=\color{codegray},
+  frame=single,
+  keywordstyle=\color{codeblue}\bfseries,
+  numbers=left,
+  numbersep=8pt,
+  numberstyle=\tiny\color{codegray},
+  rulecolor=\color{codegray!30},
+  showstringspaces=false,
+  stringstyle=\color{teal},
+  tabsize=2
+}
+
+% --- Tipografia Avanzata e Collegamenti Ipertestuali ---
+\usepackage{microtype}
+\usepackage{lmodern}
+\usepackage[
+  hidelinks,
+  pdfauthor={Massimo Danilo Giuliana},
+  pdftitle={CasualWatt: A Comparative Energy Analysis of Causal LLM-Based Agent Frameworks},
+  pdfsubject={Tesi di Laurea Magistrale in Informatica - Università degli Studi di Milano Bicocca},
+  pdfkeywords={CasualWatt, NCAS, Metrologia Energetica, ECPC, SLM, Neuro-Simbolico, SCM, SMT}
+]{hyperref}
+
+% ==============================================================================
+% INIZIO DOCUMENTO
+% ==============================================================================
+\begin{document}
+
+%---------------------------------------------------------------
+%  Frontespizio — Tesi di Laurea Magistrale CausalWatt
+%  (versione fornita dall'autore, 10-11-2026)
+%---------------------------------------------------------------
+\begin{titlepage}
+\noindent
+\hspace*{-0.5cm}\raisebox{0.5cm}{\includegraphics[width=2.5cm]{logo_bicocca.png}}
+
+\vspace{0.3cm}
+\centering
+
+{\Large \textbf{Universit\`a degli Studi di Milano Bicocca}} \\
+\vspace{0.5cm}
+{\large \textbf{Dipartimento di Informatica, Sistemistica e Comunicazione}} \\
+\vspace{0.5cm}
+{\large \textbf{Corso di Laurea Magistrale in Informatica}} \\
+
+\vspace{1.5cm}
+
+{\Huge \textbf{CasualWatt}} \\
+\vspace{0.3cm}
+{\Huge \textbf{A Comparative Energy Analysis of Causal LLM-Based Agent Frameworks}} \\
+\vspace{0.5cm}
+{\large \textit{A Framework for Measuring Energy Consumption in LLM Inference}} \\
+
+\vspace{1cm}
+
+{\large \textbf{Relatore:} Prof. Davide Elio Ciucci} \\
+\vspace{0.3cm}
+{\large \textbf{Co-relatore:} Dott.ssa Gloria Lopiano} \\
+
+\vspace{0.8cm}
+
+{\large \textbf{Tesi di Laurea Magistrale di:}} \\
+\vspace{0.7cm}
+{\Large \textit{Massimo Danilo Giuliana}} \\
+{\large \textit{Matricola 719086}} \\
+
+\vspace{1cm}
+
+{\large \textbf{Anno Accademico 2025-2026}} \\
+
+\vfill
+
+{\large Sessione di Laurea: Febbraio 2027} \\
+
+\end{titlepage}
+
+% --- Pagine Preliminari (Numerazione Romana) ---
+\pagenumbering{roman}
+
+% --- Sommario / Abstract ---
+\cleardoublepage
+\begin{abstract}
+La presente tesi affronta in modo integrato due sfide centrali per la sostenibilità e l'affidabilità dell'Intelligenza Artificiale moderna: la \textbf{metrologia energetica rigorosa} dell'inferenza basata su Large Language Models (LLM) e la valutazione comparativa dell'efficienza e della correttezza di \textbf{Small Language Models (SLM)} locali accoppiati a strumenti neuro-simbolici esterni.
+
+Nella prima parte viene introdotta la piattaforma metrologica \textbf{CasualWatt}, concepita per superare le opacità dei misuratori tradizionali (assenza di baseline pre/post, mescolanza tra grandezze fisiche ed estrapolazioni cloud, mancata propagazione dell'incertezza e troncamento a zero). CasualWatt garantisce l'isolamento rigoroso dei domini fisici (\texttt{cpu\_package} Intel/AMD tramite Windows EMI e Linux RAPL, \texttt{gpu\_board} NVIDIA NVML e AMD, \texttt{cloud\_server} ed EcoLogits), il protocollo di stabilità \texttt{baseline-v2} pre+post, il blocco \emph{fail-closed} delle derive, la decomposizione temporale in cinque fasi operative e la quantificazione dell'\textbf{ECPC} (\emph{Energy Cost per Correct Answer}) su suite \emph{clean-room} priva di contaminazione (MAEF v1.0.1). La validazione comparativa multi-strumento su silicio Windows~11 ($342$ record) dimostra che \texttt{baseline-v2} intercetta derive fino a $-23{,}8$\,J sfuggite a metodologie di riferimento come EnergiBridge e CodeCarbon.
+
+Nella seconda parte, il framework viene applicato al banco di prova causale \textbf{NCAS} (\emph{Neuro-Symbolic Causal Assessment Suite}), evoluzione certificata della pipeline MUDILab basata su un oracolo esatto a quattro motori indipendenti (\texttt{mudilab-oracle/2.3.0}). La campagna confermativa congelata \texttt{held-out} ($128$ run su Windows~11, \textbf{128/128 [ALIGNED\_CERTIFIED]}) dimostra che senza oracolo simbolico (\texttt{C0}) sia i modelli locali sia i modelli cloud falliscono quasi sistematicamente ($0\%$--$4{,}2\%$), mentre la strategia proposta \textbf{\texttt{B5}} (decodifica vincolata GBNF / llguidance + verificatore semantico a 8 invarianti) permette al modello locale compatto \textbf{\texttt{Qwen3.5:4B}} di raggiungere il \textbf{100,0\% (32/32)} sui grafi bayesiani discreti (e \textbf{16/16 = 100\%} a $261{,}5$\,J/query in \texttt{B6} con KV-cache allineata, $-41{,}4\%$), consumando da $5{,}8\times$ a $6{,}6\times$ meno energia ($16{,}1\times$ sui controfattuali) rispetto al riferimento cloud \texttt{Nemotron 120B}. Infine, un'estensione sperimentale di $144$ run hardware attesta la generalizzazione cross-dominio della pipeline anche su \textbf{SCM continui non lineari} ($24/24 = 100{,}0\%$, $-76{,}5\%$ energia e $-51{,}0\times$ ECPC rispetto a \texttt{C0}) e \textbf{vincoli logico-aritmetici SMT} ($23/24 = 95{,}8\%$ contro $0/24$ di \texttt{B3}), con una media complessiva del \textbf{97,9\% (47/48)} e il $100\%$ sulle varianti anti-memorizzazione.
+\end{abstract}
+
+% --- Indici ---
+\cleardoublepage
+\tableofcontents
+
+\cleardoublepage
+\listoffigures
+
+\cleardoublepage
+\listoftables
+
+% --- Corpo Principale della Tesi (Numerazione Arabica) ---
+\cleardoublepage
+\pagenumbering{arabic}
+
+% Tabelle sperimentali unificate CasualWatt (Tabella 1 - 12)
+\input{tabelle_tesi_casualwatt_definitive}
+
+% Capitolo 1: Risultati Sperimentali Campagna Multi-Ambiente, Fase 2, Cloud, Rete e Caso NCAS
+% Capitolo 2: Analisi Critica e Discussione dei Risultati
+% Capitolo 3: Conclusioni e Sviluppi Futuri
+% Capitolo 4: Glossario dei Termini Chiave
+\input{Capitoli_Tesi_Definitivi_Risultati_Discussione_Conclusioni}
+
+% Capitolo di approfondimento NCAS / MUDILab, Minacce alla Validità e Conclusioni Causali
+\input{Capitolo_Tesi_MUDILab_Validita_e_Conclusioni}
+
+% --- Appendici ---
+\cleardoublepage
+\appendix
+
+% Appendice A: Suite di Test Automatici, Protocolli e Dettaglio Prove (106 test casualwatt_core)
+\input{Appendice_Tesi_Test_e_Protocolli}
+
+% Appendice B: Suite di Riproducibilita NCAS (42 test mudilab_sut, SHA-256 e checklist)
+\input{Appendice_Tesi_MUDILab_Riproducibilita}
+
+\end{document}

@@ -1,0 +1,91 @@
+% !TEX encoding = UTF-8 Unicode
+% ============================================================================
+% Presentazione Sintetica — Progetto di Tesi CasualWatt & NCAS
+% Compilazione: pdflatex Presentazione_Una_Pagina_CasualWatt_NCAS.tex
+% ============================================================================
+\documentclass[9pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[italian]{babel}
+\usepackage[top=0.95cm,bottom=0.95cm,left=1.25cm,right=1.25cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2.5pt}
+\setlist[itemize]{leftmargin=1.1em,itemsep=1.2pt,topsep=1.2pt,parsep=0pt}
+
+\definecolor{accent}{HTML}{0F4C81}
+\definecolor{muted}{HTML}{475569}
+\definecolor{border}{HTML}{CBD5E1}
+
+\newcommand{\secbar}[1]{%
+  \vspace{4pt}%
+  {\color{accent}\textbf{\small #1}}\\[-4.5pt]%
+  {\color{border}\rule{\linewidth}{0.55pt}}\vspace{1.5pt}%
+}
+
+\begin{document}
+\fontsize{8.5pt}{10.5pt}\selectfont
+
+% --- Intestazione ---
+\begin{center}
+  {\Large\bfseries\color{accent} CasualWatt \& NCAS}\\[1.5pt]
+  {\normalsize\bfseries Metrologia Energetica Rigorosa per LLM e Valutazione Neuro-Simbolica di SLM Locali}\\[2pt]
+  {\footnotesize\color{muted} Scheda di Presentazione del Lavoro di Tesi \quad$\cdot$\quad Allegati: Elaborato PDF e Archivio Sorgente \texttt{CasualWatt\_Consegna\_Progetto.zip}}
+\end{center}
+\vspace{1pt}
+
+% --- 1. Obiettivi ---
+\secbar{1. Problema Scientifico e Obiettivi}
+La valutazione energetica degli LLM soffre spesso di misure prive di baseline pre/post, mescolanza tra contatori hardware locali e stime cloud, e assenza di metriche accoppiate a correttezza (\textbf{ECPC}, \emph{Energy Cost per Correct Answer}). Il lavoro affronta entrambi i fronti con due contributi complementari:
+\begin{itemize}
+  \item \textbf{Piattaforma metrologica \texttt{CasualWatt}:} strumento indipendente per misurare consumi hardware CPU/GPU --- \textbf{\texttt{Windows EMI}}, \textbf{\texttt{Linux RAPL}}, \textbf{\texttt{NVIDIA NVML/DCGM}} e \textbf{GPU AMD} (\texttt{AMD SMI/ROCm}, Linux \texttt{AMDGPU hwmon}, Windows \texttt{AMD ADL}) --- e stimare l'impronta cloud (\texttt{EcoLogits}/\texttt{Roofline}), con isolamento dei domini fisici, \texttt{baseline-v2} pre+post, Quality Gate \emph{fail-closed} e decomposizione in 5 fasi. \emph{(Campagne fisiche su Intel i9-13900HK e NVIDIA T4; backend AMD implementati e verificati da test di contratto.)}
+  \item \textbf{Caso di studio \texttt{NCAS} (\emph{Neuro-Symbolic Causal Assessment Suite}):} ricerca dello \textbf{\emph{sweet spot}} accuratezza--energia su numerosi modelli (\textbf{SLM locali} da \texttt{270M} a \texttt{14B}: \texttt{functiongemma}, \texttt{Qwen3-0.6B}, \texttt{TinyLlama-1.1B}, \texttt{Qwen2.5-1.5B}, \texttt{Gemma2-2B}, \texttt{Llama3.2-3B}, \texttt{Nemotron-Nano-4B}, \textbf{\texttt{Qwen3.5:4B}}, \texttt{Llama3.1-8B}, \texttt{Qwen3-14B}; e \textbf{LLM cloud} fino a \textbf{\texttt{Nemotron 120B MoE}}) tramite progressione di \textbf{strategie architetturali} (\texttt{C0}, \emph{Track A} \texttt{A1--A2}, \emph{Track B} \texttt{B1--B6}, approfondite nei capitoli di tesi e nella relazione NCAS).
+\end{itemize}
+
+% --- 2. Validazione Sperimentale ---
+\secbar{2. Validazione Sperimentale e Garanzie di Correttezza (Tre Pilastri Indipendenti)}
+\begin{itemize}
+  \item \textbf{Misurazione energetica (\texttt{CasualWatt}):} validata tramite \textbf{comparativa multi-strumento} su Windows~11 quiescente ($342$ record fianco a fianco contro \textbf{EnergiBridge v0.0.7}, \textbf{CodeCarbon 3.3.3} ed \textbf{EcoLogits 0.12.0}) e \textbf{cross-validazione su stesso silicio} tra \texttt{Windows EMI} e \texttt{Linux RAPL}, oltre a GPU \texttt{NVML}. Il protocollo \texttt{baseline-v2} pre+post intercetta derive fino a $-23{,}8$\,J sfuggite al metodo \texttt{v1}; sono garantiti conservazione telescopica a 5 fasi ($\Delta_{\text{tel}}=0$), divieto di \emph{clamping} a zero, trasparenza sull'assenza di taratura ISO/IEC GUM (\texttt{qualified\_for\_gum=False}) e \textbf{106/106 test automatici}.
+  \item \textbf{Valutazione delle risposte (\texttt{MAEF v1.0.1} \& \texttt{Dual-ECPC}):} suite \emph{clean-room} anti-contaminazione con verifica deterministica su due livelli --- \textbf{L1} (conformità JSON Schema / vincoli IFEval) e \textbf{L2} (valori numerici con tolleranza, esecuzione codice Python in sandbox su 5 test unitari, distribuzioni bayesiane) --- più task aperto escluso dal denominatore ECPC. Lo schema \textbf{Dual-ECPC} (\texttt{strict} $100\%$ + \texttt{available-subset} $\ge 80\%$) separa sempre il vero ECPC da $\bar{E}_{\text{correct}}$ evitando bias di sopravvivenza, con IC \textbf{Wilson 95\%} e frontiera di Pareto non dominata.
+  \item \textbf{Pipeline neuro-simbolica (\texttt{NCAS}):} \textbf{oracolo certificato a 4 motori indipendenti} (\texttt{mudilab-oracle/2.3.0}: \texttt{Exact-VE}, enumerazione congiunta + Simplex LP con bound controfattuali PNS Li \& Pearl 2024, \texttt{pgmpy}, \texttt{pyAgrum}) coperto da \textbf{42/42 test automatici} (\textbf{148/148} totali con \texttt{casualwatt\_core}); protocollo \textbf{anti-memorizzazione} con split rigoroso \texttt{held-out} mai visto in sviluppo e varianti perturbate/isomorfe ($\mathrm{Dirichlet}(1)$ su BIF, perturbazioni su SCM, isomorfismi su SMT); pinning crittografico \textbf{SHA-256} (\textbf{128/128 \texttt{[ALIGNED\_CERTIFIED]}}) e test statistici appaiati \textbf{McNemar} e \textbf{Wilcoxon}.
+\end{itemize}
+
+% --- 3. Risultati ---
+\secbar{3. Sintesi dei Risultati Sperimentali (1.524+ Run Certificati)}
+\begin{center}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Campagna / Dominio} & \textbf{Configurazione} & \textbf{Accuratezza} & \textbf{$E_{\text{gross}}$ / ECPC} & \textbf{Evidenza Chiave} \\
+\midrule
+CasualWatt Multi-Ambiente & 4 SLM su Win / Linux / T4 & fino a $100\%$ & $147{,}2$--$539{,}0$\,J & \texttt{baseline-v2} blocca derive fino a $-23{,}8$\,J \\
+NCAS Grafi BIF (\texttt{held-out}, $n=32$) & \texttt{Qwen3.5:4B} Ollama \texttt{B5} & \textbf{32/32 (100,0\%)} & 547,8\,J / 547,8\,J & \textbf{100\% su grafi} (base+pert.); $+12{,}5$\,pp vs \texttt{B3} \\
+NCAS Grafi BIF (\texttt{held-out}, $n=32$) & \texttt{Qwen3.5:4B} \texttt{llguidance} & 31/32 (96,9\%) & \textbf{480,0\,J} / 495,4\,J & $-15{,}6\%$ vs \texttt{GBNF} ($p=1{,}38\times 10^{-5}$); 93,8\% \texttt{VALID} \\
+Rif.\ Cloud isolato (BIF, $n=32$) & \texttt{Nemotron 120B} (T2) & 32/32 (100,0\%) & 3.158,8\,J (stima) & SLM locale $5{,}8\times$--$6{,}6\times$ meno ($16{,}1\times$ CF) \\
+Generalizzazione SCM ($n=24$) & \texttt{Qwen3.5:4B} \texttt{B5} & \textbf{24/24 (100,0\%)} & \textbf{407,3\,J} / 407,3\,J & $-76{,}5\%$ energia, $-51{,}0\times$ ECPC vs \texttt{C0} \\
+Generalizzazione SMT ($n=24$) & \texttt{Qwen3.5:4B} \texttt{B5} & \textbf{23/24 (95,8\%)} & 1.240,1\,J / 1.294,0\,J & vs \textbf{0/24} di \texttt{B3} ($p<10^{-6}$); 12/12 iso \\
+\bottomrule
+\end{tabular}%
+}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{Esito chiave:} senza strumenti (\texttt{C0}), sia SLM sia cloud falliscono quasi sistematicamente ($0\%$--$4{,}2\%$ su BIF). Con \textbf{\texttt{B5}}, lo \emph{sweet spot} locale \texttt{Qwen3.5:4B} raggiunge \textbf{32/32 (100,0\%)} sui grafi bayesiani discreti \texttt{held-out} (e \textbf{16/16 = 100\%} a \textbf{261,5\,J/query} in \texttt{B6} con KV-cache allineata, $-41{,}4\%$), risparmiando \textbf{$5{,}8\times$--$6{,}6\times$} energia ($16{,}1\times$ sui controfattuali) rispetto al riferimento cloud \texttt{120B}.
+  \item \textbf{Estensione cross-dominio (\texttt{144} run su \texttt{llama-server}, \texttt{135/144 VALID}, \texttt{0 UNAVAILABLE}):} \texttt{B5} ottiene \textbf{24/24 (100,0\%)} su SCM continui e \textbf{23/24 (95,8\%)} su vincoli SMT, pari a \textbf{47/48 (97,9\%)} aggregato, \textbf{31/32 (96,9\%)} sullo split \texttt{held-out} SCM+SMT e \textbf{24/24 (100,0\%)} sulle varianti anti-memorizzazione.
+\end{itemize}
+
+% --- 4. Materiale consegnato ---
+\secbar{4. Architettura Software e Contenuto dell'Archivio (\texttt{CasualWatt\_Consegna\_Progetto.zip})}
+L'archivio consegnato include \textbf{solo codice sorgente, istruzioni operative e dataset dei test effettuati} (nessuna bozza, dipendenza precompilata o credenziale): \texttt{ISTRUZIONI\_CONSEGNA.md} e \texttt{README.md}; codice sorgente (\texttt{casualwatt\_core/}, \texttt{mudilab\_sut/}, \texttt{src/}, \texttt{server.ts}, \texttt{scripts/}, \texttt{casualwatt.ipynb}, \texttt{.env.example}); suite di \textbf{148 test automatici} e risultati sperimentali in \texttt{test\_results/} (\texttt{01\_casualwatt\_maef/}, \texttt{02\_ncas\_heldout\_certificati/}, \texttt{03\_ncas\_generalizzazione\_scm\_smt/}, \texttt{04\_ncas\_ablazioni\_e\_cloud/}).
+
+\end{document}

@@ -13,7 +13,11 @@ import {
   FileBarChart2,
   Activity,
   FlaskConical,
-  GitBranch
+  GitBranch,
+  FolderDown,
+  FileText,
+  Download,
+  ChevronDown
 } from 'lucide-react';
 import { AppTab, Language, OllamaServerConfig } from '../types';
 import { TRANSLATIONS } from '../data/translations';
@@ -212,6 +216,98 @@ export const Navbar: React.FC<NavbarProps> = ({
                       : 'Connect Ollama'}
               </span>
             </button>
+
+            {/* Quick Download Deliverables Menu */}
+            <div className="relative group">
+              <button
+                type="button"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-500/40 bg-sky-950/40 text-sky-300 hover:bg-sky-900/60 hover:text-white text-xs font-semibold transition-all shadow-sm"
+                title={lang === 'it' ? 'Scarica documenti tesi e archivi di consegna' : 'Download thesis documents and project archives'}
+              >
+                <Download className="w-3.5 h-3.5 text-sky-400" />
+                <span className="hidden md:inline">
+                  {lang === 'it' ? 'Tesi & Consegna' : 'Thesis & Exports'}
+                </span>
+                <span className="md:hidden">Tesi</span>
+                <ChevronDown className="w-3 h-3 text-sky-400/70" />
+              </button>
+
+              <div className="absolute right-0 mt-1 w-72 bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl p-2 hidden group-hover:block hover:block z-50">
+                <div className="text-[10px] uppercase font-bold text-slate-400 px-2 py-1 tracking-wider border-b border-slate-800">
+                  {lang === 'it' ? 'Documenti Ufficiali (PDF)' : 'Official Documents (PDF)'}
+                </div>
+                <a
+                  href="/api/download/pdf/tesi"
+                  download="CasualWatt_Tesi_Completa.pdf"
+                  className="flex items-center gap-2.5 px-2.5 py-2 text-xs text-slate-200 hover:bg-sky-900/40 hover:text-sky-200 rounded-lg transition-colors group/item"
+                >
+                  <FileText className="w-4 h-4 text-sky-400 shrink-0" />
+                  <div className="flex flex-col text-left">
+                    <span className="font-semibold text-sky-300">{lang === 'it' ? 'Tesi Completa (PDF)' : 'Full Thesis (PDF)'}</span>
+                    <span className="text-[10px] text-slate-400">{lang === 'it' ? '82 pag. con frontespizio Bicocca' : '82 pages with Bicocca titlepage'}</span>
+                  </div>
+                </a>
+                <a
+                  href="/api/download/pdf/presentazione"
+                  download="Presentazione_Una_Pagina_CasualWatt_NCAS.pdf"
+                  className="flex items-center gap-2.5 px-2.5 py-2 text-xs text-slate-200 hover:bg-sky-900/40 hover:text-sky-200 rounded-lg transition-colors group/item"
+                >
+                  <FileText className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div className="flex flex-col text-left">
+                    <span className="font-semibold text-emerald-300">{lang === 'it' ? 'Presentazione (PDF)' : '1-Page Summary (PDF)'}</span>
+                    <span className="text-[10px] text-slate-400">{lang === 'it' ? '1 pag. sintetica A4 per il professore' : '1 concise A4 page for the advisor'}</span>
+                  </div>
+                </a>
+                <a
+                  href="/api/download/pdf/relazione-ncas"
+                  download="Relazione_Completa_NCAS_Tesi.pdf"
+                  className="flex items-center gap-2.5 px-2.5 py-2 text-xs text-slate-200 hover:bg-sky-900/40 hover:text-sky-200 rounded-lg transition-colors group/item"
+                >
+                  <FileText className="w-4 h-4 text-indigo-400 shrink-0" />
+                  <div className="flex flex-col text-left">
+                    <span className="font-semibold text-indigo-300">{lang === 'it' ? 'Relazione NCAS (PDF)' : 'NCAS Report (PDF)'}</span>
+                    <span className="text-[10px] text-slate-400">{lang === 'it' ? '33 pag. con grafici vettoriali' : '33 pages with vector charts'}</span>
+                  </div>
+                </a>
+
+                <div className="text-[10px] uppercase font-bold text-slate-400 px-2 py-1 mt-1 tracking-wider border-b border-slate-800 border-t">
+                  {lang === 'it' ? 'Archivi ZIP' : 'ZIP Archives'}
+                </div>
+                <a
+                  href="/api/download/tesi-latex"
+                  download="CasualWatt_Tesi_LaTeX.zip"
+                  className="flex items-center gap-2.5 px-2.5 py-2 text-xs text-slate-200 hover:bg-sky-900/40 hover:text-sky-200 rounded-lg transition-colors group/item"
+                >
+                  <FolderDown className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div className="flex flex-col text-left">
+                    <span className="font-semibold text-emerald-300">{lang === 'it' ? 'Tesi LaTeX Ordinata (ZIP)' : 'Clean LaTeX Thesis (ZIP)'}</span>
+                    <span className="text-[10px] text-slate-400">{lang === 'it' ? 'Cartella tesi_latex autonoma (Overleaf/PC)' : 'Self-contained tesi_latex folder (Overleaf/PC)'}</span>
+                  </div>
+                </a>
+                <a
+                  href="/api/download/project"
+                  download="CasualWatt_Consegna_Progetto.zip"
+                  className="flex items-center gap-2.5 px-2.5 py-2 text-xs text-slate-200 hover:bg-sky-900/40 hover:text-sky-200 rounded-lg transition-colors group/item"
+                >
+                  <FolderDown className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div className="flex flex-col text-left">
+                    <span className="font-semibold text-amber-300">{lang === 'it' ? 'Progetto Consegna (ZIP)' : 'Delivery Code & Tests (ZIP)'}</span>
+                    <span className="text-[10px] text-slate-400">{lang === 'it' ? 'Solo codice sorgente, istruzioni e test' : 'Only source code, instructions, tests'}</span>
+                  </div>
+                </a>
+                <a
+                  href="/api/download/docs"
+                  download="CasualWatt_Docs_Completa.zip"
+                  className="flex items-center gap-2.5 px-2.5 py-2 text-xs text-slate-200 hover:bg-sky-900/40 hover:text-sky-200 rounded-lg transition-colors group/item"
+                >
+                  <FolderDown className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <div className="flex flex-col text-left">
+                    <span className="font-semibold text-cyan-300">{lang === 'it' ? 'Documentazione LaTeX (ZIP)' : 'Full Docs & LaTeX (ZIP)'}</span>
+                    <span className="text-[10px] text-slate-400">{lang === 'it' ? 'Tutti i sorgenti .tex, tabelle e grafici' : 'All .tex sources, tables, and plots'}</span>
+                  </div>
+                </a>
+              </div>
+            </div>
 
             {/* Language Switcher */}
             <div className="flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-xs font-semibold">

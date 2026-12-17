@@ -20,6 +20,9 @@
     <img src="https://img.&#115;hields.io/badge/License-Custom-green" alt="License">
   </a>  
 </p>
+<p>
+  <strong>English</strong> | <a href="README.it.md">Italiano</a>
+</p>
 
 
 </div>

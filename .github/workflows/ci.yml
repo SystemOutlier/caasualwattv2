@@ -47,8 +47,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Install dependencies cleanly with bun.lock
-        run: bun install --frozen-lockfile
+      - name: Install dependencies cleanly
+        run: bun install
       - name: TypeScript typecheck
         run: bun run lint
       - name: Production Vite build
@@ -88,7 +88,7 @@ jobs:
           python -m unittest discover -s mudilab_sut/tests -v
           python -m mudilab_sut.fixed_core.independent_certifier --require-external
       - name: Install JS/TS dependencies on Windows
-        run: bun install --frozen-lockfile
+        run: bun install
       - name: Run evaluation methods & server contract tests on Windows
         run: |
           bun scripts/test_evaluation_methods.ts

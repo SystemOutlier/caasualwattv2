@@ -1,5 +1,5 @@
 <div align="center">
-<div align="center">
+
 <pre>
 <code style="color: #2ea043;">
  ██████╗ █████╗ ███████╗██╗   ██╗ █████╗ ██╗     ██╗    ██╗ █████╗ ████████╗████████╗
@@ -27,15 +27,15 @@
 
 </div>
 
-**Un ambiente di lavoro modulare per la profilazione, il benchmarking e l'analisi dei consumi energetici dell'inferenza AI.**
+<h2 align="center">
+  Un ambiente di lavoro modulare per la profilazione, il benchmarking e l'analisi dei consumi energetici dell'inferenza AI.
+</h2>
 
 CasualWatt rende i costi energetici trasparenti e riproducibili. Anziché restituire un unico valore aggregato, il sistema distingue i diversi domini hardware, separa le misurazioni fisiche dalle stime modellistiche e scompone l'esecuzione in cinque fasi distinte.
 
 <div align="center">
   <img src="https://github.com/user-attachments/assets/0ffdf153-b225-4c23-bac7-510dc34062d9" width="75%">
 </div>
-
-<div align="center"> <img src="https://github.com/user-attachments/assets/0ffdf153-b225-4c23-bac7-510dc34062d9" width="75%"> </div>
 
 ---
 

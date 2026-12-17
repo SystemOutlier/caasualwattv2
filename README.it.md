@@ -99,8 +99,30 @@ Aprire il browser all'indirizzo:
 
 ## Architettura del sistema
 
-```
-                  ┌──────────────────────────────────────┐                  │          Ambiente Web                │                  │   (React + TypeScript + Express)     │                  └──────┬───────────┬────────────┬──────┘                         │           │            │          ┌──────────────┘           │            └──────────────┐          ▼ HTTP REST                ▼ API locale                ▼ Proxy server┌──────────────────┐       ┌──────────────────┐        ┌──────────────────┐│  Sensor Bridge   │       │ Local Runtime    │        │ Cloud Estimators ││ (127.0.0.1:8765) │       │    (Ollama)      │        │   (EcoLogits)    │└────────┬─────────┘       └──────────────────┘        └──────────────────┘         │         ▼┌──────────────────────────────────────┐│       Python Metrological Core       ││          (casualwatt_core)           │└──────────────────┬───────────────────┘                   │                   ▼┌──────────────────────────────────────┐│          Hardware Counters           ││       (RAPL / EMI / NVML / AMD)      │└──────────────────────────────────────┘
+```text
+                  ┌──────────────────────────────────────┐
+                  │            Web Workbench             │
+                  │   (React + TypeScript + Express)     │
+                  └──────┬───────────┬────────────┬──────┘
+                         │           │            │
+          ┌──────────────┘           │            └──────────────┐
+          ▼ HTTP REST                ▼ Local API                 ▼ Server Proxy
+┌──────────────────┐       ┌──────────────────┐        ┌──────────────────┐
+│  Sensor Bridge   │       │  Local Runtime   │        │ Cloud Estimators │
+│ (127.0.0.1:8765) │       │     (Ollama)     │        │   (EcoLogits)    │
+└────────┬─────────┘       └──────────────────┘        └──────────────────┘
+         │
+         ▼
+┌──────────────────────────────────────┐
+│      Python Metrological Core        │
+│          (casualwatt_core)           │
+└──────────────────┬───────────────────┘
+                   │
+                   ▼
+┌──────────────────────────────────────┐
+│          Hardware Counters           │
+│     (RAPL / EMI / NVML / AMD)        │
+└──────────────────────────────────────┘
 ```
 
 I componenti principali sono:
@@ -117,20 +139,15 @@ I componenti principali sono:
 
 ### Energia incrementale per fase
 
-L'energia associata a ciascuna fase (k) viene calcolata a partire dai valori cumulativi dei contatori hardware, acquisiti nei diversi punti di controllo (C(t)).
+L'energia associata a ciascuna fase (k) viene calcolata a partire dai valori cumulativi dei contatori hardware, acquisiti nei diversi punti di controllo $C(t)$:
 
 L'energia lorda della fase è definita come:
 
-$$  
-E_{\mathrm{gross},k} = C(t_k) - C(t_{k-1})  
+$$E_{\mathrm{gross},k} = C(t_k) - C(t_{k-1})$$
 
-$$
-L'energia incrementale, ottenuta sottraendo il contributo energetico della baseline, è definita come:
-$$
+$$E_{\mathrm{inc},k} = E_{\mathrm{gross},k} - P_{\mathrm{base}}\Delta t_k$$
 
-E_{\mathrm{inc},k} = E_{\mathrm{gross},k} - P_{\mathrm{base}}\Delta t_k  
 
-$$
 I valori incrementali con segno vengono conservati senza applicare un troncamento a zero (*zero-clamping*), al fine di evitare l'introduzione di una distorsione positiva artificiale nei risultati.
 
 Ogni misurazione conserva inoltre informazioni sulla propria provenienza, distinguendo tra dati fisici e valori modellizzati, e viene associata a uno dei seguenti stati di qualità:
@@ -151,11 +168,8 @@ Questa distinzione permette di interpretare i risultati considerando sia la natu
 ### Energy Cost per Correct Answer (ECPC)
 
 Per valutare congiuntamente l'efficienza energetica e l'accuratezza delle risposte generate dai modelli, CasualWatt utilizza la metrica **Energy Cost per Correct Answer (ECPC)**.
-$$
 
-\text{ECPC} =  
-\frac{\text{Total Energy (J)}}{\text{Correct Answers}}  
-$$
+$$\text{ECPC} = \frac{\text{Total Energy (J)}}{\text{Correct Answers}}$$
 
 La metrica esprime il consumo energetico necessario per ottenere una risposta corretta.
 

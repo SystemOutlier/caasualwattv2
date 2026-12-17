@@ -150,18 +150,7 @@ $$E_{\mathrm{inc},k} = E_{\mathrm{gross},k} - P_{\mathrm{base}}\Delta t_k$$
 
 I valori incrementali con segno vengono conservati senza applicare un troncamento a zero (*zero-clamping*), al fine di evitare l'introduzione di una distorsione positiva artificiale nei risultati.
 
-Ogni misurazione conserva inoltre informazioni sulla propria provenienza, distinguendo tra dati fisici e valori modellizzati, e viene associata a uno dei seguenti stati di qualità:
-
-- `VALID`
-  
-- `QUALIFIED`
-  
-- `INCONCLUSIVE`
-  
-- `INVALID`
-  
-- `UNAVAILABLE`
-  
+Ogni misurazione conserva inoltre informazioni sulla propria provenienza, distinguendo tra dati fisici e valori modellizzati, e viene associata a uno dei seguenti stati di qualità: (**VALID, QUALIFIED, INCONCLUSIVE, INVALID, or UNAVAILABLE**).
 
 Questa distinzione permette di interpretare i risultati considerando sia la natura della misurazione sia il livello di affidabilità attribuito dal sistema.
 

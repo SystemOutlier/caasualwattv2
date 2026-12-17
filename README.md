@@ -276,11 +276,11 @@ A central metric is:
 
 ### Energy Cost per Correct Answer (ECPC)
 
-\[
+$$
 ECPC =
 \frac{\text{Total Energy Consumption}}
 {\text{Number of Correct Answers}}
-\]
+$$
 
 This metric connects answer correctness with the energy required to obtain it.
 

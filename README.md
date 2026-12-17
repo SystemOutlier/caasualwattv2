@@ -147,24 +147,24 @@ The phase measurement system uses cumulative hardware energy-counter checkpoints
 
 For two consecutive checkpoints:
 
-\[
+$$
 E_{\mathrm{gross},k}=C(t_k)-C(t_{k-1})
-\]
+$$
 
 where:
 
-- \(C(t_k)\) is the cumulative energy-counter reading.
-- \(E_{\mathrm{gross},k}\) is the gross energy consumed during phase \(k\).
+- $C(t_k)$ is the cumulative energy-counter reading.
+- $E_{\mathrm{gross},k}$ is the gross energy consumed during phase $k$.
 
 Incremental energy is calculated by subtracting the estimated baseline contribution:
 
-\[
+$$
 E_{\mathrm{inc},k}
 =
 E_{\mathrm{gross},k}
 -
 P_{\mathrm{base}}\Delta t_k
-\]
+$$
 
 Signed incremental values are preserved, including negative values. This avoids introducing artificial positive energy through zero-clamping.
 

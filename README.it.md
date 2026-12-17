@@ -27,9 +27,9 @@
 
 </div>
 
-<h2 align="center">
-  Un ambiente di lavoro modulare per la profilazione, il benchmarking e l'analisi dei consumi energetici dell'inferenza AI.
-</h2>
+
+ **Un ambiente di lavoro modulare per la profilazione, il benchmarking e l'analisi dei consumi energetici dell'inferenza AI.**
+
 
 CasualWatt rende i costi energetici trasparenti e riproducibili. Anziché restituire un unico valore aggregato, il sistema distingue i diversi domini hardware, separa le misurazioni fisiche dalle stime modellistiche e scompone l'esecuzione in cinque fasi distinte.
 

@@ -197,3 +197,17 @@ npm run build
 * `tesi_latex/` — LaTeX source files for the accompanying thesis
 * `casualwatt.ipynb` — Exploratory analysis notebook
 
+---
+
+---
+
+## Academic Context & Dual Licensing
+
+CasualWatt was developed as an academic research and thesis project (LaTeX sources are available in `tesi_latex/`).
+
+This software is distributed under a **Dual Licensing** model:
+
+* **Academic & Open-Source Use (AGPLv3):** Free for students, researchers, and open-source projects under the GNU Affero General Public License v3.0. Any derivative work or network-hosted service incorporating CasualWatt must also be released under AGPLv3.
+* **Commercial Use:** Integrating CasualWatt into proprietary software, closed-source enterprise workflows, or commercial cloud services without disclosing source code requires a **Commercial License**.
+
+For commercial licensing inquiries, please contact the author at **systemoutlier.mind@gmail.com**.

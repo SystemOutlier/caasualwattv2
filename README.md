@@ -159,11 +159,7 @@ where:
 Incremental energy is calculated by subtracting the estimated baseline contribution:
 
 
-$E_{\mathrm{inc},k}$
-=
-$E_{\mathrm{gross},k}$
--
-$P_{\mathrm{base}}\Delta t_k$
+$$E_{\mathrm{inc},k} = E_{\mathrm{gross},k} - P_{\mathrm{base}}\Delta t_k$$
 
 
 Signed incremental values are preserved, including negative values. This avoids introducing artificial positive energy through zero-clamping.
